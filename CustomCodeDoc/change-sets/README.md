@@ -23,6 +23,7 @@ never touches them. Offers to upstream are in [`upstream-tracking.md`](../upstre
 
 | # | Change set | Status | Document | Collision files | Upstream |
 | --- | --- | --- | --- | --- | --- |
+| `cs02` | Career contracts for the AI: list, accept, decline, cancel, objective targets and events (`ksp_contracts`) | `IN PROGRESS` | [cs02](cs02-contracts.md) | `src/AIBridge/Api/Registry.cs`, `mcp/ksp_mcp.py`, `mcp/ksp_local.py` (5 markers); `ContractApi.cs` is ours | To offer as a pull request once flown |
 | `cs01` | `README.md`: each paragraph and list item on one line (`md_join.py`), "Works on" as a list, and the fork notice (CC BY 4.0: "say if you changed anything") | `LIVE-VERIFIED` (`1e2ef62`, on our fork's GitHub page) | [cs01](cs01-readme-formatting.md) | `README.md`: changed in six of upstream's first eight commits, so expect it at most merges; cs01 sec. 4 puts it back | Not offered (ours); the "Works on" list might be |
 
 - **#**: `cs01`, `cs02`, ...: two digits, the next free number, **never reused**, even when one is retired.

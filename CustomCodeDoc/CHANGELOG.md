@@ -31,7 +31,8 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-01 -- The survey contracts flown (two crashes, both reverted); F05, F06; the flight rules
 
-**Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+**Status:** `COMMITTED` (`d6a4df1`, on Chris's word, with his message; not pushed). **Model:** Claude Opus 5.5
+(`claude-opus-5-5`).
 
 - **Chris:** "Can you lanch a rocket to fulfill the contracts that we've lined up?"; after the first crash "Revert to
   pad save"; "Can you write up lessons learned from that crash?"; after the second crash "Revert, then test first".
@@ -59,6 +60,34 @@ merge is what is most likely to undo a change of ours.
   WinterOwl survey (13,063)?"): accepted through cs02's `contract_accept` (by `ksp_raw`; this chat started before
   `ksp_contracts` existed). Both worked first time and paid their advances (funds 192,116 -> 208,158); cs02's session
   told. `CustomCodeGame/default/CHANGELOG.md` and `game-resume.md`.
+
+---
+
+## 2026-12-01 -- cs02: career contracts for the AI
+
+**Status:** `IN PROGRESS`; checked in (the commit "cs02: career contracts for the AI ...", after `d6a4df1`, on
+Chris's word: "check in your changes as a separate change"; not pushed). **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "Is there any way to change the code to allow for it to pick contracts?"; "How does it know now what to
+  do to fulfil a contract?"; "Write up the CS and let us write the code and test."
+- **The design:** [`change-sets/cs02-contracts.md`](change-sets/cs02-contracts.md), with its row in the register.
+  The AI may accept a contract the mission in hand will complete and says which and why; declining and cancelling
+  wait for the player (form `Mac-1201-c0a1`, question 2, as recommended).
+- **Built:** `src/AIBridge/Api/ContractApi.cs` (new, 1.0.0); one line each in `Registry.cs`, `ksp_mcp.py` (the
+  tool, its activity words, a line in the operating notes) and `ksp_local.py`: 5 `FORK: cs02` markers.
+- **Tried** (cs02 sec. 3): compiles at the first try; hot-swapped into the game at the space centre (build
+  `20261201234237`, no exception); lists the career save's 1 active and 10 offered contracts with their targets
+  (waypoint coordinates, the part to test, situations, altitude and speed windows); `ksp_contracts list` answers
+  through the MCP server; every refusal answers plainly and changes nothing.
+- **The objective events, seen in a real flight** (the other session's survey flight, about 11:55 PM): `contract
+  objective done: ...` and `contract completed: ... (paid 13250 funds, 2 reputation, 0 science)` in `Player.log`
+  and in that session's `ksp_wait` results.
+- **Accept, tried for real** (2026-12-02, at Chris's request, by the playing session through `ksp_raw`): the Mk16
+  test (`218cf36c`) and the WinterOwl survey (`50424d18`) accepted in `default`, each paying its advance (9,000 and
+  7,042 funds); 2 of 2 active. Checked from here with `contracts` (read-only): both active, funds 208,158.
+- **Not yet:** decline and cancel: Chris's word first (form `Mac-1201-524e`). The playing session needs a new chat
+  to see `ksp_contracts`.
 
 ---
 
