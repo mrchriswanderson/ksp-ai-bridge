@@ -75,6 +75,7 @@ Results:
 | Step | Result |
 | --- | --- |
 | Before | Read from Unity's libraries (cs03's probe): `Font.GetOSInstalledFontNames`, `Font.CreateDynamicFontFromOSFont(string, int)`, `GUIStyle.font`, `wordWrap`, `fontSize` |
+| 2, 3 | Into the game with cs03 (2026-12-02, about 11:34 AM, the new install at `~/Projects/SourceCode-Personal/KSP`, at the main menu, no flight, no playing session). A screenshot at the main menu: the "Aa" button beside `-` and `x`; the box two lines high and as wide as the panel, its hint wrapping ("Enter sends; Shift+Enter, a new line"); Ask and Tell below it. `panel_look`: font `game`, then `bigger: 2` (Chris trying the size). **Found:** only Helvetica and Menlo of the offered fonts were there: Unity lists only the Mac's main font folder (`/System/Library/Fonts`), and Arial, Verdana, Georgia, Tahoma, Trebuchet MS and Courier New are in its `Supplemental` folder. **Chris:** "the font is for the whole window" (the size, too, not only the conversation), and "can we create a resizable window?" |
 | 1 | `./build.sh check`: `ok: compiles`, both variants, at the first try. `bridge_check.py` 1.2.0 `--offline`: PASS 7 (cs05 markers 6 of 6), FAIL 0 |
 
 ## 4. After an upstream merge

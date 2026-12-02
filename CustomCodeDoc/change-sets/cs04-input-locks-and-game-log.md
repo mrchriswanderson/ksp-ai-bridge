@@ -75,6 +75,7 @@ Results:
 | Step | Result |
 | --- | --- |
 | Before | Read from the game's code (cs03's probe): `InputLockManager.lockStack` is a `Dictionary<string, ulong>`, with `RemoveControlLock`, `ClearControlLocks` and `PrintLockStack` (what the debug window shows); `ControlTypes` has 87 names, groups among them (`KSC_ALL`, `EDITOR_LOCK`, `ALL_SHIP_CONTROLS`); Unity's `Application.logMessageReceivedThreaded` and `consoleLogPath` are there. KSP's `settings.cfg` on this Mac: the modifier key is `LeftAlt`/`RightAlt` (Option) |
+| 2, 3, 4 | Into the game with cs03 (2026-12-02, about 11:34 AM, the new install at `~/Projects/SourceCode-Personal/KSP`, at the main menu, no flight, no playing session). `input_locks`: `AIBridgePanel`, `AIBridgeTyping` (the panel's, while the pointer was over it and the box had the keys), and later `applicationFocus`: **the game's own lock while its window is not in front, which blocks the buildings**; a lock that outlives a click back into the game would explain Chris's buildings that would not click (2026-12-02 morning). `game_log` `level: error`: none since the bridge started. `bridge_check.py` 1.2.1: PASS 14, WARN 1 (that lock), FAIL 0 |
 | 1 | `./build.sh check`: `ok: compiles`, both variants, at the first try. `ksp_mcp.py tools`: 48 (47 before). `bridge_check.py` 1.1.0 `--offline`: PASS 6 (markers cs02 5, cs03 6, cs04 4), FAIL 0 |
 
 ## 4. After an upstream merge

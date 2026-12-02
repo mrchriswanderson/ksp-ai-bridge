@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.2.0
-# Changed: 2026-12-02 10:40:00 AM PST
+# Version: 1.2.1
+# Changed: 2026-12-02 11:45:00 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -33,7 +33,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -104,10 +104,13 @@ def live():
     except (OSError, urllib.error.URLError, ValueError) as e:
         report("WARN", "the game", f"the bridge does not answer ({e.__class__.__name__}); live checks skipped")
         return
-    if not ok or not fields("status", status, ["scene", "game_mode", "save"]):
+    if not ok or not fields("status", status, ["scene"]):
         return
-    mode = status["game_mode"]
-    print(f"INFO  the game: save {status['save']}, {mode}, scene {status['scene']}")
+    mode = status.get("game_mode")
+    if status.get("save"):
+        print(f"INFO  the game: save {status['save']}, {mode}, scene {status['scene']}")
+    else:
+        print(f"INFO  the game: no save loaded (scene {status['scene']}): the checks of a save are left out")
 
     if mode == "career":
         ok, c = call("contracts")
@@ -143,6 +146,8 @@ def live():
         report("PASS" if "game" in look["fonts"] and look["font"] in look["fonts"] else "FAIL", "panel_look: the font is one offered",
                f"{look['font']}, bigger {look['bigger']}, {len(look['fonts'])} offered")
 
+    if not status.get("save"):
+        return
     if mode not in ("career", "science"):
         for method in ("research", "milestones"):
             ok, r = call(method)
@@ -213,4 +218,6 @@ if __name__ == "__main__":
 # 2026-12-02 - 1.1.0: cs04's markers and tool; input_locks (a lock blocking the buildings is a
 #                     WARN) and game_log (an error since the bridge started is a WARN).
 # 2026-12-02 - 1.2.0: cs05's markers; panel_look, asked with nothing (it only reads).
+# 2026-12-02 - 1.2.1: At the main menu (no save loaded) the checks of a save are left out, not
+#                     failed.
 #-------------------------------------------------------------------------------------/

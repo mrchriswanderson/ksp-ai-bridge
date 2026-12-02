@@ -29,6 +29,25 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- After the reboot: cs02 to cs05 in the game; what Chris saw; the next panel changes
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (after the reboot, KSP started from the new install, no playing session yet): "verify the changes have
+  been deployed ... the Font and chat changes do not seem to be in the system"; "we need to add a version to the
+  menu, so AI Bridge vXXXXYYY what do you suggest"; "Can I remove the game from Steam install so we do not
+  confuse?"; then "Note the font is for the whole window. Also can we create a resizable window?"
+- **Why they were not there:** the game had loaded build `20261201234237` (cs02 only); cs03 to cs05 had not been
+  hot-swapped yet. Done now, at the main menu with no flight (form `Mac-1202-584b` answer 6): build
+  `20261202113346`, loaded, no exception; the panel shows "Aa" and the new box (cs05 sec. 3).
+- **`bridge_check.py` 1.2.1:** at the main menu (no save) it leaves the checks of a save out instead of failing
+  them. Live: PASS 14, WARN 1 (`applicationFocus`, the game's own lock while its window is not in front: cs04 sec.
+  3), FAIL 0.
+- **Next, for Chris to choose (form):** the version in the panel; the size for the whole window; more fonts (Unity
+  sees only the Mac's main font folder); a resizable window; the Steam copy's saves backed up before it goes.
+
+---
+
 ## 2026-12-02 -- The journal's read-only folders enforced: `.claude/settings.json` there
 
 **Status:** `AWAITING REVIEW` (here uncommitted; in the journal's repository `9ec693a`, not pushed). **Model:**
