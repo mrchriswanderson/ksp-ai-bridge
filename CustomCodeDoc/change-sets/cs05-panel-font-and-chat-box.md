@@ -1,23 +1,23 @@
 ---
 name: cs05-panel-font-and-chat-box
-description: Change set cs05 -- the AI panel's font and its chat box. An "Aa" button in the panel opens a picker for the panel's font (the game's own, or one of this computer's) and how much bigger the conversation and the box are, kept between games; the box the player types into is as wide as the panel, wraps, grows with the text, and takes Shift+Enter for a new line; a command, panel_look, does the same from outside. Why, the design, how it was tried, and how to keep it through an upstream merge.
+description: Change set cs05 -- the AI panel's look and its chat box. An "Aa" button in the panel opens a picker for the panel's font (the game's own, or one of this computer's) and how much bigger all of its text is, kept between games; the panel can be resized from its bottom right corner, and with a height set the conversation scrolls in it, all of it kept; the box the player types into is as wide as the panel, wraps, grows with the text, and takes Shift+Enter for a new line; a command, panel_look, does the same from outside. Why, the design, how it was tried, and how to keep it through an upstream merge.
 metadata:
   status: current
   owner: Chris
   written: 2026-12-02
 ---
 
-# cs05 -- The panel's font and its chat box
+# cs05 -- The panel's look and its chat box
 
-**What this is.** The record of our change to the AI panel in the game: a font picker, and a chat box that is
-easier to write in. Why, what it changes, how it was tried, how to keep it through an upstream merge, and what
+**What this is.** The record of our change to the AI panel in the game: a font picker and a size for all its
+text, a panel that can be resized, and a chat box that is easier to write in. Why, what it changes, how it was tried, how to keep it through an upstream merge, and what
 retires it.
 
 | | |
 | --- | --- |
 | **Change set** | `cs05` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Core/PanelLook.cs` (new, ours); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 5 markers); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `CustomCodeBuildScripts/bridge_check.py` 1.2.0 |
+| **Touches** | `src/AIBridge/Core/PanelLook.cs` (new, ours, 1.5.2); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 15 markers); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `CustomCodeBuildScripts/bridge_check.py` 1.4.0 |
 | **Upstream** | To offer as a pull request once tried, on Chris's yes (style-guide sec. 7): the panel is upstream's, and a box that wraps would help every player |
 | **Related** | [cs04](cs04-input-locks-and-game-log.md) (made at the same time); style-guide sec. 4 and sec. 8.1 |
 
@@ -28,31 +28,57 @@ chat window as it does not have a very big area and does not wrap around when ty
 of the panel's 268 points wide, with Ask and Tell beside it, and held 400 characters on that one line; every size
 in the panel is fixed in its text (`<size=10>`, `<size=11>`).
 
+Then, with 1.0.0 in the game (form `Mac-1202-f76a`): "Note the font is for the whole window. Also can we create a
+resizable window?"; answers 2 to 4: the size for every text and the buttons, the fonts of the Mac's main folder,
+and (a) a panel resized from its bottom right corner, the conversation scrolling in it.
+
 ## 2. What it changes
 
 ### 2.1 `src/AIBridge/Core/PanelLook.cs` (new)
 
 - **The font:** the game's own, or one of this computer's (Unity's `Font.CreateDynamicFontFromOSFont`, so the text
-  stays sharp at any size). The picker steps through the game's font and those of a short list this computer has
-  (Arial, Helvetica, Verdana, Tahoma, Trebuchet MS, Segoe UI, Calibri, Georgia, Menlo, Consolas, Courier New, DejaVu
-  Sans, Liberation Sans, Noto Sans); `panel_look` takes any installed font by name. It is the font of all the
-  panel's text.
-- **The size:** "Text size", from -2 to +8 steps of one point, on the conversation, the note under it and the box.
-  The panel's status lines keep their sizes (fewer of upstream's lines changed).
-- **Kept** in `PluginData/panel_look.txt` (`<font>|<steps>`), as the panel keeps its other settings (`panel.txt`,
-  `talk.txt`).
-- **`panel_look`**, a command: with nothing, says the font, the steps and the fonts offered (read-only); with `font`
-  and/or `bigger`, sets them. Always allowed: it changes only the panel.
+  stays sharp at any size). Unity sees only the Mac's main font folder (`/System/Library/Fonts`), not its
+  `Supplemental` one (Arial, Verdana, Georgia ...), so the picker offers the Mac's own families first (Helvetica,
+  Helvetica Neue, Avenir Next, Avenir, Lucida Grande, Geneva, Optima, Palatino, Times, Menlo, Monaco, Courier), then
+  those of Windows and Linux where present; `panel_look` lists every font the game can see (`installed`) and takes
+  any of them by name.
+- **The size:** "Text size", from -2 to +16 steps of one point (+8 before 1.4.0), on **all** the panel's text: its labels (every
+  `<size=...>` in the panel goes through `PanelLook.Tag`), and its title, buttons, toggles and boxes, through a copy of
+  the game's skin in the chosen font and size, made for the panel alone (Unity gives every `OnGUI` its own skin).
+  With the game's font and no step, the game's own skin is used, as upstream draws it.
+- **The panel's size:** drag any of its four corners (each marked with a small grey angle) for the width (220 to
+  900) and the height; the left and top corners move those edges, the others staying where they are; "Reset" in the picker goes back to upstream's 268 wide and as tall as its content. With a height set, the
+  conversation goes in a scroll area that fills the panel, at its end when a line comes, showing all 60 lines the
+  chat keeps, none cut; without one, upstream's last 5 lines, cut at 260 characters. A new size takes effect only as
+  a frame begins, so Unity's laying out and drawing agree.
+- **The layout** (1.2.0): the words in a row with buttons sit level with them (the heading, the picker); the picker
+  has room for its values; the box scrolls, with its scroll bar, past about six lines, keeping the end in view; an
+  empty conversation says where it will be; the "never silent" toggle is wide enough that its mark does not run into its words (upstream's
+  overlapped at any size).
+- **Kept** in `PluginData/panel_look.txt` (`<font>|<steps>|<width>|<height>`), as the panel keeps its other settings
+  (`panel.txt`, `talk.txt`).
+- **`panel_look`**, a command: with nothing, says the font, the steps, the width and height, the fonts offered and
+  those installed (read-only); with `font`, `bigger`, `width` and/or `height`, sets them. Always allowed: it changes
+  only the panel.
 
-### 2.2 `src/AIBridge/Core/BridgeHost.cs` (upstream's panel; 5 markers)
+### 2.2 `src/AIBridge/Core/BridgeHost.cs` (upstream's panel; 15 markers)
 
 | Marker | Change |
 | --- | --- |
-| the panel's font | `PanelLook.ApplyFont(RichLabel)` as the window is drawn |
+| the panel's width | `const float PanelWide = 268f` becomes `static float PanelWide => PanelLook.Width`: every use of it follows |
+| the game's skin | `GUI.skin = PanelLook.Skin(skin)`: the copy in the chosen font and size (the game's own when nothing is chosen) |
+| the panel's size | `GUILayout.Window(..., PanelLook.WindowSize(collapsed))`: a height too, when the player has set one (the same line carries cs06's title) |
+| the panel's font and size for its labels | `PanelLook.ApplyLook(RichLabel)` as the window is drawn |
+| the heading's words | Level with the buttons beside them (`PanelLook.RowLabel`); the port moved to the footer (Chris: "the port number does not make sense" in the heading; a Setup page for it is in the to-do list) |
+| each note kept with its time | In upstream's `Note()`: `PanelLook.Note(stamp, text)`, so the notes of what the AI did can go in the middle in time order |
+| what the AI did, no longer above the conversation | Upstream's lines of notes ("waiting for an AI to connect", then the last 3 things the AI did) removed from above the conversation: they are in the middle now |
 | the "Aa" button | Beside the panel's `-` and `x`; opens and closes the picker |
 | the font picker | Under the panel's heading when open: Font `<` name `>`, Text size `-` steps `+` |
-| the conversation's sizes | The conversation's lines and the waiting note take `PanelLook.Tag(10)` / `Tag(11)` in place of `<size=10>` / `<size=11>` |
+| the middle | The conversation and the notes of what the AI did, in the order they came (`PanelLook.Middle`; a note in grey, with its time); the bridge's last word ("waiting for an AI to connect") while it is empty; upstream's last 5 lines and 3 notes, or with a height set all of them (60 each) in the scroll area (`BeginConversation` / `EndConversation`); `LineLength` (260 or the whole line); the sizes, `PanelLook.Tag` |
 | the box | A text area as wide as the panel, wrapping, at least two and a half lines high and growing with the text, in the chosen font and size, up to 600 characters (what the chat keeps, `ChatApi.Said`); Enter sends as before, **Shift+Enter starts a new line**; the hint says so; Ask and Tell on a row of their own below it |
+| the controls' row | Pause AI (Resume AI) and Take controls moved onto Ask and Tell's row, on the left, each as wide as its words; Ask and Tell on the right (upstream: a row of their own, full width) |
+| the size (twice) | "never silent" and the footer, `PanelLook.Tag`; the footer's reminder of how to bring the panel back left out (Chris: "Do not think this is needed"; the x button's tooltip says it), the bridge's port (from the heading) and the count of commands, "1 command" in the singular |
+| the corner | `PanelLook.ResizeCorner(...)` before the panel's carrying, which would otherwise take the click |
 
 ### 2.3 `src/AIBridge/Api/Registry.cs`
 
@@ -69,6 +95,9 @@ Plan (layers as cs03 sec. 3.1):
 4. The box: a long message wraps and the box grows; Shift+Enter makes a new line; Enter sends; Escape leaves the box;
    the keys typed do not reach the game (the `M` key does not open the map).
 5. `panel_look` read-only in `bridge_check.py`; `panel_look font: "Menlo"` from outside, and an unknown font refused.
+6. (1.1.0) The size reaches every text and the buttons; the corner resizes the panel, the conversation scrolls in it
+   and keeps its end in view; "Reset" goes back; the size is still there after a hot reload; with nothing chosen the
+   panel looks as upstream's.
 
 Results:
 
@@ -77,13 +106,17 @@ Results:
 | Before | Read from Unity's libraries (cs03's probe): `Font.GetOSInstalledFontNames`, `Font.CreateDynamicFontFromOSFont(string, int)`, `GUIStyle.font`, `wordWrap`, `fontSize` |
 | 2, 3 | Into the game with cs03 (2026-12-02, about 11:34 AM, the new install at `~/Projects/SourceCode-Personal/KSP`, at the main menu, no flight, no playing session). A screenshot at the main menu: the "Aa" button beside `-` and `x`; the box two lines high and as wide as the panel, its hint wrapping ("Enter sends; Shift+Enter, a new line"); Ask and Tell below it. `panel_look`: font `game`, then `bigger: 2` (Chris trying the size). **Found:** only Helvetica and Menlo of the offered fonts were there: Unity lists only the Mac's main font folder (`/System/Library/Fonts`), and Arial, Verdana, Georgia, Tahoma, Trebuchet MS and Courier New are in its `Supplemental` folder. **Chris:** "the font is for the whole window" (the size, too, not only the conversation), and "can we create a resizable window?" |
 | 1 | `./build.sh check`: `ok: compiles`, both variants, at the first try. `bridge_check.py` 1.2.0 `--offline`: PASS 7 (cs05 markers 6 of 6), FAIL 0 |
+| 2, 3, 6 (1.1.0, 1.2.0) | Into the game (2026-12-02, main menu, the playing session's "clear" each time): 1.1.0 by Chris (`20261202115854`; his screenshot: the title, the build, text size +5, the panel 497 x 459; the rows not level, the picker cramped, the toggle's mark on its words, an empty dark box). 1.2.0 by this session (`./build.sh dev`, now allowed): `20261202123927`, then two fixes after its screenshot, `20261202124015` (the box's hint inside it) and `20261202124055` (the box sized to its text, two to six lines, since a Unity scroll area takes the most height it may): the heading level with its buttons, the conversation filling the panel with its placeholder, the box two lines with its hint, Ask and Tell below, the toggle clear of its words, the footer's count left and build right, the four corner marks. No exception in `Player.log` |
+| 4 (1.2.1) | Chris (a screenshot, typing): "the typing area does not work to scroll correctly. It shifts up the window and spaces it odd". Looked into from here, with the development build's `panel_look draft`/`focus` and the box's sizes written to the log: with a long text the box's area grew to six lines (148) but the box stayed two (64), the text clipped, a gap under it: **inside a scroll area Unity lays a text box out as one line, however long its text.** Fixed by giving the box the height its text needs, measured at the panel's width: then a long text gives a box 166 high and 502 wide (the scroll bar showing) in an area of six lines (152), scrolled to its end, Ask and Tell right below (screenshots); a short one, two lines. Builds `20261202125013` to `...125226`, no exception; the logging taken out again; the box's focus given back (`input_locks`: only the game's own) |
+| 1 (1.1.0) | `./build.sh check`: `ok: compiles`, both variants, at the first try; no `<size=...>` left in the panel. `bridge_check.py` 1.3.0 `--offline`: PASS 8 (cs05 markers 14 of 14, cs06 2 of 2), FAIL 0. Not yet in the game |
 
 ## 4. After an upstream merge
 
 - `PanelLook.cs` is ours: check it still compiles.
-- `BridgeHost.cs` is upstream's panel, and upstream changes it often: check each of the five `FORK: cs05` markers is
-  still there with its change (`grep -n 'FORK: cs05' src/AIBridge/Core/BridgeHost.cs src/AIBridge/Api/Registry.cs`:
-  6 markers), and put back by hand what a merge took out (sec. 2.2 says what each one is).
+- `BridgeHost.cs` is upstream's panel, and upstream changes it often: check each of the fifteen `FORK: cs05`
+  markers is still there with its change (`grep -n 'FORK: cs05' src/AIBridge/Core/BridgeHost.cs
+  src/AIBridge/Api/Registry.cs`: 16 markers), and put back by hand what a merge took out (sec. 2.2 says what each one
+  is). A new `<size=...>` of upstream's in the panel is a place to use `PanelLook.Tag`.
 - If upstream changes the box or the panel's sizes itself, compare, and keep only what it does not cover.
 
 ## 5. What retires it
@@ -95,4 +128,14 @@ register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Chris, form `Mac-1202-8eab`: next, the middle also shows flight events and career news (contracts, research, world firsts), with a picker setting for the conversation only (answer 6); the default font stays the game's (7); a "flat" button style in the picker (8); thin dividers and a little space between the sections (9). |
+| 2026-12-02 | 1.5.2: the typing box follows the cursor while it is typed in (only as far as needed to keep the cursor's line in view), no longer the end of the text whenever it grows: an edit further up made it jump to the last line, leaving the cursor out of view (Chris: "when editing in the chat window and you scroll up it then scrolls down to the last line but does not move the cursor and it should not"). Unity's text box scrolls only inside itself (UnityCsReference 2019.4, `TextEditor.cs`), so the jump was ours. |
+| 2026-12-02 | 1.5.1: the toggle's words "Update every 20 seconds" (Chris: "change it to Update every 20 seconds", "Do not need all the wording"; upstream: "never silent: says what it is doing, about every 20 s"); its mark placed level with the words' letters, as measured in the game: the dot drawn about half the box's natural height down it, the letters' middle about 0.59 of a line down (Chris: "It does not seem lined up"; a first try, the box the picture's height, drew a tall row); a development build's `panel_look` reports the row's measures (`dev_toggle`). |
+| 2026-12-02 | 1.5.0: the toggle's words level with its mark (`ToggleRow`); the footer "Port 5770" on the left, "8 Commands" on the right (Chris: "center the text 'never silent..' on the button and also mv the command to the right side and keep port to the left. Also Upper case Port and Command"). The status's colors are [cs07](cs07-ai-status-colors.md). |
+| 2026-12-02 | 1.4.0: text up to +16; the picker's buttons beside their values, in columns; the port to the footer; the middle's empty text follows the connection ("AI connected: ..." or "waiting for an AI to connect"); "1 command" (Chris: "The font only goes to +8 can it go bigger?", the buttons "more around the selection but keep in alignment", "the port number does not make sense"). |
+| 2026-12-02 | 1.3.0: the notes of what the AI did in the middle, among the conversation, in time order, and "waiting for an AI to connect" while it is empty (Chris: "Move the message 'Waiting for an AI to Connect' to the Middle message"); the footer's reminder left out (Chris: "Remove the text at the bottom"). |
+| 2026-12-02 | 1.2.1: the box's height measured and given, so it scrolls past six lines instead of clipping (Chris: "the typing area does not work to scroll correctly"); `panel_look draft`/`focus` in the development build. |
+| 2026-12-02 | Pause AI onto Ask and Tell's row, small, on the left (Chris: "Move the 'Pause AI' to the same line as 'Ask' 'Tell' but keep to the left side with a small button the size of the text"). |
+| 2026-12-02 | 1.2.0: any corner resizes; rows level; a roomier picker; the box scrolls; the footer's build on the right (Chris: "We need the fonts and buttons to look better", "make the resize happen from any corner", "move the build number to the right side", "Does the message have a scrollbar"). |
+| 2026-12-02 | 1.1.0: the size for all the panel's text and its buttons; the Mac's own fonts; the panel resizable, the conversation scrolling (Chris, form `Mac-1202-f76a` answers 2 to 4). |
 | 2026-12-02 | Written, with the code (Chris: "Can we add a pick font option and add that as CS05 for the AI Menu"). |

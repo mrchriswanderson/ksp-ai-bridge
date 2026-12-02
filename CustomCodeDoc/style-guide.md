@@ -88,8 +88,9 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    2026-12-02: the GOG edition of KSP 1.12.5, build 03190, both expansions, no other mods, the bridge's development
    install, and the save `default`). `build.sh`, `tools/rpc` and `bridge_check.py` find it through `KSP_DIR`, set in
    Chris's `~/.zshrc` (without it they look in the Steam folder); the ksp MCP server through the `KSP_DIR` in
-   `.mcp.json` (session-start-and-checkpoint sec. 0, the development environment). The Steam copy (`~/Library/Application Support/Steam/steamapps/common/Kerbal Space
-   Program`, KSP 1.12.5) is still installed, with Chris's other saves; nothing is built into it now.
+   `.mcp.json` (session-start-and-checkpoint sec. 0, the development environment). Chris uninstalled the Steam copy on
+   2026-12-02; Steam left behind what it had not installed, among it the `saves` folder with Chris's other saves
+   ("Carters save", "Chris", "Sandbox", "Sandbox-2"): never delete that folder without his word.
 5. **Git wins.** If `session-resume.md` disagrees with `git status` or `git log`, the note is stale: say so and fix it.
 6. **Write findings down when you find them**: in [`session-resume.md`](session-resume.md), the
    [CHANGELOG](CHANGELOG.md), or as a row in [`upstream-tracking.md`](upstream-tracking.md) when upstream should
@@ -118,6 +119,21 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
      flight running.
    - **The playing session starts in `../ksp-ai-bridge-sessions/`**, where a local `.mcp.json` (kept out of git by
      that repository's `.gitignore`, Chris's standard for a repository we own) gives it the ksp tools.
+   - **Their names, and Claude Remote Control** (Chris, 2026-12-02). Each session is named with `/rename`, and
+     Chris reaches both through Claude Remote Control (`/remote-control`), so he can follow and answer them from
+     another device as well as from this Mac. The name is also each session's address for the other's messages
+     (`SendMessage`), spelled exactly as here:
+
+     | Session | Name | Starts in | Does |
+     | --- | --- | --- | --- |
+     | Playing | `KSP AI Bridge Connection` | `../ksp-ai-bridge-sessions/` | Flies: the ksp tools, the game journal |
+     | Development | `KSP AI Bridge Devlopment` (spelled so) | this repository | The code, `CustomCodeDoc/`, our scripts, the hot-swaps |
+
+     A session started again takes its name again (`/rename`) and turns Remote Control on again; `ListAgents`
+     shows the other by name (and says when Remote Control is off). **Before every hot-swap** the development
+     session asks `KSP AI Bridge Connection` for a fresh "clear" (nothing of its own running, no flight), waits for
+     it, and sends "done" after (Chris: "Make sure to check that it is not flying when doing an update"); that
+     session says before a flight starts and when it is over.
 
 ## 2. The fork's aim: follow upstream, change only as needed, help make it better
 
@@ -133,7 +149,15 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    3. Only then change their file, as a change set.
 4. **Never change upstream's version numbers** (`BridgeHost.Version` in `src/AIBridge/Core/BridgeHost.cs` and
    `SERVER_VERSION` in `mcp/ksp_mcp.py`). A build of ours is "upstream `vX.Y.Z` plus change sets ...", said in the
-   CHANGELOG.
+   CHANGELOG. **The fork's own version** (Chris, 2026-12-02, form `Mac-1202-8912`) is `BuildInfo.Version` in
+   `src/AIBridge/Core/BuildInfo.cs` (cs06), shown in the panel's title, and nowhere else:
+   - its form is `0.Y.n`: `Y` is upstream's minor (`0.11.n` now), `n` ours;
+   - `n` goes up by one each time a change set, or a group of them, has been tried in the game and checked in;
+   - when we merge an upstream release with a new minor (`0.12.0`), we take it and `n` starts again (`0.12.0`);
+   - a tested release of ours is marked by a git tag on our fork, `fork-v0.Y.n` (not `v0.Y.n`: upstream's tags
+     `v0.7.0` to `v0.11.0` are in this clone);
+   - each change of the number has a CHANGELOG entry. Our `0.11.n` can share a number with an upstream `0.11.n` one
+     day: Chris accepted that (form `Mac-1202-8912`, answer 3).
 5. **Take upstream's releases as they come** ([`upstream-merge-and-review.md`](upstream-merge-and-review.md)). Upstream
    publishes each release as **one commit** made in a private workspace (with sister mods such as Real Worlds and
    Warm Start), so a merge brings a whole release at once, with no history inside it to read.
@@ -544,6 +568,9 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 item 8: the two sessions' names, `KSP AI Bridge Connection` (playing) and `KSP AI Bridge Devlopment` (development), and Claude Remote Control for both (Chris: "Document that the remote connection can be used and we have two of them"). |
+| 2026-12-02 | Sec. 2 item 4: the fork's own version, `0.Y.n`, in `BuildInfo.Version` (Chris, form `Mac-1202-8912`). |
+| 2026-12-02 | Sec. 1 item 4: the Steam copy uninstalled; its saves folder left behind (Chris). |
 | 2026-12-02 | Sec. 1 item 4: `KSP_DIR` set in `~/.zshrc` (Chris), with `DOTNET_ROOT`; the setup in session-start-and-checkpoint sec. 0. |
 | 2026-12-02 | Sec. 1 item 4: the game is at `~/Projects/SourceCode-Personal/KSP` (the GOG edition, installed by Chris), found with `KSP_DIR`. |
 | 2026-12-02 | Sec. 1 item 8: the journal's repository keeps `.mcp.json` out in its `.gitignore` (Chris). |

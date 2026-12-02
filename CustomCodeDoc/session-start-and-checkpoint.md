@@ -19,7 +19,7 @@ there is no start-up hook yet.
 | | |
 | --- | --- |
 | **The regular check** | [`CustomCodeBuildScripts/upstream-check.sh`](../CustomCodeBuildScripts/upstream-check.sh): upstream's code, its wiki, its issues and pull requests. Read-only, about 2 seconds; `--brief` shows only WARN and FAIL |
-| **Machine** | Chris's Mac; KSP 1.12.5 (GOG edition) at `~/Projects/SourceCode-Personal/KSP` since 2026-12-02. `KSP_DIR` points there (`~/.zshrc`, sec. 0); without it `build.sh`, `tools/rpc` and `bridge_check.py` look in the Steam folder (a second copy, still installed) |
+| **Machine** | Chris's Mac; KSP 1.12.5 (GOG edition) at `~/Projects/SourceCode-Personal/KSP` since 2026-12-02. `KSP_DIR` points there (`~/.zshrc`, sec. 0); without it `build.sh`, `tools/rpc` and `bridge_check.py` look in the Steam folder (Chris uninstalled the Steam copy on 2026-12-02; Steam left its saves there) |
 | **Toolchain** | .NET SDK (Homebrew `dotnet`; 11.0.100 on 2026-12-01; `DOTNET_ROOT` set, sec. 0), Python 3.8 or later (`/usr/bin/python3`, 3.9.6) |
 | **Setting up** | Sec. 0: once per Mac, and again after a reinstall |
 | **Related** | [`upstream-tracking.md`](upstream-tracking.md) sec. 1 (the upstream check); [`upstream-merge-and-review.md`](upstream-merge-and-review.md) |
@@ -51,8 +51,8 @@ export DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec
 ```
 
 - **`KSP_DIR`**: where the game is. `build.sh` (`tools/build/common.sh`), `tools/rpc` and
-  `CustomCodeBuildScripts/bridge_check.py` read it, and without it look in the Steam folder, where a second copy is
-  still installed: a build would go there without a word.
+  `CustomCodeBuildScripts/bridge_check.py` read it, and without it look in the Steam folder: since the Steam copy was
+  uninstalled (2026-12-02) they then stop with "no KSP install found".
 - **`DOTNET_ROOT`**: where Homebrew's .NET is (`/opt/homebrew/opt/dotnet/libexec`, not the usual
   `/usr/local/share/dotnet`). Homebrew asks for it so that programs built with .NET find their runtime; upstream's
   build helper also turns to it when the `dotnet` on the path has no SDK (`tools/build/common.sh`).
@@ -142,6 +142,10 @@ python3 CustomCodeBuildScripts/bridge_check.py --offline    # no FAIL
    grep -qx '.mcp.json' .git/info/exclude || printf '.mcp.json\n.obsidian/\n' >> .git/info/exclude
    ```
 7. **Ask before anything that takes over 5 minutes or touches the game** (style-guide sec. 1 item 3).
+   **Name the session and turn on Remote Control** (style-guide sec. 1 item 8): `/rename KSP AI Bridge Devlopment`
+   here (as spelled), `/rename KSP AI Bridge Connection` for the playing session in `../ksp-ai-bridge-sessions/`;
+   then `/remote-control` in each, so Chris can reach both from another device. `ListAgents` shows the other session
+   by its name, the address for messages to it.
 8. **Playing a game?** The game journal is its own repository, [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac,
    `../ksp-ai-bridge-sessions/`). A session started there reads its `CLAUDE.md` by itself: who plays, where it
    writes (there) and where it only reads (here, and the game's folder), and how to start. Read its `README.md`
@@ -174,6 +178,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 step 7: name each session (`KSP AI Bridge Devlopment`, `KSP AI Bridge Connection`) and turn on Claude Remote Control (Chris). |
 | 2026-12-02 | Sec. 1 step 8: the journal's `CLAUDE.md`, read by a session started there. |
 | 2026-12-02 | Sec. 0, the development environment: the .NET SDK, Chris's `~/.zshrc` block (`KSP_DIR`, `DOTNET_ROOT`), Python, the game, the two repositories, `.mcp.json`, and a check (Chris: "Let us document this in the setup of the enviorment"). |
 | 2026-12-02 | The game's new place, `~/Projects/SourceCode-Personal/KSP`, and `KSP_DIR` for the scripts (Chris installed it there). |

@@ -3,12 +3,13 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.2.1
-# Changed: 2026-12-02 11:45:00 AM PST
+# Version: 1.4.0
+# Changed: 2026-12-02 01:18:00 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
-#   cs04 input locks and the game's log, cs05 the panel's font).
+#   cs04 input locks and the game's log, cs05 the panel's look, cs06 the version in it,
+#   cs07 the AI's status in color).
 #   Offline: each change set's FORK markers are all in upstream's files, the two Python
 #   files compile, and the MCP server lists our tools. Against the running game (when the
 #   bridge answers): the replies of status, contracts, research, milestones, input_locks,
@@ -33,7 +34,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -43,7 +44,9 @@ MARKERS = {
     "cs02": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs03": (6, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs04": (4, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
-    "cs05": (6, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
+    "cs05": (16, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
+    "cs06": (1, ["src/AIBridge/Core/BridgeHost.cs"]),
+    "cs07": (5, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs"]),
 }
 OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones", "ksp_debug"]
 READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log", "panel_look"}
@@ -142,7 +145,7 @@ def live():
     ok, look = call("panel_look")      # (nothing asked: it only says what they are)
     if not ok:
         report("WARN" if unknown(look) else "FAIL", "panel_look", look + (" (the running build is older than cs05: hot-swap first)" if unknown(look) else ""))
-    elif fields("panel_look", look, ["font", "bigger", "fonts"]):
+    elif fields("panel_look", look, ["font", "bigger", "width", "height", "fonts"]):
         report("PASS" if "game" in look["fonts"] and look["font"] in look["fonts"] else "FAIL", "panel_look: the font is one offered",
                f"{look['font']}, bigger {look['bigger']}, {len(look['fonts'])} offered")
 
@@ -220,4 +223,7 @@ if __name__ == "__main__":
 # 2026-12-02 - 1.2.0: cs05's markers; panel_look, asked with nothing (it only reads).
 # 2026-12-02 - 1.2.1: At the main menu (no save loaded) the checks of a save are left out, not
 #                     failed.
+# 2026-12-02 - 1.3.0: cs05 revised (14 markers; panel_look reports width and height); cs06 (2
+#                     markers).
+# 2026-12-02 - 1.4.0: cs07 (5 markers: BridgeHost.cs 3, Company.cs 2).
 #-------------------------------------------------------------------------------------/

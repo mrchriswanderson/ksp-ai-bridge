@@ -29,6 +29,168 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- Chris's answers on the panel (form `Mac-1202-8eab`); the fork's version 0.11.1
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Answers:**
+  1. The status colors and times kept ("what does 'none since' mean? what is Orange again?": no AI seen for 5
+     minutes or since the game started; orange is "AI paused by you").
+  2. A "still here" signal from the MCP server: yes.
+  3. The note under the box dropped: yes.
+  4. The "no AI" lines in red: yes.
+  5. "Bridge offline": yes.
+  6. Flight events and career news in the middle, with a picker setting for the conversation only: yes.
+  7. The default font stays the game's.
+  8. A "flat" button style: yes.
+  9. Dividers: yes.
+  10. The typing box: not tried yet.
+  11. v0.11.1 at the check-in: yes.
+  12. Commit and push: yes, the message shown first.
+- **The fork's version `0.11.1`** (`BuildInfo.Version`, `BuildInfo.cs` 1.2.1): cs05 to cs07, tried in the game, checked
+  in (style-guide sec. 2 item 4, cs06 sec. 3). The game shows it from the next hot-swap, after the playing session's
+  flights 9 and 10.
+- **His question:** "Is it possible to display 'Thinking...' when the AI is doing some thinking. Are there other ways to
+  know the AI is working on the problem or waiting for feedback." Answered with what the bridge can and cannot tell.
+
+## 2026-12-02 -- The two sessions' names and Claude Remote Control
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (`/rename KSP AI Bridge Devlopment` here): "Document that the remote connection can be used and we have
+  two of them, one for running the flights name "KSP AI Bridge Connection" and the devlopment claude named "KSP AI
+  Bridge Devlopment". They are using the Claude Remote Control."
+- `ListAgents` confirms both names (this session `KSP AI Bridge Devlopment`, the playing one `KSP AI Bridge
+  Connection`); the names are the addresses for messages between them.
+- Recorded in style-guide sec. 1 item 8 (the names, Remote Control, the "clear"/"done" exchange) and
+  session-start-and-checkpoint sec. 1 step 7 (name each session, turn on Remote Control).
+
+## 2026-12-02 -- cs07: the AI's status in color; cs05 1.5.0: the toggle's words, the footer
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "We can use color, for the status, and have Green for connected and Red for not connected and Grey for
+  Idle. Can you list out all the messages and we can verify the color." Every message the panel shows, in its color
+  now and as proposed, put on a private page for him ("Panel Message Colours").
+- **Chris, with a screenshot:** "Why is it saying idle when the AI is not connected?" Upstream's heading counts any
+  command in the last 15 s, else "idle"; the chat's "Got it" lines count the AI's server seen in the last 30 s. So
+  the heading said "idle" over "no AI is connected just now".
+- **cs07** ([cs07](change-sets/cs07-ai-status-colors.md)): `AiStatus.cs` (new) is one test, from what the AI's
+  server was last seen doing. Green "AI connected": a command running, listening, or seen in 30 s. Grey "AI idle":
+  seen in 5 minutes. Red "No AI connected": after that, or never. The heading, the "Got it" line, the line under the
+  box and the toolbar button's letters all take it (Chris: "have the Icon in the upper right match the color of the
+  status, so Red 'AI' letter when not connected", "Green when connected"). `Company.cs` 2 markers, `BridgeHost.cs` 3.
+- **cs05 1.5.0:** the toggle's words level with its mark; the footer "Port 5770" left, "8 Commands" right (Chris:
+  "center the text 'never silent..' on the button and also mv the command to the right side and keep port to the
+  left. Also Upper case Port and Command").
+- **cs05 1.5.1:** Chris: "It does not seem lined up", "change it to Update every 20 seconds", "Do not need all the
+  wording". The words: "Update every 20 seconds". The dot: a first try (the box made the toggle's picture's height,
+  128) drew a tall row with the dot at its top; measured then in the game: the dot (about 15 across) is drawn about
+  half the box's natural height (30) down it, and the words' letters have their middle about 0.59 of a line down. The
+  box is now placed to put the one middle on the other. A development build's `panel_look` reports the row's
+  measures (`dev_toggle`). Tried: build `20261202133008` (the playing session's "clear"), no exception; the dot's
+  middle at 646.5, the letters' 644.5 (capitals to the line) to about 646 (with the tails): within 1 to 2 px, from 3
+  to 4 before. The footer "Port 5770" left, "2 Commands" right, seen.
+- **cs05 1.5.2:** Chris: "when editing in the chat window and you scroll up it then scrolls down to the last line but
+  does not move the cursor and it should not". Ours: the box went to the end of the text whenever it grew, an edit
+  further up too (Unity's text box scrolls only inside itself: UnityCsReference 2019.4 `TextEditor.cs`). Now, while
+  it is typed in, the box follows the cursor, only as far as needed; the end is shown only when the text grows
+  without the box being typed in. Needs Chris's keys to try.
+- **Tried:** `./build.sh check` ok; `bridge_check.py` 1.4.0 `--offline` PASS 9, FAIL 0. In the game (build
+  `20261202131645`, the playing session's "clear"): red "No AI connected" and a red toolbar "AI"; green on the playing
+  session's one `ksp_status`; grey "AI idle" 35 s after. **The limit** (the playing session's point): the bridge knows
+  an AI only by its calls, so an attached but quiet session reads grey, then red after 5 minutes.
+
+## 2026-12-02 -- cs05 1.2.0: the panel's layout cleaned up; `./build.sh dev` allowed for this project
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-2d73`): ran the hot-swap himself (build `20261202115854`, loaded, no exception: title
+  "AI Bridge v0.11.0", footer "build 26-12-02 11:58"); allowed this session to run `./build.sh dev` (a rule in this
+  project's `.claude/settings.local.json`, local, in `.git/info/exclude`); the commit waits: "Let us clean up the
+  window layout first ... We need the fonts and buttons to look better. Any suggestions?", then "make the resize
+  happen from any corner", "move the build number to the right side and align to the right", "Does the message have
+  a scrollbar for when it has more lines."
+- **cs05 1.2.0** (`PanelLook.cs`; the same 13 marked spots in `BridgeHost.cs`): any corner resizes; rows level; a
+  roomier picker; the box scrolls past about six lines; a placeholder in an empty conversation; the footer's build
+  against the right edge; the toggle no longer runs into its words. Compiles; offline checks pass. Hot-swapped by
+  this session after the playing session's "clear" (the new rule): `20261202123927`, then `...124015` and
+  `...124055` (fixes seen in its screenshots: the box's hint, the box's height); seen working, no exception.
+- **cs06 1.1.0** (Chris, with a screenshot taken just before that swap, still build 11:58: "we want the font for
+  v0.11.0 to be smaller on the menu. Maybe even to the right side"): the title upstream's "AI Bridge" again, the
+  version small and grey at the right of the title bar (`BuildInfo.DrawVersion`); hot-swapped, `20261202124245`,
+  seen working.
+- **Pause AI** (Chris: "Move the 'Pause AI' to the same line as 'Ask' 'Tell' but keep to the left side with a small
+  button the size of the text"): Pause AI and Take controls on Ask and Tell's row, on the left, each as wide as its
+  words (cs05, a 14th marker in `BridgeHost.cs`; `bridge_check.py` counts 15).
+- **cs06 1.2.0** (Chris: "move the version to the left, and keep that size, and then move build up to the right in
+  the same font size"): `BuildInfo.DrawTitleBar`, the version left and the build right in the title bar; the footer
+  upstream's line again (with cs05's size); cs06 down to 1 marker.
+- **The typing box, looked into** (Chris: "the typing area does not work to scroll correctly. It shifts up the
+  window and spaces it odd. Think we need to review this more"; and "What does the '8 commands' mean?": the bridge
+  commands carried out since this bridge started, any AI's or tool's, counted afresh at each hot-swap): with a test
+  hook in the development build (`panel_look draft`, `focus`) and the box's sizes in the log, a long text left the
+  box two lines high in a six-line area: inside a scroll area Unity lays a text box out as one line. `PanelLook.cs`
+  1.2.1 gives the box its measured height; seen working (cs05 sec. 3, step 4). The playing session held for it.
+- **The middle** (Chris: "Move the message 'Waiting for an AI to Connect' to the Middle message. What other message
+  could be displayed there?"; "Remove the text at the bottom 'x puts this panel away...'"): `PanelLook.cs` 1.3.0;
+  upstream's `Note()` keeps each note with its time (a 15th marker); the notes of what the AI did leave the top and
+  go in the middle, in grey with their times, among the conversation in the order they came; "waiting for an AI to
+  connect" while the middle is empty; the footer only the count of commands. Hot-swapped, `20261202125814`, no
+  exception; the panel was folded up in the screenshot, so the middle not yet seen.
+- **1.4.0** (Chris: "Can we review the status and messages, and maybe the port number does not make sense ... put that
+  in the backlog to have a Setup page and button"; "The font only goes to +8 can it go bigger?"; the picker's
+  buttons "more around the selection but keep in alignment"): the port in the footer ("port 5770 · 1 command");
+  text to +16 (sizes to 40); each value between its two buttons, one width, the buttons in columns; the middle's
+  empty text by the connection (it said "waiting for an AI to connect" under "AI connected": upstream's last word
+  stays its first until a note). `20261202130506`, `...130548`, no exception. **To do:** a Setup page with its own
+  button (the port, and what else is set up there); the status words and messages reviewed with Chris (the form).
+
+---
+
+## 2026-12-02 -- The fork's versioning settled; the hot-swap of cs05 1.1.0 and cs06 refused here
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-8912`): put cs05 1.1.0 and cs06 into the game (1: yes); our number only in our own
+  constant, upstream's never changed (2: yes); `v0.11.n` (3: a); n up when a change set, or a group, has been tried
+  in the game and checked in (4: a); on upstream's `0.12.0`, take it and start n again, our tested releases tagged
+  (5: a). Written into style-guide sec. 2 item 4 and cs06 sec. 3; tags named `fork-v0.11.n`, since upstream's
+  `v0.7.0` to `v0.11.0` are in this clone.
+- **The hot-swap:** the playing session (`ksp-ai-bridge-sessions-7a`) replied "clear" (main menu, nothing
+  running); `./build.sh dev` was then **refused by this session's permission settings** (Claude Code's auto mode:
+  "Destructive or Unwanted Actions"). Not worked around; the playing session told that nothing changed. Chris runs
+  it, or allows it.
+
+---
+
+## 2026-12-02 -- cs05 1.1.0 (the whole panel's size, the Mac's fonts, a resizable panel); cs06 (the version in it)
+
+**Status:** `IN PROGRESS` (uncommitted; not yet in the game). **Model:** Claude Opus 5.5 (`claude-opus-5-5`);
+Extra high effort.
+
+- **Chris** (form `Mac-1202-f76a`): `805f0b8` committed and pushed (answer 6); the Steam copy "removed" (answer 5):
+  Steam uninstalled the game but left what it had not installed, the `saves` folder with the four other saves
+  among it (61 MB); style-guide sec. 1 item 4, session-start-and-checkpoint and the memory say so. Answers 2 to 4
+  (cs05 1.1.0) and answer 1 (cs06): "Top Menu: 'AI Bridge v0.11.0' and footer: 'build 26-12-02 11:34'", with a
+  proposal for the fork's versioning: "keep with v0.11.n and n for each major add like CS05 or more ... until we say
+  11 changes to 12 after a full test and review, including deployment to a release."
+- **cs05 1.1.0** ([`change-sets/cs05-panel-font-and-chat-box.md`](change-sets/cs05-panel-font-and-chat-box.md)):
+  `PanelLook.cs` 1.1.0; `BridgeHost.cs` 13 markers (5 before): the size on every text, the title, buttons, toggles
+  and boxes (a copy of the game's skin for the panel alone); the Mac's main-folder fonts offered, `panel_look` lists
+  every font the game sees; the panel's width a setting (upstream's `const PanelWide` a property), its bottom right
+  corner to drag, the conversation scrolling with all 60 lines when a height is set; "Reset". With nothing chosen
+  the panel is upstream's.
+- **cs06** ([`change-sets/cs06-version-in-the-panel.md`](change-sets/cs06-version-in-the-panel.md), new):
+  `BuildInfo.cs` (the fork's `Version`, `0.11.0`; the build's time from its name or file); `BridgeHost.cs` 2
+  markers (title, footer). Upstream's `BridgeHost.Version` untouched. Sec. 3: Chris's versioning, and the questions
+  it leaves (where the number lives; colliding with upstream's `0.11.x`; when n goes up; 11 to 12 against upstream's
+  next `0.12.0`).
+- **Tried:** compiles at the first try; `bridge_check.py` 1.3.0 `--offline`: PASS 8. Into the game with Chris's
+  word, the playing session told first.
+
+---
+
 ## 2026-12-02 -- After the reboot: cs02 to cs05 in the game; what Chris saw; the next panel changes
 
 **Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
