@@ -70,6 +70,7 @@ Claude (or a local model) --MCP over stdio--> mcp/ksp_mcp.py --HTTP on 127.0.0.1
 | Bring `wiki/` up to date with upstream's wiki | `python3 CustomCodeBuildScripts/wiki_sync.py update` -- [upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6 |
 | Record a finding; see what we offered upstream and whether it arrived | [`upstream-tracking.md`](upstream-tracking.md) |
 | See every change we make to upstream's files | [`change-sets/README.md`](change-sets/README.md) |
+| Know what the mod talks to off this computer, and when ("does it call home?") | [`reference/call-home-review.md`](reference/call-home-review.md) |
 
 ## 4. Layout
 
@@ -83,6 +84,8 @@ CustomCodeDoc/
   CHANGELOG.md                      one entry per piece of work, newest first
   upstream-merge-and-review.md      taking an upstream release
   upstream-tracking.md              upstream's items we watch, and our findings and offers
+  reference/
+    call-home-review.md             what the mod connects to off this computer, and when
   change-sets/
     README.md                       the register of our changes to upstream's files
     csNN-<slug>.md                  one document per change set (cs01-readme-formatting.md)
@@ -115,6 +118,7 @@ The ones to know before writing anything here:
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | `reference/call-home-review.md` in the documents table and the layout (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | RULE 0 as eased for this project; our additions under CC BY 4.0; the upstream remote added (Chris, form `Mac-1201-c881`). |
 | 2026-12-01 | `cs01` and `md_join.py` in "Where we are" and the layout (Chris: "Please finish fixing the README.md"). |
 | 2026-12-01 | `wiki/` with formatting fixes, `CustomCodeBuildScripts/` (`upstream-check.sh`, `wiki_sync.py`) in the documents table and the layout (Chris: fix the wiki, keep it up to date and check it regularly, as the code). |

@@ -52,6 +52,7 @@ sandbox save. Claude desktop waits for Chris's review (CHANGELOG, top entry, has
 - [x] First start of KSP with the development install (panel shown; log clean)
 - [ ] A first flight in a sandbox save, from a new Claude session (ask Chris first)
 - [ ] Chris reviews style-guide sec. 8.1: headers and footers for every file we create, C# included
-- [ ] F01 and F02: draft for upstream when Chris wants them offered
+- [ ] F01, F02 and F03: draft for upstream when Chris wants them offered
+- [x] Call-home review of `v0.11.0` (`reference/call-home-review.md`); repeated at each merge
 - [ ] Switch work items to GitHub issues on our fork when the first upstream fix begins (style-guide sec. 10,
       question 2)

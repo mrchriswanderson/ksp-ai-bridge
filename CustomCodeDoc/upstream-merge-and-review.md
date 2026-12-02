@@ -101,6 +101,10 @@ For each item, write the answer in the merge's CHANGELOG entry.
    checked" in [`upstream-tracking.md`](upstream-tracking.md). Between releases the same two commands serve whenever
    `upstream-check.sh` says the wiki has moved. **Never edit `wiki/` by hand**: `update` rewrites it. A correction we
    offer upstream is written against upstream's own page, wrapped as upstream wraps it.
+7. **Does the release call home?** Repeat the search of
+   [`reference/call-home-review.md`](reference/call-home-review.md) sec. 5 on `git diff <old tag> <new tag>`. A new
+   URL, network library or launched program goes in the merge's CHANGELOG entry and to Chris, and the review is
+   brought up to date.
 
 ## 4. Compile and check (no question needed)
 
@@ -133,6 +137,7 @@ Record what was tried, on what, and what happened, with numbers (style-guide sec
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 3 item 7 (new): the call-home search on each release (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | sec. 2: `README.md` (cs01) is taken from upstream and cs01 redone at every merge that changes it (Chris: "Please finish fixing the README.md"). |
 | 2026-12-01 | sec. 3 item 6: `wiki/` is upstream's wiki with two formatting fixes (one line per paragraph and list item; page links name their files), made and refreshed by `wiki_sync.py`, never by hand (Chris: "we need to fix the wiki, as there are returns inside of the code ... document this in our upstream merge process and make sure that we keep the wiki up to date and check regularly for any changes, as we should the upstream code"). sec. 1 step 3: `upstream-check.sh` first. |
 | 2026-12-01 | Written for this fork, from the merge procedure of Chris's other projects, shortened for an upstream that ships one commit per release and has no test suite (Chris: "follow the upstream code"). Not yet run: our `main` is upstream's `v0.11.0`. |

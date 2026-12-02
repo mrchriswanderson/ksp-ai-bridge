@@ -29,11 +29,37 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-01 -- Call-home review of upstream v0.11.0 and our scripts
+
+**Status:** `COMMITTED` and pushed (on Chris's yes, form `Mac-1201-b6ec`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort (from
+Chris's screenshot).
+
+- **Chris:** "Can you check the code for any call back to a site?"
+- **`reference/call-home-review.md`** (new). Found, by searching all the code for network and process APIs and every
+  URL, then reading each hit:
+  - **Nothing calls home while you play.** The plugin opens no outbound connection: its one use of `System.Net` is
+    the listener on `127.0.0.1`, which refuses browsers and foreign `Host` headers and wants the per-start token. The
+    MCP server talks only to that listener.
+  - **Only if used:** `ksp_local.py` sends the conversation to the model server named (`localhost` by default). The
+    voice edition loads Whisper from disk only, but falls back to downloading it from Hugging Face if that load fails.
+    `--brain claude` runs Claude Code.
+  - **At setup, run by hand:** `setup_voice.sh` / `.ps1` download from PyPI (unpinned `>=` versions), GitHub
+    (Kokoro's model files) and Hugging Face (Whisper). The build turns the .NET SDK's telemetry off.
+  - **Ours:** `upstream-check.sh` and `wiki_sync.py` read GitHub, on demand.
+- **`upstream-tracking` F03** (Chris: record it): the voice setup's unpinned packages, and its model files used with
+  no checksum.
+- `upstream-merge-and-review.md` sec. 3 item 7 (new): the same search on each release's diff.
+- `README.md` (this folder's): the review in the documents table and the layout.
+- **Corrected:** the CHANGELOG's "Model" lines said the effort was not shown to the session. Chris's screenshot shows
+  Opus 5.5 at Extra high, so they say that now.
+
+---
+
 ## 2026-12-01 -- Pushed to origin; cs01 seen on GitHub; two lessons from the push
 
 **Status:** `COMMITTED` and pushed (the commit "docs: pushed, cs01 seen on GitHub; ...", on Chris's yes, form
 `Mac-1201-59f4`). **Model:** Claude Opus 5.5
-(`claude-opus-5-5`); effort not shown to the session.
+(`claude-opus-5-5`); Extra high effort (from Chris's screenshot).
 
 - **The push** (Chris ran ref `Mac-1201-7487.1`, rc 0): `1e730cd..b0143dc main -> main`. Checked from here:
   `origin/main` is `b0143dc`, the same as ours; the four published commits are all authored with the noreply address,
@@ -64,7 +90,7 @@ merge is what is most likely to undo a change of ours.
 ## 2026-12-01 -- History rebuilt before the first push; commits authored with the GitHub noreply address
 
 **Status:** `COMMITTED` (the commit "docs: commit references after the history was rebuilt"), and pushed to `origin`
-with the three before it. **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
+with the three before it. **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort (from Chris's screenshot).
 
 - **Chris** (form `Mac-1201-2675`): (a) rebuild the unpushed commits with no trace of his other project and his
   GitHub noreply address as author, update the commit references, then push; and use the noreply address for this
@@ -86,7 +112,7 @@ with the three before it. **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort
 ## 2026-12-01 -- The other project's names taken out; the development install seen working
 
 **Status:** `COMMITTED` (`174bb2d`, after the rebuild). **Model:** Claude Opus 5.5
-(`claude-opus-5-5`); effort not shown to the session.
+(`claude-opus-5-5`); Extra high effort (from Chris's screenshot).
 
 - **Chris** (form `Mac-1201-acc4`): check in the documents and `LICENSE.md` (done; now part of `174bb2d`); before anything is
   pushed, take out the references to his other project that are not needed; KSP started with the panel showing.
@@ -110,7 +136,7 @@ with the three before it. **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort
 ## 2026-12-01 -- Checked in; the upstream remote; the development install; Chris's answers
 
 **Status:** `COMMITTED` (`174bb2d`, after the rebuild); the install in it `LIVE-VERIFIED` (the entries above). **Model:**
-Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
+Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort (from Chris's screenshot).
 
 - **Chris** (form `Mac-1201-c881`): check the work in ("The Rule for this project is you can check in the code for
   me"); keep `LICENSE.md`, now his copy of Ishiaki's licence notice; our files under CC BY 4.0 ("Anything I will
@@ -141,8 +167,8 @@ Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
 
 ## 2026-12-01 -- cs01: README.md finished (formatting, "Works on", the fork notice); the licence checked
 
-**Status:** `COMMITTED` (`1e2ef62`, with `174bb2d`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
-session.
+**Status:** `COMMITTED` (`1e2ef62`, with `174bb2d`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high
+effort (from Chris's screenshot).
 
 - **Chris:** "Please finish fixing the README.md and check the GitHub for a LICENSE or add one like Apache."
 - **The licence, as found:**
@@ -178,8 +204,8 @@ session.
 
 ## 2026-12-01 -- wiki/ fixed for reading, kept up to date by script; the regular check of upstream
 
-**Status:** `COMMITTED` (`174bb2d` the scripts, `60462d8` the wiki). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
-session.
+**Status:** `COMMITTED` (`174bb2d` the scripts, `60462d8` the wiki). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high
+effort (from Chris's screenshot).
 
 - **Chris:** "we need to fix the wiki, as there are returns inside of the code that's causing it to be read
   differently in the markdown file. It's not going to be a perfect copy. It will be formatting issues mostly, but
@@ -224,8 +250,8 @@ session.
 
 ## 2026-12-01 -- CustomCodeDoc: the fork's style guides and document standards
 
-**Status:** `COMMITTED` (`174bb2d`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
-session.
+**Status:** `COMMITTED` (`174bb2d`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high
+effort (from Chris's screenshot).
 
 - **Chris:** review the README and the wiki to learn how the mod works inside KSP; follow the methodology of
   Chris's other projects for interactions, programming and style; create this project's own style guides
