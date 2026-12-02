@@ -19,12 +19,71 @@ there is no start-up hook yet.
 | | |
 | --- | --- |
 | **The regular check** | [`CustomCodeBuildScripts/upstream-check.sh`](../CustomCodeBuildScripts/upstream-check.sh): upstream's code, its wiki, its issues and pull requests. Read-only, about 2 seconds; `--brief` shows only WARN and FAIL |
-| **Machine** | Chris's Mac; KSP 1.12.5 (GOG edition) at `~/Projects/SourceCode-Personal/KSP` since 2026-12-02. **Set `KSP_DIR=~/Projects/SourceCode-Personal/KSP`** for `build.sh`, `tools/rpc` and `bridge_check.py`, which otherwise look in the Steam folder (a second copy, still installed); the ksp MCP server has it in `.mcp.json` |
-| **Toolchain** | .NET SDK (Homebrew `dotnet`; 11.0.100 on 2026-12-01), Python 3.8 or later (`/usr/bin/python3`, 3.9.6) |
+| **Machine** | Chris's Mac; KSP 1.12.5 (GOG edition) at `~/Projects/SourceCode-Personal/KSP` since 2026-12-02. `KSP_DIR` points there (`~/.zshrc`, sec. 0); without it `build.sh`, `tools/rpc` and `bridge_check.py` look in the Steam folder (a second copy, still installed) |
+| **Toolchain** | .NET SDK (Homebrew `dotnet`; 11.0.100 on 2026-12-01; `DOTNET_ROOT` set, sec. 0), Python 3.8 or later (`/usr/bin/python3`, 3.9.6) |
+| **Setting up** | Sec. 0: once per Mac, and again after a reinstall |
 | **Related** | [`upstream-tracking.md`](upstream-tracking.md) sec. 1 (the upstream check); [`upstream-merge-and-review.md`](upstream-merge-and-review.md) |
 
 > **RULE 0, as set for this project:** the agent checks in when Chris asks for it in that turn, and says when it is
 > time to ask. Pushing, merging and switching branches each need his yes ([style-guide](style-guide.md) sec. 1).
+
+## 0. The development environment (once per Mac, and again after a reinstall)
+
+What this Mac needs for the bridge to be built, tried and played through (Chris, 2026-12-02: "Note the DOTNET_ROOT
+is needed for the development ... Let us document this in the setup of the environment").
+
+| Part | What | Why |
+| --- | --- | --- |
+| **.NET SDK** | `brew install dotnet` (11.0.100 on 2026-12-01) | `build.sh` compiles with the SDK's own C# compiler |
+| **The shell** | The block below in `~/.zshrc` (Chris's, 2026-12-02) | `KSP_DIR` and `DOTNET_ROOT` in every terminal, VS Code's too, and in the Claude sessions' commands (their shell starts from this profile) |
+| **Python** | `/usr/bin/python3` (3.9.6; 3.8 or later), standard library only | The MCP server and our scripts |
+| **The game** | KSP 1.12.5 at `~/Projects/SourceCode-Personal/KSP` (the GOG edition, both expansions); the development install by `./build.sh dev`, then the game restarted once to load its loader | The bridge runs inside the game; the loader takes each new build without a restart |
+| **The repositories** | This one, and the game journal beside it: `git clone https://github.com/mrchriswanderson/ksp-ai-bridge-sessions.git ../ksp-ai-bridge-sessions`; in each, the author address and the GitHub account of sec. 1 step 4 | Each session writes in its own (style-guide sec. 1 item 8) |
+| **The AI's tools** | `.mcp.json` in each repository (below): kept out of git, here by `.git/info/exclude` (sec. 1 step 6), there by its `.gitignore` | A Claude session started in either folder gets the ksp tools, and finds the game through `env` |
+
+The shell block, as Chris wrote it into `~/.zshrc`:
+
+```sh
+# Begin - Added for devlopment code for KSP AI Bridge
+export KSP_DIR=~/Projects/SourceCode-Personal/KSP
+export DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec
+# Ended - Added for devlopment code for KSP AI Bridge
+```
+
+- **`KSP_DIR`**: where the game is. `build.sh` (`tools/build/common.sh`), `tools/rpc` and
+  `CustomCodeBuildScripts/bridge_check.py` read it, and without it look in the Steam folder, where a second copy is
+  still installed: a build would go there without a word.
+- **`DOTNET_ROOT`**: where Homebrew's .NET is (`/opt/homebrew/opt/dotnet/libexec`, not the usual
+  `/usr/local/share/dotnet`). Homebrew asks for it so that programs built with .NET find their runtime; upstream's
+  build helper also turns to it when the `dotnet` on the path has no SDK (`tools/build/common.sh`).
+- A terminal or a Claude session opened before the block was added does not have the two: open a new one (until
+  then, write `KSP_DIR=... ` before each command).
+
+`.mcp.json`, with this Mac's home folder in place of `<home>` (the MCP server takes the paths as written, so `~`
+does not work here):
+
+```json
+{
+  "mcpServers": {
+    "ksp": {
+      "command": "/usr/bin/python3",
+      "args": ["<home>/Projects/SourceCode-Personal/ksp-ai-bridge/mcp/ksp_mcp.py"],
+      "timeout": 3600000,
+      "env": { "KSP_DIR": "<home>/Projects/SourceCode-Personal/KSP" }
+    }
+  }
+}
+```
+
+The check, in a new terminal in this repository:
+
+```sh
+echo "$KSP_DIR" "$DOTNET_ROOT"                      # both set
+ls -d "$KSP_DIR/KSP.app" "$DOTNET_ROOT/dotnet"      # both there
+dotnet --list-sdks                                  # an SDK listed
+./build.sh check                                    # ok: compiles
+python3 CustomCodeBuildScripts/bridge_check.py --offline    # no FAIL
+```
 
 ## 1. At the start of every session
 
@@ -114,6 +173,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 0, the development environment: the .NET SDK, Chris's `~/.zshrc` block (`KSP_DIR`, `DOTNET_ROOT`), Python, the game, the two repositories, `.mcp.json`, and a check (Chris: "Let us document this in the setup of the enviorment"). |
 | 2026-12-02 | The game's new place, `~/Projects/SourceCode-Personal/KSP`, and `KSP_DIR` for the scripts (Chris installed it there). |
 | 2026-12-01 | sec. 1 step 8 and sec. 2 step 5: the game journal, read before playing and written after every flight (Chris: "save resume files ... history of flights and lessons learned"). |
 | 2026-12-01 | sec. 1 step 4: `credential.username mrchriswanderson`, after the first push was refused with another account's stored login. |

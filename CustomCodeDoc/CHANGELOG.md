@@ -29,6 +29,23 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- The development environment written down: `KSP_DIR` and `DOTNET_ROOT` in `~/.zshrc`
+
+**Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-c49d`: the four documents committed and pushed, `d77e596`; the four other saves not
+  copied; form `Mac-1202-98a5`: answer (a)): he added to `~/.zshrc` `export KSP_DIR=~/Projects/SourceCode-Personal/KSP`
+  and `export DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec`, between "Begin"/"Ended" comment lines. "Note the
+  DOTNET_ROOT is needed for the devlopment. Do we have that documented? Let us document this in the setup of the
+  enviorment." It was not: only upstream's `tools/build/common.sh` names `DOTNET_ROOT` (a fallback for Windows).
+- **Checked:** a new interactive zsh has both; `$KSP_DIR/KSP.app` and `$DOTNET_ROOT/dotnet` exist. This session's
+  shell started before the change and has neither: it writes `KSP_DIR=...` before each command until it restarts.
+- **Written down:** session-start-and-checkpoint sec. 0 (new), the development environment: the .NET SDK, the
+  `~/.zshrc` block and why each line, Python, the game, the two repositories, `.mcp.json` with `env`, and a check;
+  its Machine and Toolchain rows; style-guide sec. 1 item 4.
+
+---
+
 ## 2026-12-02 -- The game reinstalled at `~/Projects/SourceCode-Personal/KSP`, checked; cs05 and the journal's `.gitignore` pushed
 
 **Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
