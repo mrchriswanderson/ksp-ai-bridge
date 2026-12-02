@@ -486,6 +486,8 @@ namespace AIBridge
 
         void DrawWindow(int id)
         {
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's font)
+            PanelLook.ApplyFont(RichLabel);
             bool recent = Time.realtimeSinceStartup - lastCallAt < 15f;
             string state = startupError != null ? "<color=#ff6060>OFFLINE</color>"
                 : !AiEnabled ? "<color=#ffb040>AI paused by you</color>"
@@ -494,12 +496,16 @@ namespace AIBridge
             GUILayout.BeginHorizontal();
             GUILayout.Label(state + (server != null ? "  <size=10>port " + server.Port + "</size>" : ""), RichLabel);
             GUILayout.FlexibleSpace();
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the button that opens the font picker)
+            if (GUILayout.Button(new GUIContent("Aa", "The panel's font, and the size of the conversation and the box."), GUILayout.Width(30))) PanelLook.PickerOpen = !PanelLook.PickerOpen;
             if (GUILayout.Button(collapsed ? "+" : "–", GUILayout.Width(24))) collapsed = !collapsed;
             if (GUILayout.Button(new GUIContent("×", "Put this panel away. The AI button on the toolbar brings it back."), GUILayout.Width(24))) ShowPanel(false);
             GUILayout.EndHorizontal();
 
             if (!collapsed)
             {
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the font picker)
+                if (PanelLook.PickerOpen) PanelLook.DrawPicker(RichLabel);
                 if (startupError != null) GUILayout.Label(startupError, RichLabel);
                 string pilot = Pilot.Autopilot.Describe();
                 if (pilot != null) GUILayout.Label("<color=#80c8ff>" + pilot + "</color>", RichLabel);
@@ -519,23 +525,27 @@ namespace AIBridge
                     string words = one.Text.Length > 260 ? one.Text.Substring(0, 260) + "…" : one.Text;
                     words = words.Replace("<", "‹").Replace(">", "›");
                     // (a line of the bridge's own, about the AI, is not the AI's and is not shown as its)
-                    if (one.Kind == "bridge") GUILayout.Label("<size=10><color=#86b6c8>· " + words + "</color></size>", RichLabel);
-                    else GUILayout.Label("<size=11>" + (one.Player ? "<color=#ffe08a>You" + (one.Kind == "ask" ? " asked" : one.Kind == "tell" ? " told it" : "") + ":</color> " : "<color=#8fd8ff>AI:</color> ") + words + "</size>", RichLabel);
+                    // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the conversation's sizes, here and in the waiting note below)
+                    if (one.Kind == "bridge") GUILayout.Label(PanelLook.Tag(10) + "<color=#86b6c8>· " + words + "</color></size>", RichLabel);
+                    else GUILayout.Label(PanelLook.Tag(11) + (one.Player ? "<color=#ffe08a>You" + (one.Kind == "ask" ? " asked" : one.Kind == "tell" ? " told it" : "") + ":</color> " : "<color=#8fd8ff>AI:</color> ") + words + "</size>", RichLabel);
                 }
                 if (Api.ChatApi.Waiting > 0)
-                    GUILayout.Label("<size=10><color=#ffb040>" + (recent ? "the AI will see this in a moment" : "the AI is not connected just now: it will see this when it next does something") + "</color></size>", RichLabel);
+                    GUILayout.Label(PanelLook.Tag(10) + "<color=#ffb040>" + (recent ? "the AI will see this in a moment" : "the AI is not connected just now: it will see this when it next does something") + "</color></size>", RichLabel);
                 Event key = Event.current;
                 bool mine = GUI.GetNameOfFocusedControl() == SayBox;
-                if (mine && key.type == EventType.KeyDown && (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.KeypadEnter || key.character == '\n')) { key.Use(); SayToAi("say"); }
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the box: Enter sends, Shift+Enter starts a new line; as wide as the panel and
+                // wrapping, in the chosen font and size, up to the 600 characters the chat keeps; Ask and Tell below it)
+                if (mine && key.type == EventType.KeyDown && !key.shift && (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.KeypadEnter || key.character == '\n')) { key.Use(); SayToAi("say"); }
                 else if (mine && key.type == EventType.KeyDown && key.keyCode == KeyCode.Escape) { key.Use(); GUIUtility.keyboardControl = 0; }
-                GUILayout.BeginHorizontal();
                 GUI.SetNextControlName(SayBox);
-                draft = GUILayout.TextField(draft ?? "", 400, GUILayout.Width(170));
+                draft = GUILayout.TextArea(draft ?? "", 600, PanelLook.SayBox(GUI.skin.textArea), GUILayout.ExpandWidth(true), GUILayout.MinHeight(PanelLook.Size(12) * 2.8f));
                 if (string.IsNullOrEmpty(draft) && !mine && Event.current.type == EventType.Repaint)
                 {
                     Rect box = GUILayoutUtility.GetLastRect();
-                    GUI.Label(new Rect(box.x + 5, box.y + 2, box.width, box.height), "<size=11><color=#808080>say something to the AI</color></size>", RichLabel);
+                    GUI.Label(new Rect(box.x + 5, box.y + 2, box.width - 10, box.height), PanelLook.Tag(11) + "<color=#808080>say something to the AI (Enter sends; Shift+Enter, a new line)</color></size>", RichLabel);
                 }
+                GUILayout.BeginHorizontal();
+                GUILayout.FlexibleSpace();
                 if (GUILayout.Button(new GUIContent("Ask", "A question: the AI answers and goes on with what it is doing."))) SayToAi("ask");
                 if (GUILayout.Button(new GUIContent("Tell", "An instruction: the AI does it, changing what it is doing if need be."))) SayToAi("tell");
                 GUILayout.EndHorizontal();
