@@ -29,10 +29,103 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- The game journal moved to its own repository, `ksp-ai-bridge-sessions`
+
+**Status:** `COMMITTED`, not pushed (Chris: "let us check everything in"); the new repository's history pushed. **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "note you should not update the files in 'CustomCodeGame' directory" (now style-guide sec. 1 item 8);
+  then "Let us move out the directory CustomCodeGame to the GitHub repository. Let's name it
+  mrchriswanderson/ksp-ai-bridge-sessions ... Let us move this into that repo and clean up our code repo."
+- **The new repository** ([`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), empty when found): its `main` is
+  `CustomCodeGame/`'s history from this repository, kept by filtering a throwaway copy to that folder
+  (`git filter-branch --subdirectory-filter`; this repository's history untouched): `e9c4d36` became `1101d80`,
+  `d6a4df1` became `7899777`, the same messages and author, the files at its root, each checked identical to this
+  repository's. Pushed (the other session checked idle first, and asked by message not to write in
+  `CustomCodeGame/` during the move). Cloned to `../ksp-ai-bridge-sessions/` with this repository's git settings;
+  the other session's uncommitted Flights 7 and 8 and flight-rules override copied in as they were, still
+  uncommitted, the copy checked identical before anything was removed here.
+- **Here:** `CustomCodeGame/` removed (uncommitted). The references to it repointed to the new repository:
+  `CustomCodeDoc/README.md` (the documents table; the layout leaves it out), style-guide sec. 1 item 8 and sec.
+  8.2, session-start-and-checkpoint sec. 1 step 8 and sec. 2 step 5, cs02's and cs03's links to the lessons,
+  `upstream-tracking.md`'s evidence paths (F04 to F07: `ksp-ai-bridge-sessions/...`), session-resume. Old CHANGELOG
+  entries and History rows are left as written.
+- **Not changed, by the rule:** the journal's own files. Ten of their links point into this repository by relative
+  path (`../CustomCodeDoc/upstream-tracking.md`, `README.md`, `style-guide.md`, `session-resume.md`) and are broken
+  in the new repository: for the playing session to repoint.
+- **Its licence** (Chris: "Yes for the licence of the new repository use CC BY 4.0, like our other files"): `LICENSE`
+  is CC BY 4.0's legal code, unchanged (from creativecommons.org's `legalcode.txt`), so that GitHub recognises it
+  (what F02 found missing upstream); `LICENSE.md` is the notice in our files' words (Chris as author; credit: name,
+  link, say what changed; KSP AI Bridge is Ishiaki's). Committed in the new repository, not pushed.
+
+---
+
+## 2026-12-02 -- cs03: research and world firsts for the AI, and the read-only checks; the push of `18efb15`
+
+**Status:** `IN PROGRESS`; committed, not pushed (Chris: "let us check everything in"). **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "Does the mod see the research tree and what is next or can be purchased for science?"; "Does the MCP
+  have access to the 'World First Milestones'?"; then "Please push the other changes and then please write up CS03
+  and code it. How are we writing tests for these changes?"
+- **Pushed:** `d6a4df1` and `18efb15` (`origin/main` = `18efb15`). Then Chris: "Please check if the other session is
+  running before pushing any changes": it was idle (checked just after the push, not before); the rule is now
+  style-guide sec. 1 item 1.
+- **The design:** [`change-sets/cs03-research-and-milestones.md`](change-sets/cs03-research-and-milestones.md), with
+  its row in the register. Form `Mac-1201-d7e7` question 2 and form `Mac-1202-3f1a` were not answered, so the
+  recommended answers were taken, to be changed at Chris's word: the AI researches or buys only what the mission in
+  hand needs, and says what and why first; the world firsts are in cs03.
+- **Built:** `src/AIBridge/Api/ResearchApi.cs` and `MilestoneApi.cs` (new, 1.0.0); `ContractApi.cs` 1.1.0 (a
+  world-first objective names its milestone); `Registry.cs`, `ksp_mcp.py` (`ksp_research`, `ksp_milestones`, their
+  activity words, a line in the operating notes) and `ksp_local.py`: 6 `FORK: cs03` markers. Each command follows
+  the game's own path, read from its code before writing (cs03 sec. 3, "Before").
+- **The tests** (Chris's question; cs03 sec. 3.1), in three layers: offline (the compile, the markers, the tools);
+  read-only against the running game, `CustomCodeBuildScripts/bridge_check.py` (new, 1.0.0); and by hand, with
+  Chris's word, for anything that changes a save. `bridge_check.py` now: PASS 10, WARN 2 (cs03's commands not yet in
+  the running build), FAIL 0.
+- **The game** (Chris: "I am unable to click on the research center or other items in the game"): checked read-only.
+  The bridge's panel holds its click lock only while the pointer is over the panel, and it was free; nothing on
+  screen over the buildings (a screenshot); `Player.log` clean. Chris asked to look at KSP's own list of input locks
+  (Alt+F12). One stray call, `dev_window` with no parameters, was refused by the game ("Keystone is not running in
+  this scene") and changed nothing.
+- **Not yet:** cs03 into the game (`./build.sh dev`, with Chris's word, no flight running), then cs03 sec. 3 steps 3
+  to 6.
+
+---
+
+## 2026-12-02 -- Flight rules: overrides; the plan, and Flights 7 and 8 (two contracts completed); F07
+
+**Status:** `COMMITTED`, not pushed (Chris: "let us check everything in"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- **Chris:** "You can override that rule if it is required for a mission, so you can put that as a part of the
+  deployment tactic. ... In general, you will try to design to a standard staging parachute release."
+- **`CustomCodeGame/flight-rules.md`:** new sec. 1.3, overrides: the standard release (P1, P2) stays the design rule;
+  a mission that needs another order overrides as little as it can, with a deployment tactic and a fallback written
+  before launch; the rules never overridden; the Mk16 test (`218cf36c`) as the worked example, not yet flown. P2,
+  the checklist, the front matter and History point to it.
+- **`CustomCodeGame/default/game-resume.md`:** the next action and the to-do for the Mk16 test follow it.
+- **The plan for Flights 7 and 8** (Chris: "Let us first plan and then we will launch"), in
+  `CustomCodeGame/default/game-resume.md`: both flight plans, and a decision for Chris on the separation order (P1's
+  "separate, then arm" may put the spent stage into the slowing pod; the order of Flights 5 and 6 does not). Read
+  from the code for it: a `wait` that times out fails and stops the plan (`SequenceApi.cs`), and one `wait`'s
+  conditions are "any of" (`NavApi.cs` `Met`).
+- **Flights 7 and 8** (Chris: "I am ok with the overwrite. Let us try this lanach to fullfill the contracts.", taken as
+  the override B1): the WinterOwl survey and the Mk16 test **completed**, Jebediah home both times (funds 208,158 ->
+  239,460). Both plans had every wait before a safety step optional and the crew report as a plan step.
+  `ksp-ai-bridge-46` held off the bridge until told "flights over". They showed the half-open Mk16 brakes little, so
+  the collision risk the plan raised for P1 was overstated (L30); the standard order is back with Chris.
+- **`CustomCodeGame/`:** flight log Flights 7 and 8 with their plans; the save's CHANGELOG and resume; lessons L27 to
+  L31 (L03 marked out of date for contracts); flight-rules P6 (read near the top), F7 to F9, the template's waits
+  optional, sec. 1.2 and sec. 5 with both flights; `README.md` sec. 1.
+- **`upstream-tracking` F07** (new, `FOUND`): a flight plan's `wait` that times out fails the plan, which the tool
+  descriptions do not say.
+
+---
+
 ## 2026-12-01 -- The survey contracts flown (two crashes, both reverted); F05, F06; the flight rules
 
-**Status:** `COMMITTED` (`d6a4df1`, on Chris's word, with his message; not pushed). **Model:** Claude Opus 5.5
-(`claude-opus-5-5`).
+**Status:** `COMMITTED` and pushed (`d6a4df1`, on Chris's word, with his message; pushed with `18efb15`).
+**Model:** Claude Opus 5.5 (`claude-opus-5-5`).
 
 - **Chris:** "Can you lanch a rocket to fulfill the contracts that we've lined up?"; after the first crash "Revert to
   pad save"; "Can you write up lessons learned from that crash?"; after the second crash "Revert, then test first".
@@ -65,8 +158,8 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-01 -- cs02: career contracts for the AI
 
-**Status:** `IN PROGRESS`; checked in (the commit "cs02: career contracts for the AI ...", after `d6a4df1`, on
-Chris's word: "check in your changes as a separate change"; not pushed). **Model:** Claude Opus 5.5
+**Status:** `IN PROGRESS`; checked in and pushed (`18efb15`, on Chris's word: "check in your changes as a separate
+change"; "Please push the other changes"). **Model:** Claude Opus 5.5
 (`claude-opus-5-5`); Extra high effort.
 
 - **Chris:** "Is there any way to change the code to allow for it to pick contracts?"; "How does it know now what to
@@ -88,6 +181,11 @@ Chris's word: "check in your changes as a separate change"; not pushed). **Model
   7,042 funds); 2 of 2 active. Checked from here with `contracts` (read-only): both active, funds 208,158.
 - **Not yet:** decline and cancel: Chris's word first (form `Mac-1201-524e`). The playing session needs a new chat
   to see `ksp_contracts`.
+- **2026-12-02, after Flights 7 and 8** (the other session's; both contracts completed, their events in the log):
+  a part test's altitude and speed windows were reported "done" each time the craft entered them, and never as
+  left. Now each objective is reported both ways, "now met" and "no longer met" (`ContractApi.cs` 1.2.0; the
+  `ksp_contracts` description says when to act; Chris: "Yes make the change"). Compiled, uncommitted, not yet in
+  the game.
 
 ---
 
