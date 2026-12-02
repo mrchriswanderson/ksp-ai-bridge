@@ -29,6 +29,25 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- The journal's read-only folders enforced: `.claude/settings.json` there
+
+**Status:** `AWAITING REVIEW` (here uncommitted; in the journal's repository `9ec693a`, not pushed). **Model:**
+Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-77c3`): `1bdfdbb` here and `6795a7b` there, committed and pushed (no other session
+  running); question 5, "Yes": enforce the read-only rule with Claude Code's settings.
+- **Checked first** against Claude Code's documentation (`code.claude.com/docs/en/permissions.md`, `settings.md`,
+  by the documentation agent): `permissions.additionalDirectories` gives a session read access outside its folder,
+  once the folder is trusted; `permissions.deny` with `Edit(...)` refuses every file-editing tool, and a deny beats
+  any allow; `~/` paths work in rules; shell commands are checked only for redirections and the file commands Claude
+  Code knows.
+- **Written there:** `.claude/settings.json` (`../ksp-ai-bridge` and `../KSP` opened; `Edit` denied under
+  `~/Projects/SourceCode-Personal/ksp-ai-bridge/` and `~/Projects/SourceCode-Personal/KSP/`); `CLAUDE.md` says so,
+  and that its rule stays the guard; its `CHANGELOG.md`. To be checked in the playing session's first chat
+  (`/status`; an edit in `../ksp-ai-bridge` refused).
+
+---
+
 ## 2026-12-02 -- The journal's start-up: `CLAUDE.md` and a `CHANGELOG.md` in `ksp-ai-bridge-sessions`
 
 **Status:** `AWAITING REVIEW` (uncommitted, in both repositories). **Model:** Claude Opus 5.5 (`claude-opus-5-5`);
