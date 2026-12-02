@@ -13,18 +13,18 @@ metadata:
 it disagrees with `git status` / `git log`, **git wins and this note is stale**: say so, then fix it. Overwrite this
 note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
-## 2026-12-01 -- set up, checked in and pushed; the development build working in the game
+## 2026-12-01 -- the first flight flown; the game journal checked in, not pushed
 
-**Now (2026-12-01, about 10:40 PM PST):**
+**Now (2026-12-01, about 11:25 PM PST):**
 
 | | |
 | --- | --- |
-| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references); **pushed**, `origin/main` = `b0143dc` |
-| **Uncommitted** | Nothing (the updates after the first push are checked in and pushed) |
+| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), all pushed (`origin/main` = `e506059`); then the commit "docs: the game journal (CustomCodeGame/), ...", **not pushed** |
+| **Uncommitted** | Nothing |
 | **Git settings here** | This repository's config: the noreply author address and `credential.username mrchriswanderson`; the Keychain holds Chris's token for this repository (on a fresh clone, session-start-and-checkpoint sec. 1 step 4) |
 | **Remotes** | `origin` (ours); `upstream` fetch-only, tags `v0.7.0` to `v0.11.0` fetched |
 | **Upstream** | `main` at `v0.11.0`, in our history; wiki `be03b39`, `wiki/` current; `IshiakiZ/ksp-ai-bridge#1` open. `upstream-check.sh`: PASS 4, WARN 0 |
-| **The game** | KSP 1.12.5, stock with both expansions. The development install is in it and seen working (loader + build `20261201220313`; the panel shows; `tools/rpc status` answers). `.mcp.json` written (excluded from git) |
+| **The game** | KSP 1.12.5, stock with both expansions. The development install is in it and seen working (loader + build `20261201220313`; the panel shows; `tools/rpc status` answers). `.mcp.json` written (excluded from git). **Flown:** Flight 1 in the career save `default`, on the player's request; where that game stands is [`CustomCodeGame/default/game-resume.md`](../CustomCodeGame/default/game-resume.md) |
 
 **Decided** (2026-12-01, Chris): follow the methodology of Chris's other projects; update only as needed,
 follow upstream, help upstream with pull requests after we fix and test. The agent checks in when Chris asks in
@@ -33,13 +33,13 @@ that turn; a push is a separate yes. Our files are CC BY 4.0. Work items: the CH
 | Phase | Status |
 | --- | --- |
 | 1. Read the mod and the methodology | Done |
-| 2. `CustomCodeDoc/`, our scripts, the wiki fixed, cs01 | Done, committed (not pushed) |
+| 2. `CustomCodeDoc/`, our scripts, the wiki fixed, cs01 | Done, committed and pushed |
 | 3. Chris's decisions on style-guide sec. 10 | Done (question 4, the memory copy, left as recommended: not yet) |
-| 4. The bridge installed (development build) and a first flight | Installed and working; first flight next |
+| 4. The bridge installed (development build) and a first flight | Done: Flight 1 flown and recovered (career save `default`), the game journal written |
 | 5. The first push to `origin` | Done: history rebuilt (no trace of the other project), the noreply address as author |
 
-**The one next action:** a new Claude Code session in this folder, the `ksp` server approved, for a first try in a
-sandbox save. Claude desktop waits for Chris's review (CHANGELOG, top entry, has the steps).
+**The one next action:** Chris says whether to push the game journal and F04 (checked in, not pushed). Claude
+desktop still waits for Chris's review (its steps are in the CHANGELOG entry "Pushed to origin; ...").
 
 ### To do
 
@@ -50,7 +50,11 @@ sandbox save. Claude desktop waits for Chris's review (CHANGELOG, top entry, has
 - [x] Check in and push the updates after the push (form `Mac-1201-59f4`)
 - [ ] Claude desktop: Chris reviews first ("Let me review first"); the steps are in the CHANGELOG's top entry
 - [x] First start of KSP with the development install (panel shown; log clean)
-- [ ] A first flight in a sandbox save, from a new Claude session (ask Chris first)
+- [x] A first flight, from a new Claude session: flown in the career save `default` instead of a sandbox, on the
+      player's request and Chris's "Launch" (`CustomCodeGame/default/flight-log.md`, Flight 1)
+- [x] Check in the game journal and F04 (Chris's word, with his commit message)
+- [ ] Push them to `origin` (Chris's yes)
+- [ ] F04 (`ksp_wait` reports only its last slice): check the fix, draft for upstream when Chris wants it offered
 - [ ] Chris reviews style-guide sec. 8.1: headers and footers for every file we create, C# included
 - [ ] F01, F02 and F03: draft for upstream when Chris wants them offered
 - [x] Call-home review of `v0.11.0` (`reference/call-home-review.md`); repeated at each merge

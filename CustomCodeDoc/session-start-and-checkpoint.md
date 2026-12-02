@@ -83,6 +83,8 @@ there is no start-up hook yet.
    grep -qx '.mcp.json' .git/info/exclude || printf '.mcp.json\n.obsidian/\n' >> .git/info/exclude
    ```
 7. **Ask before anything that takes over 5 minutes or touches the game** (style-guide sec. 1 item 3).
+8. **Playing a game?** Read [`CustomCodeGame/README.md`](../CustomCodeGame/README.md) sec. 2, the lessons learned and
+   that save's `game-resume.md` before the first flight command.
 
 ## 2. At every checkpoint (a stopping point, before a risky step, the end of a session)
 
@@ -100,6 +102,8 @@ there is no start-up hook yet.
    [`upstream-tracking.md`](upstream-tracking.md), a note in a change set's document.
 4. **Hand over** what changed, file by file, and a commit message in its own cut-and-paste block. When Chris asks,
    the agent checks it in; a push to `origin` waits for his yes.
+5. **After every flight**, the game journal: the save's `flight-log.md`, `CHANGELOG.md` and `game-resume.md`, and
+   `lessons-learned.md` ([`CustomCodeGame/README.md`](../CustomCodeGame/README.md) sec. 2).
 
 **When to recommend a check-in:** when code or a script changed, when a piece of work is done, before a risky step,
 and at the end of a session. A result written into the documents alone can wait for the next one.
@@ -108,6 +112,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 1 step 8 and sec. 2 step 5: the game journal, read before playing and written after every flight (Chris: "save resume files ... history of flights and lessons learned"). |
 | 2026-12-01 | sec. 1 step 4: `credential.username mrchriswanderson`, after the first push was refused with another account's stored login. |
 | 2026-12-01 | sec. 1 step 4: the author address, Chris's GitHub noreply address, set again on a fresh clone (Chris, form `Mac-1201-2675`). |
 | 2026-12-01 | RULE 0 as eased for this project (the agent checks in when Chris asks); sec. 1 step 6: `.mcp.json` and `.obsidian/` excluded, with the line for a fresh clone; sec. 2 step 4 (Chris, form `Mac-1201-c881`). |

@@ -452,8 +452,9 @@ the docstring intact) and compiled (with `tools/build/common.sh`'s own compiler 
 
 Documents in `CustomCodeDoc/`; build and check scripts we write in `CustomCodeBuildScripts/` (never shipped:
 `package.sh` copies only upstream's files into the downloads), each listed in its
-[`README.md`](../CustomCodeBuildScripts/README.md). Create a folder only when its first file arrives, with a
-`README.md`.
+[`README.md`](../CustomCodeBuildScripts/README.md). The journal of the games played through the bridge in
+`CustomCodeGame/`, one folder per save ([its README](../CustomCodeGame/README.md)); it is in git, so it is public when
+pushed (Chris, 2026-12-01). Create a folder only when its first file arrives, with a `README.md`.
 
 ### 8.3 Scripts, functions and names
 
@@ -521,6 +522,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 8.2: `CustomCodeGame/`, the game journal, in git (Chris: "save resume files and details in a Markdown file for this game"; form answer "Repo folder, in git"). |
 | 2026-12-01 | sec. 1 item 7: command lists for this Mac's zsh start `: 'Run on: ...'`, and a git step that needs a password unsets VS Code's `GIT_ASKPASS` (Chris pasted list `Mac-1201-c380.1`: "command not found: #", then the push waited on an unseen prompt). |
 | 2026-12-01 | sec. 0, the row for generic sec. 13: commits authored with Chris's GitHub noreply address (Chris, form `Mac-1201-2675`). |
 | 2026-12-01 | Chris's answers (form `Mac-1201-c881`): RULE 0 eased, the agent checks in when Chris asks in that turn ("The Rule for this project is you can check in the code for me"); the upstream remote added, fetch only (sec. 6), and pull requests after we fix and test (sec. 7); sec. 10 questions 2 (the CHANGELOG for now; how GitHub issues would work and when to switch), 3 (`.mcp.json`, `.obsidian/` excluded) and 6 (CC BY 4.0 for our files) decided; sec. 5.4 (new): the development install, reviewed ("Can you review that option?"). |

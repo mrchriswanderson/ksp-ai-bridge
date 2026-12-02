@@ -29,6 +29,28 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-01 -- The first flight (career save `default`), the game journal, and F04
+
+**Status:** `COMMITTED` (the commit "docs: the game journal (CustomCodeGame/), ...", on Chris's word; not pushed).
+**Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- **Chris:** "Can you connect to KSP?", then "Lanuch", then "Are you able to save resume files and details in a
+  Markdown file for this game? Changecol and history of flights and lessons learned?"; the journal in this repository,
+  in git (form answer: "Repo folder, in git").
+- **The development install `LIVE-VERIFIED` in flight:** the player asked from the panel for "a rocket for the first
+  mission" in the career save `default` (not the sandbox the to-do planned). `ksp_build` made `First Flight` (Flea, Mk1
+  pod, Mk16); Chris said launch; it flew to 15.3 km, took two experiments, splashed down and was recovered.
+  KSP 1.12.5 on the Mac, bridge 0.11.0 development build. Record: `CustomCodeGame/default/flight-log.md`, Flight 1.
+- **`CustomCodeGame/`** (new): the game journal. `README.md` (how to use it, before playing and after every flight),
+  `lessons-learned.md` (L01 to L10), and for the save `default`: `game-resume.md`, `CHANGELOG.md`, `flight-log.md`.
+- **`upstream-tracking` F04** (new, `FOUND`): `ksp_wait` longer than 30 s reports only its last slice's times, and
+  drops the earlier slices' events when `stop_on_event` is false (`mcp/ksp_mcp.py` `wait_in_game`). Seen in Flight 1.
+- `README.md` (this folder's), `session-start-and-checkpoint.md` (sec. 1 step 8, sec. 2 step 5) and `style-guide.md`
+  (sec. 8.2): where the journal is and when to write it. `session-resume.md`: the flight done, the journal
+  uncommitted.
+
+---
+
 ## 2026-12-01 -- Call-home review of upstream v0.11.0 and our scripts
 
 **Status:** `COMMITTED` and pushed (on Chris's yes, form `Mac-1201-b6ec`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort (from

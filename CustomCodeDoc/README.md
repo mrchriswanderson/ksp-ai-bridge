@@ -71,6 +71,7 @@ Claude (or a local model) --MCP over stdio--> mcp/ksp_mcp.py --HTTP on 127.0.0.1
 | Record a finding; see what we offered upstream and whether it arrived | [`upstream-tracking.md`](upstream-tracking.md) |
 | See every change we make to upstream's files | [`change-sets/README.md`](change-sets/README.md) |
 | Know what the mod talks to off this computer, and when ("does it call home?") | [`reference/call-home-review.md`](reference/call-home-review.md) |
+| Play a game: where each save stands, its change log and flight log, and the lessons learned | [`../CustomCodeGame/README.md`](../CustomCodeGame/README.md) |
 
 ## 4. Layout
 
@@ -94,6 +95,13 @@ CustomCodeBuildScripts/             our own scripts, never shipped
   upstream-check.sh                 the regular check of upstream: code, wiki, issues and pull requests
   wiki_sync.py                      keeps wiki/ as upstream's wiki, with our formatting fixes
   md_join.py                        one line per paragraph and list item (the wiki, and README.md for cs01)
+CustomCodeGame/                     the game journal (in git, so public when pushed)
+  README.md                         how to use it: before playing, after every flight
+  lessons-learned.md                lessons from all saves, L01, L02, ...
+  <save>/                           one folder per save: default/
+    game-resume.md                  where the game stands now
+    CHANGELOG.md                    changes to the space program, newest first
+    flight-log.md                   one entry per flight, newest first
 wiki/                               upstream's wiki, formatted by wiki_sync.py (never edited by hand)
 ```
 
@@ -118,6 +126,7 @@ The ones to know before writing anything here:
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | `CustomCodeGame/`, the game journal, in the documents table and the layout (Chris: "save resume files and details in a Markdown file for this game? Changecol and history of flights and lessons learned?"; in git). |
 | 2026-12-01 | `reference/call-home-review.md` in the documents table and the layout (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | RULE 0 as eased for this project; our additions under CC BY 4.0; the upstream remote added (Chris, form `Mac-1201-c881`). |
 | 2026-12-01 | `cs01` and `md_join.py` in "Where we are" and the layout (Chris: "Please finish fixing the README.md"). |
