@@ -1,0 +1,81 @@
+---
+name: upstream-tracking
+description: The ledger of what we track upstream (IshiakiZ/ksp-ai-bridge) -- outside pull requests and issues that touch what we use or carry, and our own findings on the way from "found" to "filed" to "in upstream" -- with the read-only commands that check upstream's state and the drafts of anything we offer. Open it when you find something upstream should hear of, when you want to know whether a fix has arrived, or at every upstream merge.
+metadata:
+  status: current
+  owner: Chris
+  written: 2026-12-01
+---
+
+# Upstream tracking
+
+**What this is.** Where we keep track of upstream: the pull requests and issues there that matter to us, and every
+finding of ours that upstream should hear of, from the day it is found until it is in a release and in our `main`.
+Helping upstream is part of this fork's aim ([style-guide](style-guide.md) sec. 2 and sec. 7).
+
+**What this is not.** Taking an upstream release is [`upstream-merge-and-review.md`](upstream-merge-and-review.md).
+What our fork itself carries is the [change set register](change-sets/README.md).
+
+| | |
+| --- | --- |
+| **Upstream** | [`IshiakiZ/ksp-ai-bridge`](https://github.com/IshiakiZ/ksp-ai-bridge) (`main`, tags `vX.Y.Z`); wiki `IshiakiZ/ksp-ai-bridge.wiki.git` (`master`) |
+| **Last checked** | 2026-12-01 10:03 PM, `upstream-check.sh` 1.0.0, PASS 4, WARN 0: `main` at `v0.11.0` (`1e730cd`), in our history; the `upstream` remote fetch-only, tags `v0.7.0` to `v0.11.0` fetched; the wiki at `be03b39` (2026-11-11, written for 0.10.0), and `wiki/` is that commit with our formatting fixes (`wiki_sync.py`); 1 pull request open, no issues |
+| **The rules** | [style-guide](style-guide.md) sec. 7: write a finding down at once; check it; draft in upstream's voice; **Chris decides and files** |
+
+> **RULE 0 applies, and so does this:** nothing is filed, commented or opened on GitHub without Chris's yes for that
+> one item in the current turn. Reading GitHub's public pages and API needs no sign-in and no question.
+
+## 1. Checking upstream (read-only)
+
+At the start of every session, and before an upstream merge:
+
+```sh
+CustomCodeBuildScripts/upstream-check.sh
+```
+
+It reports, one line each: whether upstream's `main` is in our history (and its newest release), whether the
+`upstream` remote is there and fetch-only, whether `wiki/` is upstream's latest wiki with our formatting fixes
+(`wiki_sync.py check`), and every upstream issue or pull request that this ledger does not know of, or that it
+watches and has since closed. What to do about each WARN: session-start-and-checkpoint sec. 1 step 5.
+
+Then update "Last checked" above, and any row whose state has moved. To look by hand at what upstream committed:
+`git fetch upstream --tags`, then `git log --oneline main..upstream/main`.
+
+## 2. Status words
+
+| Status | Means |
+| --- | --- |
+| `FOUND` | Seen and written down here; not yet checked against upstream's latest, or not yet drafted |
+| `DRAFTED` | Checked; the text is ready in sec. 4; waiting for Chris |
+| `FILED` | Open upstream, as `IshiakiZ/ksp-ai-bridge#N` |
+| `WATCHING` | Someone else's open issue or pull request that touches what we use or carry |
+| `IN UPSTREAM` | In an upstream release; name the tag |
+| `IN MAIN` | That release is merged into our `main`; any change set that carried it is retired |
+| `NOT TAKEN` | Closed upstream without the change; say why |
+| `DROPPED` | We decided not to offer it; say why |
+
+## 3. The ledger
+
+Newest first. Our findings are numbered `F01`, `F02`, ... (cited as `upstream-tracking F01`); a number is never
+reused. Upstream's items are written in full, `IshiakiZ/ksp-ai-bridge#N`. Update a row in place when it moves, and keep
+its dates.
+
+| Item | What | Why we care | Status | Since | Evidence and checks |
+| --- | --- | --- | --- | --- | --- |
+| F02 | GitHub does not recognise upstream's licence: the repository page says "Other". `LICENSE` holds Ishiaki's summary of CC BY 4.0 and a link to the licence, not the licence's text, which GitHub's detector needs. The full legal code in `LICENSE` (the summary kept in the README, or in a file beside it) would let GitHub show "CC-BY-4.0", so people and tools can see the terms at a glance. | Easy help to offer; Chris noticed it on GitHub. The licence itself is fine and is Ishiaki's to word. | `FOUND` | 2026-12-01 | 2026-12-01, GitHub API `repos/IshiakiZ/ksp-ai-bridge/license`: path `LICENSE`, `spdx_id` `NOASSERTION`; our fork the same. Not drafted. |
+| F01 | The wiki's [Tools and autopilots](../wiki/Tools-and-autopilots.md) table has no row that names `ksp_weather`; it appears only in the paragraph about `ksp_status` with `all: true`. The server offers it (`python3 mcp/ksp_mcp.py tools`: 44 tools, `ksp_weather` among them). | A small gap in upstream's documentation, the kind of help that is easy to offer. Low priority. | `FOUND` | 2026-12-01 | 2026-12-01: every other tool name the server lists is in that page. Not yet drafted: which row it belongs in (Telemetry, beside `ksp_air`?) is upstream's call. |
+| [`IshiakiZ/ksp-ai-bridge#1`](https://github.com/IshiakiZ/ksp-ai-bridge/pull/1) | Pull request from an outside contributor: "Panel: typing box wraps/scrolls; panel text follows UI scale + A-/A+" | The first outside pull request upstream has had. How it is taken (merged, or applied by hand into a release commit) shows how our own pull requests would go. It changes the in-game panel, so any change set of ours there would collide with it. | `WATCHING` | 2026-11-30 | 2026-12-01: open, not merged (GitHub API). |
+
+## 4. Drafts
+
+Text ready to file, one sub-section per item (`### F01 -- <title>`), in upstream's voice
+([style-guide](style-guide.md) sec. 3.2): what was seen, on what (system, KSP version, mod version), the smallest way to
+see it again, what was expected, and for a pull request how it was tried. None yet.
+
+## History
+
+| When | What |
+| --- | --- |
+| 2026-12-01 | F02: GitHub shows upstream's licence as "Other" (Chris: "check the GitHub for a LICENSE"). |
+| 2026-12-01 | sec. 1: the check is `CustomCodeBuildScripts/upstream-check.sh` (code, wiki, issues and pull requests against this ledger), run every session (Chris: "check regularly for any changes, as we should the upstream code"). |
+| 2026-12-01 | Written, with the first check of upstream (`v0.11.0`, the same as ours), `IshiakiZ/ksp-ai-bridge#1` to watch, and F01 (Chris: "participate in identifying and helping out to make it better"). |

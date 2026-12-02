@@ -1,0 +1,521 @@
+---
+name: style-guide
+description: The style guide for our fork of KSP AI Bridge -- how agents work with Chris here, how this fork follows upstream (IshiakiZ/ksp-ai-bridge) and changes as little as it can, how we write our own documents and match upstream's voice and code (C#, Python, bash) when we touch theirs, how changes are built, tried in the game and recorded, and how we help upstream with findings, issues and pull requests. Read it before any work in this repository.
+metadata:
+  status: current -- a living document; review and extend it
+  owner: Chris
+  written: 2026-12-01
+---
+
+# Style guide -- KSP AI Bridge (our fork)
+
+**What this is.** The rules for working in this repository: our fork of Ishiaki's KSP AI Bridge, a Kerbal Space
+Program 1 mod that lets an AI build, fly and land craft. Give it to an agent at the start of the work: **"read
+`CustomCodeDoc/style-guide.md` and follow it"**. It applies the house style in
+[`style-guide-development.md`](style-guide-development.md) to this project. Section 0 says what carries over, what
+changes and why.
+
+**What this is not.** It does not describe the mod: upstream's [README](../README.md) and the wiki (`wiki/`, a copy of
+upstream's) do. Procedures are in their own documents: [`session-start-and-checkpoint.md`](session-start-and-checkpoint.md),
+[`upstream-merge-and-review.md`](upstream-merge-and-review.md) and [`upstream-tracking.md`](upstream-tracking.md). The
+index is [`README.md`](README.md).
+
+| | |
+| --- | --- |
+| **The aim** (Chris, 2026-12-01) | "Update only as needed, follow the upstream code, and also participate in identifying and helping out to make it better." |
+| **Baseline** | [`style-guide-development.md`](style-guide-development.md), the generic guide shared with Chris's other projects |
+| **Where this guide differs** | sec. 0 |
+| **Upstream** | `IshiakiZ/ksp-ai-bridge` on GitHub, branch `main`, tags `vX.Y.Z`; its wiki is `IshiakiZ/ksp-ai-bridge.wiki.git`, branch `master` |
+| **Ours** | `mrchriswanderson/ksp-ai-bridge` on GitHub (remote `origin`), a GitHub fork of upstream |
+
+> **RULE 0, as set for this project** (Chris, 2026-12-01: "The Rule for this project is you can check in the code
+> for me"): **the agent checks in (commits) when Chris asks for that check-in in the current turn**, which his rule
+> for all projects requires; never on its own initiative. Pushing, merging, switching branches, pull requests and
+> anything filed upstream each need his yes. Until he asks, agents leave their work in the working tree, say what
+> they touched, and stop.
+
+---
+
+## 0. How this guide relates to the generic one
+
+The generic guide applies here except where this table says otherwise. Section numbers in the first column are the
+generic guide's.
+
+| Generic guide | In this project | Why |
+| --- | --- | --- |
+| sec. 0 item 1: development inside Docker | **Not here.** Work happens on Chris's Mac, beside the game. | The mod runs inside KSP, a desktop game. `./build.sh dev` swaps new code into the running game within a second; a container cannot do that. |
+| sec. 0 item 3, sec. 8.1: Node.js + TypeScript first, Rust second | **Upstream's languages:** C# in the plugin, Python (standard library only) for the MCP server and tools, bash for build scripts. Our own scripts: bash for glue, Python 3.8+ standard library when bash is not enough. | Following upstream is the aim. The project already needs Python and has no Node, so adding Node would add a runtime for our sake (generic sec. 8.1 "Others" allows this when the project requires it). |
+| sec. 1: working with the operator | Applies, with two additions (sec. 1 items 3 and 4 here: the game and the build install). RULE 0 is eased: the agent checks in when Chris asks in that turn (above). | Building into the game and flying it take over Chris's machine and his KSP install. Chris, 2026-12-01: "The Rule for this project is you can check in the code for me." |
+| sec. 2: writing style | Applies to **our** text. Upstream's text keeps upstream's voice (sec. 3 here). | Changes we may offer upstream must read as theirs. |
+| sec. 3: header and footer | Applies to **every file we create**, in its language's comment form: the `#` form as written, and the same header in `//` for C#, which the generic guide does not cover (sec. 8.1 here). Never to upstream's files, nor to a file written to go upstream. | Chris, 2026-12-01: "following the same rules for anything that we create". Upstream's files are not ours to restructure; a header would conflict at every merge. |
+| sec. 4: Markdown documents | Applies to everything in `CustomCodeDoc/`. | -- |
+| sec. 5: repository layout | Applies. Only `CustomCodeDoc/` exists so far; add a `CustomCode*` folder when it is needed. | "Create only the folders that the project needs." |
+| sec. 6: change log and status words | Applies. `LIVE-VERIFIED` means flown or seen in the game (sec. 5.3 here). No work items yet (sec. 9 here). | There is no test suite upstream; the game is the test. |
+| sec. 7: forks | Applies, adjusted for a GitHub upstream that we want to help (sec. 2, sec. 6 and sec. 7 here). The generic "never propose changes to upstream unless the operator asks" is replaced: helping upstream is part of the aim, and each filing still needs Chris's yes. | Chris, 2026-12-01: "participate in identifying and helping out to make it better". |
+| sec. 9: Docker; sec. 9.3 naming | **Not used.** | No containers, images or stacks. |
+| sec. 10: dependencies | Applies. No new dependency in the plugin or the MCP server, ever, without Chris and a good reason: upstream's promise is "self-contained: no kOS, kRPC or MechJeb" and "standard library only". | That promise is part of what upstream is. |
+| sec. 11: secrets | Applies. The bridge's token (`GameData/AIBridge/PluginData/bridge.json`) changes at every game start; never paste it. | -- |
+| sec. 12: sessions and continuity | Applies, without the container parts. Dev groups and session names (`<DEVGROUP>-<uname -n>-<project>`) are not used while one session works here. | One machine, one session. |
+| sec. 13: git and accounts | Applies. Public GitHub reads need no sign-in (`git ls-remote`, the public API with `curl`); anything that writes to GitHub needs a question and an answer first. | -- |
+| sec. 15: paste units | Applies as written. | -- |
+
+## 1. Working with the operator (rules for agents)
+
+The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is particular to this project:
+
+1. **RULE 0** (above). A finished tree is the deliverable. End with "N files modified, here is what each does" and a
+   commit message in its own cut-and-paste block. When Chris asks for the check-in, commit with that message on the
+   current branch, say which commits were made (short SHA and title), and leave the push for his separate yes.
+2. **Say which model you are** in the first reply (provider, model ID, effort). Record it on the CHANGELOG entry's
+   `**Model:**` line.
+3. **Ask before anything that takes more than 5 minutes, or that touches the game.** That includes:
+   - `./build.sh dev`, `./build.sh release` and `./setup.sh`: they write into the game folder
+     (`.../Kerbal Space Program/GameData/AIBridge`), outside this repository; `./setup.sh` also writes `.mcp.json`
+     here;
+   - starting KSP (`ksp_start_game`, or by hand), and any flight: they take over Chris's screen and minutes of his
+     time;
+   - anything that loads, saves, reverts or quickloads a save game.
+
+   Quick checks need no question: `./build.sh check` (compiles both variants into a temporary folder, a few
+   seconds), `python3 -m py_compile`, `CustomCodeBuildScripts/upstream-check.sh` (about 2 seconds), reading files,
+   `git` reads, public GitHub reads.
+4. **Chris's game is his.** Never delete or change his saves, craft files, settings or other mods. Use a sandbox save
+   made for the test, and say which. The game is at
+   `~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program` (KSP 1.12.5, build 03190, both
+   expansions, no other mods; checked 2026-12-01), which `build.sh` and `mcp/ksp_mcp.py` find by themselves.
+5. **Git wins.** If `session-resume.md` disagrees with `git status` or `git log`, the note is stale: say so and fix it.
+6. **Write findings down when you find them**: in [`session-resume.md`](session-resume.md), the
+   [CHANGELOG](CHANGELOG.md), or as a row in [`upstream-tracking.md`](upstream-tracking.md) when upstream should
+   hear of it.
+7. **Anything Chris carries between windows is a paste unit** (generic sec. 15): an answer form at the end of the
+   reply (`Paste back:`), a command list (`# Run on:`), a relay message (`Pass to:`).
+
+## 2. The fork's aim: follow upstream, change only as needed, help make it better
+
+1. **Upstream is the product.** Ishiaki designs it, flies it and releases it. Our `main` is upstream's `main`, plus
+   `CustomCodeDoc/`, plus only the change sets we truly need.
+2. **Every change to an upstream file is a change set** (sec. 6), and **every change set is a candidate to send
+   upstream** (sec. 7). The best change set is one upstream takes, so that we can retire it at the next merge.
+3. **Ask "does this need to be ours?" first.** In this order:
+   1. It is upstream's problem and they would want it: offer it upstream (sec. 7). Carry it meanwhile only if we
+      need it before their next release.
+   2. It only matters to us: can it live in a file of our own (a script under `CustomCodeBuildScripts/`, a note in
+      `CustomCodeDoc/`) instead of a change to theirs? Then do that.
+   3. Only then change their file, as a change set.
+4. **Never change upstream's version numbers** (`BridgeHost.Version` in `src/AIBridge/Core/BridgeHost.cs` and
+   `SERVER_VERSION` in `mcp/ksp_mcp.py`). A build of ours is "upstream `vX.Y.Z` plus change sets ...", said in the
+   CHANGELOG.
+5. **Take upstream's releases as they come** ([`upstream-merge-and-review.md`](upstream-merge-and-review.md)). Upstream
+   publishes each release as **one commit** made in a private workspace (with sister mods such as Real Worlds and
+   Warm Start), so a merge brings a whole release at once, with no history inside it to read.
+
+## 3. Writing: our voice, and upstream's
+
+### 3.1 Our text
+
+Everything in `CustomCodeDoc/`, our commit messages and our own files follow the generic guide sec. 2 and sec. 4, and
+are **ASCII**: `--` for a dash, `->` for an arrow, `sec. 4.2` for a section, `x` for "times". Upstream's text keeps its
+own characters (it uses the degree sign, an en dash and box drawing); we never convert theirs.
+
+### 3.2 Upstream's voice, when we write for upstream
+
+Anything we write that may go upstream (a code comment in their file, a tool description, a wiki or README change, an
+issue, a pull request) matches how Ishiaki writes:
+
+- **Plain words for what happens**, not jargon: "how far the joint is pulled apart", "the air is upsetting the craft",
+  "the parachutes open for the last stretch". A term the game uses is written as the game does ("maneuver node",
+  "apoapsis").
+- **British spelling in prose**: metres, licence, colour, manoeuvre, circularise. Code identifiers keep their own
+  spelling (`circularize`, `Color`).
+- **Say what was tried, where, when and with what result, in numbers**: "Tried on 2026-10-18 (Mac): 17 m off for 802
+  m/s". Say what was **not** tried as plainly ("Not tried: ...", "Nothing has been run on Linux").
+- **Say why**, and what went wrong before it was right (upstream's wiki keeps the failed attempts: "19 km short ...
+  one crash, 170 m, then 43 m").
+- **No marketing, no emoji, no exclamation marks.**
+- **Commit messages** (for a pull request upstream): upstream's release commits read `KSP AI Bridge 0.11.0: the camera
+  takes a field of view (fov).` A pull request's commit says the result the same way, in one plain sentence.
+
+## 4. Code: match upstream, file by file
+
+**In upstream's files, write as upstream writes.** A reviewer should not be able to tell our lines from theirs. Our own
+files follow sec. 8.
+
+### 4.1 The plugin (C#, `src/AIBridge/`, `src/DevLoader/`)
+
+| | |
+| --- | --- |
+| **Compiler** | Roslyn from the .NET SDK, `-langversion:9.0`, against KSP's own libraries (`-nostdlib`, `mscorlib` and `UnityEngine*` from the game's `Managed` folder), set in `tools/build/common.sh`. **Only APIs the game's Mono runtime has**; no NuGet packages, no project file. |
+| **Layout** | Four-space indents, no tabs; braces on their own line; one-line members as expression bodies (`=> ...`). |
+| **Names** | Namespaces `AIBridge`, `AIBridge.Pilot`. Types, methods and public fields `PascalCase`; private and static fields `camelCase` with no underscore (`entries`, `clock`). Units in the name: `pitchDeg`, `headingDeg`. |
+| **Comments** | A one-line `/// <summary>...</summary>` on public types and members (some 960 lines of them); plain `//` comments say why. |
+| **Areas** | `Core/` the server, JSON, main-thread dispatch and panel; `Api/` the commands; `Pilot/` the attitude controller and the flight programs. |
+| **Commands** | Registered with `Rpc.Sync(name, help, handler)` or `Rpc.Async(...)`. The help string is the documentation the AI reads: every parameter, its unit and range, the game's default. |
+| **Development-only code** | Inside `#if DEV` (33 places), command names starting `dev_`. Check both variants: `./build.sh check`. |
+
+### 4.2 The MCP server and tools (Python, `mcp/`, `install.py`, `tools/`)
+
+- **Python 3.8 or later, standard library only**, in everything the player runs (`ksp_mcp.py`, `ksp_local.py`,
+  `ksp_voice.py`, `install.py`). The one exception is `mcp/voice_worker.py`, which runs inside the voice edition's own
+  environment (kokoro-onnx, faster-whisper, sounddevice) made by `setup_voice.sh` / `setup_voice.ps1`.
+- A module docstring first, with the usage lines; sections divided by
+  `# --------------------------------------------------------------------------- <title>`.
+- Errors the AI will see are whole sentences that say what to do next ("KSP is not running ... Use ksp_start_game to
+  launch it").
+- **Tool and field names are `snake_case` with the unit last**: `timeout_s`, `every_s`, `pulled_apart_m`,
+  `bent_deg`, `drag_kN`, `air_pressure_on_craft_kPa`. Tool names start `ksp_`. A new field reads as a plain phrase
+  (`nose_off_the_way_it_flies_deg`).
+- The tool descriptions and operating notes in `mcp/ksp_mcp.py` are what Claude is told. Changing them changes how
+  the AI flies: treat them as code.
+
+### 4.3 Build scripts (bash: `build.sh`, `setup.sh`, `package.sh`, `setup_voice.sh`, `tools/build/common.sh`)
+
+- `#!/bin/bash`, a comment block with the usage lines, `set -euo pipefail`, `cd "$(dirname "$0")"`.
+- Failures: `echo "error: <what> (<what to do>)" >&2; exit 1`. Success: a line starting `ok:`.
+- A function's comment is on its own line, after the brace: `compile() {  # compile <out> <defines> <source dir>`.
+  (Our own scripts use the generic guide's form, sec. 8.3 here.)
+- `setup_voice.ps1` is the Windows twin of `setup_voice.sh`: a change to one is made to the other.
+
+### 4.4 Platforms
+
+Upstream is made and flown on a Mac, tried on Windows 11, never run on Linux, and says so. Keep code free of anything
+that belongs to one system; where a path or a tool differs, handle all three as `common.sh` and `ksp_mcp.py` do.
+
+## 5. Building, trying and recording
+
+### 5.1 The commands
+
+| Command | What it does | Ask first? |
+| --- | --- | --- |
+| `./build.sh check` | Compiles the release and the development variant into a temporary folder | No (seconds) |
+| `python3 -m py_compile mcp/*.py install.py` | Checks the Python for syntax errors | No |
+| `./build.sh dev` | Hot-reload build into the running game (first time: one KSP restart for the loader) | **Yes** (writes into the game) |
+| `./build.sh release` | Normal build, installed into the game's `GameData` (KSP restart to load) | **Yes** |
+| `./setup.sh` | Release build, install, and `.mcp.json` in this folder | **Yes** |
+| `./package.sh` | The two downloads in `dist/` | Yes |
+| `tools/rpc <command> '<json>'` | Calls one plugin command in the running game | Read-only commands: no. Anything that flies, warps, saves or builds: yes |
+| `tools/mcp_call.py <tool> '<json>'` | Calls an MCP tool as Claude would | As above |
+| `tools/trace 200` | The autopilot's flight recorder | No |
+| `CustomCodeBuildScripts/upstream-check.sh` | The regular check of upstream: code, wiki, issues and pull requests | No (read-only) |
+| `python3 CustomCodeBuildScripts/wiki_sync.py update` | Rewrites `wiki/` from upstream's latest wiki, with our formatting fixes; commits nothing | No (seconds; say what changed) |
+
+The game's log is `~/Library/Logs/Squad/KSP/Player.log`. `.mcp.json` holds this machine's paths: it is written by
+`./setup.sh` (`./setup.sh --mcp` writes only it) and must never be committed; `.git/info/exclude` keeps it out
+(sec. 10, question 3).
+
+### 5.2 There is no test suite: the game is the test
+
+Upstream has no automated tests. A change is shown to work by flying it, and the record of the flight is the
+evidence. So:
+
+1. **Compile** (`./build.sh check`) after every C# change, before anything else.
+2. **Try it in the game**, the smallest flight that shows the change, in a sandbox save made for it. Ask first
+   (sec. 1 item 3).
+3. **Record it** in the CHANGELOG and, if it goes upstream, in the pull request, the way upstream records its own:
+   the date, the system (Mac, KSP 1.12.5), the craft, what was asked, and what happened, with numbers. Say what was
+   not tried.
+
+### 5.3 Status words
+
+The generic guide's (sec. 6), with these meanings here:
+
+| Status | Means here |
+| --- | --- |
+| `IN PROGRESS` | Being worked on now |
+| `AWAITING REVIEW` | Done, compiled, uncommitted; Chris reviews and commits |
+| `COMMITTED` | On our branch |
+| `LIVE-VERIFIED` | **Flown or seen in the game**, with the record (sec. 5.2 item 3). A clean compile does not earn it. |
+| `RETIRED` | Removed on purpose (a change set upstream took, for one) |
+
+### 5.4 The development install (reviewed 2026-12-01)
+
+For making changes and trying them, use the development install, not the release one (Chris, 2026-12-01: "there is
+a development install so we can make changes also and test").
+
+| | |
+| --- | --- |
+| **What `./build.sh dev` installs** | `GameData/AIBridge/AIBridgeDev.dll`, a 5 KB loader (`src/DevLoader/DevLoader.cs`), and the bridge itself as `GameData/AIBridge/PluginData/dev/AIBridge.Core.<time>.bin`, compiled with `DEV`, so with the `dev_*` testing commands. It removes the release `AIBridge.dll` if there is one. |
+| **How a change goes in** | Edit, then `./build.sh dev` again. It compiles a new `.bin` and keeps the newest two. The loader looks every half second and loads the newest into the running game: the old bridge's object is destroyed and a new one made from the new build. No restart. |
+| **When KSP must restart** | Only for the loader itself: the first install while the game runs, or after `src/DevLoader/DevLoader.cs` changes (`build.sh dev` reinstalls it then). |
+| **The MCP server** | Not part of it. A change to `mcp/*.py` takes effect when the Claude client starts the `ksp` server again: a new session, or reconnecting the server. |
+| **Back to the release build** | `./build.sh release`: removes the loader and `PluginData/dev`, installs `AIBridge.dll`; restart KSP. |
+| **Installed here** | 2026-12-01: the loader and build `20261201220313`, with KSP not running; `.mcp.json` by `./setup.sh --mcp`. Seen working the same evening: Chris started KSP and the panel showed; `Player.log` has `[AIBridgeDev] watching ...`, `[AIBridge] v0.11.0 listening on 127.0.0.1:5770` and `[AIBridgeDev] loaded AIBridge.Core.20261201220313.bin`, and no exceptions; `tools/rpc status` answered (main menu, AI control on). |
+
+What to know, from reading the loader:
+
+- **Every reload adds a copy of the bridge to the game's memory**: the game's runtime (Mono) cannot unload an
+  assembly. That is fine for a session of edits; restart KSP now and then during a long one.
+- **A build that will not load** is logged in `Player.log` as `[AIBridgeDev] failed to load ...`, and the loader waits
+  for the next build. Look there first when a change seems not to have taken.
+- **The development variant is what runs.** Before anything is offered upstream, check that the release variant
+  compiles too (`./build.sh check` does both), and for behaviour that matters, fly it on `./build.sh release` as well.
+
+## 6. Change sets, markers and branches
+
+The generic guide's sec. 7 applies. Here:
+
+- **Remotes.** `origin` is ours. `upstream` is `https://github.com/IshiakiZ/ksp-ai-bridge.git`, **fetch only**
+  (`git remote set-url --push upstream DISABLE`; added 2026-12-01, Chris: "only fetch from upstream do not merge back
+  in"). Nothing of ours goes to upstream except as a pull request (sec. 7). A remote lives in `.git/config`: add it
+  again on every fresh clone ([`session-start-and-checkpoint.md`](session-start-and-checkpoint.md) sec. 1).
+- **Each change set** has a document `change-sets/csNN-<slug>.md`, a row in the [register](change-sets/README.md), a
+  CHANGELOG entry, and markers in the code:
+
+  | File | Marker |
+  | --- | --- |
+  | C# | `// FORK: cs01 -- CustomCodeDoc/change-sets/cs01-<slug>.md` |
+  | Python, bash | `# FORK: cs01 -- CustomCodeDoc/change-sets/cs01-<slug>.md` |
+  | PowerShell | `# FORK: cs01 -- ...` |
+  | Markdown | `<!-- FORK: cs01 -- CustomCodeDoc/change-sets/cs01-<slug>.md -->` (an HTML comment: the page does not show it) |
+
+  A marker sits on the line above the changed lines and always starts `FORK: csNN`. Numbers are `csNN`, two digits,
+  never reused.
+- **Markers never go upstream.** A branch offered upstream is made from `upstream/main` with the change alone (sec. 7).
+- **Upstream's Markdown.** `README.md` is upstream's file, carried with change set
+  [`cs01`](change-sets/cs01-readme-formatting.md): its lines joined by `md_join.py`, "Works on" as a list, and the
+  fork notice, which must say what the fork changes for as long as it changes anything (CC BY 4.0).
+  `wiki/` is upstream's wiki with two formatting fixes (one line per paragraph and list item; page links that name
+  their files), made by `CustomCodeBuildScripts/wiki_sync.py` and **never edited by hand**
+  (upstream-merge-and-review sec. 3 item 6). A correction is offered upstream (sec. 7), written against upstream's own
+  page; what we need to say goes in `CustomCodeDoc/`.
+- **Branches.**
+
+  | Branch | For |
+  | --- | --- |
+  | `main` | Upstream's `main`, `CustomCodeDoc/`, and our change sets |
+  | `upstream-merge/<YYYYMMDD><letter>` | Taking an upstream release |
+  | `cs/<NN>-<slug>` | Work on a change set |
+  | `upstream-pr/<slug>` | A change offered upstream, branched from `upstream/main`, in upstream's style, with no markers and nothing from `CustomCode*` |
+
+- **Never squash an upstream merge**; merge with `--no-ff` so upstream's commits keep their identity.
+
+## 7. Helping upstream: findings, issues and pull requests
+
+Part of the aim. Chris, 2026-12-01: "We will suggest PRs when we see something that needs to be fixed and we fix
+and test." The ledger and the procedure are in [`upstream-tracking.md`](upstream-tracking.md); the rules are:
+
+1. **Write a finding down when you find it**, as a row in the ledger: what, where (file and line, or wiki page), how it
+   was seen, and the evidence. A finding needs no permission.
+2. **Check it before offering it**: against upstream's latest `main` (it may be fixed), against the wiki's
+   [Limits](../wiki/Limits.md) page (it may be known), and in the game where it is about behaviour.
+3. **Draft the text in the ledger**, in upstream's voice (sec. 3.2). An issue says what was seen, on what (system,
+   KSP version, mod version), the smallest way to see it again, and what was expected. A pull request is small, does
+   one thing, compiles in both variants, and says how it was tried.
+4. **Chris decides what is filed, and files it** (or says "file it" for that one item). Writing to GitHub is never
+   done without his yes in the current turn.
+5. **Write upstream's numbers in full**: `IshiakiZ/ksp-ai-bridge#1`, never a bare `#1`.
+6. **Contributions go under upstream's licence**, CC BY 4.0, as upstream's own work is.
+7. **Watch how upstream takes outside work.** Releases come from a private workspace as one commit each, so a pull
+   request may be applied by hand rather than merged. The first outside pull request,
+   `IshiakiZ/ksp-ai-bridge#1` (2026-11-30), is the example to watch (ledger).
+
+## 8. Files we create
+
+**Every file we create carries our header and footer, whatever its language** (Chris, 2026-12-01: "following the same
+rules for anything that we create"). The only files without them are files that cannot hold a comment, upstream's
+files, and files written to go upstream.
+
+### 8.1 Headers and footers, by kind of file
+
+| File | Header and footer |
+| --- | --- |
+| Our bash scripts (`.sh`) and PowerShell scripts (`.ps1`) | The `#` form, after the `#!` line |
+| Our Python (`.py`) | The `#` form, after the `#!` line and before the module docstring |
+| A C# file we add (`.cs`) | The `//` form. The build compiles every `.cs` under `src/AIBridge/`, so a C# file of ours is always inside upstream's tree and always part of a change set: its `Notes:` name the change set |
+| A Python or bash file we add inside upstream's folders (`mcp/`, `tools/`) | The `#` form; its `Notes:` name its change set |
+| Config that takes `#` (`.toml`, `.yml`, `.conf`, a list) | The `#` form |
+| Markdown | Front matter and a `## History` table instead (generic sec. 4) |
+| JSON (`.mcp.json` and the like) | None: JSON has no comments |
+| Upstream's files, including those we change | None. A change carries a `FORK:` marker (sec. 6) |
+| A file on an `upstream-pr/` branch | None: it is written in upstream's style (sec. 7), with our header and footer taken off |
+
+**The `#` form** is the generic guide's (generic sec. 3), with this project's names. Each rule line is `#` and 85
+characters, 87 in all.
+
+```bash
+#!/usr/bin/env bash
+#=====================================================================================\
+# Project: KSP AI Bridge (fork)
+#    Repo: ksp-ai-bridge
+#    File: CustomCodeBuildScripts/upstream-status.sh
+# Version: 1.0.0
+# Changed: 2026-12-01 08:45:00 PM PST
+#+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+# Notes:
+#   What the file does, how to use it (commands, arguments, variables, exit status)
+#   and its standing rules. Everything a reader needs before the code.
+#
+#   Usage:
+#     CustomCodeBuildScripts/upstream-status.sh            # what this does
+#-------------------------------------------------------------------------------------/
+set -euo pipefail
+
+# Function emit - Print output message
+emit() { printf '%s\n' "$*"; }
+
+#=====================================================================================\
+# Change Log (oldest first; add new entries at the end)
+#+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+# 2026-12-01 - 1.0.0: First version (Chris: why it was asked for).
+#-------------------------------------------------------------------------------------/
+```
+
+**Python** uses the same `#` form. The module docstring follows the header, one line saying what the module is (Python
+still takes it as the module's `__doc__`, since comments come before it). The usage lives in the header's `Notes:`
+only, so it is written in one place. The footer is the last thing in the file, after the `__main__` block.
+
+```python
+#!/usr/bin/env python3
+#=====================================================================================\
+# Project: KSP AI Bridge (fork)
+#    Repo: ksp-ai-bridge
+#    File: CustomCodeBuildScripts/wiki_check.py
+# Version: 1.0.0
+# Changed: 2026-12-01 08:45:00 PM PST
+#+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+# Notes:
+#   What the file does, how to use it and its standing rules.
+#
+#   Usage:
+#     python3 CustomCodeBuildScripts/wiki_check.py          # what this does
+#-------------------------------------------------------------------------------------/
+"""Compares wiki/ with upstream's wiki."""
+import sys
+
+
+def main():
+    """Print what differs, and return 1 if anything does."""
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+#=====================================================================================\
+# Change Log (oldest first; add new entries at the end)
+#+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+# 2026-12-01 - 1.0.0: First version (Chris: why it was asked for).
+#-------------------------------------------------------------------------------------/
+```
+
+**C#** uses the same header with `//` in place of `#`. Each rule line is `//` and 85 characters, 88 in all, so the run of
+`=`, `+` or `-` is the same length in every language. The header comes before the `using` lines and the footer after
+the namespace's closing brace. Between them the file follows upstream's style (sec. 4.1), `/// <summary>` comments
+included.
+
+```csharp
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/ExampleApi.cs
+// Version: 1.0.0
+// Changed: 2026-12-01 08:45:00 PM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   What the file does, and the commands it registers.
+//   FORK: cs01 -- CustomCodeDoc/change-sets/cs01-<slug>.md
+//-------------------------------------------------------------------------------------/
+using System;
+
+namespace AIBridge
+{
+    /// <summary>What the class is for.</summary>
+    public static class ExampleApi
+    {
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-01 - 1.0.0: First version (Chris: why it was asked for).
+//-------------------------------------------------------------------------------------/
+```
+
+**The rules for every form** are the generic guide's (generic sec. 3):
+
+- `File:` is the path from the repository root, with `/`.
+- `Version:` and `Changed:` change with every edit, a scripted one too. `Changed:` is Los Angeles time, from
+  `TZ=America/Los_Angeles date '+%F %I:%M:%S %p %Z'`.
+- The footer holds only the dated history, oldest first. Each new entry is appended above the closing line, and nothing
+  ever goes below the footer.
+- A standing rule found in an old history entry is copied up to `Notes:`.
+
+Checked 2026-12-01: a bash script, a Python module and a C# file with these headers and footers ran, imported (with
+the docstring intact) and compiled (with `tools/build/common.sh`'s own compiler settings).
+
+### 8.2 Where they go
+
+Documents in `CustomCodeDoc/`; build and check scripts we write in `CustomCodeBuildScripts/` (never shipped:
+`package.sh` copies only upstream's files into the downloads), each listed in its
+[`README.md`](../CustomCodeBuildScripts/README.md). Create a folder only when its first file arrives, with a
+`README.md`.
+
+### 8.3 Scripts, functions and names
+
+- **Languages:** bash for glue, Python 3.8+ standard library when bash is not enough (sec. 0).
+- **Generic sec. 8.2 applies:** `--help` prints the header's `Notes:` (the header is the help), `--version` prints its
+  `Version:`, an unknown option is an error that runs nothing, and a check prints `PASS` / `WARN` / `FAIL` / `INFO`
+  lines and a total.
+- **Every function says what it does, in its language's form:** in bash a comment on the line above,
+  `# Function emit - Print output message`; in Python a one-line docstring; in C# a `/// <summary>` line, as upstream
+  writes them.
+- **File names follow the language:** shell scripts in kebab-case (`upstream-status.sh`); Python in snake_case
+  (`wiki_check.py`), so a module can be imported, as upstream's are; C# in PascalCase after the class
+  (`ExampleApi.cs`), as upstream's are.
+- **Comments are ASCII** (sec. 3.1).
+
+## 9. References and numbers
+
+- **Sections**: `sec. 4.2`; another document's: `upstream-tracking sec. 2` (the file name without `.md`). A sentence
+  starts "Section 4.2 says ...", never with `sec.`.
+- **Change sets**: `cs01`, two digits, lower case.
+- **GitHub**: always `owner/repo#N`: `IshiakiZ/ksp-ai-bridge#1` for upstream, `mrchriswanderson/ksp-ai-bridge#N` for
+  ours. There is no work-item tracker here yet, so a bare `#N` means nothing (sec. 10, question 2).
+- **Versions and tags**: upstream's `vX.Y.Z` (`v0.11.0`). Commits by short SHA (`1e730cd`).
+- **Dates**: Los Angeles time, `TZ=America/Los_Angeles date +%F`.
+
+## 10. Open questions
+
+Each needs Chris's decision; the answer then moves into the section it belongs to.
+
+1. **The wiki copy. Decided 2026-12-01 (Chris):** `wiki/` is kept in our repository as upstream's wiki with
+   formatting fixes ("It's not going to be a perfect copy. It will be formatting issues mostly"), kept up to date and
+   checked every session like upstream's code. Now in sec. 6, upstream-merge-and-review sec. 3 item 6 and
+   session-start-and-checkpoint sec. 1 step 5. (Considered first: a separate clone kept out of our repository. It
+   saved no step, since upstream's wiki is a repository of its own either way, and it was missing from a fresh
+   checkout.)
+2. **Work items. Decided 2026-12-01 (Chris): the CHANGELOG for now**, GitHub issues on our fork later ("How would
+   you recommend those to work? And when should we switch?"). *When to switch:* when the first fix we mean to offer
+   upstream as a pull request begins, or when more than three pieces of work are open at once, whichever comes
+   first. *How they would work:*
+   - Turn on Issues for our fork: GitHub leaves them off on a fork (Settings, General, Features).
+   - One issue per piece of work, titled as its CHANGELOG entry (`cs02: ...`, `F02: ...`), with labels
+     `change-set`, `upstream-finding`, `upstream-pr` or `docs`.
+   - Its number written in full everywhere, `mrchriswanderson/ksp-ai-bridge#N` (sec. 9). The CHANGELOG entry gets a
+     `**Work item:**` line, and the branch is `fix/<N>-<slug>` or `cs/<NN>-<slug>`.
+   - A fix for upstream then runs: the finding in `upstream-tracking.md` -> our issue -> a branch, the fix, a flight
+     in the game -> an `upstream-pr/<slug>` branch -> the pull request upstream, on Chris's yes, its number in the
+     ledger row and in our issue.
+   - Opening or changing an issue writes to GitHub: Chris's yes, as for anything filed upstream.
+3. **`.mcp.json` and `.obsidian/`. Decided 2026-12-01 (Chris):** kept out of git by `.git/info/exclude`, a local
+   file, so upstream's `.gitignore` is untouched (session-start-and-checkpoint sec. 1 step 6).
+4. **The memory copy** (generic sec. 12: Claude's memory copied into the repository). *Recommendation:* not until there
+   is more than one machine; the memory for this project points at these documents.
+5. **Upstream's `README.md`. Decided 2026-12-01 (Chris: "Please finish fixing the README.md"):** carried as change set
+   `cs01`, its lines joined by the same script as the wiki's, so that cs01 sec. 4 can put it back after each merge.
+   Now in sec. 6. (Recommended first: keep upstream's README and use Obsidian's "Strict line breaks" setting for
+   reading.)
+6. **The licence of our own files. Decided 2026-12-01 (Chris: "Anything I will follow the same license",
+   https://creativecommons.org/licenses/by/4.0/legalcode):** our additions (`CustomCodeDoc/`,
+   `CustomCodeBuildScripts/`, our change sets, the wiki's formatting) are under CC BY 4.0, as the mod is, said in
+   `CustomCodeDoc/README.md` sec. 1; anything of ours can go upstream as it is. An Apache licence cannot go on the mod:
+   it is Ishiaki's, and only he can change its licence. `LICENSE.md` at the root is Chris's copy of Ishiaki's
+   licence notice, the same text as `LICENSE`.
+
+## History
+
+| When | What |
+| --- | --- |
+| 2026-12-01 | Chris's answers (form `Mac-1201-c881`): RULE 0 eased, the agent checks in when Chris asks in that turn ("The Rule for this project is you can check in the code for me"); the upstream remote added, fetch only (sec. 6), and pull requests after we fix and test (sec. 7); sec. 10 questions 2 (the CHANGELOG for now; how GitHub issues would work and when to switch), 3 (`.mcp.json`, `.obsidian/` excluded) and 6 (CC BY 4.0 for our files) decided; sec. 5.4 (new): the development install, reviewed ("Can you review that option?"). |
+| 2026-12-01 | sec. 10 question 5 decided: `README.md` carried as `cs01` (Chris: "Please finish fixing the README.md"); sec. 6 says so, and gives the Markdown form of a `FORK:` marker. sec. 10 question 6 (new): the licence of our own files (Chris: "check the GitHub for a LICENSE or add one like Apache"). |
+| 2026-12-01 | sec. 10 question 1 decided: `wiki/` is upstream's wiki with formatting fixes, made by `wiki_sync.py`, checked every session (Chris: "we need to fix the wiki ... make sure that we keep the wiki up to date and check regularly for any changes, as we should the upstream code"); sec. 6, sec. 1 item 3, sec. 5.1 and sec. 8.2 follow. sec. 10 question 5 (new): upstream's `README.md`, edited by hand. |
+| 2026-12-01 | sec. 8 "Files we create" (was "Our own files"): a header and footer on every file we create, in its language's comment form -- the `#` form for bash, Python, PowerShell and config, the same header in `//` for C# -- with a template for each, where none goes, function comments and file names by language (Chris: "Did you update the style guide for the Python code header and C header so that we are following the same rules for anything that we create?"). sec. 0 row for generic sec. 3 to match. sec. 10 question 1: the recommendation is now to commit `wiki/` (Chris: "Why do we create a wiki clone compared to putting the wiki inside of the source code area here to match?"). |
+| 2026-12-01 | Written (Chris: "follow the methodology for interactions and for programming and style ... create our own set of style guides and document standards ... update only as needed, follow the upstream code, and also participate in identifying and helping out to make it better"). Made from the style guides of Chris's other projects, and from reading upstream's README, wiki, code and history at `v0.11.0` (`1e730cd`). |

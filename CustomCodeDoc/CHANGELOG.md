@@ -1,0 +1,220 @@
+---
+name: changelog
+description: The change log of our fork of KSP AI Bridge -- one entry per piece of work, newest first, added when the work starts and amended as it moves, with its status, the model that did it, and what was tried. Covers our changes and every upstream merge.
+metadata:
+  status: current -- append-only
+  owner: Chris
+  written: 2026-12-01
+---
+
+# Change log
+
+Append-only. **Newest first.** One entry per piece of work, added when the work starts and amended as it moves, not
+written up at the end: the end is what a dropped session takes away.
+
+**Scope:** what this fork changes (`CustomCodeDoc/`, change sets, our scripts), and every upstream merge, because a
+merge is what is most likely to undo a change of ours.
+
+**Status words, used strictly** ([style-guide](style-guide.md) sec. 5.3):
+
+| Status | Means |
+| --- | --- |
+| `IN PROGRESS` | Being worked on now; [`session-resume.md`](session-resume.md) points at it |
+| `AWAITING REVIEW` | Done and compiled, **uncommitted**; Chris reviews and commits (RULE 0) |
+| `COMMITTED` | On our branch; not necessarily pushed |
+| `LIVE-VERIFIED` | Flown or seen in the game, with the record. **A clean compile does not earn it.** |
+| `RETIRED` | Removed on purpose; kept so old references resolve |
+
+**Dates are Los Angeles time**: `TZ=America/Los_Angeles date +%F`.
+
+---
+
+## 2026-12-01 -- The other project's names taken out; the development install seen working
+
+**Status:** `COMMITTED` (the commit "docs: the other project's names taken out ..."; not pushed). **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); effort not shown to the session.
+
+- **Chris** (form `Mac-1201-acc4`): check in the documents and `LICENSE.md` (done: `0f1600c`); before anything is
+  pushed, take out the references to his other project that are not needed; KSP started with the panel showing.
+- **The development install: `LIVE-VERIFIED`.** `Player.log`: the loader `[AIBridgeDev] watching ...`, then
+  `[AIBridge] v0.11.0 listening on 127.0.0.1:5770` and `[AIBridgeDev] loaded AIBridge.Core.20261201220313.bin`; no
+  exceptions and no errors in the whole log. Its warnings are all the stock game's on a Mac: 93 textures in a format the
+  Mac's graphics does not take (decompressed as they load), 3 textures of a size that will not compress, and one
+  terrain shader with no Mac version. `tools/rpc status`: mod 0.11.0, KSP 1.12.5, main menu, AI control on.
+- **The other project's names taken out** of everything we would publish: `README.md` (this folder's),
+  `style-guide.md`, `style-guide-development.md` (two examples made generic), `session-start-and-checkpoint.md`,
+  `upstream-merge-and-review.md`, `session-resume.md`, and two earlier entries of this log, which are otherwise
+  append-only (Chris's request). Where a mention helps the reader it now says "Chris's other projects". The generic
+  guide's general examples (`vps00`, `dev014`, Traefik, Azure Repos) name nothing of his and stay.
+- **Still in git history:** the earlier commits `e057582` and `0f1600c` hold the names, and every commit so far carries
+  Chris's personal email address as its author (upstream's use GitHub's noreply address). A push would publish both:
+  Chris decides before the first push.
+- `style-guide.md` sec. 5.4 "Installed here": seen working.
+
+---
+
+## 2026-12-01 -- Checked in; the upstream remote; the development install; Chris's answers
+
+**Status:** `COMMITTED` (`0f1600c`; not pushed); the install in it `LIVE-VERIFIED` (the entry above). **Model:**
+Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
+
+- **Chris** (form `Mac-1201-c881`): check the work in ("The Rule for this project is you can check in the code for
+  me"); keep `LICENSE.md`, now his copy of Ishiaki's licence notice; our files under CC BY 4.0 ("Anything I will
+  follow the same license"); the upstream remote, "only fetch from upstream do not merge back in. We will suggest PRs
+  when we see something that needs to be fixed and we fix and test"; `.mcp.json` and `.obsidian/` excluded; the
+  CHANGELOG for work items for now ("How would you recommend those to work? And when should we switch?"); "compile
+  and install", and review the development install.
+- **Checked in** on `main`, local, not pushed:
+  - `e057582` docs: CustomCodeDoc and our scripts for the fork (14 files);
+  - `1baf3bd` cs01: README.md formatting, "Works on" as a list, and the fork notice;
+  - `da194dc` docs: upstream's wiki as of be03b39, formatted by wiki_sync.py (24 files).
+- **Upstream remote:** `upstream` = `https://github.com/IshiakiZ/ksp-ai-bridge.git`, push `DISABLE`; fetched
+  `upstream/main` (nothing we lack) and the tags `v0.7.0` to `v0.11.0`.
+- **`.git/info/exclude`** (local, not tracked): `.mcp.json`, `.obsidian/`.
+- **Installed into the game** (KSP not running): `./build.sh dev` put the loader `GameData/AIBridge/AIBridgeDev.dll`
+  and the build `PluginData/dev/AIBridge.Core.20261201220313.bin` into the KSP folder; `./setup.sh --mcp` wrote
+  `.mcp.json` (`/usr/bin/python3`, `mcp/ksp_mcp.py`, a one-hour call limit). Not yet started in the game.
+- **`upstream-check.sh`:** PASS 4, WARN 0, FAIL 0.
+- **Docs:**
+  - `style-guide.md`: RULE 0 as eased; sec. 1 item 1; sec. 5.1; sec. 5.4 (new: the development install, reviewed
+    from `build.sh` and `src/DevLoader/DevLoader.cs`); sec. 6 (the remote); sec. 7 (pull requests after we fix and
+    test); sec. 10 questions 2, 3 and 6 decided, with how GitHub issues would work and when to switch.
+  - `README.md` (this folder's): RULE 0, our licence, the remote.
+  - `session-start-and-checkpoint.md`: RULE 0, the exclusions, the hand-over.
+  - `upstream-merge-and-review.md` sec. 6; `upstream-tracking.md` "Last checked".
+  - cs01 and the register: `COMMITTED`. The three entries below: `COMMITTED`.
+- **Not done:** no push (Chris's yes, and our documents name his private project); `LICENSE.md` not committed yet.
+
+---
+
+## 2026-12-01 -- cs01: README.md finished (formatting, "Works on", the fork notice); the licence checked
+
+**Status:** `COMMITTED` (`1baf3bd`, with `e057582`; not pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
+session.
+
+- **Chris:** "Please finish fixing the README.md and check the GitHub for a LICENSE or add one like Apache."
+- **The licence, as found:**
+  - Upstream has one: `LICENSE`, CC BY 4.0, "Copyright (c) 2026 Ishiaki".
+  - GitHub's API reports `spdx_id` `NOASSERTION` ("Other") for upstream and for our fork. The file is Ishiaki's
+    summary with a link to the legal code, not the legal code, so GitHub cannot name it. Recorded as
+    `upstream-tracking` F02.
+  - **No Apache licence added:** the mod is Ishiaki's, and only Ishiaki can relicense it. The licence of our own
+    files is style-guide sec. 10, question 6, for Chris.
+  - `LICENSE.md` (empty, untracked) left alone.
+- **`CustomCodeBuildScripts/md_join.py` 1.0.0** (new): the line joining from `wiki_sync.py`, moved unchanged, with
+  `check` and `fix` for any Markdown file. **`wiki_sync.py` 1.0.1** imports it; `wiki_sync.py check` still PASS on
+  the `wiki/` that 1.0.0 wrote.
+- **`README.md`, change set `cs01`** (on top of Chris's hand edits):
+  - the marker (line 1, an HTML comment);
+  - the fork notice under the title (CC BY 4.0: "say if you changed anything");
+  - "Works on" as a list of three;
+  - `md_join.py fix`: 63 lines -> 59.
+  - Its document is `change-sets/cs01-readme-formatting.md`, with a row in the register.
+- **Docs:**
+  - `style-guide.md`: sec. 6 (the README as cs01; the Markdown marker), sec. 10 question 5 decided, question 6
+    (new: our licence).
+  - `upstream-merge-and-review.md` sec. 2: the README at every merge.
+  - `upstream-tracking.md`: F02.
+  - `README.md` (this folder's) and `CustomCodeBuildScripts/README.md`: cs01 and `md_join.py`.
+- **Tests:**
+  - `md_join.py`: `check README.md` PASS after `fix`; on `wiki/*.md` 15 PASS; a missing file and no arguments both
+    refused with exit 2.
+  - GitHub's renderer drew the README the same before and after the join. On the final page the notice is a
+    quotation, "Works on" a list of three, and the marker is not shown.
+
+---
+
+## 2026-12-01 -- wiki/ fixed for reading, kept up to date by script; the regular check of upstream
+
+**Status:** `COMMITTED` (`e057582` the scripts, `da194dc` the wiki; not pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
+session.
+
+- **Chris:** "we need to fix the wiki, as there are returns inside of the code that's causing it to be read
+  differently in the markdown file. It's not going to be a perfect copy. It will be formatting issues mostly, but
+  document this in our upstream merge process and make sure that we keep the wiki up to date and check regularly for
+  any changes, as we should the upstream code."
+- **What the "returns" are:** no carriage returns (every page is LF). Upstream breaks its lines at about 110
+  characters, mid-paragraph. GitHub joins such lines into one paragraph; Obsidian, by default, shows each break, so
+  the pages read ragged. The GitHub-wiki page links (`(Limits)`) do not open as files in GitHub's file view or VS
+  Code either. Chris had begun joining lines by hand in two pages; one join had lost a space ("itmakes").
+- **`CustomCodeBuildScripts/wiki_sync.py` 1.0.0** (new): `check` (read-only) and `update` (rewrites `wiki/`, commits
+  nothing). It takes upstream's latest wiki and puts each paragraph and list item on one line, and makes each page
+  link name its file. Code blocks, tables, headings and images are copied as they are, and it refuses to write if a
+  page's words would change.
+- **`CustomCodeBuildScripts/upstream-check.sh` 1.0.0** (new): the regular check, read-only, about 2 seconds:
+  - **code:** upstream's `main` in our history, its newest release, the remote fetch-only;
+  - **wiki:** `wiki_sync.py check`;
+  - **items:** upstream's issues and pull requests against `upstream-tracking.md`, new ones and closed ones.
+- **`CustomCodeBuildScripts/README.md`** (new).
+- **`wiki/`** rewritten by `wiki_sync.py update` from upstream's `be03b39`: all 15 pages (Chris's two hand edits
+  included, now done the same way as the rest); 44 page links now name their files; the 9 pictures unchanged.
+- **Docs:**
+  - `upstream-merge-and-review.md` sec. 3 item 6: the wiki, its two fixes, the commands, and never by hand. Its
+    sec. 1 step 3 runs `upstream-check.sh`.
+  - `session-start-and-checkpoint.md` sec. 1 step 5: the check every session, and what to do about each WARN.
+  - `upstream-tracking.md` sec. 1: the check, and "Last checked".
+  - `style-guide.md`: sec. 6; sec. 10 question 1 decided; question 5 (new: upstream's README, edited by hand);
+    sec. 1 item 3, sec. 5.1 and sec. 8.2.
+  - `README.md`: the index and the layout.
+- **Tests:**
+  - Both scripts: `bash -n` and `py_compile`, 87-character rule lines, ASCII only; `--help`, `--version`, and a bad
+    option refused with exit 2.
+  - `wiki_sync.py check --from` an upstream clone: 15 pages differ (WARN, exit 1).
+  - **GitHub's own renderer** (`POST /markdown`, mode `markdown`) drew every one of the 15 pages the same as upstream's
+    and as fixed, once line breaks are read as spaces and the links' `.md` is set aside.
+  - After `update`: `check` PASS, exit 0.
+  - `upstream-check.sh`: PASS 3, WARN 1 (no `upstream` remote yet: waiting on Chris), FAIL 0; `IshiakiZ/ksp-ai-bridge#1`
+    found in the ledger.
+- **Not changed:** any upstream file. `README.md` shows as modified: those are Chris's own edits (style-guide sec. 10,
+  question 5). `LICENSE.md` (untracked, empty) is not ours either.
+
+---
+
+## 2026-12-01 -- CustomCodeDoc: the fork's style guides and document standards
+
+**Status:** `COMMITTED` (`e057582`; not pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
+session.
+
+- **Chris:** review the README and the wiki to learn how the mod works inside KSP; follow the methodology of
+  Chris's other projects for interactions, programming and style; create this project's own style guides
+  and document standards in `CustomCodeDoc/`. "The goal is to update only as needed, follow the upstream code, and
+  also participate in identifying and helping out to make it better."
+- **Read:** upstream's README, all 15 wiki pages, the source layout and samples of each language, the build scripts,
+  the git history (eight release commits, `b2d2010` to `1e730cd`); the methodology documents of
+  Chris's other projects (their index, style guides, session start and resume, upstream merge and tracking, change
+  set register and CHANGELOG).
+- **Found:**
+  - Our `main` is upstream's `main`, `v0.11.0` (`1e730cd`); upstream's tags `v0.7.0` to `v0.11.0` are not fetched
+    here, and there is no `upstream` remote yet.
+  - `wiki/` (untracked) is identical to upstream's wiki at `be03b39` (2026-11-11), checked against a clone in the
+    session's scratch folder.
+  - Upstream has one pull request, from an outside contributor (`IshiakiZ/ksp-ai-bridge#1`, open), and no issues.
+  - KSP 1.12.5 (build 03190) with both expansions and no other mods, the setup upstream builds and tests on; the
+    bridge is not installed in the game yet.
+  - `./build.sh check`: `ok: compiles`, with the .NET SDK 11.0.100.
+- **`CustomCodeDoc/`** (all new):
+  - `README.md`: the index, where the code lives, the conventions.
+  - `style-guide.md`: this project's guide; sec. 0 lists where it differs from the generic guide and why.
+  - `style-guide-development.md`: the generic guide, copied unchanged but for this project's column in the placeholder
+    table.
+  - `session-start-and-checkpoint.md`, `session-resume.md`: starting and resuming work.
+  - `upstream-merge-and-review.md`: taking an upstream release.
+  - `upstream-tracking.md`: the ledger of upstream items and our findings; F01 (a wiki table gap) and
+    `IshiakiZ/ksp-ai-bridge#1` to watch.
+  - `change-sets/README.md`: the register, empty.
+  - `CHANGELOG.md`: this file.
+- **Not changed:** any upstream file; `.git/config`; the game folder.
+- **Tests:** none needed for documents. `./build.sh check` was run to confirm the build commands the documents name.
+- **Amended (2026-12-01, about 8:50 PM PST), on two questions from Chris:**
+  - "Did you update the style guide for the Python code header and C header so that we are following the same rules
+    for anything that we create?" It had not: Python was covered only by the generic `#` rule, and C# not at all.
+    `style-guide.md` sec. 8 ("Files we create") now gives every file we create a header and footer: the `#` form for
+    bash, Python, PowerShell and config, the same header in `//` for C#, a template for each, and the files that get
+    none (JSON, upstream's files, a file going upstream). Tried in the session's scratch folder: the bash template
+    ran, the Python one imported with its docstring intact, and the C# one compiled with `tools/build/common.sh`'s
+    settings. The rule lines are 87 characters with `#` and 88 with `//`.
+  - "Why do we create a wiki clone compared to putting the wiki inside of the source code area here to match?" The
+    clone saves no step: upstream's wiki is its own repository either way. The recommendation is now to commit `wiki/`
+    as an unedited copy, refreshed by one command that leaves upstream's changes uncommitted
+    (`upstream-merge-and-review.md` sec. 3 item 6; a dry run showed the content already matches `be03b39`).
+    `session-start-and-checkpoint.md` and `session-resume.md` follow.

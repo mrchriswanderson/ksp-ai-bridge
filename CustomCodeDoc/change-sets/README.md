@@ -1,0 +1,52 @@
+---
+name: change-sets
+description: The register of every change our fork makes to upstream's files (IshiakiZ/ksp-ai-bridge), by number -- what each one is, its status, its document and where an upstream merge could collide with it. Check every upstream merge against it.
+metadata:
+  status: current -- one change set, cs01
+  owner: Chris
+  written: 2026-12-01
+---
+
+# Change set register
+
+**What this is.** Every change our fork makes to a file that belongs to upstream, by number. Upstream does not know
+about any of them, so an upstream release can undo one silently. **Check every upstream merge against this list**
+([`upstream-merge-and-review.md`](../upstream-merge-and-review.md) sec. 3).
+
+**What this is not.** Files of our own (`CustomCodeDoc/`, `CustomCodeBuildScripts/`) are not change sets: upstream
+never touches them. Offers to upstream are in [`upstream-tracking.md`](../upstream-tracking.md).
+
+> **Prefer no change set.** Offer the change upstream, or put it in a file of our own, first
+> ([style-guide](../style-guide.md) sec. 2 item 3). A change set is what is left when neither will do.
+
+## 1. The register
+
+| # | Change set | Status | Document | Collision files | Upstream |
+| --- | --- | --- | --- | --- | --- |
+| `cs01` | `README.md`: each paragraph and list item on one line (`md_join.py`), "Works on" as a list, and the fork notice (CC BY 4.0: "say if you changed anything") | `COMMITTED` (`1baf3bd`) | [cs01](cs01-readme-formatting.md) | `README.md`: changed in six of upstream's first eight commits, so expect it at most merges; cs01 sec. 4 puts it back | Not offered (ours); the "Works on" list might be |
+
+- **#**: `cs01`, `cs02`, ...: two digits, the next free number, **never reused**, even when one is retired.
+- **Status**: the CHANGELOG's words (`IN PROGRESS`, `AWAITING REVIEW`, `COMMITTED`, `LIVE-VERIFIED`, `RETIRED`).
+- **Collision files**: the upstream files it changes, which an upstream merge must be read against.
+- **Upstream**: its row in `upstream-tracking.md` (`F01`, or `IshiakiZ/ksp-ai-bridge#N`), or why it is ours alone.
+
+## 2. A change set's document
+
+`csNN-<slug>.md`, with front matter (style-guide-development sec. 4), then:
+
+1. A summary table: Change set, Status, Touches (each file, with its marker count), Upstream (offered? the ledger row),
+   Related.
+2. `## 1. Why (Chris, <date>)`, with his words.
+3. `## 2. What it changes`, file by file, in upstream's style (style-guide sec. 4).
+4. `## 3. How it was tried`: compiled in both variants, and the flight that shows it (style-guide sec. 5.2).
+5. `## 4. What retires it`: usually "upstream takes it in a release".
+6. `## History`, newest first.
+
+Its markers in the code read `FORK: csNN -- CustomCodeDoc/change-sets/csNN-<slug>.md` (style-guide sec. 6).
+
+## History
+
+| When | What |
+| --- | --- |
+| 2026-12-01 | `cs01`: `README.md` formatting and the fork notice (Chris: "Please finish fixing the README.md"). |
+| 2026-12-01 | Started, empty (Chris: "update only as needed, follow the upstream code"). |
