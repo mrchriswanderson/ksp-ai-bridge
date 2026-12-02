@@ -97,6 +97,7 @@ CustomCodeBuildScripts/             our own scripts, never shipped
   md_join.py                        one line per paragraph and list item (the wiki, and README.md for cs01)
 CustomCodeGame/                     the game journal (in git, so public when pushed)
   README.md                         how to use it: before playing, after every flight
+  flight-rules.md                   the rules: design, flight plan, flying; parachutes first
   lessons-learned.md                lessons from all saves, L01, L02, ...
   <save>/                           one folder per save: default/
     game-resume.md                  where the game stands now
@@ -126,6 +127,7 @@ The ones to know before writing anything here:
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | `CustomCodeGame/flight-rules.md` in the layout (Chris: rules for designing, planning and flying, parachutes first). |
 | 2026-12-01 | `CustomCodeGame/`, the game journal, in the documents table and the layout (Chris: "save resume files and details in a Markdown file for this game? Changecol and history of flights and lessons learned?"; in git). |
 | 2026-12-01 | `reference/call-home-review.md` in the documents table and the layout (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | RULE 0 as eased for this project; our additions under CC BY 4.0; the upstream remote added (Chris, form `Mac-1201-c881`). |

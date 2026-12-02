@@ -26,14 +26,15 @@ up.
 
 | Save | Mode | Folder | Started | Status |
 | --- | --- | --- | --- | --- |
-| `default` | Career, Normal preset, KSP 1.12.5 with both expansions | [`default/`](default/game-resume.md) | 2026-12-01 | Active: 1 flight |
+| `default` | Career, Normal preset, KSP 1.12.5 with both expansions | [`default/`](default/game-resume.md) | 2026-12-01 | Active: 6 flights (2 crashed and were reverted), 3 contracts completed |
 
 ## 2. How to use it (for agents)
 
 **Before playing:**
 
 1. `ksp_status`: which save is loaded, the scene, funds, science and reputation.
-2. Read [`lessons-learned.md`](lessons-learned.md), then that save's `game-resume.md`. If it disagrees with the game,
+2. Read [`flight-rules.md`](flight-rules.md) (the rules for designing, planning and flying, parachutes first) and
+   [`lessons-learned.md`](lessons-learned.md), then that save's `game-resume.md`. If it disagrees with the game,
    **the game wins**: say so and fix the note.
 3. The bridge's own rules apply: ask before experimenting in a career save, quicksave before a risky step, and talk
    to the player in the panel while working (its MCP server's instructions).
@@ -58,6 +59,7 @@ row in sec. 1.
 ```
 CustomCodeGame/
   README.md              this file
+  flight-rules.md        the rules: design, flight plan, flying; parachutes first (P1 ...), a plan template
   lessons-learned.md     lessons from all saves, numbered L01, L02, ...
   default/               the career save "default"
     game-resume.md       where the game stands now (one current section, overwritten)
@@ -82,4 +84,5 @@ As in `CustomCodeDoc/` ([style-guide](../CustomCodeDoc/style-guide.md) sec. 3.1 
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | `flight-rules.md` in the layout and sec. 2 (Chris: rules "on how to design, implement, and execute on the procedures for best rocket launches"). |
 | 2026-12-01 | Written, with the `default` save's resume, change log and Flight 1, and the first lessons (Chris: "Are you able to save resume files and details in a Markdown file for this game? Changelog and history of flights and lessons learned?"; in git, form answer "Repo folder, in git"). |

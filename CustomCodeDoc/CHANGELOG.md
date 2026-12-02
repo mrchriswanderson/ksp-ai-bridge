@@ -29,9 +29,42 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-01 -- The survey contracts flown (two crashes, both reverted); F05, F06; the flight rules
+
+**Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- **Chris:** "Can you lanch a rocket to fulfill the contracts that we've lined up?"; after the first crash "Revert to
+  pad save"; "Can you write up lessons learned from that crash?"; after the second crash "Revert, then test first".
+- **In the game** (career save `default`, KSP 1.12.5 on the Mac, bridge 0.11.0 development build): craft `Survey
+  Hopper`; Flights 2 to 5. **Flights 2 and 4 crashed and killed Jebediah**, both by the agent's planning (the parachute
+  left to a later call; then a descent too fast for "deploy when safe"); Chris chose to revert each to its pad
+  quicksave. Flights 3 and 5 completed both surveys and landed safely. Record:
+  `CustomCodeGame/default/flight-log.md`.
+- **`CustomCodeGame/`:** `lessons-learned.md` L11 to L24 (L18 corrected); `default/flight-log.md` Flights 2 to 5;
+  `default/CHANGELOG.md`, `default/game-resume.md`, `README.md` sec. 1.
+- **`upstream-tracking` F05** (new, `FOUND`): a flight plan's second staging step in a row fails on the staging
+  cool-down and stops the plan (`FlightApi.cs` line 302). **F06** (new, `FOUND`): a flight plan keeps running across a
+  quickload.
+- **Seen again:** F04 (`ksp_wait` replies said 15.6 s for a wait whose samples ran 75 s).
+- **2026-12-02, Flight 6** (Chris: "Can you run the next lauch for the next contract?"): the third survey (flying
+  above 18,200 m) completed and landed safely. Session `ksp-ai-bridge-46` (cs02) was asked to hold off hot-reloading
+  during the flight and did; cs02's contract events showed in `ksp_wait`.
+- **2026-12-02, `CustomCodeGame/flight-rules.md`** (new; Chris: "Review your parachute launching procedures and make
+  some good rules ... it seems like you're launching it before we eject from the main rocket ... rules and lessons
+  learned on how to design, implement, and execute on the procedures for best rocket launches"): parachute rules P1
+  to P8 (separate the spent stage first, then arm, both high), design, flight-plan and flying rules, a plan template
+  and the measured numbers. Lessons L25, L26; `CustomCodeGame/README.md` sec. 2 and layout; this folder's
+  `README.md` layout.
+- **2026-12-02, two contracts accepted** (Chris: "Can you accept the Mk16 parachute test (22,500) and the nearby
+  WinterOwl survey (13,063)?"): accepted through cs02's `contract_accept` (by `ksp_raw`; this chat started before
+  `ksp_contracts` existed). Both worked first time and paid their advances (funds 192,116 -> 208,158); cs02's session
+  told. `CustomCodeGame/default/CHANGELOG.md` and `game-resume.md`.
+
+---
+
 ## 2026-12-01 -- The first flight (career save `default`), the game journal, and F04
 
-**Status:** `COMMITTED` (the commit "docs: the game journal (CustomCodeGame/), ...", on Chris's word; not pushed).
+**Status:** `COMMITTED` and pushed (`e9c4d36`, on Chris's word: "Sure push").
 **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
 
 - **Chris:** "Can you connect to KSP?", then "Lanuch", then "Are you able to save resume files and details in a
