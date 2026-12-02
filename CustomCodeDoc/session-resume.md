@@ -13,17 +13,17 @@ metadata:
 it disagrees with `git status` / `git log`, **git wins and this note is stale**: say so, then fix it. Overwrite this
 note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
-## 2026-12-02 -- everything checked in before a restart; nothing pushed since `18efb15`
+## 2026-12-02 -- everything pushed; Chris reboots, then cs03 into the game
 
-**Now (2026-12-02, about 8:19 AM PST):**
+**Now (2026-12-02, about 9:18 AM PST):**
 
 | | |
 | --- | --- |
-| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02), pushed (`origin/main` = `18efb15`); then three commits, **not pushed**: "cs02 and cs03: ..." (the code: objectives both ways, research, world firsts, `bridge_check.py`), "docs: the game journal moved ..." (`CustomCodeGame/` removed, references repointed, style-guide sec. 1 items 1 and 8) and "docs: CHANGELOG, session-resume and upstream-tracking ..." (both sessions' notes, F07) |
-| **Uncommitted** | Nothing, here or in the journal's repository (Chris: "let us check everything in") |
+| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07), all pushed (`origin/main` = `fae90d6`) |
+| **Uncommitted** | Chris's answers to form `Mac-1202-584b` written down: style-guide sec. 1 item 8, cs02 and cs03 sec. 3, the CHANGELOG, this note |
 | **Git settings here** | This repository's config: the noreply author address and `credential.username mrchriswanderson`; the Keychain holds Chris's token for this repository (on a fresh clone, session-start-and-checkpoint sec. 1 step 4) |
 | **Remotes** | `origin` (ours); `upstream` fetch-only, tags `v0.7.0` to `v0.11.0` fetched |
-| **The game journal** | Its own repository since 2026-12-02: [`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), on this Mac at `../ksp-ai-bridge-sessions/` (the noreply address, `credential.username mrchriswanderson`). `main` = `7899777` pushed (`CustomCodeGame/`'s history from here); then two commits, **not pushed**: the licence (`LICENSE`, CC BY 4.0's legal code; `LICENSE.md`, the notice; Chris's choice) and the playing session's Flights 7 and 8, lessons L27 to L31 and flight-rules overrides. Written by the playing session only (style-guide sec. 1 item 8); its 10 links back into this repository are broken until it repoints them |
+| **The game journal** | Its own repository: [`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), on this Mac at `../ksp-ai-bridge-sessions/` (the noreply address, `credential.username mrchriswanderson`), `origin/main` = `2ff7ead`, pushed, clean; licensed CC BY 4.0. A local `.mcp.json` there (kept out of git) gives a chat started there the ksp tools. Written only by the playing session (style-guide sec. 1 item 8); its 10 links back into this repository are broken until it repoints them |
 | **Upstream** | `main` at `v0.11.0`, in our history; wiki `be03b39`, `wiki/` current; `IshiakiZ/ksp-ai-bridge#1` open. `upstream-check.sh`: PASS 4, WARN 0 |
 | **The game** | KSP 1.12.5, stock with both expansions. The development install is in it and seen working (loader + build `20261201234237`, which has cs02 but not cs03; the panel shows; `tools/rpc status` answers). `.mcp.json` written (excluded from git). **Flown:** Flights 1 to 8 in the career save `default` (2 and 4 crashed and were reverted; five contracts completed); where that game stands is the journal's [`default/game-resume.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/default/game-resume.md); the rules are its [`flight-rules.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/flight-rules.md). Two more contracts accepted on 2026-12-02 through cs02's `contract_accept` (the Mk16 test and the WinterOwl survey) and completed in Flights 7 and 8 |
 
@@ -42,14 +42,12 @@ that turn; a push is a separate yes. Our files are CC BY 4.0. Work items: the CH
 | 7. cs03, research and world firsts | Built, compiled, committed (not pushed); the read-only checks written (`bridge_check.py`); not yet in the game |
 | 8. The game journal in its own repository | Done: `ksp-ai-bridge-sessions`, licensed CC BY 4.0; removed here |
 
-**The one next action** (after Chris's restart): Chris says whether to push (`origin` here, three commits; the
-journal's repository, two), checking first that no other session is busy; Chris tells the playing session to write
-only in the journal's repository (and to repoint its 10 links). Then the open forms: `Mac-1202-7c2d` (cs03 into the
-game with `./build.sh dev`, no flight running, and the first research), `Mac-1202-a41e` (how the two sessions work
-together: shared files, who does git, the bridge during a flight), `Mac-1201-524e` (cs02: decline and cancel);
-`Mac-1202-3f1a` (milestones in cs03) was taken as recommended. Chris could not click the space centre's buildings:
-KSP's input-lock list (Alt+F12) would show why. The next flight is in the journal
-([`default/game-resume.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/default/game-resume.md)). Claude desktop still waits for Chris's review.
+**The one next action** (after Chris's reboot, with KSP started by him): cs03 into the game (`./build.sh dev`,
+no flight running), `bridge_check.py`, then Survivability researched in `default` and the game saved (form
+`Mac-1202-584b`, 6 to 8); then cs02's decline and cancel in a test career save `contracts-test` (9). Chris starts
+the playing session's new chat in `../ksp-ai-bridge-sessions/` and gives it the relay (it repoints the journal's 10
+links). Later: the AI picking a contract itself (10); each session committing in its own repository, to look at
+again (12); cs04, the input locks (proposed). Claude desktop still waits for Chris's review.
 
 ### To do
 
@@ -82,7 +80,9 @@ KSP's input-lock list (Alt+F12) would show why. The next flight is in the journa
 - [x] Move the game journal into its own repository, `ksp-ai-bridge-sessions` (Chris, 2026-12-02): its history
       pushed there; `CustomCodeGame/` removed here (uncommitted), the references repointed
 - [x] Check in everything, here and in the journal's repository (Chris, 2026-12-02, before a restart)
-- [ ] Push both repositories (Chris's yes; check no other session is busy first)
+- [x] Push both repositories (form `Mac-1202-584b`, 3 and 4: `fae90d6` here, `2ff7ead` there)
+- [ ] After the reboot: cs03 into the game, the checks, Survivability in `default`, the game saved; then
+      `contracts-test` for cs02's decline and cancel
 - [ ] The playing session repoints the journal's 10 links into this repository (they were relative:
       `../CustomCodeDoc/...`)
 - [ ] Chris could not click the space centre's buildings: what KSP's input-lock list (Alt+F12) shows

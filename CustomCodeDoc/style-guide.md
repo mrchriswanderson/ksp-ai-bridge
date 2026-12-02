@@ -104,7 +104,17 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    and the session that plays the game. The game journal is the playing session's, in its own repository,
    [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac, `../ksp-ai-bridge-sessions/`; it was `CustomCodeGame/` here until
    2026-12-02). **The development session does not update it** (Chris: "you should not update the files in
-   'CustomCodeGame' directory"). How the two work together otherwise is still to be settled with Chris.
+   'CustomCodeGame' directory"). How the two work together (Chris, form `Mac-1202-584b`):
+   - **Each writes only its own repository.** `CustomCodeDoc/` (the CHANGELOG, `upstream-tracking.md`,
+     session-resume) is the development session's alone; the playing session sends what it finds for upstream by
+     message, and the development session records it.
+   - **Each commits only in its own repository, when Chris asks** (to be looked at again with Chris after the
+     2026-12-02 restart).
+   - **No bridge calls from the development session while the playing session flies**, read-only ones included; the
+     playing session says by message when a flight starts and when it is over. A hot-swap needs Chris's word and no
+     flight running.
+   - **The playing session starts in `../ksp-ai-bridge-sessions/`**, where a local `.mcp.json` (kept out of git by
+     that repository's `.git/info/exclude`) gives it the ksp tools.
 
 ## 2. The fork's aim: follow upstream, change only as needed, help make it better
 
@@ -531,6 +541,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 item 8: how the two sessions work together (Chris, form `Mac-1202-584b`, questions 5 and 11 to 13). |
 | 2026-12-02 | Sec. 1 item 8 and sec. 8.2: the game journal moved to its own repository, `ksp-ai-bridge-sessions` (Chris). |
 | 2026-12-02 | Sec. 1 item 8: two sessions work here; the development session does not update `CustomCodeGame/` (Chris). |
 | 2026-12-02 | Sec. 1 item 1: check the other session before any push (Chris). |

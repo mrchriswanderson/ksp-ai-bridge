@@ -29,6 +29,30 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- Both repositories pushed; how the two sessions work together (form `Mac-1202-584b`)
+
+**Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris's answers** (form `Mac-1202-584b`, which replaced `Mac-1202-7c2d`, `Mac-1202-a41e` and `Mac-1201-524e`):
+  push both repositories (3, 4); the playing session's new chat starts in the journal's repository (5); cs03 into
+  the game, and Survivability researched first in `default` (6 to 8); cs02's decline and cancel in a test career
+  save (9); the AI picking a contract itself later (10); `CustomCodeDoc/` the development session's alone (11);
+  each session commits only in its own repository, to look at again after the reboot (12); no bridge calls from
+  the development session during a flight (13); the research rule and milestones in cs03 kept (14, 15). The
+  playing session had died (1): the relay waits for its new chat. Alt+F12 did nothing on his Mac (2).
+- **Pushed** (no other ksp-ai-bridge session running, checked first): `origin/main` = `fae90d6` here, `2ff7ead` in
+  [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions).
+- **The journal's folder:** a local `.mcp.json` (the same as here: the ksp server by absolute path), kept out of git
+  by its `.git/info/exclude`, so a chat started there has the ksp tools.
+- **Written down:** style-guide sec. 1 item 8 (questions 5, 11 to 13); cs03 sec. 1 and sec. 3.2 step 5; cs02 sec. 3.
+- **The debug window:** KSP's `settings.cfg` has the modifier key as `LeftAlt`/`RightAlt` (Option), so the debug
+  window is Option+F12, and on a Mac keyboard F12 needs Fn too; it did not open. The bridge could list and clear the
+  game's input locks itself (proposed as cs04).
+- **Not done yet:** cs03 into the game and the research (the game was not running: after the reboot); the
+  `contracts-test` run.
+
+---
+
 ## 2026-12-02 -- The game journal moved to its own repository, `ksp-ai-bridge-sessions`
 
 **Status:** `COMMITTED`, not pushed (Chris: "let us check everything in"); the new repository's history pushed. **Model:** Claude Opus 5.5

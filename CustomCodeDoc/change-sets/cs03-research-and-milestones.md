@@ -33,9 +33,9 @@ it.
   have access to the 'World First Milestones'?" It saw the world-first *contracts* (cs02), whose one objective reads
   "Achieve goal", but not the record of firsts done. Then: "please write up CS03 and code it."
 - Who decides what to research (form `Mac-1201-d7e7`, question 2; and `Mac-1202-3f1a`, the milestones in cs03): not
-  answered when the work began, so the recommended answers were taken and can be changed: **the AI researches or
-  buys only what the mission in hand needs, and says what and why with `ksp_chat reply` first; anything else is the
-  player's choice**; and the world firsts belong in cs03.
+  answered when the work began, so the recommended answers were taken; Chris confirmed both (form `Mac-1202-584b`,
+  questions 14 and 15): **the AI researches or buys only what the mission in hand needs, and says what and why with
+  `ksp_chat reply` first; anything else is the player's choice**; and the world firsts belong in cs03.
 
 ## 2. What it changes
 
@@ -102,8 +102,9 @@ Upstream has no automated tests: its checks are the compile and flying in the ga
    (layer 2).
 4. A contract's milestone: `contracts id: "Escape"` shows `milestones` on its objective.
 5. `research_unlock`, `research_buy` and the refusals (in flight; parents missing; over the R&D limit; not enough
-   science; not researched; already bought): with Chris's word (layer 3). `default` has 24.5 science, and its
-   journal leaves the research to the player (Survivability 15 or Stability 18 next).
+   science; not researched; already bought) (layer 3). Chris's word (form `Mac-1202-584b`, questions 6 to 8): cs03
+   into the game, and the first research in `default`: **Survivability** (15 science: heat shields, the Mk2-R
+   radial parachute, a barometer). Then save the game, so the research outlives a restart.
 6. A world first in a real flight: the event in `ksp_events`.
 
 Results (2026-12-02, Mac, KSP 1.12.5):
@@ -131,4 +132,5 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Chris's answers (form `Mac-1202-584b`): the two rules taken confirmed; into the game and Survivability researched in `default`, after his reboot (the game was not running). |
 | 2026-12-02 | Written, with the code (Chris: "please write up CS03 and code it"). The game's own research and purchase paths read from its code first, so the commands follow them. |
