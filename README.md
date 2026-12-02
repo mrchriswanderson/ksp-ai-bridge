@@ -1,10 +1,11 @@
+<!-- FORK: cs01 -- CustomCodeDoc/change-sets/cs01-readme-formatting.md -->
 # KSP AI Bridge
 
-A Kerbal Space Program 1 mod that lets an AI design rockets, launch them, fly them and land them for you. You talk
-to Claude; Claude plays the game, while you watch, ask it things, and take over whenever you like.
+> This is a fork of [Ishiaki's KSP AI Bridge](https://github.com/IshiakiZ/ksp-ai-bridge), kept close to it. Changed here: the formatting of this page and of the wiki's copy in `wiki/`. Added: our own notes and scripts, in [`CustomCodeDoc/`](CustomCodeDoc/README.md) and `CustomCodeBuildScripts/`.
 
-It is self-contained: no kOS, kRPC or MechJeb, and no API key (the AI is the Claude app, or a model you run on your
-own computer). A second download, the **voice edition**, adds a ship's computer that speaks and takes spoken orders.
+A Kerbal Space Program 1 mod that lets an AI design rockets, launch them, fly them and land them for you. You talk to Claude; Claude plays the game, while you watch, ask it things, and take over whenever you like.
+
+It is self-contained: no kOS, kRPC or MechJeb, and no API key (the AI is the Claude app, or a model you run on your own computer). A second download, the **voice edition**, adds a ship's computer that speaks and takes spoken orders.
 
 ![A craft built by the AI in the VAB](docs/img/mun-lander-vab.jpg)
 
@@ -20,8 +21,7 @@ Needs KSP 1.12.x and Python 3.8 or later. From the download:
 python3 install.py
 ```
 
-Then start KSP, open a new Claude session in this folder, approve the `ksp` server and ask for something.
-[Installing in full](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/Installing).
+Then start KSP, open a new Claude session in this folder, approve the `ksp` server and ask for something. [Installing in full](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/Installing).
 
 ## Things to ask
 
@@ -40,19 +40,15 @@ Then start KSP, open a new Claude session in this folder, approve the `ksp` serv
 
 ## Good to know
 
-* Flown with no human input: a Mun landing and return, landings within tens of metres of chosen coordinates on the
-  Mun and Duna, a rendezvous and docking, aircraft (a spaceplane brought home from 11 km up), rovers and an EVA. [The whole list](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/What-has-been-flown) and
-  [the limits](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/Limits).
+* Flown with no human input: a Mun landing and return, landings within tens of metres of chosen coordinates on the Mun and Duna, a rendezvous and docking, aircraft (a spaceplane brought home from 11 km up), rovers and an EVA. [The whole list](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/What-has-been-flown) and [the limits](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/Limits).
 
 ## Works on
 
-Mac: made and flown here. Windows 11: the plugin, the server, flights to orbit and back, and the voice edition's
-models were tried; what 0.7.0 to 0.9.0 added (never silent; the clock set without a warp; docking from a rendezvous it
-plans, a spaceplane brought down from high up, landings planned on the site's own air) on the Mac only so far.
-Linux: never run.
+* **Mac:** made and flown here.
+* **Windows 11:** the plugin, the server, flights to orbit and back, and the voice edition's models were tried; what 0.7.0 to 0.9.0 added (never silent; the clock set without a warp; docking from a rendezvous it plans, a spaceplane brought down from high up, landings planned on the site's own air) on the Mac only so far.
+* **Linux:** never run.
 
-**More:** [the long description](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/The-long-description) (everything in full) and the rest of the
-[wiki](https://github.com/IshiakiZ/ksp-ai-bridge/wiki): the tools and autopilots, the voice edition, a model on your own computer.
+**More:** [the long description](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/The-long-description) (everything in full) and the rest of the [wiki](https://github.com/IshiakiZ/ksp-ai-bridge/wiki): the tools and autopilots, the voice edition, a model on your own computer.
 
 ## Licence
 
@@ -60,6 +56,4 @@ Linux: never run.
 
 ## Developing
 
-`./build.sh check` compiles, `./build.sh dev` makes a hot-reload build that a running KSP swaps in within a
-second, `./build.sh release` installs the normal one and `./package.sh` makes the two downloads.
-[More](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/Developing).
+`./build.sh check` compiles, `./build.sh dev` makes a hot-reload build that a running KSP swaps in within a second, `./build.sh release` installs the normal one and `./package.sh` makes the two downloads. [More](https://github.com/IshiakiZ/ksp-ai-bridge/wiki/Developing).
