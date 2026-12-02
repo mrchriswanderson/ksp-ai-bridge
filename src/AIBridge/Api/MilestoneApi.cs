@@ -1,0 +1,128 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/MilestoneApi.cs
+// Version: 1.0.0
+// Changed: 2026-12-02 08:10:00 AM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   World firsts for the AI: the command milestones (the game's progress tree: the firsts
+//   done, and for each world reached which of its firsts are done and which are open), and
+//   the news of a new one in the flight's event log (ksp_events). Records broken again and
+//   again (altitude, speed, distance, depth) are not news: they come many to an ascent.
+//   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using AIBridge.Pilot;
+using KSPAchievements;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>The world firsts: done and open, per world.</summary>
+    public static class MilestoneApi
+    {
+        public static void Register(BridgeHost host)
+        {
+            Rpc.Sync("milestones", "The world firsts (milestones): those done, and for each world reached which of its firsts are done (by a crew or uncrewed) and which are still open; the worlds not reached yet.", List).AlwaysAllowed = true;
+            if (host.GetComponent<ProgressWatch>() == null) host.gameObject.AddComponent<ProgressWatch>();
+        }
+
+        sealed class Lists
+        {
+            public readonly List<object> Done = new List<object>(), UnderWay = new List<object>(), Open = new List<object>(), Worlds = new List<object>(), NotReached = new List<object>();
+            public readonly HashSet<ProgressNode> Seen = new HashSet<ProgressNode>();
+        }
+
+        static object List(Args a)
+        {
+            ProgressTracking tracking = ProgressTracking.Instance;
+            if (tracking == null || tracking.achievementTree == null)
+                throw new ApiException("The world firsts are not loaded here: they are kept in a career or science game, at the space centre, in the editors, in flight and in the tracking station.");
+            var l = new Lists();
+            foreach (ProgressNode n in tracking.achievementTree) Walk(n, null, null, l);
+            return new JObj().Add("done", l.Done).Add("under_way", l.UnderWay).Add("open", l.Open)
+                .Add("worlds", l.Worlds).Add("not_reached", l.NotReached);
+        }
+
+        /// <summary>One node and what is under it; worldDone and worldOpen are the lists of the world it is in, if any.</summary>
+        static void Walk(ProgressNode n, List<object> worldDone, List<object> worldOpen, Lists l)
+        {
+            if (n == null || !l.Seen.Add(n)) return;
+            if (n is CelestialBodySubtree tree)
+            {
+                if (tree.Body == null) return;
+                var done = new List<object>();
+                var open = new List<object>();
+                if (tree.IsReached) l.Worlds.Add(new JObj().Add("body", tree.Body.bodyName).Add("done", done).Add("open", open));
+                else l.NotReached.Add(tree.Body.bodyName);
+                if (tree.Subtree != null) foreach (ProgressNode c in tree.Subtree) Walk(c, done, open, l);
+                return;
+            }
+            if (worldDone != null) (n.IsComplete ? worldDone : worldOpen).Add(n.Id + Crew(n));
+            else if (n.IsComplete) l.Done.Add(n.Id + Crew(n));
+            else if (n.IsReached) l.UnderWay.Add(n.Id);
+            else l.Open.Add(n.Id);
+            if (n.Subtree != null) foreach (ProgressNode c in n.Subtree) Walk(c, worldDone, worldOpen, l);
+        }
+
+        static string Crew(ProgressNode n) =>
+            !n.IsComplete ? "" : n.IsCompleteManned ? " (crewed)" : n.IsCompleteUnmanned ? " (uncrewed only)" : "";
+
+        /// <summary>A milestone's id with the world it belongs to, found by the type of its fields: "Orbit (Kerbin)".</summary>
+        internal static string Name(ProgressNode n)
+        {
+            for (Type t = n.GetType(); t != null && t != typeof(ProgressNode); t = t.BaseType)
+                foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    if (typeof(CelestialBody).IsAssignableFrom(f.FieldType) && f.GetValue(n) is CelestialBody body)
+                        return n.Id + " (" + body.bodyName + ")";
+            return n.Id;
+        }
+
+        /// <summary>A line in the bridge's log and the flight's event log, where ksp_events and ksp_wait report it.</summary>
+        internal static void Note(string text)
+        {
+            BridgeHost.Log(text);
+            try { Autopilot.I?.Log?.Add(text); }
+            catch (Exception ex) { BridgeHost.LogWarn("career news: " + ex.Message); }
+        }
+    }
+
+    /// <summary>
+    /// Puts world-first news into the flight's event log. It lives on the bridge's own object, so a hot reload, which
+    /// destroys that object, unhooks it with it.
+    /// </summary>
+    public sealed class ProgressWatch : MonoBehaviour
+    {
+        void Start()
+        {
+            GameEvents.OnProgressComplete.Add(OnComplete);
+            GameEvents.OnProgressReached.Add(OnReached);
+        }
+
+        void OnDestroy()
+        {
+            GameEvents.OnProgressComplete.Remove(OnComplete);
+            GameEvents.OnProgressReached.Remove(OnReached);
+        }
+
+        void OnComplete(ProgressNode n)
+        {
+            if (n == null || n is CelestialBodySubtree) return;
+            MilestoneApi.Note("world first: " + MilestoneApi.Name(n));
+        }
+
+        void OnReached(ProgressNode n)
+        {
+            if (n is CelestialBodySubtree tree && tree.Body != null) MilestoneApi.Note("world reached: " + tree.Body.bodyName);
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-02 - 1.0.0: First version, change set cs03 (Chris: "Does the MCP have access to the
+//                     'World First Milestones'?", then "please write up CS03 and code it").
+//-------------------------------------------------------------------------------------/
