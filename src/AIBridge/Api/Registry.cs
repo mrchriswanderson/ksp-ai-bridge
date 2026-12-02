@@ -19,6 +19,8 @@ namespace AIBridge.Api
             // FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
             ResearchApi.Register(host);
             MilestoneApi.Register(host);
+            // FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
+            DiagnosticsApi.Register(host);
             SequenceApi.Register(host);
             SurfaceApi.Register(host);
             DockApi.Register(host);
