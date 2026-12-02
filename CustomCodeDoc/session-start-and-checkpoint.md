@@ -19,7 +19,7 @@ there is no start-up hook yet.
 | | |
 | --- | --- |
 | **The regular check** | [`CustomCodeBuildScripts/upstream-check.sh`](../CustomCodeBuildScripts/upstream-check.sh): upstream's code, its wiki, its issues and pull requests. Read-only, about 2 seconds; `--brief` shows only WARN and FAIL |
-| **Machine** | Chris's Mac; KSP 1.12.5 at `~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program` |
+| **Machine** | Chris's Mac; KSP 1.12.5 (GOG edition) at `~/Projects/SourceCode-Personal/KSP` since 2026-12-02. **Set `KSP_DIR=~/Projects/SourceCode-Personal/KSP`** for `build.sh`, `tools/rpc` and `bridge_check.py`, which otherwise look in the Steam folder (a second copy, still installed); the ksp MCP server has it in `.mcp.json` |
 | **Toolchain** | .NET SDK (Homebrew `dotnet`; 11.0.100 on 2026-12-01), Python 3.8 or later (`/usr/bin/python3`, 3.9.6) |
 | **Related** | [`upstream-tracking.md`](upstream-tracking.md) sec. 1 (the upstream check); [`upstream-merge-and-review.md`](upstream-merge-and-review.md) |
 
@@ -114,6 +114,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | The game's new place, `~/Projects/SourceCode-Personal/KSP`, and `KSP_DIR` for the scripts (Chris installed it there). |
 | 2026-12-01 | sec. 1 step 8 and sec. 2 step 5: the game journal, read before playing and written after every flight (Chris: "save resume files ... history of flights and lessons learned"). |
 | 2026-12-01 | sec. 1 step 4: `credential.username mrchriswanderson`, after the first push was refused with another account's stored login. |
 | 2026-12-01 | sec. 1 step 4: the author address, Chris's GitHub noreply address, set again on a fresh clone (Chris, form `Mac-1201-2675`). |

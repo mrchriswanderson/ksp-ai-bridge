@@ -84,9 +84,12 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    seconds), `python3 -m py_compile`, `CustomCodeBuildScripts/upstream-check.sh` (about 2 seconds), reading files,
    `git` reads, public GitHub reads.
 4. **Chris's game is his.** Never delete or change his saves, craft files, settings or other mods. Use a sandbox save
-   made for the test, and say which. The game is at
-   `~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program` (KSP 1.12.5, build 03190, both
-   expansions, no other mods; checked 2026-12-01), which `build.sh` and `mcp/ksp_mcp.py` find by themselves.
+   made for the test, and say which. **The game is at `~/Projects/SourceCode-Personal/KSP`** (Chris installed it there on
+   2026-12-02: the GOG edition of KSP 1.12.5, build 03190, both expansions, no other mods, the bridge's development
+   install, and the save `default`). `build.sh`, `tools/rpc` and `bridge_check.py` find it only with
+   `KSP_DIR=~/Projects/SourceCode-Personal/KSP` set (without it they look in the Steam folder); the ksp MCP server finds it through
+   the `KSP_DIR` in `.mcp.json`. The Steam copy (`~/Library/Application Support/Steam/steamapps/common/Kerbal Space
+   Program`, KSP 1.12.5) is still installed, with Chris's other saves; nothing is built into it now.
 5. **Git wins.** If `session-resume.md` disagrees with `git status` or `git log`, the note is stale: say so and fix it.
 6. **Write findings down when you find them**: in [`session-resume.md`](session-resume.md), the
    [CHANGELOG](CHANGELOG.md), or as a row in [`upstream-tracking.md`](upstream-tracking.md) when upstream should
@@ -541,6 +544,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 item 4: the game is at `~/Projects/SourceCode-Personal/KSP` (the GOG edition, installed by Chris), found with `KSP_DIR`. |
 | 2026-12-02 | Sec. 1 item 8: the journal's repository keeps `.mcp.json` out in its `.gitignore` (Chris). |
 | 2026-12-02 | Sec. 1 item 8: how the two sessions work together (Chris, form `Mac-1202-584b`, questions 5 and 11 to 13). |
 | 2026-12-02 | Sec. 1 item 8 and sec. 8.2: the game journal moved to its own repository, `ksp-ai-bridge-sessions` (Chris). |

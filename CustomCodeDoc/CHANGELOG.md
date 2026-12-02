@@ -29,6 +29,29 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- The game reinstalled at `~/Projects/SourceCode-Personal/KSP`, checked; cs05 and the journal's `.gitignore` pushed
+
+**Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-e7d6`): commit and push cs05 (`0b7efc5`) and the journal repository's `.gitignore`
+  (`42ad044`), both done, no other ksp-ai-bridge session running. Then: "I reinstalled the KSP binary in the
+  following location and saved files there also. Can you update the session file to note the new location ...?
+  Also can you check the binary and save files ...? New Locations: ~/Projects/SourceCode-Personal/KSP"
+- **Checked, read-only:** the GOG edition of KSP 1.12.5, build 03190, the same build as the Steam copy; `KSP.app`
+  an x86_64 program, unsigned like Steam's, with no quarantine flag; GOG's own install records in a `Contents`
+  folder at the top; both expansions (`MakingHistory`, `Serenity`). The bridge's development install the same as
+  the Steam copy's, file for file (the loader and builds `20261201220313`, `20261201234237`). The save `default`
+  identical to the Steam copy's (`diff -r`): `persistent.sfs` 1.12.5, career, game time 26,245 s, of 07:17 (after
+  Flights 7 and 8), seven quicksaves, both craft. The game was started there once (10:03 to 10:06), before the
+  bridge's folder was copied in (10:41): `KSP.log` has no bridge lines and no exceptions. Not copied: four other
+  saves in the Steam copy ("Carters save", "Chris", "Sandbox", "Sandbox-2").
+- **Found by the tools:** `build.sh`, `tools/rpc` and `bridge_check.py` read `KSP_DIR` and otherwise look in the
+  Steam folder, so every build and call now sets `KSP_DIR=~/Projects/SourceCode-Personal/KSP`; both local `.mcp.json` (here
+  and in the journal's repository) carry it as `env`, as upstream's `install.py` writes it. Written into
+  style-guide sec. 1 item 4, session-start-and-checkpoint's Machine row, session-resume.
+
+---
+
 ## 2026-12-02 -- cs05: the panel's font and its chat box; cs04 pushed; `.mcp.json` in the journal's `.gitignore`
 
 **Status:** `IN PROGRESS` (uncommitted; the journal repository's `.gitignore` too). **Model:** Claude Opus 5.5

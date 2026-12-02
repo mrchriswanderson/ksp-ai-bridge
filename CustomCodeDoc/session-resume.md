@@ -13,19 +13,19 @@ metadata:
 it disagrees with `git status` / `git log`, **git wins and this note is stale**: say so, then fix it. Overwrite this
 note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
-## 2026-12-02 -- cs04 pushed (`fc875f9`); cs05 written; Chris reboots, then cs03 to cs05 into the game
+## 2026-12-02 -- the game moved to `~/Projects/SourceCode-Personal/KSP`; cs05 pushed; Chris reboots, then cs03 to cs05 into the game
 
-**Now (2026-12-02, about 10:19 AM PST):**
+**Now (2026-12-02, about 10:44 AM PST):**
 
 | | |
 | --- | --- |
-| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07) + `55b0697` (how the two sessions work) + `fc875f9` (cs04), all pushed (`origin/main` = `fc875f9`) |
-| **Uncommitted** | cs05 (`PanelLook.cs`, `BridgeHost.cs`, `Registry.cs`, `bridge_check.py` 1.2.0 and the scripts' README, `change-sets/cs05-panel-font-and-chat-box.md` and its register row), style-guide sec. 1 item 8 (`.gitignore`), the CHANGELOG, this note. In the journal's repository: its new `.gitignore` (`.mcp.json`) |
+| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07) + `55b0697` (how the two sessions work) + `fc875f9` (cs04) + `0b7efc5` (cs05), all pushed (`origin/main` = `0b7efc5`) |
+| **Uncommitted** | The game's new place written down: style-guide sec. 1 item 4, session-start-and-checkpoint, the CHANGELOG, this note. Local, never committed: both `.mcp.json` now carry `KSP_DIR` |
 | **Git settings here** | This repository's config: the noreply author address and `credential.username mrchriswanderson`; the Keychain holds Chris's token for this repository (on a fresh clone, session-start-and-checkpoint sec. 1 step 4) |
 | **Remotes** | `origin` (ours); `upstream` fetch-only, tags `v0.7.0` to `v0.11.0` fetched |
-| **The game journal** | Its own repository: [`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), on this Mac at `../ksp-ai-bridge-sessions/` (the noreply address, `credential.username mrchriswanderson`), `origin/main` = `2ff7ead`, pushed, clean; licensed CC BY 4.0. A local `.mcp.json` there (kept out of git by its `.gitignore`, new and uncommitted) gives a chat started there the ksp tools. Written only by the playing session (style-guide sec. 1 item 8); its 10 links back into this repository are broken until it repoints them |
+| **The game journal** | Its own repository: [`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), on this Mac at `../ksp-ai-bridge-sessions/` (the noreply address, `credential.username mrchriswanderson`), `origin/main` = `42ad044`, pushed, clean; licensed CC BY 4.0. A local `.mcp.json` there (kept out of git by its `.gitignore`) gives a chat started there the ksp tools, with `KSP_DIR` set. Written only by the playing session (style-guide sec. 1 item 8); its 10 links back into this repository are broken until it repoints them |
 | **Upstream** | `main` at `v0.11.0`, in our history; wiki `be03b39`, `wiki/` current; `IshiakiZ/ksp-ai-bridge#1` open. `upstream-check.sh`: PASS 4, WARN 0 |
-| **The game** | KSP 1.12.5, stock with both expansions. The development install is in it and seen working (loader + build `20261201234237`, which has cs02 but not cs03; the panel shows; `tools/rpc status` answers). `.mcp.json` written (excluded from git). **Flown:** Flights 1 to 8 in the career save `default` (2 and 4 crashed and were reverted; five contracts completed); where that game stands is the journal's [`default/game-resume.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/default/game-resume.md); the rules are its [`flight-rules.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/flight-rules.md). Two more contracts accepted on 2026-12-02 through cs02's `contract_accept` (the Mk16 test and the WinterOwl survey) and completed in Flights 7 and 8 |
+| **The game** | **At `~/Projects/SourceCode-Personal/KSP` since 2026-12-02** (Chris reinstalled it there): the GOG edition of KSP 1.12.5, build 03190 (the same build as Steam's), both expansions, no quarantine flag; the bridge's development install copied over unchanged (the loader `AIBridgeDev.dll` and builds `20261201220313`, `20261201234237`: cs02 only); the save `default` identical to the Steam copy's (`persistent.sfs` of 07:17, game time 26,245 s, seven quicksaves, `Survey Hopper` and `First Flight`). Started once there (10:03 to 10:06) before the bridge was copied in: its `KSP.log` has no bridge lines and no exceptions. **Scripts need `KSP_DIR=~/Projects/SourceCode-Personal/KSP`** (`build.sh`, `tools/rpc`, `bridge_check.py`); both `.mcp.json` carry it. The Steam copy is still installed, with four other saves not copied ("Carters save", "Chris", "Sandbox", "Sandbox-2"). Flown so far: Flights 1 to 8 in `default`; where that game stands is the journal's [`default/game-resume.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/default/game-resume.md) |
 
 **Decided** (2026-12-01, Chris): follow the methodology of Chris's other projects; update only as needed,
 follow upstream, help upstream with pull requests after we fix and test. The agent checks in when Chris asks in
@@ -45,7 +45,7 @@ that turn; a push is a separate yes. Our files are CC BY 4.0. Work items: the CH
 | 10. cs05, the panel's font and chat box | Built and compiled, uncommitted; not yet in the game |
 
 **The one next action** (after Chris's reboot, with KSP started by him): cs03, cs04 and cs05 into the game
-(one `./build.sh dev`, no flight running), `bridge_check.py`; if the buildings still will not click, `input_locks` says
+(one `KSP_DIR=~/Projects/SourceCode-Personal/KSP ./build.sh dev`, no flight running), `bridge_check.py`; if the buildings still will not click, `input_locks` says
 which lock (cs04); then Survivability researched in `default` and the game saved (form
 `Mac-1202-584b`, 6 to 8); then cs02's decline and cancel in a test career save `contracts-test` (9). Chris starts
 the playing session's new chat in `../ksp-ai-bridge-sessions/` and gives it the relay (it repoints the journal's 10
@@ -85,8 +85,9 @@ again (12). Claude desktop still waits for Chris's review.
 - [x] Check in everything, here and in the journal's repository (Chris, 2026-12-02, before a restart)
 - [x] Push both repositories (form `Mac-1202-584b`, 3 and 4: `fae90d6` here, `2ff7ead` there)
 - [x] cs04 (the input locks, the game's log): written, compiled, pushed (`fc875f9`)
-- [ ] cs05 (the panel's font, the chat box): written and compiled; check in when Chris asks; into the game with
-      cs03 and cs04, then tried in the panel (cs05 sec. 3)
+- [x] cs05 (the panel's font, the chat box): written, compiled, pushed (`0b7efc5`); into the game with cs03 and cs04,
+      then tried in the panel (cs05 sec. 3)
+- [x] The game's new place checked (`~/Projects/SourceCode-Personal/KSP`), `KSP_DIR` in both `.mcp.json`
 - [ ] After the reboot: cs03 into the game, the checks, Survivability in `default`, the game saved; then
       `contracts-test` for cs02's decline and cancel
 - [ ] The playing session repoints the journal's 10 links into this repository (they were relative:
