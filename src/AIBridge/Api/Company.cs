@@ -46,6 +46,11 @@ namespace AIBridge.Api
         /// <summary>Whether something asked of the AI is in hand just now.</summary>
         public static bool AtWork => atWork;
 
+        // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (for the panel's status and the toolbar button's color, AiStatus: how long since an AI's
+        // server was last seen, and whether one of its commands is running or it is listening for the player)
+        internal static float SeenAgo => Now - aiSeenAt;
+        internal static bool Busy => running.Count > 0 || ChatApi.Listening || VoiceApi.Collecting;
+
         public static void Register(BridgeHost h)
         {
             host = h;
@@ -94,6 +99,8 @@ namespace AIBridge.Api
             if (ChatApi.Listening || VoiceApi.Collecting) line = "Got it: the AI has your message now.";
             else if (running.Count > 0) line = "Got it: the AI will see this as soon as its present command returns.";
             else if (now - aiSeenAt < 30f) line = "Got it: the AI will see this with its next command.";
+            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (an AI seen in the last 5 minutes is idle, as the panel's heading says, not gone)
+            else if (now - aiSeenAt < AiStatus.IdleFor) line = "Got it: the AI is idle just now. It will see this with its next command.";
             else line = "Got it, but no AI is connected just now. It will see this when one is.";
             Say(line);
             own = 0;                              // (the answer at once is not one of the lines that count a silence)

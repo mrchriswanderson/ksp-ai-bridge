@@ -1,0 +1,96 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Core/BuildInfo.cs
+// Version: 1.2.1
+// Changed: 2026-12-02 01:50:00 PM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   The fork's version, shown small at the left of the panel's title bar ("v0.11.1"), and
+//   when this build was made, small at its right ("build 26-12-02 11:34"). Upstream's own number
+//   stays BridgeHost.Version, untouched (style-guide sec. 2), and is what status reports.
+//   A development build is named after the time it was built (AIBridge.Core.<stamp>);
+//   an installed release build is dated by its file.
+//   FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using UnityEngine;
+
+namespace AIBridge
+{
+    /// <summary>The fork's version and this build's time.</summary>
+    public static class BuildInfo
+    {
+        /// <summary>
+        /// The fork's version, 0.Y.n: Y is upstream's minor, n goes up each time a change set (or a group) has been tried in
+        /// the game and checked in, and starts again when an upstream release with a new minor is merged (style-guide sec. 2
+        /// item 4; the owner, 2026-12-02). Upstream's own number is BridgeHost.Version.
+        /// </summary>
+        public const string Version = "0.11.1";
+
+        static bool looked;
+        static string built;
+
+        /// <summary>When this build was made, "yy-MM-dd HH:mm" in this computer's time; null when it cannot be told.</summary>
+        public static string Built
+        {
+            get
+            {
+                if (looked) return built;
+                looked = true;
+                try
+                {
+                    Assembly assembly = typeof(BuildInfo).Assembly;
+                    Match stamp = Regex.Match(assembly.GetName().Name ?? "", @"(\d{14})$");
+                    if (stamp.Success && DateTime.TryParseExact(stamp.Groups[1].Value, "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime at))
+                        built = at.ToString("yy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                    else if (!string.IsNullOrEmpty(assembly.Location) && File.Exists(assembly.Location))
+                        built = File.GetLastWriteTime(assembly.Location).ToString("yy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                }
+                catch (Exception ex) { BridgeHost.LogWarn("build time: " + ex.Message); }
+                return built;
+            }
+        }
+
+        static GUIStyle leftStyle, rightStyle;
+
+        /// <summary>
+        /// The panel's title bar, either side of its title: the fork's version on the left, when this build was made on the
+        /// right, both small and grey, clear of the resizing corners. The build's time is left out when the panel is too
+        /// narrow for it beside the title.
+        /// </summary>
+        public static void DrawTitleBar(float panelWidth, GUIStyle label)
+        {
+            if (Event.current.type != EventType.Repaint || label == null) return;
+            if (leftStyle == null)
+            {
+                leftStyle = new GUIStyle(label) { alignment = TextAnchor.MiddleLeft, wordWrap = false, richText = true, fontSize = 0 };
+                rightStyle = new GUIStyle(leftStyle) { alignment = TextAnchor.MiddleRight };
+            }
+            leftStyle.font = rightStyle.font = label.font;
+            float bar = Mathf.Max(16f, GUI.skin.window.padding.top);
+            GUI.Label(new Rect(20f, 0f, 100f, bar), "<size=10><color=#a8a8a8>v" + Version + "</color></size>", leftStyle);
+            if (Built != null && panelWidth >= 320f)
+                GUI.Label(new Rect(panelWidth - 170f, 0f, 150f, bar), "<size=10><color=#a8a8a8>build " + Built + "</color></size>", rightStyle);
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-02 - 1.0.0: First version, change set cs06 (the owner's choice answer 1:
+//                     "Top Menu: 'AI Bridge v0.11.0' and footer: 'build 26-12-02 11:34'").
+// 2026-12-02 - 1.1.0: The version small and grey at the right of the title bar, the title
+//                     upstream's "AI Bridge" again (the owner: "we want the font for v0.11.0 to be
+//                     smaller on the menu. Maybe even to the right side").
+// 2026-12-02 - 1.2.0: The version at the left of the title bar, the build's time at its right
+//                     in the same size, out of the footer (the owner: "move the version to the left,
+//                     and keep that size, and then move build up to the right in the same font
+//                     size").
+// 2026-12-02 - 1.2.1: The fork's version 0.11.1: cs05 to cs07 tried in the game and checked
+//                     in (the owner's choice answer 11).
+//-------------------------------------------------------------------------------------/

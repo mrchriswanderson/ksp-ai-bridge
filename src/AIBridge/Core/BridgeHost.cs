@@ -41,7 +41,8 @@ namespace AIBridge
         bool typingLocked;
         const string SayBox = "aibridge:say", TypingLock = "AIBridgeTyping", PanelLock = "AIBridgePanel";
         static readonly int GripHint = "AIBridge grip".GetHashCode();
-        const float PanelWide = 268f;
+        // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's width: upstream's 268 unless the player drags it)
+        static float PanelWide => PanelLook.Width;
         bool interfaceHidden;                                     // the player has put the game's whole interface away (F2): the panel goes with it
         const int WindowId = 0x41494272;
 
@@ -75,6 +76,8 @@ namespace AIBridge
             if (activity.Count > 300) activity.RemoveRange(0, activity.Count - 300);
             if (!inPanel) return;
             lastActivity = text;
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (each note kept with its time, for the panel's middle, where it now shows among the conversation)
+            PanelLook.Note(stamp, text);
             shown.Add(stamp + "  " + text);
             if (shown.Count > 3) shown.RemoveAt(0);
         }
@@ -228,6 +231,9 @@ namespace AIBridge
             if (Input.GetKeyDown(KeyCode.F10) && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt))) ShowPanel(!hudVisible);
             try { Launcher(); }
             catch (Exception ex) { LogWarn("toolbar button: " + ex.Message); }
+            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (the toolbar button's letters in the status's color, the panel shown or not)
+            try { AiStatus.Paint(launcherIcon, AiStatus.Of(startupError != null, AiEnabled)); }
+            catch (Exception ex) { LogWarn("toolbar button's color: " + ex.Message); }
         }
 
         // ---- the panel's button on the game's toolbar ----
@@ -419,7 +425,8 @@ namespace AIBridge
             if (!hudVisible || interfaceHidden) { TypingLocked(false); return; }
             if (HighLogic.LoadedScene == GameScenes.LOADING || HighLogic.LoadedScene == GameScenes.LOADINGBUFFER) return;
             GUISkin skin = HighLogic.Skin;
-            if (skin != null) GUI.skin = skin;
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the game's skin in the chosen font and size, for the panel alone)
+            if (skin != null) GUI.skin = PanelLook.Skin(skin);
             if (window.x < 0) window.x = Screen.width - PanelWide - 56;
             window.x = Mathf.Clamp(window.x, 0, Mathf.Max(0, Screen.width - PanelWide));
             window.y = Mathf.Clamp(window.y, 0, Mathf.Max(0, Screen.height - 40));
@@ -430,7 +437,8 @@ namespace AIBridge
             // is carried by hand too: see Pointer.
             window.width = PanelWide;
             window.height = Event.current.type == EventType.Layout ? 0 : panelHigh;
-            Rect given = GUILayout.Window(WindowId, window, DrawWindow, "AI Bridge", GUILayout.Width(PanelWide));
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's size: a height too, when the player has set one)
+            Rect given = GUILayout.Window(WindowId, window, DrawWindow, "AI Bridge", PanelLook.WindowSize(collapsed));
             if (Event.current.type == EventType.Repaint && given.height > 0) panelHigh = given.height;
 #if DEV
             if (Event.current.type == EventType.Repaint) { DevDrawn++; if (given.height <= 0) DevBlank++; }
@@ -486,18 +494,20 @@ namespace AIBridge
 
         void DrawWindow(int id)
         {
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's font)
-            PanelLook.ApplyFont(RichLabel);
-            bool recent = Time.realtimeSinceStartup - lastCallAt < 15f;
-            string state = startupError != null ? "<color=#ff6060>OFFLINE</color>"
-                : !AiEnabled ? "<color=#ffb040>AI paused by you</color>"
-                : recent ? "<color=#60ff80>AI connected</color>"
-                : "<color=#a0a0a0>idle</color>";
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's font and size, for its own labels)
+            PanelLook.ApplyLook(RichLabel);
+            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (the status from what the AI's server was last seen doing, as the chat's lines and the
+            // toolbar button have it: green connected, grey idle, red not connected; upstream: green for any command in the last 15 s, else a grey "idle", never connected or not)
+            AiStatus.State status = AiStatus.Of(startupError != null, AiEnabled);
+            bool recent = status == AiStatus.State.Connected;
+            string state = AiStatus.Tagged(status);
             GUILayout.BeginHorizontal();
-            GUILayout.Label(state + (server != null ? "  <size=10>port " + server.Port + "</size>" : ""), RichLabel);
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the words level with the buttons beside them; the port moved to the footer, the owner: "the port number does
+            // not make sense" here; a Setup page for it is in the to-do list)
+            GUILayout.Label(state, PanelLook.RowLabel(RichLabel));
             GUILayout.FlexibleSpace();
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the button that opens the font picker)
-            if (GUILayout.Button(new GUIContent("Aa", "The panel's font, and the size of the conversation and the box."), GUILayout.Width(30))) PanelLook.PickerOpen = !PanelLook.PickerOpen;
+            if (GUILayout.Button(new GUIContent("Aa", "The panel's font, the size of its text, and the panel's own size."), GUILayout.Width(30))) PanelLook.PickerOpen = !PanelLook.PickerOpen;
             if (GUILayout.Button(collapsed ? "+" : "–", GUILayout.Width(24))) collapsed = !collapsed;
             if (GUILayout.Button(new GUIContent("×", "Put this panel away. The AI button on the toolbar brings it back."), GUILayout.Width(24))) ShowPanel(false);
             GUILayout.EndHorizontal();
@@ -510,66 +520,79 @@ namespace AIBridge
                 string pilot = Pilot.Autopilot.Describe();
                 if (pilot != null) GUILayout.Label("<color=#80c8ff>" + pilot + "</color>", RichLabel);
                 Api.VoiceApi.DrawPanel(RichLabel);
-                if (shown.Count == 0) GUILayout.Label("<size=11>" + lastActivity + "</size>", RichLabel);
-                for (int n = 0; n < shown.Count; n++)
-                {
-                    string line = shown[n];
-                    if (line.Length > 96) line = line.Substring(0, 96) + "…";
-                    GUILayout.Label("<size=10>" + (n == shown.Count - 1 ? line : "<color=#b0b0b0>" + line + "</color>") + "</size>", RichLabel);
-                }
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (upstream's lines of what the AI did, here, now show in the middle, among the conversation: below)
                 // ---- talking to the AI: the end of the conversation, and a box to type into
                 IList<Api.ChatApi.Line> said = Api.ChatApi.Lines;
-                for (int n = Mathf.Max(0, said.Count - 5); n < said.Count; n++)
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the middle: the conversation and what the AI did, in the order they came, the notes in grey;
+                // while there is neither, the bridge's last word ("waiting for an AI to connect"), or when an AI is connected, that; upstream's last 5 lines (and 3 notes above them), or with
+                // a height set all of them in a scroll area that fills the panel, at its end when a line comes, no line cut;
+                // the sizes here and in the waiting note below)
+                List<PanelLook.Entry> middle = PanelLook.Middle(said);
+                PanelLook.BeginConversation(said.Count + PanelLook.NoteCount);
+                foreach (PanelLook.Entry entry in middle)
                 {
-                    Api.ChatApi.Line one = said[n];
-                    string words = one.Text.Length > 260 ? one.Text.Substring(0, 260) + "…" : one.Text;
+                    if (entry.Line == null)
+                    {
+                        GUILayout.Label(PanelLook.Tag(10) + "<color=#a8a8a8>· " + entry.Note.Replace("<", "‹").Replace(">", "›") + "</color></size>", RichLabel);
+                        continue;
+                    }
+                    Api.ChatApi.Line one = entry.Line;
+                    string words = one.Text.Length > PanelLook.LineLength ? one.Text.Substring(0, PanelLook.LineLength) + "…" : one.Text;
                     words = words.Replace("<", "‹").Replace(">", "›");
                     // (a line of the bridge's own, about the AI, is not the AI's and is not shown as its)
-                    // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the conversation's sizes, here and in the waiting note below)
                     if (one.Kind == "bridge") GUILayout.Label(PanelLook.Tag(10) + "<color=#86b6c8>· " + words + "</color></size>", RichLabel);
                     else GUILayout.Label(PanelLook.Tag(11) + (one.Player ? "<color=#ffe08a>You" + (one.Kind == "ask" ? " asked" : one.Kind == "tell" ? " told it" : "") + ":</color> " : "<color=#8fd8ff>AI:</color> ") + words + "</size>", RichLabel);
                 }
+                PanelLook.EndConversation(middle.Count, recent ? "AI connected: what you say to it, and what it does, shows here" : lastActivity, RichLabel);
                 if (Api.ChatApi.Waiting > 0)
-                    GUILayout.Label(PanelLook.Tag(10) + "<color=#ffb040>" + (recent ? "the AI will see this in a moment" : "the AI is not connected just now: it will see this when it next does something") + "</color></size>", RichLabel);
+                    GUILayout.Label(PanelLook.Tag(10) + "<color=#ffb040>" + (recent ? "the AI will see this in a moment"
+                        // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (idle, as the heading says, is not "not connected")
+                        : status == AiStatus.State.Idle ? "the AI is idle just now: it will see this with its next command"
+                        : "the AI is not connected just now: it will see this when it next does something") + "</color></size>", RichLabel);
                 Event key = Event.current;
                 bool mine = GUI.GetNameOfFocusedControl() == SayBox;
                 // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the box: Enter sends, Shift+Enter starts a new line; as wide as the panel and
-                // wrapping, in the chosen font and size, up to the 600 characters the chat keeps; Ask and Tell below it)
+                // wrapping, scrolling past about six lines, in the chosen font and size, up to the 600 characters the chat keeps; Ask and Tell below it, on the row described below)
                 if (mine && key.type == EventType.KeyDown && !key.shift && (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.KeypadEnter || key.character == '\n')) { key.Use(); SayToAi("say"); }
                 else if (mine && key.type == EventType.KeyDown && key.keyCode == KeyCode.Escape) { key.Use(); GUIUtility.keyboardControl = 0; }
-                GUI.SetNextControlName(SayBox);
-                draft = GUILayout.TextArea(draft ?? "", 600, PanelLook.SayBox(GUI.skin.textArea), GUILayout.ExpandWidth(true), GUILayout.MinHeight(PanelLook.Size(12) * 2.8f));
-                if (string.IsNullOrEmpty(draft) && !mine && Event.current.type == EventType.Repaint)
-                {
-                    Rect box = GUILayoutUtility.GetLastRect();
-                    GUI.Label(new Rect(box.x + 5, box.y + 2, box.width - 10, box.height), PanelLook.Tag(11) + "<color=#808080>say something to the AI (Enter sends; Shift+Enter, a new line)</color></size>", RichLabel);
-                }
+                draft = PanelLook.TypingBox(draft, SayBox, GUI.skin.textArea, RichLabel);
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (one row: Pause AI and Take controls on the left, each as wide as its words, Ask and
+                // Tell on the right; upstream had Pause AI and Take controls on a row of their own, full width)
                 GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button(new GUIContent("Ask", "A question: the AI answers and goes on with what it is doing."))) SayToAi("ask");
-                if (GUILayout.Button(new GUIContent("Tell", "An instruction: the AI does it, changing what it is doing if need be."))) SayToAi("tell");
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button(AiEnabled ? "Pause AI" : "Resume AI"))
+                if (GUILayout.Button(AiEnabled ? "Pause AI" : "Resume AI", GUILayout.ExpandWidth(false)))
                 {
                     AiEnabled = !AiEnabled;
                     if (!AiEnabled) Pilot.Autopilot.Disengage("player paused AI control");
                     Note(AiEnabled ? "player resumed AI control" : "player paused AI control");
                 }
-                if (Pilot.Autopilot.Engaged && GUILayout.Button("Take controls"))
+                if (Pilot.Autopilot.Engaged && GUILayout.Button("Take controls", GUILayout.ExpandWidth(false)))
                 {
                     Pilot.Autopilot.Disengage("player took the controls");
                     Note("player took the controls");
                 }
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button(new GUIContent("Ask", "A question: the AI answers and goes on with what it is doing."))) SayToAi("ask");
+                if (GUILayout.Button(new GUIContent("Tell", "An instruction: the AI does it, changing what it is doing if need be."))) SayToAi("tell");
                 GUILayout.EndHorizontal();
                 // (the AI is not to leave the player in silence: see Api.Company)
-                GUILayout.BeginHorizontal();
-                bool talks = GUILayout.Toggle(Api.Company.On, "", GUILayout.Width(22));
-                GUILayout.Label("<size=11>never silent: says what it is doing, about every " + Mathf.RoundToInt(Api.Company.Every) + " s</size>", RichLabel);
-                GUILayout.EndHorizontal();
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the toggle wide enough that its mark does not run into its words, the words level with
+                // its mark, the owner: "center the text 'never silent..' on the button"; their size; the words shorter, the owner: "change it to Update every 20 seconds", "Do not need
+                // all the wording"; upstream: "never silent: says what it is doing, about every 20 s")
+                bool talks = PanelLook.ToggleRow(Api.Company.On, PanelLook.Tag(11) + "Update every " + Mathf.RoundToInt(Api.Company.Every) + " seconds</size>", RichLabel);
                 if (talks != Api.Company.On) Api.Company.Set(talks, Api.Company.Every);
-                GUILayout.Label("<size=10><color=#909090>× puts this panel away (the AI button on the toolbar, or Alt+F10, brings it back) · " + callCount + " commands</color></size>", RichLabel);
+                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the size; upstream's reminder of how to bring the panel back left out, the owner: "Do not think
+                // this is needed" (the x button's own tooltip says it); the bridge's port, from the heading, on the left, the count of commands on the right, the owner: "mv the
+                // command to the right side and keep port to the left. Also Upper case Port and Command")
+                GUILayout.BeginHorizontal();
+                if (server != null) GUILayout.Label(PanelLook.Tag(10) + "<color=#909090>Port " + server.Port + "</color></size>", PanelLook.OneLine(RichLabel), GUILayout.ExpandWidth(false));
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(PanelLook.Tag(10) + "<color=#909090>" + callCount + (callCount == 1 ? " Command" : " Commands") + "</color></size>", PanelLook.OneLine(RichLabel), GUILayout.ExpandWidth(false));
+                GUILayout.EndHorizontal();
             }
+            // FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (the fork's version at the left of the title bar, the build's time at its right, both small)
+            BuildInfo.DrawTitleBar(PanelWide, RichLabel);
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the corners that resize the panel: before the carrying, which would take the click)
+            PanelLook.ResizeCorner(ref window, panelHigh, collapsed);
             // Carried by any part of it that is not a button or the box (Pointer does the carrying). By hand: the game's
             // own way of it, GUI.DragWindow, is what made the panel blink while it was dragged (see where it is drawn).
             Event e = Event.current;
