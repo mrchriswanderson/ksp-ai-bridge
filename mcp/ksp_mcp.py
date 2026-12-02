@@ -678,6 +678,8 @@ DOING = {
     "ksp_eva": "working with the kerbal outside", "ksp_wait": "waiting on the ship", "ksp_warp": "warping time ahead",
     "ksp_flight_save": "saving or restoring the flight", "ksp_bodies": "looking up the worlds", "ksp_vessels": "looking over the ships in flight",
     "ksp_science": "seeing to the science", "ksp_flight_plan": "running a flight plan", "ksp_raw": "using one of the bridge's own commands",
+    # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
+    "ksp_contracts": "looking at the contracts",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -1406,6 +1408,30 @@ def t_science(a):
     return text(rpc("science_reset", params))
 
 
+# FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
+@tool("ksp_contracts",
+      """Career contracts. action=list shows the contracts on offer and the active ones: what each pays (advance,
+      on completion, on failure), its deadline, and every objective with its state and, where the game holds
+      one, the exact target (the body, the part to test, the orbit, a waypoint's coordinates); altitude and
+      speed windows are in the objectives' titles. accept takes an offered contract (Mission Control's limit
+      on active contracts applies); decline turns one down; cancel ends an active one and costs its failure
+      penalties (confirm=true). Accept a contract only when the mission in hand will complete it, and say which
+      and why with ksp_chat reply; decline or cancel only when the player asks. The game marks each objective
+      done as it happens (ksp_events), and a completed contract pays at once.""",
+      {"action": enum("list", "accept", "decline", "cancel"),
+       "id": desc(STR, "The contract: its id from list, or a unique part of its title. With list: that one contract in full."),
+       "finished": desc(BOOL, "list: also the contracts already finished."),
+       "confirm": desc(BOOL, "cancel: must be true, after the player has agreed.")},
+      ["action"], title="Contracts")
+def t_contracts(a):
+    action = a["action"]
+    if action == "list":
+        return text(rpc("contracts", clean(a, "id", "finished")))
+    if action == "cancel":
+        return text(rpc("contract_cancel", clean(a, "id", "confirm")))
+    return text(rpc("contract_" + action, clean(a, "id")))
+
+
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
 when the one before has finished, including any autopilot program it started, so a mission leg needs one
 call instead of dozens, and it keeps running even if you are not waiting on it.
@@ -1507,11 +1533,14 @@ def t_raw(a):
     return text(rpc(a["method"], a.get("params") or {}, timeout=float(a.get("timeout_s") or 60)))
 
 
+# FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md (the "In a career" line under "How to work")
 INSTRUCTIONS = """KSP AI Bridge lets you play Kerbal Space Program 1 for the user: design craft, launch, fly, land.
 
 How to work
 - Begin with ksp_status. If the game is not running use ksp_start_game. If no save is loaded, ask which
   save to use or create a sandbox save with ksp_saves; do not experiment in a career save without asking.
+- In a career, read the contracts (ksp_contracts list) before planning a mission: their objectives say what
+  to fly and where, and the game marks each one done as it happens.
 - You are slow compared with a rocket. Never try to steer by rapidly polling telemetry. Start an autopilot
   program (ksp_ascent, ksp_execute_node, ksp_land, ksp_fly, ksp_drive, ksp_dock, ksp_eva) or set a hold
   (ksp_attitude, throttle via ksp_control),
