@@ -16,6 +16,9 @@ namespace AIBridge.Api
             ScienceApi.Register(host);
             // FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
             ContractApi.Register(host);
+            // FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+            ResearchApi.Register(host);
+            MilestoneApi.Register(host);
             SequenceApi.Register(host);
             SurfaceApi.Register(host);
             DockApi.Register(host);

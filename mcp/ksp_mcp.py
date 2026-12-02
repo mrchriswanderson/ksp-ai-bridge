@@ -680,6 +680,8 @@ DOING = {
     "ksp_science": "seeing to the science", "ksp_flight_plan": "running a flight plan", "ksp_raw": "using one of the bridge's own commands",
     # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
     "ksp_contracts": "looking at the contracts",
+    # FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+    "ksp_research": "looking at the research", "ksp_milestones": "looking at the world firsts",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -1416,8 +1418,10 @@ def t_science(a):
       speed windows are in the objectives' titles. accept takes an offered contract (Mission Control's limit
       on active contracts applies); decline turns one down; cancel ends an active one and costs its failure
       penalties (confirm=true). Accept a contract only when the mission in hand will complete it, and say which
-      and why with ksp_chat reply; decline or cancel only when the player asks. The game marks each objective
-      done as it happens (ksp_events), and a completed contract pays at once.""",
+      and why with ksp_chat reply; decline or cancel only when the player asks. ksp_events reports each
+      objective as "now met" or "no longer met" as it happens: some hold only while a condition lasts (a part
+      test's altitude and speed windows), and the moment all of them are met at once is the moment to act (stage
+      the part). A completed contract pays at once.""",
       {"action": enum("list", "accept", "decline", "cancel"),
        "id": desc(STR, "The contract: its id from list, or a unique part of its title. With list: that one contract in full."),
        "finished": desc(BOOL, "list: also the contracts already finished."),
@@ -1430,6 +1434,42 @@ def t_contracts(a):
     if action == "cancel":
         return text(rpc("contract_cancel", clean(a, "id", "confirm")))
     return text(rpc("contract_" + action, clean(a, "id")))
+
+
+# FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+@tool("ksp_research",
+      """Career and science research. action=list shows the save's science, the nodes researched, the nodes
+      that can be researched next (each with its science cost, whether it can be researched now and why
+      not, and the parts it gives with their entry costs), and the researched parts not yet bought; with id,
+      one node in full (its parents and children); with part, the node that gives that part (a part that
+      ksp_parts marks locked); all=true lists every node. research spends science on a node, as the R&D
+      building does; buy spends funds on a researched part (in games where parts are not bought with their
+      research). Both work at the space centre or in the VAB/SPH. Research or buy only what the mission in
+      hand needs, and say what and why with ksp_chat reply first; anything else is the player's choice.""",
+      {"action": enum("list", "research", "buy"),
+       "id": desc(STR, "A node: its id from list (e.g. basicRocketry), or a unique part of its title."),
+       "part": desc(STR, "A part, as ksp_parts names it. list: the node that gives it; buy: the part to buy."),
+       "all": desc(BOOL, "list: every node in short.")},
+      ["action"], title="Research")
+def t_research(a):
+    action = a["action"]
+    if action == "list":
+        return text(rpc("research", clean(a, "id", "part", "all")))
+    if action == "research":
+        return text(rpc("research_unlock", clean(a, "id")))
+    return text(rpc("research_buy", clean(a, "part")))
+
+
+# FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+@tool("ksp_milestones",
+      """The world firsts (milestones) of a career or science game: the firsts done (first launch, reaching
+      space, the records, the landings at the space centre), and for each world reached which of its firsts
+      are done, by a crew or uncrewed, and which are still open (flyby, orbit, landing, flag, return...); the
+      worlds not reached yet. Each first pays when it is done, and some contracts ask for one (ksp_contracts
+      shows the milestone in its objective). A new first is reported in ksp_events as it happens.""",
+      {}, read_only=True, title="World firsts")
+def t_milestones(a):
+    return text(rpc("milestones"))
 
 
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
@@ -1534,6 +1574,7 @@ def t_raw(a):
 
 
 # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md (the "In a career" line under "How to work")
+# FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md (the "A part marked locked" line)
 INSTRUCTIONS = """KSP AI Bridge lets you play Kerbal Space Program 1 for the user: design craft, launch, fly, land.
 
 How to work
@@ -1541,6 +1582,8 @@ How to work
   save to use or create a sandbox save with ksp_saves; do not experiment in a career save without asking.
 - In a career, read the contracts (ksp_contracts list) before planning a mission: their objectives say what
   to fly and where, and the game marks each one done as it happens.
+- A part marked locked needs research: ksp_research list part=... says which node, what it costs and whether
+  it can be had now. The world firsts still open (ksp_milestones) pay when done.
 - You are slow compared with a rocket. Never try to steer by rapidly polling telemetry. Start an autopilot
   program (ksp_ascent, ksp_execute_node, ksp_land, ksp_fly, ksp_drive, ksp_dock, ksp_eva) or set a hold
   (ksp_attitude, throttle via ksp_control),

@@ -2,15 +2,17 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ContractApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-01 11:50:00 PM PST
+// Version: 1.2.0
+// Changed: 2026-12-02 07:25:37 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Career contracts for the AI: the commands contracts, contract_accept, contract_decline
 //   and contract_cancel, and the contract news in the flight's event log (ksp_events).
 //   Targets are read from each objective by the type of what it holds (a body, a part, an
-//   orbit, a waypoint, a situation), so a mod's contract types are described too.
+//   orbit, a waypoint, a situation, a world-first milestone), so a mod's contract types
+//   are described too.
 //   FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
+//   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md (the milestone)
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -206,7 +208,7 @@ namespace AIBridge.Api
 
         /// <summary>
         /// What a contract or an objective holds that says where to go or what to do, found by the type of each field (a body,
-        /// a part, an orbit, a waypoint, a situation) rather than by its name, so that every contract type is read the same way.
+        /// a part, an orbit, a waypoint, a situation, a milestone) rather than by its name, so that every contract type is read the same way.
         /// </summary>
         static JObj Targets(object holder)
         {
@@ -215,6 +217,7 @@ namespace AIBridge.Api
             var orbits = new List<object>();
             var waypoints = new List<object>();
             var situations = new List<object>();
+            var milestones = new List<object>();
             var seen = new HashSet<object>();
             double? tolerance = null;
 
@@ -227,13 +230,13 @@ namespace AIBridge.Api
                     catch (Exception) { continue; }
                     if (v == null) continue;
                     if (f.Name == "deviationWindow" && (v is float || v is double)) { tolerance = Convert.ToDouble(v); continue; }
-                    if (v is string || !(v is IEnumerable list)) { Collect(v, bodies, parts, orbits, waypoints, situations, seen); continue; }
+                    if (v is string || !(v is IEnumerable list)) { Collect(v, bodies, parts, orbits, waypoints, situations, milestones, seen); continue; }
                     int n = 0;
                     foreach (object item in list)
                     {
                         if (item == null) continue;
                         if (++n > 20) break;
-                        Collect(item, bodies, parts, orbits, waypoints, situations, seen);
+                        Collect(item, bodies, parts, orbits, waypoints, situations, milestones, seen);
                     }
                 }
             }
@@ -245,10 +248,11 @@ namespace AIBridge.Api
             if (tolerance != null) o.Add("orbit_tolerance", Math.Round(tolerance.Value, 3));
             if (waypoints.Count > 0) o.Add("waypoints", waypoints);
             if (situations.Count > 0) o.Add("situations", situations);
+            if (milestones.Count > 0) o.Add("milestones", milestones);
             return o;
         }
 
-        static void Collect(object v, List<object> bodies, List<object> parts, List<object> orbits, List<object> waypoints, List<object> situations, HashSet<object> seen)
+        static void Collect(object v, List<object> bodies, List<object> parts, List<object> orbits, List<object> waypoints, List<object> situations, List<object> milestones, HashSet<object> seen)
         {
             if (v is OrbitDriver driver) v = driver.orbit;
             if (v == null || !(v is Vessel.Situations) && !seen.Add(v)) return;
@@ -281,6 +285,13 @@ namespace AIBridge.Api
                     break;
                 case Vessel.Situations s:
                     if ((int)s != 0 && !situations.Contains(s.ToString())) situations.Add(s.ToString());
+                    break;
+                case FinePrint.Utilities.ProgressMilestone m:
+                    // (a world-first contract's one objective, whose title is only "Achieve goal")
+                    milestones.Add(new JObj()
+                        .Add("goal", m.type.ToString())
+                        .Add("body", m.body != null ? m.body.bodyName : null)
+                        .Add("crew", m.manned == FinePrint.Utilities.MannedStatus.MANNED ? "crewed" : m.manned == FinePrint.Utilities.MannedStatus.UNMANNED ? "uncrewed" : "either"));
                     break;
             }
         }
@@ -319,14 +330,22 @@ namespace AIBridge.Api
             GameEvents.Contract.onDeclined.Remove(OnDeclined);
         }
 
+        /// <summary>
+        /// An objective's state, both ways: the game marks some done and not done again while the contract runs (a part
+        /// test's altitude and speed windows, as the craft goes in and out of them), so "no longer met" is news as much as
+        /// "now met": the moment every one of them is met at once is the moment to act.
+        /// </summary>
         void OnParameter(Contract c, ContractParameter p)
         {
             if (c == null || p == null) return;
-            if (p.State == ParameterState.Incomplete) { told.Remove(p); return; }
-            if (told.TryGetValue(p, out ParameterState was) && was == p.State) return;
+            told.TryGetValue(p, out ParameterState was);      // (Incomplete when nothing has been told of it yet)
+            if (p.State == was) return;
             if (told.Count > 500) told.Clear();
             told[p] = p.State;
-            Note("contract objective " + (p.State == ParameterState.Complete ? "done" : "failed") + ": " + ContractApi.Plain(p.Title) + " (" + ContractApi.Plain(c.Title) + ")");
+            string what = ContractApi.Plain(p.Title) + " (" + ContractApi.Plain(c.Title) + ")";
+            if (p.State == ParameterState.Complete) Note("contract objective now met: " + what);
+            else if (p.State == ParameterState.Failed) Note("contract objective failed: " + what);
+            else if (was == ParameterState.Complete) Note("contract objective no longer met: " + what);
         }
 
         void OnAccepted(Contract c) => Note("contract accepted: " + ContractApi.Plain(c?.Title));
@@ -349,4 +368,11 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-01 - 1.0.0: First version, change set cs02 (the owner: "Is there any way to change
 //                     the code to allow for it to pick contracts?").
+// 2026-12-02 - 1.1.0: A world-first contract's objective names its milestone (the goal, the
+//                     world, crewed or not) where it read only "Achieve goal"; change set
+//                     cs03 (the owner: "Does the MCP have access to the 'World First
+//                     Milestones'?").
+// 2026-12-02 - 1.2.0: Objectives reported both ways, "now met" and "no longer met", where
+//                     only "done" was (a part test's windows were reported done again at each
+//                     entry, and never left); change set cs02 (the owner: "Yes make the change").
 //-------------------------------------------------------------------------------------/
