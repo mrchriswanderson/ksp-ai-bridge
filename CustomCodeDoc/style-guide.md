@@ -56,7 +56,7 @@ generic guide's.
 | sec. 10: dependencies | Applies. No new dependency in the plugin or the MCP server, ever, without Chris and a good reason: upstream's promise is "self-contained: no kOS, kRPC or MechJeb" and "standard library only". | That promise is part of what upstream is. |
 | sec. 11: secrets | Applies. The bridge's token (`GameData/AIBridge/PluginData/bridge.json`) changes at every game start; never paste it. | -- |
 | sec. 12: sessions and continuity | Applies, without the container parts. Dev groups and session names (`<DEVGROUP>-<uname -n>-<project>`) are not used while one session works here. | One machine, one session. |
-| sec. 13: git and accounts | Applies. Public GitHub reads need no sign-in (`git ls-remote`, the public API with `curl`); anything that writes to GitHub needs a question and an answer first. | -- |
+| sec. 13: git and accounts | Applies. Public GitHub reads need no sign-in (`git ls-remote`, the public API with `curl`); anything that writes to GitHub needs a question and an answer first. **Commits are authored with Chris's GitHub noreply address**, set in this repository's git config, never his personal address (session-start-and-checkpoint sec. 1 step 4). | The fork is public, and an author address in a pushed commit is public for good (Chris, 2026-12-01). |
 | sec. 15: paste units | Applies as written. | -- |
 
 ## 1. Working with the operator (rules for agents)
@@ -514,6 +514,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 0, the row for generic sec. 13: commits authored with Chris's GitHub noreply address (Chris, form `Mac-1201-2675`). |
 | 2026-12-01 | Chris's answers (form `Mac-1201-c881`): RULE 0 eased, the agent checks in when Chris asks in that turn ("The Rule for this project is you can check in the code for me"); the upstream remote added, fetch only (sec. 6), and pull requests after we fix and test (sec. 7); sec. 10 questions 2 (the CHANGELOG for now; how GitHub issues would work and when to switch), 3 (`.mcp.json`, `.obsidian/` excluded) and 6 (CC BY 4.0 for our files) decided; sec. 5.4 (new): the development install, reviewed ("Can you review that option?"). |
 | 2026-12-01 | sec. 10 question 5 decided: `README.md` carried as `cs01` (Chris: "Please finish fixing the README.md"); sec. 6 says so, and gives the Markdown form of a `FORK:` marker. sec. 10 question 6 (new): the licence of our own files (Chris: "check the GitHub for a LICENSE or add one like Apache"). |
 | 2026-12-01 | sec. 10 question 1 decided: `wiki/` is upstream's wiki with formatting fixes, made by `wiki_sync.py`, checked every session (Chris: "we need to fix the wiki ... make sure that we keep the wiki up to date and check regularly for any changes, as we should the upstream code"); sec. 6, sec. 1 item 3, sec. 5.1 and sec. 8.2 follow. sec. 10 question 5 (new): upstream's `README.md`, edited by hand. |

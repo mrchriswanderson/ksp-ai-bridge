@@ -29,12 +29,34 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-01 -- History rebuilt before the first push; commits authored with the GitHub noreply address
+
+**Status:** `COMMITTED` (the commit "docs: commit references after the history was rebuilt"), and pushed to `origin`
+with the three before it. **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
+
+- **Chris** (form `Mac-1201-2675`): (a) rebuild the unpushed commits with no trace of his other project and his
+  GitHub noreply address as author, update the commit references, then push; and use the noreply address for this
+  repository's future commits too.
+- **The author address:** `git config user.email 952494+mrchriswanderson@users.noreply.github.com`, in this
+  repository's own config (`.git/config`); the name stays `Chris`; the global config is untouched. On a fresh clone,
+  set it again (session-start-and-checkpoint sec. 1 step 4).
+- **The rebuild:** the five local commits were folded into three, with the same content (the tree is identical to the
+  one before), each authored with the noreply address:
+  - `174bb2d` docs: CustomCodeDoc, our scripts and LICENSE.md;
+  - `1e2ef62` cs01: README.md formatting, "Works on" as a list, and the fork notice;
+  - `60462d8` docs: upstream's wiki as of be03b39, formatted by wiki_sync.py.
+
+  No commit on `main` after `1e730cd` holds the other project's names. The earlier commit ids in this log, the
+  register, cs01 and `session-resume.md` are replaced by these.
+
+---
+
 ## 2026-12-01 -- The other project's names taken out; the development install seen working
 
-**Status:** `COMMITTED` (the commit "docs: the other project's names taken out ..."; not pushed). **Model:** Claude Opus 5.5
+**Status:** `COMMITTED` (`174bb2d`, after the rebuild). **Model:** Claude Opus 5.5
 (`claude-opus-5-5`); effort not shown to the session.
 
-- **Chris** (form `Mac-1201-acc4`): check in the documents and `LICENSE.md` (done: `0f1600c`); before anything is
+- **Chris** (form `Mac-1201-acc4`): check in the documents and `LICENSE.md` (done; now part of `174bb2d`); before anything is
   pushed, take out the references to his other project that are not needed; KSP started with the panel showing.
 - **The development install: `LIVE-VERIFIED`.** `Player.log`: the loader `[AIBridgeDev] watching ...`, then
   `[AIBridge] v0.11.0 listening on 127.0.0.1:5770` and `[AIBridgeDev] loaded AIBridge.Core.20261201220313.bin`; no
@@ -46,16 +68,16 @@ merge is what is most likely to undo a change of ours.
   `upstream-merge-and-review.md`, `session-resume.md`, and two earlier entries of this log, which are otherwise
   append-only (Chris's request). Where a mention helps the reader it now says "Chris's other projects". The generic
   guide's general examples (`vps00`, `dev014`, Traefik, Azure Repos) name nothing of his and stay.
-- **Still in git history:** the earlier commits `e057582` and `0f1600c` hold the names, and every commit so far carries
-  Chris's personal email address as its author (upstream's use GitHub's noreply address). A push would publish both:
-  Chris decides before the first push.
+- **Git history, then:** the earlier local commits still held the names, and every commit carried Chris's personal
+  email address as its author (upstream's use GitHub's noreply address). Both were fixed before the first push: the
+  entry above.
 - `style-guide.md` sec. 5.4 "Installed here": seen working.
 
 ---
 
 ## 2026-12-01 -- Checked in; the upstream remote; the development install; Chris's answers
 
-**Status:** `COMMITTED` (`0f1600c`; not pushed); the install in it `LIVE-VERIFIED` (the entry above). **Model:**
+**Status:** `COMMITTED` (`174bb2d`, after the rebuild); the install in it `LIVE-VERIFIED` (the entries above). **Model:**
 Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
 
 - **Chris** (form `Mac-1201-c881`): check the work in ("The Rule for this project is you can check in the code for
@@ -64,10 +86,8 @@ Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
   when we see something that needs to be fixed and we fix and test"; `.mcp.json` and `.obsidian/` excluded; the
   CHANGELOG for work items for now ("How would you recommend those to work? And when should we switch?"); "compile
   and install", and review the development install.
-- **Checked in** on `main`, local, not pushed:
-  - `e057582` docs: CustomCodeDoc and our scripts for the fork (14 files);
-  - `1baf3bd` cs01: README.md formatting, "Works on" as a list, and the fork notice;
-  - `da194dc` docs: upstream's wiki as of be03b39, formatted by wiki_sync.py (24 files).
+- **Checked in** on `main`: CustomCodeDoc and our scripts (14 files), cs01 (`README.md`) and the wiki (24 files), as
+  three commits. Before the first push they were rebuilt as `174bb2d`, `1e2ef62` and `60462d8` (the entries above).
 - **Upstream remote:** `upstream` = `https://github.com/IshiakiZ/ksp-ai-bridge.git`, push `DISABLE`; fetched
   `upstream/main` (nothing we lack) and the tags `v0.7.0` to `v0.11.0`.
 - **`.git/info/exclude`** (local, not tracked): `.mcp.json`, `.obsidian/`.
@@ -89,7 +109,7 @@ Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the session.
 
 ## 2026-12-01 -- cs01: README.md finished (formatting, "Works on", the fork notice); the licence checked
 
-**Status:** `COMMITTED` (`1baf3bd`, with `e057582`; not pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
+**Status:** `COMMITTED` (`1e2ef62`, with `174bb2d`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
 session.
 
 - **Chris:** "Please finish fixing the README.md and check the GitHub for a LICENSE or add one like Apache."
@@ -126,7 +146,7 @@ session.
 
 ## 2026-12-01 -- wiki/ fixed for reading, kept up to date by script; the regular check of upstream
 
-**Status:** `COMMITTED` (`e057582` the scripts, `da194dc` the wiki; not pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
+**Status:** `COMMITTED` (`174bb2d` the scripts, `60462d8` the wiki). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
 session.
 
 - **Chris:** "we need to fix the wiki, as there are returns inside of the code that's causing it to be read
@@ -172,7 +192,7 @@ session.
 
 ## 2026-12-01 -- CustomCodeDoc: the fork's style guides and document standards
 
-**Status:** `COMMITTED` (`e057582`; not pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
+**Status:** `COMMITTED` (`174bb2d`). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); effort not shown to the
 session.
 
 - **Chris:** review the README and the wiki to learn how the mod works inside KSP; follow the methodology of

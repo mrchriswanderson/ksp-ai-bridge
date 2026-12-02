@@ -18,7 +18,7 @@ repository, and is rewritten by `wiki_sync.py` (upstream-merge-and-review sec. 3
 | | |
 | --- | --- |
 | **Change set** | `cs01` |
-| **Status** | `COMMITTED` (`1baf3bd`, 2026-12-01; not pushed). `LIVE-VERIFIED` once pushed and seen on our fork's GitHub page |
+| **Status** | `COMMITTED` (`1e2ef62`, 2026-12-01). `LIVE-VERIFIED` once seen on our fork's GitHub page |
 | **Touches** | `README.md` (one marker: `<!-- FORK: cs01 -- CustomCodeDoc/change-sets/cs01-readme-formatting.md -->`, line 1) |
 | **Upstream** | Not offered: the joined lines and the notice are for this fork. The "Works on" list might be worth offering upstream, where the three systems run together in one paragraph; not drafted |
 | **Related** | [`md_join.py`](../../CustomCodeBuildScripts/md_join.py); [style-guide](../style-guide.md) sec. 6 and sec. 10, question 5; [`upstream-merge-and-review.md`](../upstream-merge-and-review.md) sec. 2 |
@@ -87,5 +87,5 @@ git checkout <new tag> -- README.md                           # upstream's READM
 
 | When | What |
 | --- | --- |
-| 2026-12-01 | Checked in as `1baf3bd` (Chris: "I would like you to check these in"). |
+| 2026-12-01 | Checked in (Chris: "I would like you to check these in"); now `1e2ef62`, after the history was rebuilt before the first push. |
 | 2026-12-01 | Made: Chris's hand edits finished with `md_join.py`, "Works on" as a list, the fork notice (Chris: "Please finish fixing the README.md"; CC BY 4.0's "say if you changed anything"). |

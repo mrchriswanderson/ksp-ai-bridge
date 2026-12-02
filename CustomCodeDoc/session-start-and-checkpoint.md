@@ -44,6 +44,14 @@ there is no start-up hook yet.
    git remote add upstream https://github.com/IshiakiZ/ksp-ai-bridge.git
    git remote set-url --push upstream DISABLE
    ```
+
+   And the author address: commits here are authored with Chris's GitHub noreply address, never his personal one
+   (Chris, 2026-12-01). It lives in this repository's `.git/config`, so a fresh clone needs it again:
+
+   ```sh
+   git config --local user.email 2>&1    # expect: 952494+mrchriswanderson@users.noreply.github.com
+   git config user.email 952494+mrchriswanderson@users.noreply.github.com   # if it is missing or different
+   ```
 5. **Has upstream moved?** Every session, as for the code, so for the wiki (Chris, 2026-12-01: "check regularly for
    any changes, as we should the upstream code"):
 
@@ -92,6 +100,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 1 step 4: the author address, Chris's GitHub noreply address, set again on a fresh clone (Chris, form `Mac-1201-2675`). |
 | 2026-12-01 | RULE 0 as eased for this project (the agent checks in when Chris asks); sec. 1 step 6: `.mcp.json` and `.obsidian/` excluded, with the line for a fresh clone; sec. 2 step 4 (Chris, form `Mac-1201-c881`). |
 | 2026-12-01 | sec. 1 step 5: `upstream-check.sh` every session, the wiki with the code, and what to do about each WARN (Chris: "make sure that we keep the wiki up to date and check regularly for any changes, as we should the upstream code"). |
 | 2026-12-01 | Written for this fork, from the procedure of Chris's other projects without its containers, workspace-check script and dev groups (Chris: "follow the methodology for interactions"). The upstream check and the local exclusions are this project's own. |

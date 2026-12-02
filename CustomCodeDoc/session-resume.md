@@ -13,14 +13,14 @@ metadata:
 it disagrees with `git status` / `git log`, **git wins and this note is stale**: say so, then fix it. Overwrite this
 note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
-## 2026-12-01 -- set up and checked in; the development build working in the game; not yet pushed
+## 2026-12-01 -- set up, checked in and pushed; the development build working in the game
 
-**Now (2026-12-01, about 10:15 PM PST):**
+**Now (2026-12-01, about 10:25 PM PST):**
 
 | | |
 | --- | --- |
-| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `e057582` (CustomCodeDoc, our scripts) + `1baf3bd` (cs01, the README) + `da194dc` (the wiki) + `0f1600c` (decisions, `LICENSE.md`) + the clean-up commit. **Not pushed.** |
-| **Before the first push** | Git history still holds the other project's names (`e057582`, `0f1600c`) and Chris's personal email as the author of every commit: Chris decides how to push (CHANGELOG, top entry) |
+| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + the commit-references commit; pushed to `origin` |
+| **Author address** | This repository's git config: Chris's GitHub noreply address (on a fresh clone, session-start-and-checkpoint sec. 1 step 4) |
 | **Remotes** | `origin` (ours); `upstream` fetch-only, tags `v0.7.0` to `v0.11.0` fetched |
 | **Upstream** | `main` at `v0.11.0`, in our history; wiki `be03b39`, `wiki/` current; `IshiakiZ/ksp-ai-bridge#1` open. `upstream-check.sh`: PASS 4, WARN 0 |
 | **The game** | KSP 1.12.5, stock with both expansions. The development install is in it and seen working (loader + build `20261201220313`; the panel shows; `tools/rpc status` answers). `.mcp.json` written (excluded from git) |
@@ -35,16 +35,17 @@ that turn; a push is a separate yes. Our files are CC BY 4.0. Work items: the CH
 | 2. `CustomCodeDoc/`, our scripts, the wiki fixed, cs01 | Done, committed (not pushed) |
 | 3. Chris's decisions on style-guide sec. 10 | Done (question 4, the memory copy, left as recommended: not yet) |
 | 4. The bridge installed (development build) and a first flight | Installed and working; first flight next |
-| 5. The first push to `origin` | Waiting on Chris: history and author address |
+| 5. The first push to `origin` | Done: history rebuilt (no trace of the other project), the noreply address as author |
 
-**The one next action:** Chris decides how the first push goes; then a **new** Claude session in this folder, the
-`ksp` server approved, for a first try in a sandbox save.
+**The one next action:** a **new** Claude session in this folder, the `ksp` server approved, for a first try in a
+sandbox save.
 
 ### To do
 
-- [x] Check in the document updates and `LICENSE.md` (`0f1600c`)
-- [x] The other project's names out of our documents (the clean-up commit)
-- [ ] The first push to `origin`: Chris decides on the history and the author address first
+- [x] Check in the document updates and `LICENSE.md`
+- [x] The other project's names out of our documents and out of the history
+- [x] The first push to `origin`, with the GitHub noreply address as author
+- [ ] cs01 `LIVE-VERIFIED`: the README seen on our fork's GitHub page
 - [x] First start of KSP with the development install (panel shown; log clean)
 - [ ] A first flight in a sandbox save, from a new Claude session (ask Chris first)
 - [ ] Chris reviews style-guide sec. 8.1: headers and footers for every file we create, C# included
