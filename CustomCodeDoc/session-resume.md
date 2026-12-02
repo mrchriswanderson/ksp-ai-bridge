@@ -15,12 +15,12 @@ note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
 ## 2026-12-02 -- the game moved to `~/Projects/SourceCode-Personal/KSP`; cs05 pushed; Chris reboots, then cs03 to cs05 into the game
 
-**Now (2026-12-02, about 11:00 AM PST):**
+**Now (2026-12-02, about 11:03 AM PST):**
 
 | | |
 | --- | --- |
-| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07) + `55b0697` (how the two sessions work) + `fc875f9` (cs04) + `0b7efc5` (cs05) + `d77e596` (the game's new place), all pushed (`origin/main` = `d77e596`) |
-| **Uncommitted** | The development environment written down: session-start-and-checkpoint sec. 0 (new), style-guide sec. 1 item 4, the CHANGELOG, this note |
+| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07) + `55b0697` (how the two sessions work) + `fc875f9` (cs04) + `0b7efc5` (cs05) + `d77e596` (the game's new place) + `184a9c6` (the development environment), all pushed (`origin/main` = `184a9c6`) |
+| **Uncommitted** | Here: session-start-and-checkpoint step 8, the CHANGELOG, this note. In the journal's repository: `CLAUDE.md` and `CHANGELOG.md` (new, written at Chris's request) |
 | **Git settings here** | This repository's config: the noreply author address and `credential.username mrchriswanderson`; the Keychain holds Chris's token for this repository (on a fresh clone, session-start-and-checkpoint sec. 1 step 4) |
 | **Remotes** | `origin` (ours); `upstream` fetch-only, tags `v0.7.0` to `v0.11.0` fetched |
 | **The game journal** | Its own repository: [`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), on this Mac at `../ksp-ai-bridge-sessions/` (the noreply address, `credential.username mrchriswanderson`), `origin/main` = `42ad044`, pushed, clean; licensed CC BY 4.0. A local `.mcp.json` there (kept out of git by its `.gitignore`) gives a chat started there the ksp tools, with `KSP_DIR` set. Written only by the playing session (style-guide sec. 1 item 8); its 10 links back into this repository are broken until it repoints them |
@@ -48,8 +48,8 @@ that turn; a push is a separate yes. Our files are CC BY 4.0. Work items: the CH
 (one `KSP_DIR=~/Projects/SourceCode-Personal/KSP ./build.sh dev`, no flight running), `bridge_check.py`; if the buildings still will not click, `input_locks` says
 which lock (cs04); then Survivability researched in `default` and the game saved (form
 `Mac-1202-584b`, 6 to 8); then cs02's decline and cancel in a test career save `contracts-test` (9). Chris starts
-the playing session's new chat in `../ksp-ai-bridge-sessions/` and gives it the relay (it repoints the journal's 10
-links). Later: the AI picking a contract itself (10); each session committing in its own repository, to look at
+the playing session's new chat in `../ksp-ai-bridge-sessions/`: it reads that repository's `CLAUDE.md` by itself, and
+its `CHANGELOG.md` lists its first jobs (the 10 links, its `README.md`). Later: the AI picking a contract itself (10); each session committing in its own repository, to look at
 again (12). Claude desktop still waits for Chris's review.
 
 ### To do

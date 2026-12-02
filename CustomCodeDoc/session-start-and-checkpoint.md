@@ -143,8 +143,9 @@ python3 CustomCodeBuildScripts/bridge_check.py --offline    # no FAIL
    ```
 7. **Ask before anything that takes over 5 minutes or touches the game** (style-guide sec. 1 item 3).
 8. **Playing a game?** The game journal is its own repository, [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac,
-   `../ksp-ai-bridge-sessions/`). Read its `README.md` sec. 2, the lessons learned and that save's `game-resume.md`
-   before the first flight command.
+   `../ksp-ai-bridge-sessions/`). A session started there reads its `CLAUDE.md` by itself: who plays, where it
+   writes (there) and where it only reads (here, and the game's folder), and how to start. Read its `README.md`
+   sec. 2, the lessons learned and that save's `game-resume.md` before the first flight command.
 
 ## 2. At every checkpoint (a stopping point, before a risky step, the end of a session)
 
@@ -173,6 +174,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 step 8: the journal's `CLAUDE.md`, read by a session started there. |
 | 2026-12-02 | Sec. 0, the development environment: the .NET SDK, Chris's `~/.zshrc` block (`KSP_DIR`, `DOTNET_ROOT`), Python, the game, the two repositories, `.mcp.json`, and a check (Chris: "Let us document this in the setup of the enviorment"). |
 | 2026-12-02 | The game's new place, `~/Projects/SourceCode-Personal/KSP`, and `KSP_DIR` for the scripts (Chris installed it there). |
 | 2026-12-01 | sec. 1 step 8 and sec. 2 step 5: the game journal, read before playing and written after every flight (Chris: "save resume files ... history of flights and lessons learned"). |

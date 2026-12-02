@@ -29,6 +29,25 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- The journal's start-up: `CLAUDE.md` and a `CHANGELOG.md` in `ksp-ai-bridge-sessions`
+
+**Status:** `AWAITING REVIEW` (uncommitted, in both repositories). **Model:** Claude Opus 5.5 (`claude-opus-5-5`);
+Extra high effort.
+
+- **Chris** (form `Mac-1202-d165`: committed and pushed, `184a9c6`; no other ksp-ai-bridge session running): "Can we
+  have a CHANGELOG.md in the ksp-ai-bridge-sessions as needed. Also a easy resume for the Claude agent to read and
+  start up, including the read-write of the location for it and the read-only location of the ksp-ai-bridge area,
+  for the code and the wiki and custom code."
+- **In [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions)**, written by this session at Chris's request (the journal's files
+  themselves untouched, style-guide sec. 1 item 8): `CLAUDE.md` (new), which Claude Code reads at the start of every
+  session there: who the playing session is; that repository read and write; this one (the code, `mcp/ksp_mcp.py`,
+  `wiki/`, `CustomCodeDoc/`, `CustomCodeBuildScripts/`) and the game's folder read only; the start-up steps; the
+  rules of form `Mac-1202-584b`. `CHANGELOG.md` (new): that repository's own change log, its history so far, and
+  what is open for the playing session (the 10 broken links; its `README.md`, older than the move).
+- **Here:** session-start-and-checkpoint sec. 1 step 8 names the journal's `CLAUDE.md`.
+
+---
+
 ## 2026-12-02 -- The development environment written down: `KSP_DIR` and `DOTNET_ROOT` in `~/.zshrc`
 
 **Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
