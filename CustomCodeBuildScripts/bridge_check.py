@@ -3,19 +3,19 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.1.0
-# Changed: 2026-12-02 09:55:00 AM PST
+# Version: 1.2.0
+# Changed: 2026-12-02 10:40:00 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
-#   cs04 input locks and the game's log).
+#   cs04 input locks and the game's log, cs05 the panel's font).
 #   Offline: each change set's FORK markers are all in upstream's files, the two Python
 #   files compile, and the MCP server lists our tools. Against the running game (when the
-#   bridge answers): the replies of status, contracts, research, milestones, input_locks and
-#   game_log have their
+#   bridge answers): the replies of status, contracts, research, milestones, input_locks,
+#   game_log and panel_look (asked with nothing, so it only reads) have their
 #   fields and agree with themselves (each "next" node's parents are researched; nothing is
 #   both researched and next; ids are unique; no world is both reached and not).
-#   It calls only those six commands, which change nothing; the bridge's token is read
+#   It calls only those seven commands, which change nothing; the bridge's token is read
 #   from the game's bridge.json and never printed. Run it after every hot reload and every
 #   upstream merge (cs03 sec. 3.1). Anything that changes a save is tried by hand.
 #
@@ -33,7 +33,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -43,9 +43,10 @@ MARKERS = {
     "cs02": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs03": (6, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs04": (4, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs05": (6, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
 }
 OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones", "ksp_debug"]
-READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log"}
+READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log", "panel_look"}
 
 counts = {"PASS": 0, "WARN": 0, "FAIL": 0}
 
@@ -135,6 +136,13 @@ def live():
         report("PASS" if log["lines"] == [] else "WARN", "game_log: no errors since the bridge started",
                "; ".join(l["text"][:80] for l in log["lines"]))
 
+    ok, look = call("panel_look")      # (nothing asked: it only says what they are)
+    if not ok:
+        report("WARN" if unknown(look) else "FAIL", "panel_look", look + (" (the running build is older than cs05: hot-swap first)" if unknown(look) else ""))
+    elif fields("panel_look", look, ["font", "bigger", "fonts"]):
+        report("PASS" if "game" in look["fonts"] and look["font"] in look["fonts"] else "FAIL", "panel_look: the font is one offered",
+               f"{look['font']}, bigger {look['bigger']}, {len(look['fonts'])} offered")
+
     if mode not in ("career", "science"):
         for method in ("research", "milestones"):
             ok, r = call(method)
@@ -204,4 +212,5 @@ if __name__ == "__main__":
 #                     these changes?").
 # 2026-12-02 - 1.1.0: cs04's markers and tool; input_locks (a lock blocking the buildings is a
 #                     WARN) and game_log (an error since the bridge started is a WARN).
+# 2026-12-02 - 1.2.0: cs05's markers; panel_look, asked with nothing (it only reads).
 #-------------------------------------------------------------------------------------/

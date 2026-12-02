@@ -29,6 +29,27 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- cs05: the panel's font and its chat box; cs04 pushed; `.mcp.json` in the journal's `.gitignore`
+
+**Status:** `IN PROGRESS` (uncommitted; the journal repository's `.gitignore` too). **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-9e7f`): commit and push cs04 (done: `fc875f9`, pushed; no other ksp-ai-bridge session
+  running). "In the ksp-ai-bridge-sessions put the .mcp.json in .gitignore as we own that repo and it helps us to
+  follow a basic standard. Remove from the .git/info/exclude please." Done: its `.gitignore` (new, uncommitted)
+  holds `.mcp.json`, and the line is out of its `.git/info/exclude`; style-guide sec. 1 item 8 says so. "Can we add
+  a pick font option and add that as CS05 for the AI Menu, also make it a bit easier to edit in the chat window as
+  it does not have a very big area and does not wrap around when typing."
+- **cs05:** [`change-sets/cs05-panel-font-and-chat-box.md`](change-sets/cs05-panel-font-and-chat-box.md), with its
+  register row. `PanelLook.cs` (new, 1.0.0): the font (the game's or this computer's), the size of the conversation
+  and the box, kept in `PluginData/panel_look.txt`, and the `panel_look` command. Upstream's `BridgeHost.cs`, 5
+  markers: the font applied, an "Aa" button, the picker, the conversation's sizes, and the box (as wide as the
+  panel, wrapping, growing, 600 characters, Shift+Enter for a new line, Ask and Tell below). `Registry.cs`, 1 marker.
+- **Tried:** compiles at the first try; `bridge_check.py` 1.2.0 `--offline`: PASS 7. Not yet in the game: with
+  cs03 and cs04, after Chris's reboot.
+
+---
+
 ## 2026-12-02 -- cs04: the game's input locks and its log for the AI; `55b0697` pushed
 
 **Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.

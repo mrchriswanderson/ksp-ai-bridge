@@ -21,6 +21,8 @@ namespace AIBridge.Api
             MilestoneApi.Register(host);
             // FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
             DiagnosticsApi.Register(host);
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
+            PanelLook.Register();
             SequenceApi.Register(host);
             SurfaceApi.Register(host);
             DockApi.Register(host);

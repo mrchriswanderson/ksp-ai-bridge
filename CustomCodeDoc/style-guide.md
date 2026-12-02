@@ -114,7 +114,7 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
      playing session says by message when a flight starts and when it is over. A hot-swap needs Chris's word and no
      flight running.
    - **The playing session starts in `../ksp-ai-bridge-sessions/`**, where a local `.mcp.json` (kept out of git by
-     that repository's `.git/info/exclude`) gives it the ksp tools.
+     that repository's `.gitignore`, Chris's standard for a repository we own) gives it the ksp tools.
 
 ## 2. The fork's aim: follow upstream, change only as needed, help make it better
 
@@ -541,6 +541,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 item 8: the journal's repository keeps `.mcp.json` out in its `.gitignore` (Chris). |
 | 2026-12-02 | Sec. 1 item 8: how the two sessions work together (Chris, form `Mac-1202-584b`, questions 5 and 11 to 13). |
 | 2026-12-02 | Sec. 1 item 8 and sec. 8.2: the game journal moved to its own repository, `ksp-ai-bridge-sessions` (Chris). |
 | 2026-12-02 | Sec. 1 item 8: two sessions work here; the development session does not update `CustomCodeGame/` (Chris). |
