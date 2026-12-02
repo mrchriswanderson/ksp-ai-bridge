@@ -29,6 +29,24 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- cs04: the game's input locks and its log for the AI; `55b0697` pushed
+
+**Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-c94e`): commit and push the write-up of form `Mac-1202-584b` (done: `55b0697`, pushed;
+  no other ksp-ai-bridge session running); "Yes - Does the AI Bridge have access to the same message/log window to
+  review if issues?" (question 3, cs04); and "Did we put the .mcp.json in the git ignore file?": in neither
+  repository's `.gitignore`; each keeps it out by its local `.git/info/exclude` (here since 2026-12-01, the journal's
+  repository since today), which is never published.
+- **The design:** [`change-sets/cs04-input-locks-and-game-log.md`](change-sets/cs04-input-locks-and-game-log.md),
+  with its row in the register: `input_locks`, `input_locks_clear` and `game_log` in `DiagnosticsApi.cs` (new,
+  1.0.0), the `ksp_debug` tool and a line in the operating notes; 4 `FORK: cs04` markers. The bridge had no access
+  to the game's log or its locks before.
+- **Tried:** compiles; `bridge_check.py` 1.1.0 (cs04's markers, and `input_locks` and `game_log` among its read-only
+  checks) `--offline`: PASS 6. Not yet in the game: it goes in with cs03 after Chris's reboot.
+
+---
+
 ## 2026-12-02 -- Both repositories pushed; how the two sessions work together (form `Mac-1202-584b`)
 
 **Status:** `AWAITING REVIEW` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.

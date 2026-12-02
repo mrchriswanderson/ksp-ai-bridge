@@ -682,6 +682,8 @@ DOING = {
     "ksp_contracts": "looking at the contracts",
     # FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
     "ksp_research": "looking at the research", "ksp_milestones": "looking at the world firsts",
+    # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
+    "ksp_debug": "checking the game's locks and log",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -1472,6 +1474,32 @@ def t_milestones(a):
     return text(rpc("milestones"))
 
 
+# FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
+@tool("ksp_debug",
+      """What the game's own debug window (Alt+F12) shows. action=locks lists KSP's input locks: what each
+      blocks, whether it blocks the space centre's buildings, whether it is the bridge's own; clear_lock removes
+      one (id) or every lock (all=true), as that window's button does, when the player cannot click or type and
+      a lock is the cause. action=log shows the game's log: errors and warnings by default (level=error for
+      errors only, all for everything), contains=a word to look for, lines (40), since=an id for only newer
+      lines; file=true reads the end of Player.log instead, everything since the game started.""",
+      {"action": enum("locks", "clear_lock", "log"),
+       "id": desc(STR, "clear_lock: the lock's id from locks."),
+       "all": desc(BOOL, "clear_lock: remove every input lock."),
+       "level": enum("error", "warning", "all"),
+       "contains": desc(STR, "log: only lines with this text."),
+       "lines": desc(NUM, "log: how many of the latest lines (40, up to 300)."),
+       "since": desc(NUM, "log: only lines after this id (last_id of an earlier call)."),
+       "file": desc(BOOL, "log: the end of Player.log instead of the lines kept since the bridge started.")},
+      ["action"], title="Game diagnostics")
+def t_debug(a):
+    action = a["action"]
+    if action == "locks":
+        return text(rpc("input_locks"))
+    if action == "clear_lock":
+        return text(rpc("input_locks_clear", clean(a, "id", "all")))
+    return text(rpc("game_log", clean(a, "level", "contains", "lines", "since", "file")))
+
+
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
 when the one before has finished, including any autopilot program it started, so a mission leg needs one
 call instead of dozens, and it keeps running even if you are not waiting on it.
@@ -1575,6 +1603,7 @@ def t_raw(a):
 
 # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md (the "In a career" line under "How to work")
 # FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md (the "A part marked locked" line)
+# FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md (the "clicks or keys do nothing" line)
 INSTRUCTIONS = """KSP AI Bridge lets you play Kerbal Space Program 1 for the user: design craft, launch, fly, land.
 
 How to work
@@ -1584,6 +1613,8 @@ How to work
   to fly and where, and the game marks each one done as it happens.
 - A part marked locked needs research: ksp_research list part=... says which node, what it costs and whether
   it can be had now. The world firsts still open (ksp_milestones) pay when done.
+- If the player says clicks or keys do nothing, look at ksp_debug locks (and clear the stuck one); when
+  something fails with no reason given, ksp_debug log shows the game's own errors.
 - You are slow compared with a rocket. Never try to steer by rapidly polling telemetry. Start an autopilot
   program (ksp_ascent, ksp_execute_node, ksp_land, ksp_fly, ksp_drive, ksp_dock, ksp_eva) or set a hold
   (ksp_attitude, throttle via ksp_control),

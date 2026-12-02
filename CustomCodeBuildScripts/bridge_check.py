@@ -3,17 +3,19 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.0.0
-# Changed: 2026-12-02 08:40:00 AM PST
+# Version: 1.1.0
+# Changed: 2026-12-02 09:55:00 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
-#   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts).
+#   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
+#   cs04 input locks and the game's log).
 #   Offline: each change set's FORK markers are all in upstream's files, the two Python
 #   files compile, and the MCP server lists our tools. Against the running game (when the
-#   bridge answers): the replies of status, contracts, research and milestones have their
+#   bridge answers): the replies of status, contracts, research, milestones, input_locks and
+#   game_log have their
 #   fields and agree with themselves (each "next" node's parents are researched; nothing is
 #   both researched and next; ids are unique; no world is both reached and not).
-#   It calls only those four commands, which change nothing; the bridge's token is read
+#   It calls only those six commands, which change nothing; the bridge's token is read
 #   from the game's bridge.json and never printed. Run it after every hot reload and every
 #   upstream merge (cs03 sec. 3.1). Anything that changes a save is tried by hand.
 #
@@ -31,7 +33,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -40,9 +42,10 @@ KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
 MARKERS = {
     "cs02": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs03": (6, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
+    "cs04": (4, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
 }
-OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones"]
-READ_ONLY = {"status", "contracts", "research", "milestones"}
+OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones", "ksp_debug"]
+READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log"}
 
 counts = {"PASS": 0, "WARN": 0, "FAIL": 0}
 
@@ -118,6 +121,20 @@ def live():
             lost = [x["id"] for x in c["active"] + c["offered"] if not isinstance(x.get("objectives"), list)]
             report("FAIL" if lost else "PASS", "contracts: each has objectives", ", ".join(lost))
 
+    ok, locks = call("input_locks")
+    if not ok:
+        report("WARN" if unknown(locks) else "FAIL", "input_locks", locks + (" (the running build is older than cs04: hot-swap first)" if unknown(locks) else ""))
+    elif fields("input_locks", locks, ["count", "buildings_blocked", "blocked_by", "locks"]):
+        report("PASS" if locks["count"] == len(locks["locks"]) else "FAIL", "input_locks: the count agrees", f"{locks['count']} locks")
+        report("WARN" if locks["buildings_blocked"] else "PASS", "input_locks: the buildings are not blocked",
+               ", ".join(locks["blocked_by"]) or "")
+    ok, log = call("game_log", {"level": "error", "lines": 5})
+    if not ok:
+        report("WARN" if unknown(log) else "FAIL", "game_log", log + (" (the running build is older than cs04: hot-swap first)" if unknown(log) else ""))
+    elif fields("game_log", log, ["source", "last_id", "lines"]):
+        report("PASS" if log["lines"] == [] else "WARN", "game_log: no errors since the bridge started",
+               "; ".join(l["text"][:80] for l in log["lines"]))
+
     if mode not in ("career", "science"):
         for method in ("research", "milestones"):
             ok, r = call(method)
@@ -185,4 +202,6 @@ if __name__ == "__main__":
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # 2026-12-02 - 1.0.0: First version, change set cs03 (Chris: "How are we writing tests for
 #                     these changes?").
+# 2026-12-02 - 1.1.0: cs04's markers and tool; input_locks (a lock blocking the buildings is a
+#                     WARN) and game_log (an error since the bridge started is a WARN).
 #-------------------------------------------------------------------------------------/
