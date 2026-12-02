@@ -88,7 +88,14 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    [CHANGELOG](CHANGELOG.md), or as a row in [`upstream-tracking.md`](upstream-tracking.md) when upstream should
    hear of it.
 7. **Anything Chris carries between windows is a paste unit** (generic sec. 15): an answer form at the end of the
-   reply (`Paste back:`), a command list (`# Run on:`), a relay message (`Pass to:`).
+   reply (`Paste back:`), a command list (`# Run on:`), a relay message (`Pass to:`). Two rules for this Mac, whose
+   terminal (VS Code's too) runs **zsh**:
+   - **A command list's first line is `: 'Run on: ...'`**, the no-op command `:`, not `# Run on: ...`: pasted into
+     zsh, `#` is not a comment, and the line fails with `zsh: command not found: #` (2026-12-01, list
+     `Mac-1201-c380.1`). Dry-run a list in `zsh -i` before handing it over.
+   - **git's password question goes to a VS Code prompt** in VS Code's terminal, not to the terminal, so a list that
+     needs it looks stuck. Such a step runs git as `env -u GIT_ASKPASS -u SSH_ASKPASS git ...`, so git asks in the
+     terminal.
 
 ## 2. The fork's aim: follow upstream, change only as needed, help make it better
 
@@ -514,6 +521,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 1 item 7: command lists for this Mac's zsh start `: 'Run on: ...'`, and a git step that needs a password unsets VS Code's `GIT_ASKPASS` (Chris pasted list `Mac-1201-c380.1`: "command not found: #", then the push waited on an unseen prompt). |
 | 2026-12-01 | sec. 0, the row for generic sec. 13: commits authored with Chris's GitHub noreply address (Chris, form `Mac-1201-2675`). |
 | 2026-12-01 | Chris's answers (form `Mac-1201-c881`): RULE 0 eased, the agent checks in when Chris asks in that turn ("The Rule for this project is you can check in the code for me"); the upstream remote added, fetch only (sec. 6), and pull requests after we fix and test (sec. 7); sec. 10 questions 2 (the CHANGELOG for now; how GitHub issues would work and when to switch), 3 (`.mcp.json`, `.obsidian/` excluded) and 6 (CC BY 4.0 for our files) decided; sec. 5.4 (new): the development install, reviewed ("Can you review that option?"). |
 | 2026-12-01 | sec. 10 question 5 decided: `README.md` carried as `cs01` (Chris: "Please finish fixing the README.md"); sec. 6 says so, and gives the Markdown form of a `FORK:` marker. sec. 10 question 6 (new): the licence of our own files (Chris: "check the GitHub for a LICENSE or add one like Apache"). |

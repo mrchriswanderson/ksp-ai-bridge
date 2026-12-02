@@ -52,6 +52,14 @@ there is no start-up hook yet.
    git config --local user.email 2>&1    # expect: 952494+mrchriswanderson@users.noreply.github.com
    git config user.email 952494+mrchriswanderson@users.noreply.github.com   # if it is missing or different
    ```
+
+   And the GitHub account to push as: this Mac's Keychain also holds a login for another GitHub account, which git
+   offers for every github.com remote unless told whose login to use; GitHub then refuses the push (403, 2026-12-01).
+
+   ```sh
+   git config --local credential.username 2>&1    # expect: mrchriswanderson
+   git config credential.username mrchriswanderson   # if it is missing
+   ```
 5. **Has upstream moved?** Every session, as for the code, so for the wiki (Chris, 2026-12-01: "check regularly for
    any changes, as we should the upstream code"):
 
@@ -100,6 +108,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-01 | sec. 1 step 4: `credential.username mrchriswanderson`, after the first push was refused with another account's stored login. |
 | 2026-12-01 | sec. 1 step 4: the author address, Chris's GitHub noreply address, set again on a fresh clone (Chris, form `Mac-1201-2675`). |
 | 2026-12-01 | RULE 0 as eased for this project (the agent checks in when Chris asks); sec. 1 step 6: `.mcp.json` and `.obsidian/` excluded, with the line for a fresh clone; sec. 2 step 4 (Chris, form `Mac-1201-c881`). |
 | 2026-12-01 | sec. 1 step 5: `upstream-check.sh` every session, the wiki with the code, and what to do about each WARN (Chris: "make sure that we keep the wiki up to date and check regularly for any changes, as we should the upstream code"). |

@@ -29,6 +29,38 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-01 -- Pushed to origin; cs01 seen on GitHub; two lessons from the push
+
+**Status:** `COMMITTED` and pushed (the commit "docs: pushed, cs01 seen on GitHub; ...", on Chris's yes, form
+`Mac-1201-59f4`). **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); effort not shown to the session.
+
+- **The push** (Chris ran ref `Mac-1201-7487.1`, rc 0): `1e730cd..b0143dc main -> main`. Checked from here:
+  `origin/main` is `b0143dc`, the same as ours; the four published commits are all authored with the noreply address,
+  and none of them holds the other project's names.
+- **cs01 `LIVE-VERIFIED`:** our fork's README, as GitHub renders it (`GET /repos/.../readme`, HTML): the notice is a
+  quotation, "Works on" a list of three, the marker not shown.
+- **GitHub's licence label** on the fork is still "Other" (`NOASSERTION`), as upstream's: F02, unchanged by
+  `LICENSE.md`.
+- **Two lessons from the first try** (ref `Mac-1201-c380.1`):
+  - the Mac's terminal runs zsh, where a pasted `#` line is a command (`zsh: command not found: #`): command lists
+    start with `: 'Run on: ...'` (`style-guide.md` sec. 1 item 7);
+  - git's password question went to an unseen VS Code prompt, so the push looked stuck: the step now runs git with
+    `env -u GIT_ASKPASS -u SSH_ASKPASS`. Before that, the Keychain's login for another GitHub account was refused
+    (403); `credential.username mrchriswanderson` in this repository's config fixes that, and a fresh clone sets it
+    again (`session-start-and-checkpoint.md` sec. 1 step 4). Chris signed in with a fine-grained token for this
+    repository alone, which the Keychain now keeps.
+- **The token is stored** (Chris asked): a dry-run push with git's prompts off authenticated ("Everything
+  up-to-date"), so git finds Chris's token for `mrchriswanderson` in the Keychain. The Keychain itself was not read.
+- **Claude desktop** (Chris: "How do we connect this to my Claude desktop?"): its config lists no MCP servers yet.
+  Connecting it means adding the `ksp` entry to `~/Library/Application Support/Claude/claude_desktop_config.json`
+  and restarting the app ([Installing](../wiki/Installing.md)). The agent's edit of that file was refused by the
+  permission check, and nothing was changed: Chris adds the entry (Settings, Developer, Edit Config). The command it
+  runs, `/usr/bin/python3 .../mcp/ksp_mcp.py`, lists 44 tools. **Not now** (Chris, form `Mac-1201-59f4`: "Let me
+  review first"): Claude Code in this folder meanwhile, through `.mcp.json`.
+
+---
+
 ## 2026-12-01 -- History rebuilt before the first push; commits authored with the GitHub noreply address
 
 **Status:** `COMMITTED` (the commit "docs: commit references after the history was rebuilt"), and pushed to `origin`

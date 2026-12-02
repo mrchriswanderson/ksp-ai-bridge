@@ -23,7 +23,7 @@ never touches them. Offers to upstream are in [`upstream-tracking.md`](../upstre
 
 | # | Change set | Status | Document | Collision files | Upstream |
 | --- | --- | --- | --- | --- | --- |
-| `cs01` | `README.md`: each paragraph and list item on one line (`md_join.py`), "Works on" as a list, and the fork notice (CC BY 4.0: "say if you changed anything") | `COMMITTED` (`1e2ef62`) | [cs01](cs01-readme-formatting.md) | `README.md`: changed in six of upstream's first eight commits, so expect it at most merges; cs01 sec. 4 puts it back | Not offered (ours); the "Works on" list might be |
+| `cs01` | `README.md`: each paragraph and list item on one line (`md_join.py`), "Works on" as a list, and the fork notice (CC BY 4.0: "say if you changed anything") | `LIVE-VERIFIED` (`1e2ef62`, on our fork's GitHub page) | [cs01](cs01-readme-formatting.md) | `README.md`: changed in six of upstream's first eight commits, so expect it at most merges; cs01 sec. 4 puts it back | Not offered (ours); the "Works on" list might be |
 
 - **#**: `cs01`, `cs02`, ...: two digits, the next free number, **never reused**, even when one is retired.
 - **Status**: the CHANGELOG's words (`IN PROGRESS`, `AWAITING REVIEW`, `COMMITTED`, `LIVE-VERIFIED`, `RETIRED`).
