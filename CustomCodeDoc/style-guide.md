@@ -66,6 +66,10 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
 1. **RULE 0** (above). A finished tree is the deliverable. End with "N files modified, here is what each does" and a
    commit message in its own cut-and-paste block. When Chris asks for the check-in, commit with that message on the
    current branch, say which commits were made (short SHA and title), and leave the push for his separate yes.
+   **Before any push, check the other session** (Chris, 2026-12-02: "Please check if the other session is running
+   before pushing any changes"): see whether another session working in this repository or the game is busy (for
+   Claude, `ListAgents`); if it is, wait, or tell it first; say in the reply that it was checked. Its uncommitted
+   files never go into a commit without Chris's word.
 2. **Say which model you are** in the first reply (provider, model ID, effort). Record it on the CHANGELOG entry's
    `**Model:**` line.
 3. **Ask before anything that takes more than 5 minutes, or that touches the game.** That includes:
@@ -96,6 +100,11 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    - **git's password question goes to a VS Code prompt** in VS Code's terminal, not to the terminal, so a list that
      needs it looks stuck. Such a step runs git as `env -u GIT_ASKPASS -u SSH_ASKPASS git ...`, so git asks in the
      terminal.
+8. **Two sessions work here** (Chris, 2026-12-02): the development session (the code, `CustomCodeDoc/`, our scripts)
+   and the session that plays the game. The game journal is the playing session's, in its own repository,
+   [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac, `../ksp-ai-bridge-sessions/`; it was `CustomCodeGame/` here until
+   2026-12-02). **The development session does not update it** (Chris: "you should not update the files in
+   'CustomCodeGame' directory"). How the two work together otherwise is still to be settled with Chris.
 
 ## 2. The fork's aim: follow upstream, change only as needed, help make it better
 
@@ -452,9 +461,9 @@ the docstring intact) and compiled (with `tools/build/common.sh`'s own compiler 
 
 Documents in `CustomCodeDoc/`; build and check scripts we write in `CustomCodeBuildScripts/` (never shipped:
 `package.sh` copies only upstream's files into the downloads), each listed in its
-[`README.md`](../CustomCodeBuildScripts/README.md). The journal of the games played through the bridge in
-`CustomCodeGame/`, one folder per save ([its README](../CustomCodeGame/README.md)); it is in git, so it is public when
-pushed (Chris, 2026-12-01). Create a folder only when its first file arrives, with a `README.md`.
+[`README.md`](../CustomCodeBuildScripts/README.md). The journal of the games played through the bridge is not in this
+repository: it is its own, [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), one folder per save (moved out of `CustomCodeGame/` here
+on 2026-12-02, Chris). Create a folder only when its first file arrives, with a `README.md`.
 
 ### 8.3 Scripts, functions and names
 
@@ -522,6 +531,9 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Sec. 1 item 8 and sec. 8.2: the game journal moved to its own repository, `ksp-ai-bridge-sessions` (Chris). |
+| 2026-12-02 | Sec. 1 item 8: two sessions work here; the development session does not update `CustomCodeGame/` (Chris). |
+| 2026-12-02 | Sec. 1 item 1: check the other session before any push (Chris). |
 | 2026-12-01 | sec. 8.2: `CustomCodeGame/`, the game journal, in git (Chris: "save resume files and details in a Markdown file for this game"; form answer "Repo folder, in git"). |
 | 2026-12-01 | sec. 1 item 7: command lists for this Mac's zsh start `: 'Run on: ...'`, and a git step that needs a password unsets VS Code's `GIT_ASKPASS` (Chris pasted list `Mac-1201-c380.1`: "command not found: #", then the push waited on an unseen prompt). |
 | 2026-12-01 | sec. 0, the row for generic sec. 13: commits authored with Chris's GitHub noreply address (Chris, form `Mac-1201-2675`). |

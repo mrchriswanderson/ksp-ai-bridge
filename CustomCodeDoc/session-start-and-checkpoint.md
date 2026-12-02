@@ -83,8 +83,9 @@ there is no start-up hook yet.
    grep -qx '.mcp.json' .git/info/exclude || printf '.mcp.json\n.obsidian/\n' >> .git/info/exclude
    ```
 7. **Ask before anything that takes over 5 minutes or touches the game** (style-guide sec. 1 item 3).
-8. **Playing a game?** Read [`CustomCodeGame/README.md`](../CustomCodeGame/README.md) sec. 2, the lessons learned and
-   that save's `game-resume.md` before the first flight command.
+8. **Playing a game?** The game journal is its own repository, [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac,
+   `../ksp-ai-bridge-sessions/`). Read its `README.md` sec. 2, the lessons learned and that save's `game-resume.md`
+   before the first flight command.
 
 ## 2. At every checkpoint (a stopping point, before a risky step, the end of a session)
 
@@ -102,8 +103,9 @@ there is no start-up hook yet.
    [`upstream-tracking.md`](upstream-tracking.md), a note in a change set's document.
 4. **Hand over** what changed, file by file, and a commit message in its own cut-and-paste block. When Chris asks,
    the agent checks it in; a push to `origin` waits for his yes.
-5. **After every flight**, the game journal: the save's `flight-log.md`, `CHANGELOG.md` and `game-resume.md`, and
-   `lessons-learned.md` ([`CustomCodeGame/README.md`](../CustomCodeGame/README.md) sec. 2).
+5. **After every flight**, the game journal, in its own repository ([`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), its
+   `README.md` sec. 2): the save's `flight-log.md`, `CHANGELOG.md` and `game-resume.md`, and `lessons-learned.md`.
+   The session that plays writes it; the development session does not (style-guide sec. 1 item 8).
 
 **When to recommend a check-in:** when code or a script changed, when a piece of work is done, before a risky step,
 and at the end of a session. A result written into the documents alone can wait for the next one.
