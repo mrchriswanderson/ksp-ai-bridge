@@ -23,6 +23,7 @@ never touches them. Offers to upstream are in [`upstream-tracking.md`](../upstre
 
 | # | Change set | Status | Document | Collision files | Upstream |
 | --- | --- | --- | --- | --- | --- |
+| `cs26` | Remote view (Chris: "Can you create a cs for remote view session using Telemachus ..."; a design, form `Mac-1203-a987`): screen sharing now; Telemachus Reborn on this Mac only, then our changes (a password, a read-only switch) in a fork of its own; a watch page from the bridge's server for the AI's side | `IN PROGRESS` (phase 1 in the playing session) | [cs26-remote-view.md](cs26-remote-view.md) | Phase 3: `src/AIBridge/Core/HttpServer.cs` (planned) | The watch page could be offered; Telemachus changes to its own project |
 | `cs25` | The sandbox test bench (from the playing session's proposal; form `Mac-1203-bdb1`, answers 5 to 9): the save `aibridge-test`, marked as the bench; the game's 13 cheats by command, only there, each off by default, the bench's own switched off when the save is left (the game never resets them); seen in the panel and the recorder; development builds only. The tests needing no cheat run there now; the code after cs23 | `IN PROGRESS` | [cs25](cs25-sandbox-test-bench.md) | Planned: `TestBench.cs` (new), `Registry.cs` (1 marker), `PanelStatus.cs`, `FlightRecorder.cs`, `bridge_check.py` | Ours |
 | `cs24` | The onboard AI computer part, AIB-1: phase 1 a config-only part (the stock Z-100's model at 0.6, our own texture), copied with the plugin by `build.sh`; phases 2 to 4 (its status module in `AIBridge.Parts.dll`, its own model, required to fly) in the backlog after cs20 (form `Mac-1203-5c90`, answers 1 to 4) | `IN PROGRESS` | [cs24](cs24-ai-computer-part.md) | `src/Parts/AIComputer/` (new, ours), `build.sh` (4) | Ours |
 | `cs23` | Upstream's bugs, fixed here (Chris: "Note we want to fix any issues we see and document for the upstream as a rule"; form `Mac-1203-32a5`): F09, F13, F15, F16, F18, F19, F03, F20, each offered upstream with its finding; F05 to F07 go with cs18. F20 part 1 coded (form `Mac-1203-bdb1`): our instruction lines one bullet, the detail in the tools | `IN PROGRESS` | [cs23](cs23-upstream-bugs-fixed-here.md) | Coded: `mcp/ksp_mcp.py` (F20, 1 marker). Planned: `EvaApi.cs`, `BridgeHost.cs` or `GameApi.cs`, `NavApi.cs`, `SequenceApi.cs`, `CameraApi.cs`, `mcp/ksp_mcp.py`, `setup_voice.sh`, `setup_voice.ps1` | Every row is an offer upstream |
@@ -72,5 +73,6 @@ Its markers in the code read `FORK: csNN -- CustomCodeDoc/change-sets/csNN-<slug
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | `cs26`: remote view, a design (Chris's request; form `Mac-1203-a987`). |
 | 2026-12-01 | `cs01`: `README.md` formatting and the fork notice (Chris: "Please finish fixing the README.md"). |
 | 2026-12-01 | Started, empty (Chris: "update only as needed, follow the upstream code"). |
