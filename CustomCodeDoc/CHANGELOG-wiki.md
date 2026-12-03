@@ -29,6 +29,15 @@ game `20261203110240` (since 2026-12-03 11:02; before it `20261203104601`, `2026
 
 ---
 
+## 2026-12-03 -- a hold is not a program (the test bench's batch 3)
+
+The same build (`20261203110240`); what batch 3 showed of it (cs18 sec. 5.1, 4b).
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Jobs-longer-than-one-tool-call.md` | "What ends a wait": a hold is not a program, so a program over it gives no `replaced` | 4b |
+| `AI-Guides/bridge-tools.md` | The `ksp_wait` row the same; History | 4b |
+
 ## 2026-12-03 -- build `20261203110240` in the game (the hot-swap at 11:02)
 
 Chris's yes to testing it (form `Mac-1203-9f2e`, "If you yes to test then let the Session know you want to run tests")
@@ -180,6 +189,8 @@ wiki and make the changes so the AI can use the wiki correctly."), with the play
 
 - with [cs24](change-sets/cs24-ai-computer-part.md) in the game, after the game's next start: a line on the AIB-1
   part (where it is, that it shows no status yet), once the playing session has tried it.
+- with cs18 batch 3's fixes: `AI-Guides/bridge-tools.md` and `Jobs-longer-than-one-tool-call.md`, "no thrust" also on
+  rails under the AI's throttle hold; the snapshot's and the watched `throttle` the throttle as set (on rails too).
 
 **At the next release's wiki review** (the next release number; Chris, form `Mac-1203-7fd5`: "document this as a
 later change when we review the wiki with the next release number"):

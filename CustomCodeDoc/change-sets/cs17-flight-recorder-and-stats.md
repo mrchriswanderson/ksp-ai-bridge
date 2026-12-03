@@ -351,6 +351,7 @@ stay at nothing.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | Found by the test bench (cs18 sec. 5.1, batch 3, f4): at a save switch (`new_save` from the career) the recorder's last flush of the career ran after the game named the new save, and wrote the career's open mission ("Orbiter 2", Flight 14) and its list into the test save's folder (`saves/aibridge-test/AIBridge/flights/0012 Orbiter 2/`), so the test save's totals count it; the career's own folder intact. `FlightRecorder.cs` 1.2.3 keeps the folder of the game whose missions it holds. Compiled; for the next swap. |
 | 2026-12-03 | The AI's own pause (cs15's `ksp_time`) counted as frozen for the AI (`paused_ai`), not as the player's pause (`FlightRecorder.cs` 1.2.2). Compiled; not yet in the game. |
 | 2026-12-02 | From Flight 14-2 (step 3's last row): funds, science and reputation measured from the values read again once a flight is ready (`FlightRecorder.cs` 1.2.1); `flying_by` `player` explained; the game's error traced to cs14's warp (F17); "Flight 15" renamed Flight 14-2, Chris's name. Compiled; not yet in the game. |
 | 2026-12-02 | AI Warp coded (2.10; Chris: "Any warp of time we can record as AI Warp, if that makes it easier"): `FlightRecorder.cs` 1.2.0, the warp events' rate and length; `ksp_flight_data`'s text. Compiled; not yet in the game. |

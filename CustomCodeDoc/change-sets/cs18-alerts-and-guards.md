@@ -24,8 +24,8 @@ difference is recorded here.
 | | |
 | --- | --- |
 | **Change set** | `cs18` |
-| **Status** | `IN PROGRESS` (A, C, the warp guard, the warp-by-rate fix and the failed plan's safe stop in the game since build `20261203104601`; T1 to T3 passed in the test save (sec. 5.1), T4 (the warp guard) to come; sec. 3.10's first part (answers 1 and 4) in the game since build `20261203110240`, its tests running; B to come) |
-| **Touches (coded)** | `src/AIBridge/Api/Conditions.cs` 1.0.0 (new, ours: A); `src/AIBridge/Api/PlanGuards.cs` 1.1.0 (new, ours: C, the safe stop, F05, F06); `src/AIBridge/Api/FlightWatch.cs` 1.0.0 (new, ours: sec. 3.10, "no thrust" and flameouts); `src/AIBridge/Api/FlightFixes.cs` 1.3.0 (ours, cs14's: the rate set, the physics steps); the warp guard: `src/AIBridge/Api/RealtimeAi.cs` 1.5.0 (ours, cs15's); upstream's, 48 markers: `NavApi.cs` 11, `SequenceApi.cs` 17, `mcp/ksp_mcp.py` 11 (the wait's, the warp's and the plan's texts; the line in the instructions moved into them by cs23's F20), `FlightApi.cs` 1, `Pilot/FlightLog.cs` 1, `Pilot/Autopilot.cs` 2, `Core/BridgeHost.cs` 5; `CustomCodeBuildScripts/bridge_check.py` 1.22.0 (ours) |
+| **Status** | `IN PROGRESS` (A, C, the warp guard, the warp-by-rate fix and the failed plan's safe stop in the game since build `20261203104601`; T1 to T3 passed in the test save (sec. 5.1), T4 (the warp guard) to come; sec. 3.10's first part (answers 1 and 4) in the game since build `20261203110240`, batch 3 run (sec. 5.1: 4a's fix and f2, f4 for the next swap); B to come) |
+| **Touches (coded)** | `src/AIBridge/Api/Conditions.cs` 1.0.0 (new, ours: A); `src/AIBridge/Api/PlanGuards.cs` 1.1.0 (new, ours: C, the safe stop, F05, F06); `src/AIBridge/Api/FlightWatch.cs` 1.1.0 (new, ours: sec. 3.10, "no thrust" and flameouts); `src/AIBridge/Api/FlightFixes.cs` 1.4.0 (ours, cs14's: the rate set, the physics steps, the throttle as set); the warp guard: `src/AIBridge/Api/RealtimeAi.cs` 1.5.0 (ours, cs15's); upstream's, 51 markers: `NavApi.cs` 13, `SequenceApi.cs` 17, `mcp/ksp_mcp.py` 11 (the wait's, the warp's and the plan's texts; the line in the instructions moved into them by cs23's F20), `FlightApi.cs` 2, `Pilot/FlightLog.cs` 1, `Pilot/Autopilot.cs` 2, `Core/BridgeHost.cs` 5; `CustomCodeBuildScripts/bridge_check.py` 1.22.1 (ours) |
 | **Touches (planned)** | `src/AIBridge/Api/AlertsApi.cs` (new, ours: B, `alert`, the list, the game's Alarm Clock through its public calls); `src/AIBridge/Api/Registry.cs` (1); `mcp/ksp_mcp.py` (`ksp_alert`) |
 | **Upstream** | A and C could be offered once tried: they help any AI that flies with the bridge. B with them, or ours to start with |
 | **Related** | [cs14](cs14-autopilot-fixes.md) (the warp's modes, `dv_left`), [cs15](cs15-realtime-ai.md) (Realtime AI, AI Freeze, `ksp_time`), [cs17](cs17-flight-recorder-and-stats.md) (every alert would be in the flight's events) |
@@ -447,6 +447,34 @@ and says so, an optional step's failure carrying on as now; offered upstream on 
 reads "...; the safe stop: the warp from 2x to 1x, the throttle held at 0, the attitude hold kept (prograde)", and
 says nothing more when there was nothing to stop.
 
+**Batch 3** (build `20261203110240`, sec. 3.10's first part; ref `Mac-1203-9f2e.1`, the playing session on the old MCP
+server; from the test orbit `bench-orbit-100`):
+
+| Test | What | Result |
+| --- | --- | --- |
+| 4a | T1's case: attitude prograde, warp `rate` 3, throttle 0.1, a wait with `abort_if` | **FAIL**: on rails at 50x for 18 s real (902 s game), no "no thrust" event. The watch read throttle 0 all through, although the AI's hold was 10% (the step's reply said 0.1): on rails the craft's control state reads 0, and `FlightWatch.cs` 1.0.0 read only that. **Fixed** for the next swap: `FlightWatch.cs` 1.1.0 takes the highest of the control state, the game's input and the AI's hold |
+| 4a, also | The plan's wait timed out | **PASS**, the failed plan's safe stop: "...: timed out; the safe stop: the warp from 50x to 1x, the throttle held at 0, the attitude hold kept (prograde)" |
+| 4b | A program started over another | **PASS**: a second `ksp_execute_node` while the first ran: "replaced": "the program execute maneuver node, which was running: this one took over ..."; a `ksp_wait` in the same batch of calls had no `replaced` (the client ran them one after the other, so not a true overlap). `ksp_attitude` and `ksp_execute_node` over a hold: no `replaced`, as designed (a hold is not a program; now said in the guides) |
+| 4c | 45 events in one frame, then a wait | **PASS**: ids 19 to 58 shown (40), "events_not_shown": 9 (ids 10 to 18) |
+| 4e | A burn to a flameout in physics warp | **PASS**: "flameout: LV-909 \"Terrier\" Liquid Fuel Engine", then 3 s real later "no thrust: the throttle is at 100% and the engines have given 0 kN for 3 s: every lit engine has flamed out (no propellant reaches it)" |
+| F21 | Staging in orbit after a quickload | **PASS** (cs23): "mission clock started: the craft's first staging, in orbit (it never lifted off)", no lift-off |
+
+Other findings of batch 3:
+
+- **f2, fixed** for the next swap: the wait's snapshot after a plan's last step "control throttle 0" read throttle 1
+  (the control state of the frame before; T1c's too), and the watched `throttle` read 0 on rails. The snapshot, the
+  watched value and the vessel's summary now give the throttle as set (`FlightFixes.ThrottleSet`, 1.4.0; as F11's
+  control reply), `NavApi.cs` 2 more markers and `FlightApi.cs` 1 (51 in all).
+- **f4, fixed** for the next swap (cs17's, ours): at the save switch that made the test save from the career, the
+  recorder's last flush of the career wrote its open mission ("Orbiter 2", Flight 14) and its list into the test
+  save's folder; the test save's totals count it. `FlightRecorder.cs` 1.2.3 keeps the folder of the game it holds.
+  The career's own folder is intact.
+- **f1, for Chris:** a plan that ends `done` leaves a warp its steps set running (4e: physics 4x on after the plan).
+- **f3, for Chris:** the snapshot's `flight_plan` keeps the last plan's end long after it ended (4a's "failed ..."
+  during 4b).
+- f5: the repeated `t_s` is F22, fixed in the MCP server the playing session has not reconnected to.
+- 4d (Pause AI and Take controls during a wait) waits for Chris at the panel.
+
 ## 6. What retires it
 
 Upstream adding its own conditions on any value, checks in flight plans, or alerts; each of A, B and C retires on
@@ -456,6 +484,7 @@ its own.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-03 | Sec. 5.1 batch 3 (build `20261203110240`): 4a FAIL (no "no thrust" on rails: the control state reads 0 there), fixed in `FlightWatch.cs` 1.1.0; 4b, 4c, 4e, F21 and the failed plan's safe stop PASS; f2 (the snapshot's throttle) and f4 (cs17's recorder at a save switch) fixed; f1 and f3 for Chris. For the next swap. |
 | 2026-12-03 | Sec. 3.10 into the game: build `20261203110240` at 11:02 (Chris, form `Mac-1203-9f2e`: "If you yes to test then let the Session know you want to run tests"; the playing session's fresh "clear"); its tests 4a to 4e asked of the playing session (ref `Mac-1203-9f2e.1`), 4d waiting for Chris at the panel. |
 | 2026-12-03 | Sec. 3.10 answers 1 and 4 coded ("As coded"): `FlightWatch.cs` ("no thrust", flameouts), the wait's three ends where the AI cannot act, `events_not_shown` (wait, warp, `ksp_events`, the MCP server's wait), `replaced` in the reply of the command that replaced a program; status and touches brought up to date (build `20261203104601`; 48 markers). For the next swap. |
 | 2026-12-03 | Sec. 3.10: form `Mac-1203-1051` (the playing session's review of the other AI projects): the "no thrust" event, a wait's end when the AI cannot act, the events not shown, and what a new program replaced, now; a plan checked when sent, an implausible burn refused and an opt-in dead-man switch with Realtime AI on, after cs23. |

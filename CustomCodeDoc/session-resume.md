@@ -252,8 +252,10 @@ turn.
 - [ ] Form `Mac-1203-1051`, all "yes" (the playing session's review of the other AI projects): cs18 sec. 3.10 (1 and 4
       in the game since build `20261203110240` (11:02; form `Mac-1203-9f2e`): `FlightWatch.cs` 1.0.0, the wait's three
       ends, the events not shown, `replaced`; `bridge_check.py` 1.22.0, cs18 48 markers; the wiki applied. Tests 4a,
-      4b, 4c, 4e running in the test save (ref `Mac-1203-9f2e.1`); 4d (Pause AI, Take controls) waits for Chris at the
-      panel; a /mcp reconnect when Chris is back brings `WAIT_ENDS` and the server's sum; 5 after cs23, its dead-man switch opt-in per flight); cs20 items 12 and 13 (a status line on every
+      4b, 4c, 4e, F21 and the failed plan's safe stop PASS, 4a FAIL (batch 3, cs18 sec. 5.1); 4a's fix
+      (`FlightWatch.cs` 1.1.0), f2 (`FlightFixes.cs` 1.4.0, the throttle as set) and f4 (`FlightRecorder.cs` 1.2.3) coded
+      and compiled, for the next swap (form `Mac-1203-4106`); f1 and f3 for Chris (the same form); 4d (Pause AI, Take controls)
+      waits for Chris at the panel; a /mcp reconnect when Chris is back brings `WAIT_ENDS` and the server's sum; 5 after cs23, its dead-man switch opt-in per flight); cs20 items 12 and 13 (a status line on every
       result; new tools without a reconnect). Backlog after cs23 (answer 6), the first two first: autostaging never
       drops a tank still holding fuel (a safety read of our code); `ksp_debug locks` names the "game window not in front"
       lock (`flightDriver_ApplicationFocus`, it blocks staging); errors with a kind and a hint; forgiving input; the
@@ -270,6 +272,10 @@ turn.
       F21; offering it upstream a separate yes. Next: Chris starts the new playing session (instructions, F22); T4
       there, from `bench-orbit-100`
 - [ ] The wiki's next-swap list (`CHANGELOG-wiki.md`): Home's build, the warp guard, the instructions' bullet
+- [ ] cs26, remote view (written 2026-12-03 at Chris's request, "using Telemachus or ... something else"): screen
+      sharing now; Telemachus Reborn's code read (`IPADDRESS`, no password, commands always on, cameras); phases 1 to 3
+      and four questions on form `Mac-1203-a987` (answers: Tailscale; install yes, the playing session downloads and
+      builds it; the fork Chris's; which first asked again on `Mac-1203-c9af`, with the watch page's ship list). It takes up (b) and (c) of the backlog item below
 - [ ] Backlog, nothing coded (form `Mac-1203-e9a7`, answer 4: "Yes"; Chris's remote-viewing question, the playing
       session's research in its `kspmod/notable-mods.md` Part 2): (a) under Luna Multiplayer, AI Freeze, `ksp_time` and
       the bridge's quickload said unavailable (LMP blocks every pause and shares one game); (b) a wiki caution on
