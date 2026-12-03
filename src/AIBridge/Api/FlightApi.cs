@@ -112,7 +112,8 @@ namespace AIBridge.Api
             double g = Guidance.LocalGravity(v);
             var prop = new JObj();
             prop.Add("mass_t", R(v.totalMass, 3));
-            prop.Add("throttle", R(v.ctrlState.mainThrottle, 2));
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 5.1, batch 3: the throttle as set, as the wait's snapshot; upstream: the control state)
+            prop.Add("throttle", FlightFixes.ThrottleSet(v));
             prop.Add("thrust_kn", R(thrust, 1));
             prop.Add("max_thrust_kn", R(maxThrust, 1));
             prop.Add("twr", R(maxThrust / Math.Max(1e-9, v.totalMass * g), 2));

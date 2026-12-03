@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightWatch.cs
-// Version: 1.0.0
-// Changed: 2026-12-03 10:55:32 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-03 11:08:38 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.10; Chris, form
@@ -42,7 +42,7 @@ namespace AIBridge.Api
             if (v == null || FlightDriver.Pause || Time.timeScale <= 0f) return;
             if (v.situation == Vessel.Situations.PRELAUNCH) { noThrustFor = 0f; told = false; return; }
             if (!v.packed) Flameouts(v);
-            float throttle = v.ctrlState != null ? v.ctrlState.mainThrottle : 0f;
+            float throttle = ThrottleWanted(v);
             double thrust = v.packed ? 0 : Thrust(v);
             if (throttle <= 0.001f || thrust > 0.01) { noThrustFor = 0f; told = false; return; }
             noThrustFor += Mathf.Min(Time.unscaledDeltaTime, 0.5f);
@@ -50,6 +50,19 @@ namespace AIBridge.Api
             told = true;
             Autopilot.I.Log.Add("no thrust: the throttle is at " + Mathf.RoundToInt(throttle * 100f) + "% and the engines have given 0 kN for "
                 + Mathf.RoundToInt(noThrustFor) + " s: " + Why(v));
+        }
+
+        /// <summary>
+        /// The highest of the craft's control state, the game's input (the active craft) and the AI's throttle hold (its
+        /// craft). On rails the control state reads 0 whatever is set: T1's case, missed by 1.0.0 (the test bench's 4a).
+        /// </summary>
+        static float ThrottleWanted(Vessel v)
+        {
+            float t = v.ctrlState != null ? v.ctrlState.mainThrottle : 0f;
+            if (v.isActiveVessel && FlightInputHandler.state != null) t = Mathf.Max(t, FlightInputHandler.state.mainThrottle);
+            Autopilot ap = Autopilot.I;
+            if (ap != null && ap.Vessel == v && ap.Throttle.HasValue) t = Mathf.Max(t, (float)ap.Throttle.Value);
+            return t;
         }
 
         static double Thrust(Vessel v)
@@ -97,4 +110,8 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-03 - 1.0.0: First version, change set cs18 (Chris, form Mac-1203-1051, answer 1:
 //                     "yes"): the "no thrust" event and each engine's flameout.
+// 2026-12-03 - 1.1.0: From the test bench's batch 3, 4a (FAIL): on rails at 50x with the AI's hold at
+//                     10%, no event, since the craft's control state reads 0 on rails. The throttle
+//                     wanted is now the highest of the control state, the game's input and the
+//                     AI's hold.
 //-------------------------------------------------------------------------------------/

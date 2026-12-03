@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.22.0
-# Changed: 2026-12-03 10:58:47 AM PST
+# Version: 1.22.1
+# Changed: 2026-12-03 11:08:38 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -53,7 +53,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.22.0"
+VERSION = "1.22.1"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -77,7 +77,7 @@ MARKERS = {
     "cs16": (2, ["src/AIBridge/Core/BridgeHost.cs"]),
     "cs17": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs22": (3, ["src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
-    "cs18": (48, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/SequenceApi.cs", "mcp/ksp_mcp.py",
+    "cs18": (51, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/SequenceApi.cs", "mcp/ksp_mcp.py",
                   "src/AIBridge/Api/FlightApi.cs", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/Autopilot.cs",
                   "src/AIBridge/Core/BridgeHost.cs"]),
     "cs24": (4, ["build.sh"]),
@@ -731,4 +731,6 @@ if __name__ == "__main__":
 # 2026-12-03 - 1.22.0: cs18 sec. 3.10 (form Mac-1203-1051, answers 1 and 4): 48 markers in seven
 #                      files (NavApi.cs 11, SequenceApi.cs 17, ksp_mcp.py 11, FlightApi.cs 1,
 #                      FlightLog.cs 1, Autopilot.cs 2, BridgeHost.cs 5).
+# 2026-12-03 - 1.22.1: cs18 51 markers (NavApi.cs 13, FlightApi.cs 2: the throttle as set in the
+#                      wait's snapshot, the watched value and the vessel's summary; batch 3).
 #-------------------------------------------------------------------------------------/

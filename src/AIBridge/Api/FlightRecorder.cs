@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.2.2
-// Changed: 2026-12-02 11:56:33 PM PST
+// Version: 1.2.3
+// Changed: 2026-12-03 11:08:38 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -667,7 +667,11 @@ namespace AIBridge.Api
 
         // ------------------------------------------------------------------ files
 
-        static string GameDir => SaveData.Dir;
+        // (the folder of the game whose missions are loaded, kept from LoadGame: at a save switch the last flush of the game
+        // left runs after the game names the new save, and with SaveData.Dir it wrote the old game's open mission and its
+        // list into the new save's folder; the test bench's f4, 2026-12-03)
+        static string gameDir;
+        static string GameDir => gameDir;
         public static string FolderOf(Mission m) => GameDir != null ? GameDir + "flights/" + m.Folder + "/" : null;
 
         /// <summary>The buffers into the current mission's files; with all, the summaries too (else every 30 s).</summary>
@@ -717,6 +721,7 @@ namespace AIBridge.Api
         void LoadGame(string save)
         {
             missions.Clear(); cur = null; inFlight = false; loadedSave = save;
+            gameDir = save != null ? SaveData.Dir : null;
             EveryS = 1f;
             Baselines();
             if (save == null || GameDir == null) return;
@@ -948,4 +953,9 @@ namespace AIBridge.Api
 //                     reverted try's stood, so a recovery that gained 3,056 read "funds -6,544".
 // 2026-12-02 - 1.2.2: The AI's own pause (cs15's ksp_time) counted as frozen for the AI
 //                     (paused_ai), not as the player's pause.
+// 2026-12-03 - 1.2.3: From the test bench's batch 3 (f4): the recorder keeps the folder of the
+//                     game whose missions it holds. At a save switch (new_save from the career)
+//                     its last flush of the career ran after the game named the new save, and
+//                     wrote the career's open mission (Flight 14, "Orbiter 2") and its list into
+//                     the test save's folder.
 //-------------------------------------------------------------------------------------/

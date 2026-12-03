@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightFixes.cs
-// Version: 1.3.0
-// Changed: 2026-12-03 10:22:39 AM PST
+// Version: 1.4.0
+// Changed: 2026-12-03 11:08:38 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Fixes to the autopilot's commands found in flight (upstream-tracking F11, F12), kept so
@@ -97,6 +97,17 @@ namespace AIBridge.Api
         public static double Throttle(Vessel v)
         {
             if (FlightInputHandler.state != null) return Math.Round(FlightInputHandler.state.mainThrottle, 2);
+            return v != null && v.ctrlState != null ? Math.Round(v.ctrlState.mainThrottle, 2) : double.NaN;
+        }
+
+        /// <summary>
+        /// The throttle as set, for a snapshot or a watched value: the active craft's from the game's input (Throttle), any
+        /// other's from its control state. On rails the control state reads 0 whatever is set, and after a step that sets
+        /// the throttle it reads the frame before's (the test bench's 4a and 4e, 2026-12-03).
+        /// </summary>
+        public static double ThrottleSet(Vessel v)
+        {
+            if (v != null && v.isActiveVessel) return Throttle(v);
             return v != null && v.ctrlState != null ? Math.Round(v.ctrlState.mainThrottle, 2) : double.NaN;
         }
 
@@ -282,4 +293,8 @@ namespace AIBridge.Api
 //                     (NavApi now reads it before, and goes to physics warp at once). RateSet: the
 //                     rate set, for the reply (the game's rate eases to it). PhysicsSteps: for the
 //                     wait's snapshot after a guard's safe stop.
+// 2026-12-03 - 1.4.0: From the test bench's batch 3 (4a, 4e): ThrottleSet, the throttle as set for
+//                     the wait's snapshot, the watched value and the vessel's summary (on rails
+//                     the craft's control state reads 0 although the AI holds 10%; after a plan's
+//                     last step it read the frame before's 100%).
 //-------------------------------------------------------------------------------------/
