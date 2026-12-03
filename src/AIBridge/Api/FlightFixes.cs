@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightFixes.cs
-// Version: 1.2.0
-// Changed: 2026-12-02 11:27:14 PM PST
+// Version: 1.3.0
+// Changed: 2026-12-03 10:22:39 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Fixes to the autopilot's commands found in flight (upstream-tracking F11, F12), kept so
@@ -194,8 +194,10 @@ namespace AIBridge.Api
         }
 
         /// <summary>
-        /// After a warp by rate: physics warp instead (at most 4x) when the craft is burning, or when the game held an on-rails step
-        /// at 1x in flight (under thrust, accelerating, in the air). True when it did; the note is then WhyRate's.
+        /// After a warp by rate that was not burning when asked (a burn goes to physics warp before, NavApi): physics warp instead
+        /// (at most 4x) when the game held an on-rails step at 1x in flight (accelerating, in the air), or when the craft burns now.
+        /// True when it did; the note is then WhyRate's. Burning reads a craft on rails as not burning (nothing burns there), so
+        /// it cannot be the test after the game has put the craft on rails (T1, 2026-12-03).
         /// </summary>
         public static bool RateInPhysics(Vessel v, int index)
         {
@@ -211,6 +213,26 @@ namespace AIBridge.Api
 
         /// <summary>Whether the game now runs a physics warp (above 1x in its physics mode): a warp by rate's reply then says why.</summary>
         public static bool InPhysicsWarp => TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.LOW;
+
+        /// <summary>
+        /// The rate set: the game's rate at its current step in its current mode (rails or physics). TimeWarp.CurrentRate eases
+        /// to it over a second or so, so a reply half a second after the change read 3 for a 5x rails step, and 3 again for 1x
+        /// (T1, 2026-12-03).
+        /// </summary>
+        public static double RateSet()
+        {
+            if (TimeWarp.fetch == null) return 1;
+            float[] rates = TimeWarp.WarpMode == TimeWarp.Modes.HIGH ? TimeWarp.fetch.warpRates : TimeWarp.fetch.physicsWarpRates;
+            int i = TimeWarp.CurrentRateIndex;
+            return rates != null && i >= 0 && i < rates.Length ? rates[i] : TimeWarp.CurrentRate;
+        }
+
+        /// <summary>Waits for so many physics steps to pass, at most so long in real time (there are none while the game is paused).</summary>
+        public static IEnumerator PhysicsSteps(int steps, float maxRealS)
+        {
+            float from = Time.fixedTime, until = Time.realtimeSinceStartup + maxRealS;
+            while (Time.fixedTime < from + (steps - 0.5f) * Time.fixedDeltaTime && Time.realtimeSinceStartup < until) yield return null;
+        }
 
         /// <summary>The warp's mode for its reply: none at 1x (upstream called that "on_rails").</summary>
         public static string ModeName() =>
@@ -254,4 +276,10 @@ namespace AIBridge.Api
 //                     rate's note whenever it is physics warp; SettleAfterBurn waits for the
 //                     craft's control state after a throttle cut (CutJustNow); PhysicsWarp
 //                     withdraws a "warp to" not yet begun.
+// 2026-12-03 - 1.3.0: From the test bench's T1 and T1b (Chris: "Yes let us fix and review the
+//                     warp bug and code"): a warp by rate under thrust went on rails and the burn
+//                     stopped, since Burning was read after the game had put the craft on rails
+//                     (NavApi now reads it before, and goes to physics warp at once). RateSet: the
+//                     rate set, for the reply (the game's rate eases to it). PhysicsSteps: for the
+//                     wait's snapshot after a guard's safe stop.
 //-------------------------------------------------------------------------------------/

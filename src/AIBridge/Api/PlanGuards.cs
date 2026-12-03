@@ -1,0 +1,186 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/PlanGuards.cs
+// Version: 1.1.0
+// Changed: 2026-12-03 10:30:40 AM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   cs18 part C (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.2): a flight
+//   plan's checks, so the game acts in the frame a value crosses its mark, at any warp,
+//   while the AI thinks.
+//     require: {...}   on a step, checked once before it runs: every condition in it must
+//                      hold, or the step fails with what was asked and what was read
+//                      ("require dv_left_above 900: dv_left is 640"); optional skips it.
+//     abort_if: {...}  on a step, checked every frame while it runs (its command, a warp
+//                      above all, its program, its until, a pause), and on the plan, checked
+//                      all through every step: any one condition met is the safe stop, and
+//                      the plan ends as failed, optional or not.
+//   The safe stop (also for any plan that fails, form Mac-1203-e9a7): the warp to 1x (a "warp to" withdrawn), a running program stopped (its
+//   throttle would push back), the throttle held at 0, the attitude hold kept so the ship
+//   keeps pointing where it was. What fired, the value read and what was done are one
+//   flight event (Chris: "we need to Alert the AI this happen with details"): it ends the
+//   AI's ksp_wait and is in the flight recorder.
+//   And three of upstream's flight-plan bugs (form Mac-1203-32a5):
+//     F05  a staging step straight after another waits out the game's staging cool-down
+//          (StageManager.CanSeparate), up to 5 s, instead of failing the plan;
+//     F06  a quickload or a revert under a running plan ends it and its autopilot program,
+//          and says so (PlanLoadWatch); a load the plan's own step makes is its own;
+//     F07  in ksp_mcp.py's descriptions.
+//   SequenceApi.cs (upstream's) carries the calls (cs18 markers).
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using AIBridge.Pilot;
+using KSP.UI.Screens;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>cs18 C: a flight plan's require and abort_if, the safe stop, F05 and F06.</summary>
+    public static class PlanGuards
+    {
+        /// <summary>The bridge's commands that load a game, revert or switch the craft: a load while one runs as the plan's step is the plan's own.</summary>
+        static readonly HashSet<string> loadsItself = new HashSet<string> { "quickload", "revert", "load_save", "switch_vessel", "launch", "goto", "recover" };
+
+        /// <summary>The vessel flown, or null outside a flight that is ready.</summary>
+        public static Vessel Flown() => HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
+
+        /// <summary>A step's or a plan's require or abort_if, checked as ksp_wait's until is; null when not given.</summary>
+        public static Args Read(Args s, string key, string where)
+        {
+            if (!s.Has(key)) return null;
+            Args a = s.Obj(key);
+            if (a == null || a.Map.Count == 0) throw new ApiException(where + ": \"" + key + "\" needs an object of conditions, as ksp_wait's until, e.g. {\"" + key + "\": {\"dv_left_" + (key == "require" ? "above" : "below") + "\": 250}}.");
+            try { NavApi.CheckConditions(a); }
+            catch (ApiException ex) { throw new ApiException(where + ", " + key + ": " + ex.Message); }
+            return a;
+        }
+
+        /// <summary>require: null when every condition holds, else each that does not, with what was asked and what was read.</summary>
+        public static string Require(Args require, Vessel v)
+        {
+            if (require == null) return null;
+            var failed = new List<string>();
+            foreach (KeyValuePair<string, object> kv in require.Map)
+            {
+                if (Conditions.Holds(kv.Key, kv.Value, v) != null) continue;
+                string read = Conditions.Reading(kv.Key, kv.Value, v);
+                failed.Add(kv.Key + " " + Text(kv.Value) + (read.Length > 0 ? ": " + read : ": not met"));
+            }
+            return failed.Count == 0 ? null : "require " + string.Join("; ", failed.ToArray());
+        }
+
+        /// <summary>abort_if, the step's then the plan's: what fired, with the value read, or null.</summary>
+        public static string Tripped(Args plan, Args step, Vessel v)
+        {
+            string r = Any(step, v);
+            if (r != null) return "abort_if " + r;
+            r = Any(plan, v);
+            return r != null ? "the plan's abort_if " + r : null;
+        }
+
+        static string Any(Args conditions, Vessel v)
+        {
+            if (conditions == null) return null;
+            foreach (KeyValuePair<string, object> kv in conditions.Map)
+            {
+                string held = Conditions.Holds(kv.Key, kv.Value, v);
+                if (held == null) continue;
+                // (upstream's conditions say what held but not the value: add it where there is one)
+                if (NavApi.UpstreamCondition(kv.Key))
+                {
+                    string read = Conditions.Reading(kv.Key, kv.Value, v);
+                    if (read.Length > 0) held += " (" + read + ")";
+                }
+                return held;
+            }
+            return null;
+        }
+
+        /// <summary>SafeStop's answer when there was nothing to stop (outside a flight, nothing running).</summary>
+        public const string NothingRunning = "nothing was running";
+
+        /// <summary>
+        /// The safe stop: the warp to 1x, the program stopped, the throttle held at 0, the attitude hold kept. Says what it did.
+        /// Allowed with Realtime AI on: the AI set the guard beforehand, and it only ends a warp, never pauses the game.
+        /// </summary>
+        public static string SafeStop()
+        {
+            var done = new List<string>();
+            if (TimeWarp.fetch != null)
+            {
+                float rate = TimeWarp.CurrentRate;
+                TimeWarp.fetch.CancelAutoWarp();
+                if (TimeWarp.CurrentRateIndex > 0)
+                {
+                    TimeWarp.SetRate(0, true, false);
+                    done.Add("the warp from " + Math.Round(rate, 1) + "x to 1x");
+                }
+            }
+            Autopilot ap = Autopilot.I;
+            if (ap.Program != null)
+            {
+                string name = ap.Program.Name;
+                ap.AbortProgram("a flight plan's safe stop");
+                done.Add("the program " + name + " stopped");
+            }
+            if (Flown() != null)
+            {
+                try { ap.SetThrottle(0); done.Add("the throttle held at 0"); }
+                catch (Exception ex) { done.Add("the throttle not set (" + ex.Message + ")"); }
+            }
+            if (ap.Mode != AttitudeMode.Off) done.Add("the attitude hold kept (" + Autopilot.ModeName(ap.Mode) + ")");
+            return done.Count > 0 ? string.Join(", ", done.ToArray()) : NothingRunning;
+        }
+
+        /// <summary>F05: a staging step while the game's staging cool-down lasts.</summary>
+        public static bool StagingLocked(string what, Args p) =>
+            what == "control" && p.Bool("stage", false) && StageManager.Instance != null && !StageManager.CanSeparate;
+
+        /// <summary>F06: whether a load while this command runs as the plan's step is the plan's own.</summary>
+        public static bool LoadsItself(string what) => loadsItself.Contains(what);
+
+        static string Text(object value)
+        {
+            try { return Json.Write(value); } catch { return Convert.ToString(value); }
+        }
+    }
+
+    /// <summary>
+    /// F06: a saved game loaded (a quickload, a revert, a save from the menu) ends a running flight plan, which was flying a
+    /// flight that is gone. On the bridge's host, its handlers named and removed when the host goes (the modding guides'
+    /// GameEvents rule, checklist P3).
+    /// </summary>
+    public sealed class PlanLoadWatch : MonoBehaviour
+    {
+        void Awake()
+        {
+            GameEvents.onGameStatePostLoad.Add(OnLoaded);
+            GameEvents.OnRevertToLaunchFlightState.Add(OnRevertToLaunch);
+            GameEvents.OnRevertToPrelaunchFlightState.Add(OnRevertToEditor);
+        }
+
+        void OnDestroy()
+        {
+            GameEvents.onGameStatePostLoad.Remove(OnLoaded);
+            GameEvents.OnRevertToLaunchFlightState.Remove(OnRevertToLaunch);
+            GameEvents.OnRevertToPrelaunchFlightState.Remove(OnRevertToEditor);
+        }
+
+        void OnLoaded(ConfigNode node) => SequenceApi.EndForLoad("a saved game was loaded (a quickload or a revert)");
+        void OnRevertToLaunch(FlightState state) => SequenceApi.EndForLoad("the flight was reverted to launch");
+        void OnRevertToEditor(FlightState state) => SequenceApi.EndForLoad("the flight was reverted to the editor");
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-03 - 1.0.0: First version, change set cs18 part C with F05 and F06 (Chris, form
+//                     Mac-1203-ca71: "Yes - A and C"; the safe stop: "Yes, but we need to Alert
+//                     the AI this happen with details"; form Mac-1203-32a5: F05 to F07 with C).
+// 2026-12-03 - 1.1.0: The safe stop for any failed plan too (SequenceApi; Chris, form
+//                     Mac-1203-e9a7, answer 3: "Yes"): NothingRunning, so a plan failing with
+//                     nothing to stop says nothing more; the program stopped "by a flight
+//                     plan's safe stop".
+//-------------------------------------------------------------------------------------/

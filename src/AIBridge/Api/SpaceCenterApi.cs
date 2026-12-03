@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SpaceCenterApi.cs
-// Version: 1.1.0
-// Changed: 2026-12-02 04:16:39 PM PST
+// Version: 1.1.1
+// Changed: 2026-12-03 08:58:18 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The space centre for the AI: the command buildings (each building's level, what that level
@@ -193,7 +193,7 @@ namespace AIBridge.Api
             if (HighLogic.CurrentGame == null) throw new ApiException("No game is loaded.");
             bool career = HighLogic.CurrentGame.Mode == Game.Modes.CAREER || HighLogic.CurrentGame.Mode == Game.Modes.SCIENCE_SANDBOX;
             var list = new List<object>();
-            bool atCentre = false;
+            bool atCentre = HighLogic.LoadedScene == GameScenes.SPACECENTER;   // (in the VAB some buildings are loaded too: only the space centre's reply is whole)
             Dictionary<UpgradeableFacility, SpaceCenterBuilding> buildings = new Dictionary<UpgradeableFacility, SpaceCenterBuilding>();
             try { foreach (SpaceCenterBuilding b in UnityEngine.Object.FindObjectsOfType<SpaceCenterBuilding>()) if (b != null && b.Facility != null) buildings[b.Facility] = b; }
             catch (Exception) { }
@@ -203,10 +203,9 @@ namespace AIBridge.Api
                 var o = new JObj().Add("key", Key(f)).Add("name", Named(f.ToString())).Add("level", level).Add("top_level", steps + 1);
                 o.Add("allows", Allows(f, Norm(f)));
                 if (level <= steps) o.Add("next_level_allows", Allows(f, (float)level / steps));
-                UpgradeableFacility facility = Loaded(f);
+                UpgradeableFacility facility = atCentre ? Loaded(f) : null;
                 if (facility != null)
                 {
-                    atCentre = true;
                     try { o.Add("in_its_words", Plain(facility.GetLevelText(level - 1))); } catch (Exception) { }
                     if (level <= steps)
                     {
@@ -605,4 +604,9 @@ namespace AIBridge.Api
 //                     strategy_activate (the Administration building opened first if need be),
 //                     strategy_end, each through the game's own path; the AI's strategy
 //                     changes in the event log.
+// 2026-12-03 - 1.1.1: buildings reads the costs, the game's words and damage only at the
+//                     space centre, and elsewhere says so (the note). In the VAB some buildings
+//                     are loaded too, and one was enough for the reply to call itself the space
+//                     centre's: it left out the note and gave some costs and not others
+//                     (bridge_check's FAIL since 2026-12-02). Chris: "fix any issues we see".
 //-------------------------------------------------------------------------------------/

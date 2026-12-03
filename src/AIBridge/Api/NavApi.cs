@@ -459,7 +459,18 @@ namespace AIBridge.Api
         public static void CheckConditions(Args until)
         {
             foreach (string key in until.Map.Keys)
-                if (Array.IndexOf(conditionKeys, key) < 0) throw new ApiException("Unknown wait condition '" + key + "'. Available: " + string.Join(", ", conditionKeys));
+                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: any watched value's _above or _below, and "all": {...}; upstream: the 23 names only)
+                if (Array.IndexOf(conditionKeys, key) < 0 && !Conditions.Accepts(key, until)) throw new ApiException("Unknown wait condition '" + key + "'. Available: " + string.Join(", ", conditionKeys) + ". " + Conditions.Available());
+        }
+
+        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: what Conditions.cs needs of this file: upstream's names, the watcher's names and its reader)
+        public static bool UpstreamCondition(string key) => Array.IndexOf(conditionKeys, key) >= 0;
+        public static string[] WatchedNames => Watcher.Known;
+        public static double WatchedValue(Vessel v, string name)
+        {
+            double pitch = 0, heading = 0, roll = 0;
+            if (name == "pitch" || name == "heading" || name == "roll") Guidance.Attitude(v, out pitch, out heading, out roll);
+            return Watcher.Value(v, name, pitch, heading, roll);
         }
 
         public static string Met(Args u, Vessel v)
@@ -470,6 +481,8 @@ namespace AIBridge.Api
             if (u.Has("scene") && GameApi.SceneName(HighLogic.LoadedScene).Equals(u.Str("scene"), StringComparison.OrdinalIgnoreCase) && SceneWatch.Ready) return "scene is " + u.Str("scene");
             if (u.Bool("program_done", false) && ap.Program == null) return "program finished: " + (ap.LastProgramSummary ?? "none was running");
             if (u.Has("ut") && Planetarium.GetUniversalTime() >= u.Num("ut")) return "reached the requested time";
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: ours, with the value read; upstream's names are left to the lines below)
+            string ours = Conditions.Met(u, v); if (ours != null) return ours;
             if (v == null) return null;
             Orbit o = v.orbit;
             if (u.Has("altitude_above") && v.altitude > u.Num("altitude_above")) return "altitude above " + u.Num("altitude_above");
@@ -514,11 +527,19 @@ namespace AIBridge.Api
             List<string> watch = c.Args.Strings("watch");
             Watcher watcher = watch != null && watch.Count > 0 ? new Watcher(watch, c.Args.Num("every_s", Math.Max(0.5, timeout / 40.0))) : null;
             string reason = null;
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, form Mac-1203-1051 answer 1: a wait ends, and says why, when the AI can no longer act: Pause AI, the player's controls taken, the flight left; upstream: only "timeout")
+            bool aiWasOn = host == null || host.AiEnabled;
+            int takenAtStart = TakeControls.Taken;
+            bool inFlightAtStart = HighLogic.LoadedScene == GameScenes.FLIGHT;
             while (reason == null)
             {
                 Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
                 if (watcher != null && v != null) watcher.Look(v);
                 reason = Met(until, v);
+                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: the three ends where the AI cannot act, before the flight event that may come with them)
+                if (reason == null && aiWasOn && host != null && !host.AiEnabled) reason = "the player paused the AI (Pause AI): wait for them to resume it";
+                if (reason == null && TakeControls.Taken != takenAtStart) reason = "the player took the controls (Take controls): the autopilot let go";
+                if (reason == null && inFlightAtStart && HighLogic.LoadedScene != GameScenes.FLIGHT) reason = "the flight scene was left (another scene, a quickload or a revert; now " + GameApi.SceneName(HighLogic.LoadedScene) + ")";
                 if (reason == null && stopOnEvent && Autopilot.I.Log.LastId > firstEvent) reason = "flight event";
                 // (the player has said something to the AI: this is where it hears it, with everything left running as it is)
                 if (reason == null && ChatApi.Waiting > 0) reason = "the player said something";
@@ -526,12 +547,17 @@ namespace AIBridge.Api
                 if (reason == null && c.Abandoned) yield break;
                 if (reason == null) yield return null;
             }
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (a guard's safe stop is logged in the frame it acts: two physics steps first, at most 0.5 s of real time, so the snapshot shows the throttle and thrust it left; T1c and T3, 2026-12-03)
+            if (reason == "flight event") yield return FlightFixes.PhysicsSteps(2, 0.5f);
             var o = new JObj();
             o.Add("stopped_because", reason);
             o.Add("waited_real_s", R(Time.realtimeSinceStartup - started, 1));
             if (Planetarium.fetch != null) o.Add("game_time_passed_s", R(Planetarium.GetUniversalTime() - startUT, 1));
             List<object> events = Autopilot.I.Log.Since(firstEvent, 40);
             if (events.Count > 0) o.Add("events", events);
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, form Mac-1203-1051 answer 1: how many events after since_event were not given here, cut to the last 40 or gone from the log)
+            int notShown = Autopilot.I.Log.NotShown(firstEvent, events.Count);
+            if (notShown > 0) o.Add("events_not_shown", notShown);
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null)
                 o.Add("vessel", Brief(FlightGlobals.ActiveVessel));
             else
@@ -562,7 +588,9 @@ namespace AIBridge.Api
         {
             public static readonly string[] Known = { "altitude", "height", "surface_speed", "orbital_speed", "vertical_speed", "apoapsis", "periapsis",
                 "time_to_apoapsis", "time_to_periapsis", "mach", "dynamic_pressure", "throttle", "thrust", "mass", "pitch", "heading", "roll",
-                "g_force", "distance_to_target", "relative_speed", "dv_left" };
+                "g_force", "distance_to_target", "relative_speed", "dv_left",
+                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: the current stage's delta-v and the game's warp rate)
+                "stage_dv_left", "warp_rate" };
             readonly string[] names;
             readonly List<double>[] series;
             readonly List<double> times = new List<double>();
@@ -608,7 +636,8 @@ namespace AIBridge.Api
                 for (int i = 0; i < names.Length; i++) series[i].Add(Value(v, names[i], pitch, heading, roll));
             }
 
-            static double Value(Vessel v, string name, double pitch, double heading, double roll)
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: internal, for NavApi.WatchedValue; upstream: private)
+            internal static double Value(Vessel v, string name, double pitch, double heading, double roll)
             {
                 Orbit o = v.orbit;
                 ITargetable target = v.targetObject;
@@ -636,6 +665,8 @@ namespace AIBridge.Api
                     case "relative_speed": return target != null ? R((v.obt_velocity - target.GetObtVelocity()).magnitude, 2) : double.NaN;
                     // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: as DvAvailable)
                     case "dv_left": return R(FlightFixes.DvLeft(v), 0);
+                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: the two new values, read in Conditions.cs)
+                    case "stage_dv_left": case "warp_rate": return Conditions.Extra(v, name);
                 }
                 return double.NaN;
             }
@@ -836,15 +867,21 @@ namespace AIBridge.Api
             if (a.Has("rate"))
             {
                 int index = (int)OrbitMath.Clamp(a.Int("rate"), 0, 7);
-                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F17: a "warp to" still running ended first; F14: the physics mode an earlier physics warp left put back to rails where allowed, unless burning; upstream: CancelAutoWarp, and the mode as found)
+                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F17: a "warp to" still running ended first; F14: burning read before the warp, then physics warp from the start, else the physics mode an earlier physics warp left put back to rails where allowed; upstream: CancelAutoWarp, and the mode as found)
                 yield return FlightFixes.StopAutoWarp();
-                if (index > 0 && !FlightFixes.Burning(v)) PreferRails();
-                TimeWarp.SetRate(index, false, true);
+                // (read before the warp: once the game has put the craft on rails nothing burns, and it may do so before the thrust counts against it: T1, 2026-12-03)
+                bool burningNow = index > 0 && FlightFixes.Burning(v);
+                if (burningNow) FlightFixes.PhysicsWarp(Math.Min(index, 3));
+                else
+                {
+                    if (index > 0) PreferRails();
+                    TimeWarp.SetRate(index, false, true);
+                }
                 yield return new WaitSec(0.5f);
-                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F14: burning, or held at 1x on rails, physics warp instead, and why whenever it is physics warp; the mode "none" at 1x; upstream: left at 1x and called "on_rails")
-                bool inPhysics = FlightFixes.RateInPhysics(v, index);
+                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F14: burning, or held at 1x on rails, physics warp instead, and why whenever it is physics warp; the mode "none" at 1x; the rate set, not the game's rate still easing to it; upstream: left at 1x and called "on_rails", and the rate of the moment)
+                bool inPhysics = burningNow || FlightFixes.RateInPhysics(v, index);
                 if (inPhysics) yield return new WaitSec(0.3f);
-                var rated = new JObj().Add("rate", TimeWarp.CurrentRate).Add("mode", FlightFixes.ModeName());
+                var rated = new JObj().Add("rate", FlightFixes.RateSet()).Add("mode", FlightFixes.ModeName());
                 if (FlightFixes.InPhysicsWarp) rated.Add("note", FlightFixes.WhyRate(v));
                 c.Result = rated;
                 yield break;
@@ -969,6 +1006,9 @@ namespace AIBridge.Api
             if (ChatApi.Waiting > 0) o.Add("player_messages", ChatApi.Take());
             List<object> events = Autopilot.I.Log.Since(firstEvent, 20);
             if (events.Count > 0) o.Add("events", events);
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: the events of the warp not given here, as in wait)
+            int notShown = Autopilot.I.Log.NotShown(firstEvent, events.Count);
+            if (notShown > 0) o.Add("events_not_shown", notShown);
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ActiveVessel != null) o.Add("vessel", Brief(FlightGlobals.ActiveVessel));
             c.Result = o;
         }

@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.17.0
-# Changed: 2026-12-03 12:00:51 AM PST
+# Version: 1.22.0
+# Changed: 2026-12-03 10:58:47 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -13,7 +13,8 @@
 #   crew roster and hiring, cs10 the space centre's buildings and strategies, cs11 the
 #   game's pre-flight checks, cs12 the tracking station and the map, cs13 the science
 #   archive, cs14 the autopilot's fixes, cs15 Realtime AI and AI Freeze, cs16 Take
-#   controls asks first, cs17 the flight recorder and its stats).
+#   controls asks first, cs17 the flight recorder and its stats, cs22 the radio in the
+#   ship's status).
 #   Offline: each change set's FORK markers are all in upstream's files, the two Python
 #   files compile, the MCP server lists our tools, and each Markdown file's frontmatter
 #   reads as YAML (no unquoted ": " or " #" in a value, no tab, no key twice, closed), and the
@@ -21,7 +22,8 @@
 #   the save). Against the running game (when the
 #   bridge answers): the replies of status, contracts, research, milestones, input_locks,
 #   game_log, panel_look (asked with nothing, so it only reads), crew, buildings,
-#   strategies, vessels, science_archive, realtime_ai, time_control and auto_pause (asked with nothing, so they only read)
+#   strategies, vessels, science_archive, realtime_ai, time_control and auto_pause (asked with nothing, so they only read),
+#   vessel (in flight only)
 #   and flight_data (list and summary only: export and settings write) have their
 #   fields and agree with themselves (each "next" node's parents are researched; nothing is
 #   both researched and next; ids are unique; no world is both reached and not; one world's
@@ -51,16 +53,16 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.17.0"
+VERSION = "1.22.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
 
 # Each change set's markers in upstream's files, as its document's sec. 4 counts them.
 MARKERS = {
-    "cs02": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
-    "cs03": (6, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
-    "cs04": (4, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs02": (4, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
+    "cs03": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
+    "cs04": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs05": (18, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
     "cs06": (1, ["src/AIBridge/Core/BridgeHost.cs"]),
     "cs07": (12, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs"]),
@@ -74,10 +76,23 @@ MARKERS = {
     "cs15": (8, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs", "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py"]),
     "cs16": (2, ["src/AIBridge/Core/BridgeHost.cs"]),
     "cs17": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs22": (3, ["src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
+    "cs18": (48, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/SequenceApi.cs", "mcp/ksp_mcp.py",
+                  "src/AIBridge/Api/FlightApi.cs", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/Autopilot.cs",
+                  "src/AIBridge/Core/BridgeHost.cs"]),
+    "cs24": (4, ["build.sh"]),
+    "cs23": (3, ["mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs"]),
 }
+
+# F20 (cs23): Claude Code shows an AI only the first 4,096 characters of the server's instructions. Our one bullet
+# stays short and before the cut; the whole may be longer only until cs23's upstream part has brought upstream's own
+# text under the cut (form Mac-1203-bdb1, answer 3: a WARN until then, a FAIL after: set this True with that part).
+INSTRUCTIONS_CUT = 4096
+INSTRUCTIONS_MUST_FIT = False
+OUR_BULLET_MAX = 400
 OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones", "ksp_debug", "ksp_crew", "ksp_space_center", "ksp_flight_data", "ksp_time", "ksp_auto_pause"]
 READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log", "panel_look", "crew", "buildings", "strategies", "craft_info", "vessels", "science_archive",
-             "realtime_ai", "flight_data", "time_control", "auto_pause"}
+             "realtime_ai", "flight_data", "time_control", "auto_pause", "vessel", "wait"}
 
 counts = {"PASS": 0, "WARN": 0, "FAIL": 0}
 
@@ -111,6 +126,7 @@ def offline():
     missing = [t for t in OUR_TOOLS if t not in listed]
     report("FAIL" if missing else "PASS", "MCP tools", ("missing " + ", ".join(missing)) if missing
            else f"{len(listed)} listed, ours among them")
+    instructions_length()
     frontmatter()
     # (cs13: the game's GetExperimentSubject registers a subject it does not know, so the archive builds its own)
     code = [l for l in open(os.path.join(ROOT, "src/AIBridge/Api/ScienceArchiveApi.cs"), encoding="utf-8").read().split("\n")
@@ -166,6 +182,8 @@ def call(method, params=None):
     assert method != "realtime_ai" or not params, params
     assert method not in ("time_control", "auto_pause") or not params, params
     assert method != "flight_data" or (params or {}).get("action", "list") in ("list", "summary"), params
+    # (a wait changes nothing; kept to a fraction of a second)
+    assert method != "wait" or ((params or {}).get("timeout_s", 30) <= 1 and set(params or {}) <= {"until", "timeout_s", "stop_on_event"}), params
     with open(os.path.join(KSP_DIR, "GameData/AIBridge/PluginData/bridge.json")) as f:
         info = json.load(f)
     body = json.dumps({"method": method, "params": params or {}, "timeout": 20}).encode()
@@ -410,9 +428,11 @@ def live():
                    "; ".join(f"{v['name']} {v['launched']}" + (f", {v['mission_time']}" if "mission_time" in v else "") for v in flown[:4]) +
                    (f" and {len(flown) - 4} more" if len(flown) > 4 else ""))
     if mode not in ("career", "science"):
-        for method in ("research", "milestones", "science_archive"):
+        for method in ("research", "science_archive"):
             ok, r = call(method)
             report("PASS" if not ok and not unknown(r) else "FAIL", f"{method} refused in a {mode} game", r if ok else "")
+        milestones()   # (1.21.0: the game keeps the world firsts in a sandbox game too)
+        in_flight(status)
         return
 
     ok, r = call("research", {"all": True})
@@ -468,9 +488,36 @@ def live():
                    f"collected {one['collected']} and {most['collected']}, left now {one['left_now']} and {most['left_now']}; "
                    + ", ".join(x["situation"] for x in one["situations"]))
 
-    if status.get("save"):
-        realtime_and_flights()
+    in_flight(status)
 
+    milestones()
+
+
+def instructions_length():
+    """F20 (cs23), offline: the server's instructions as an AI gets them, against Claude Code's cut."""
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import ksp_mcp as m; s = m.instructions(); "
+            "o = getattr(m, 'FORK_HOW_TO_WORK', ''); print(json.dumps({'all': len(s), 'ours': len(o), "
+            "'at': s.find(o) if o else -1}))")
+    out = subprocess.run([sys.executable, "-c", code, os.path.join(ROOT, "mcp")], capture_output=True, text=True, timeout=60)
+    try:
+        r = json.loads(out.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        report("FAIL", "instructions read", (out.stderr.strip().splitlines() or ["no output"])[-1][:160])
+        return
+    if r["at"] < 0:
+        report("FAIL", "instructions: our bullet is in", "FORK_HOW_TO_WORK missing, or its place (before \"Designing rockets\") gone in a merge")
+    else:
+        end = r["at"] + r["ours"]
+        ok = r["ours"] <= OUR_BULLET_MAX and end <= INSTRUCTIONS_CUT
+        report("PASS" if ok else "FAIL", "instructions: our bullet short and before the cut",
+               f"{r['ours']} characters (at most {OUR_BULLET_MAX}), ending at {end} of {INSTRUCTIONS_CUT}")
+    over = r["all"] - INSTRUCTIONS_CUT
+    report("PASS" if over <= 0 else ("FAIL" if INSTRUCTIONS_MUST_FIT else "WARN"), "instructions within the cut",
+           f"{r['all']} characters" + (f": the last {over} never reach a Claude Code AI (upstream's own text; cs23 brings it under)" if over > 0 else ""))
+
+
+def milestones():
+    """cs03, read only: the world firsts, in every kind of game (a sandbox game keeps them too, without pay)."""
     ok, m = call("milestones")
     if not ok:
         report("WARN" if unknown(m) else "FAIL", "milestones", m + (" (the running build is older than cs03: hot-swap first)" if unknown(m) else ""))
@@ -479,6 +526,54 @@ def live():
         both = reached & set(m["not_reached"])
         report("FAIL" if both else "PASS", "milestones: no world both reached and not", ", ".join(sorted(both)) or
                f"{len(reached)} reached, {len(m['not_reached'])} not")
+
+
+def in_flight(status):
+    """The checks of a save's flights and of the flight in progress: in every kind of game (1.21.0: a sandbox game had
+    returned before them)."""
+    if status.get("save"):
+        realtime_and_flights()
+    if status.get("scene") == "flight":
+        radio_in_the_status()
+        guards_conditions()
+
+
+def radio_in_the_status():
+    """cs22, read only, in flight: every vessel reply says how much control the craft has, and the signal where the
+    save needs one."""
+    ok, v = call("vessel")
+    if not ok:
+        report("WARN", "vessel", v)
+        return
+    if "control_level" not in v:
+        report("WARN", "vessel: control_level", "not reported (the running build is older than cs22: hot-swap first)")
+        return
+    report("PASS" if v["control_level"] in ("full", "partial", "none") else "FAIL", "vessel: control_level is a known value", v["control_level"])
+    c = v.get("comms")
+    if c is None:
+        print("INFO  vessel: no comms (this save needs no signal)")
+        return
+    good = isinstance(c.get("connected"), bool) and (("signal" in c and 0 <= c["signal"] <= 1) if c["connected"] else bool(c.get("note")))
+    report("PASS" if good else "FAIL", "vessel: comms has the signal (or a note when there is none)", json.dumps(c)[:160])
+
+
+def guards_conditions():
+    """cs18 A, read only, in flight: a watched value is a wait condition, "all" groups hold only together, and a name
+    neither upstream's nor ours is refused. Each wait lasts at most half a second and changes nothing."""
+    ok, r = call("wait", {"until": {"no_such_value_above": 1}, "timeout_s": 0.5})
+    if ok:
+        report("FAIL", "wait: an unknown condition refused", "it was taken: " + json.dumps(r)[:120])
+        return
+    if "Also <value>_above" not in r:
+        report("WARN", "wait: our conditions", "not offered (the running build is older than cs18: hot-swap first)")
+        return
+    report("PASS", "wait: an unknown condition refused, our conditions offered", r[:100])
+    ok, r = call("wait", {"until": {"warp_rate_above": 0}, "timeout_s": 0.5, "stop_on_event": False})
+    report("PASS" if ok and str(r.get("stopped_because", "")).startswith("warp_rate ") else "FAIL",
+           "wait: a watched value as a condition, with the value read", (str(r.get("stopped_because", "")) if ok else r)[:120])
+    ok, r = call("wait", {"until": {"all": {"warp_rate_above": 0, "warp_rate_below": 0}}, "timeout_s": 0.5, "stop_on_event": False})
+    report("PASS" if ok and r.get("stopped_because") == "timeout" else "FAIL", "wait: \"all\" holds only when every condition does",
+           (r.get("stopped_because") if ok else r)[:120])
 
 
 def realtime_and_flights():
@@ -500,10 +595,11 @@ def realtime_and_flights():
     ok, ap = call("auto_pause")
     if not ok:
         report("WARN" if unknown(ap) else "FAIL", "auto_pause", ap + (" (the running build is older than auto_pause: hot-swap first)" if unknown(ap) else ""))
-    elif fields("auto_pause", ap, ["on", "rate", "response_s", "realtime_ai", "means"]):
-        good = (ap["rate"] == 0 or 0.1 <= ap["rate"] <= 1) and 0.5 <= ap["response_s"] <= 15 and not (ap["realtime_ai"] and ap["on"])
-        report("PASS" if good else "FAIL", "auto_pause: rate and response time in range, never on with Realtime AI on",
-               f"on {ap['on']}, rate {ap['rate']}, response {ap['response_s']} s")
+    elif fields("auto_pause", ap, ["on", "rate", "response_s", "cap_s", "realtime_ai", "means"]):
+        good = ((ap["rate"] == 0 or 0.1 <= ap["rate"] <= 1) and 0.5 <= ap["response_s"] <= 15 and 10 <= ap["cap_s"] <= 300
+                and not (ap["realtime_ai"] and ap["on"]))
+        report("PASS" if good else "FAIL", "auto_pause: rate, response time and cap in range, never on with Realtime AI on",
+               f"on {ap['on']}, rate {ap['rate']}, response {ap['response_s']} s, cap {ap['cap_s']} s")
     ok, fd = call("flight_data")
     if not ok:
         report("WARN" if unknown(fd) else "FAIL", "flight_data", fd + (" (the running build is older than cs17: hot-swap first)" if unknown(fd) else ""))
@@ -613,4 +709,26 @@ if __name__ == "__main__":
 #                      on; ksp_mcp.py: ksp_time); ksp_time among our tools; time_control read with
 #                      nothing. auto_pause (cs15 8 markers; ksp_auto_pause among our tools; read with
 #                      nothing: rate and response time in range).
+# 2026-12-03 - 1.17.1: auto_pause's cap_s in range (10 to 300).
+# 2026-12-03 - 1.17.2: cs15 9 markers (ksp_mcp.py 3: the instructions' "Time while you think" line).
+# 2026-12-03 - 1.18.0: cs22 (3 markers: FlightApi.cs 2, ksp_mcp.py 1); in flight, the vessel reply
+#                      read: control_level a known value, and comms with its signal (or a note
+#                      when there is none) where the save needs one.
+# 2026-12-03 - 1.19.0: cs24 (4 markers in build.sh: the bridge's parts, src/Parts/, copied with the
+#                      plugin in every mode).
+# 2026-12-03 - 1.20.0: cs18 (30 markers: NavApi.cs 6, SequenceApi.cs 16, ksp_mcp.py 8); in flight,
+#                      guards_conditions: an unknown condition refused, a watched value as a
+#                      condition with the value read, "all" holding only together ("wait" added
+#                      to the read-only commands, half a second at most).
+# 2026-12-03 - 1.21.0: F20 (cs23, form Mac-1203-bdb1): offline, the server's instructions against
+#                      Claude Code's 4,096-character cut (our one bullet at most 400 characters
+#                      and before the cut; the whole a WARN above it until cs23's upstream part,
+#                      then a FAIL); the markers after our instruction lines moved into the tools
+#                      (cs02 4, cs03 5, cs04 3, cs15 8, cs18 31 with the two trap lines, cs23 1).
+#                      Found in the first sandbox flight (aibridge-test): a sandbox game returned
+#                      before the flight checks (now in_flight, in every kind of game), and the
+#                      world firsts were expected refused in a sandbox game, which keeps them.
+# 2026-12-03 - 1.22.0: cs18 sec. 3.10 (form Mac-1203-1051, answers 1 and 4): 48 markers in seven
+#                      files (NavApi.cs 11, SequenceApi.cs 17, ksp_mcp.py 11, FlightApi.cs 1,
+#                      FlightLog.cs 1, Autopilot.cs 2, BridgeHost.cs 5).
 #-------------------------------------------------------------------------------------/

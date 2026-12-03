@@ -288,9 +288,15 @@ def join_watched(kept, part):
         return kept
     if kept is None:
         return {k: (list(v) if isinstance(v, list) else v) for k, v in part.items()}
+    # FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F22: a slice ends with a sample and the next begins with one, at the same game time: the repeats left out; upstream: all kept, so t_s showed 30.0 three times)
+    last = kept["ut"][-1] if isinstance(kept.get("ut"), list) and kept["ut"] else None
+    ut = part.get("ut") if isinstance(part.get("ut"), list) else []
+    skip = 0
+    while last is not None and skip < len(ut) and isinstance(ut[skip], (int, float)) and ut[skip] <= last:
+        skip += 1
     for k, v in part.items():
         if isinstance(v, list) and isinstance(kept.get(k), list):
-            kept[k].extend(v)
+            kept[k].extend(v[skip:])
         else:
             kept[k] = v
     return kept
@@ -319,6 +325,8 @@ def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None):
     watched = None
     # FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F04: the whole wait's times and events, not the last slice's)
     began, game_s, kept_events = time.time(), 0.0, []
+    # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, form Mac-1203-1051 answer 1: the events of the whole wait not given back, the game's count for each slice and those cut here to the last 40)
+    not_shown = 0
     while True:
         remaining = deadline - time.time()
         if c.cancelled.is_set():
@@ -341,11 +349,14 @@ def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None):
         # FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F04: upstream returned the last slice's waited_real_s, game_time_passed_s and events only)
         game_s += result.get("game_time_passed_s") or 0
         kept_events.extend(result.get("events") or [])
+        not_shown += result.pop("events_not_shown", 0) or 0
         result["waited_real_s"] = round(time.time() - began, 1)
         if "game_time_passed_s" in result:
             result["game_time_passed_s"] = round(game_s, 1)
         if kept_events:
             result["events"] = kept_events[-40:]
+        if not_shown + max(0, len(kept_events) - 40) > 0:
+            result["events_not_shown"] = not_shown + max(0, len(kept_events) - 40)
         if result.get("stopped_because") != "timeout" or deadline - time.time() <= 0.5:
             if watched is not None:
                 result["watched"] = finish_watched(watched)
@@ -959,10 +970,13 @@ def t_launch(a):
 
 # ---- flight: telemetry -----------------------------------------------------
 
+# FORK: cs22 -- CustomCodeDoc/change-sets/cs22-radio-in-the-status.md (control_level and comms in every reply; upstream: "full=true adds crew, biome, comms and more.")
 @tool("ksp_vessel",
       """Telemetry for the vessel being flown: situation, altitude, speeds, attitude, orbit (apoapsis,
       periapsis, times, inclination, upcoming encounters), thrust, TWR, remaining delta-v per stage,
-      resources, control states, target and next maneuver node. full=true adds crew, biome, comms and more.""",
+      resources, control states, target and next maneuver node. control_level says how much the craft can
+      be steered (full, partial, none), and where the save needs a signal, comms says whether it has one and
+      how strong (a probe out of reach may not be steerable: ksp_comms). full=true adds crew, biome and more.""",
       {"full": BOOL}, read_only=True, title="Vessel telemetry")
 def t_vessel(a):
     return text(note_events(rpc("vessel", clean(a, "full"))))
@@ -1329,9 +1343,11 @@ def t_eva(a):
     return text(note_events(rpc("eva", params, timeout=40)))
 
 
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: stage_dv_left and warp_rate, watchable and conditions)
 WATCHABLE = """altitude, height (above the ground), surface_speed, orbital_speed, vertical_speed,
 apoapsis, periapsis, time_to_apoapsis, time_to_periapsis, mach, dynamic_pressure (kPa), throttle, thrust (kN),
-mass (t), pitch, heading, roll, g_force, distance_to_target, relative_speed (to the target), dv_left"""
+mass (t), pitch, heading, roll, g_force, distance_to_target, relative_speed (to the target), dv_left,
+stage_dv_left (the stage now firing), warp_rate (1 normal, 2 to 4 physics warp, 5 and up on rails)"""
 
 WAIT_CONDITIONS = """program_done (true), ut, altitude_above, altitude_below, apoapsis_above, apoapsis_below,
 periapsis_above, periapsis_below, time_to_apoapsis_below, time_to_periapsis_below, vertical_speed_above,
@@ -1339,6 +1355,21 @@ vertical_speed_below, speed_above, speed_below (surface speed), height_above_gro
 dynamic_pressure_below, situation (e.g. "LANDED" or ["LANDED","SPLASHED"]), body, node_in_below,
 fuel_below (true: engines flamed out), distance_to_target_below, scene, sequence_done (true: the flight
 plan has ended)."""
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: any watched value as a condition, "all" groups; F07: "any of" said)
+WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.
+dv_left_below, stage_dv_left_below, mach_above, g_force_above, warp_rate_above; each met says the value read.
+The conditions of one 'until' are "any of": the first that holds ends it. "all": {...} holds only when every
+condition inside it does, e.g. {"all": {"altitude_above": 10000, "surface_speed_above": 300}}.
+A burn moves the apsides: a stop on time_to_apoapsis_below or time_to_periapsis_below during a burn may never
+come (the burn pushes that apsis away). End a burn on dv_left_below, the other apsis (e.g. periapsis_above) or
+program_done."""
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, form Mac-1203-1051 answers 1 and 4: the ends where the AI cannot act, the new events, the events not shown, what a new program replaced)
+WAIT_ENDS = """ It also ends when you can no longer act: the player paused the AI or took the controls, or the flight
+      was left (stopped_because says which); tell the player, and wait for them before acting again. Events
+      include "no thrust" (the throttle up and no thrust for 3 s, with why) and each engine's "flameout".
+      events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
+      the last 100). A command that starts a program while another runs replaces it, and its reply says so
+      ("replaced")."""
 
 
 @tool("ksp_wait",
@@ -1350,8 +1381,9 @@ plan has ended)."""
       hour): the server knows how long this client lets a call run and returns "timeout" when that
       budget ends, so simply call again. The budget grows as longer calls prove to work.
       watch: values sampled all through the wait and given back as series ("watched": t_s and one list per
-      value, at most 120 samples), to see how a climb or a burn went and not only where it ended: """ + WATCHABLE + """.""",
-      {"until": {"type": "object", "description": "Conditions, any of which ends the wait."},
+      value, at most 120 samples), to see how a climb or a burn went and not only where it ended: """ + WATCHABLE + """.""" + WAIT_ENDS,
+      # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: "all" groups in the schema's words; sec. 3.10: the wait's ends, above)
+      {"until": {"type": "object", "description": "Conditions, any of which ends the wait; \"all\": {...} holds only when every condition inside it does."},
        "timeout_s": desc(NUM, "Real seconds to wait at most (default 120). The reply's call_budget_s tells you how long one call can currently last."),
        "stop_on_event": desc(BOOL, "Return early on any new flight event (default true)."),
        "watch": {"type": "array", "items": STR, "description": "Values to sample through the wait, e.g. [\"altitude\", \"apoapsis\", \"pitch\"]."},
@@ -1370,12 +1402,20 @@ def t_wait(a):
     return text(result)
 
 
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (form Mac-1203-9393, answer 3: the warp's traps said where the AI reads)
+WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (to, seconds or ut, or a ksp_wait
+      with an until). A warp while an engine burns under your throttle hold, with no program or flight plan to end
+      it: once you think past your response time, the game drops it to 1x (Realtime AI off) or only tells you
+      (Realtime AI on), as a flight event."""
+
+
 @tool("ksp_warp",
       """Time warp. Give one of: to (apoapsis, periapsis, node, soi), seconds, ut, or rate (0 to 7, where 0
       is normal speed). Warping to a node stops a minute before it by default (lead_s). It returns when the
       time is reached or a flight event occurs; a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again with the same arguments until it says
-      "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.""",
+      "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.""" + WARP_TRAPS,
+      # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (the warp's traps, above)
       {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM},
       title="Time warp")
 def t_warp(a):
@@ -1548,7 +1588,13 @@ def t_flight_data(a):
       you think; time warp is still allowed); going on (pause=false, speed=1) is always allowed. With
       Realtime AI off (AI Freeze) the game already pauses by itself while you think between commands,
       while one of your holds or programs flies the ship: no need to pause for that. With neither, says
-      how it is: paused and by whom, the speed, the switch.""",
+      how it is: paused and by whom, the speed, the switch.
+      Time while you think: either way, fly so that it needs pausing as little as possible. Plan on the
+      pad and before each manoeuvre, where nothing is pausing; hand sequences to ksp_flight_plan, which is
+      never paused for you, so while it flies you can read data and plan the next step; keep your thinking
+      short while one of your holds or programs flies the ship. This tool and ksp_auto_pause (the freeze's
+      rate, a longer response time, the cap) are for the moments that need them, not routine use. Each
+      flight's AI Freeze % (ksp_flight_data) measures this: the higher, the better.""",
       {"pause": BOOL, "speed": desc(NUM, "0.1 to 1: below 1 slow motion, 1 normal speed.")},
       title="Pause and slow motion")
 def t_time(a):
@@ -1561,16 +1607,18 @@ def t_time(a):
       Realtime AI switch off: when your last command ends and no new one starts within response_s
       (1.5 s by default), while one of your holds or programs flies the ship (not during a flight plan
       or time warp, on the pad, or after the player takes the controls), the game is held at rate until
-      your next command begins, at most a minute. rate 0 (the default) is a full pause; 0.1 to 1 is slow
-      motion instead (1: normal speed, no hold). response_s is 0.5 to 15 s. on=false: no hold at all
-      this flight. Everything goes back to the defaults when the flight ends (leaving flight, a revert,
+      your next command begins, at most cap_s (the game's, a minute by default). rate 0 (the default) is
+      a full pause; 0.1 to 1 is slow motion instead (1: normal speed, no hold). response_s is 0.5 to 15
+      s; cap_s 10 to 300 s. on=false: no hold at all this flight. The rules themselves (no hold on the
+      pad, in warp, during a plan, or with nothing of yours flying) are not yours to change. Everything goes back to the defaults when the flight ends (leaving flight, a revert,
       a quickload). With Realtime AI on the game is never held: turning it on is refused (on=false is
       allowed). With nothing given, says how it is set.""",
       {"on": BOOL, "rate": desc(NUM, "0: a full pause while you think (default); 0.1 to 1: slow motion instead."),
-       "response_s": desc(NUM, "0.5 to 15: seconds after your last command before the rate begins (default 1.5).")},
+       "response_s": desc(NUM, "0.5 to 15: seconds after your last command before the rate begins (default 1.5)."),
+       "cap_s": desc(NUM, "10 to 300: the longest the game is held while you think, this flight (the game's by default, 60).")},
       title="Auto pause")
 def t_auto_pause(a):
-    return text(rpc("auto_pause", clean(a, "on", "rate", "response_s")))
+    return text(rpc("auto_pause", clean(a, "on", "rate", "response_s", "cap_s")))
 
 # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
 @tool("ksp_contracts",
@@ -1583,7 +1631,8 @@ def t_auto_pause(a):
       and why with ksp_chat reply; decline or cancel only when the player asks. ksp_events reports each
       objective as "now met" or "no longer met" as it happens: some hold only while a condition lasts (a part
       test's altitude and speed windows), and the moment all of them are met at once is the moment to act (stage
-      the part). A completed contract pays at once.""",
+      the part). A completed contract pays at once. In a career, list them before planning a mission: their
+      objectives say what to fly and where, and the game marks each one done as it happens.""",
       {"action": enum("list", "accept", "decline", "cancel"),
        "id": desc(STR, "The contract: its id from list, or a unique part of its title. With list: that one contract in full."),
        "finished": desc(BOOL, "list: also the contracts already finished."),
@@ -1689,7 +1738,7 @@ def t_space_center(a):
 
 # FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
 @tool("ksp_milestones",
-      """The world firsts (milestones) of a career or science game: the firsts done (first launch, reaching
+      """The world firsts (milestones) of the game (a sandbox game keeps them too, without pay): the firsts done (first launch, reaching
       space, the records, the landings at the space centre), and for each world reached which of its firsts
       are done, by a crew or uncrewed, and which are still open (flyby, orbit, landing, flag, return...); the
       worlds not reached yet. Each first pays when it is done, and some contracts ask for one (ksp_contracts
@@ -1706,7 +1755,8 @@ def t_milestones(a):
       one (id) or every lock (all=true), as that window's button does, when the player cannot click or type and
       a lock is the cause. action=log shows the game's log: errors and warnings by default (level=error for
       errors only, all for everything), contains=a word to look for, lines (40), since=an id for only newer
-      lines; file=true reads the end of Player.log instead, everything since the game started.""",
+      lines; file=true reads the end of Player.log instead, everything since the game started. When
+      something fails with no reason given, action=log shows the game's own errors.""",
       {"action": enum("locks", "clear_lock", "log"),
        "id": desc(STR, "clear_lock: the lock's id from locks."),
        "all": desc(BOOL, "clear_lock: remove every input lock."),
@@ -1725,6 +1775,23 @@ def t_debug(a):
     return text(rpc("game_log", clean(a, "level", "contains", "lines", "since", "file")))
 
 
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07: what a plan does)
+FLIGHT_PLAN_GUARDS = """Checks, done by the game in the frame a value crosses its mark, at any warp, while you
+think (conditions as in ksp_wait, the watched values included): "require": {...} on a step is checked once
+before it runs, and every condition in it must hold, or the step fails saying what was read (e.g.
+{"require": {"dv_left_above": 400}}). "abort_if": {...} on a step is checked every frame while it runs (its
+command, a warp, its program, its until), and on the plan itself (beside 'steps') all through every step:
+any one met is the safe stop (warp to 1x, the running program stopped, the throttle held at 0, the attitude
+hold kept) and the plan ends as failed, optional or not, with what fired, the value read and what was
+done, as a flight event that ends your ksp_wait; set the warp again yourself if you still want it. Before a burn or a warp, say where it ends (until or
+abort_if) and check the fuel with require: then it stops on time even while you think. Example burn:
+[{"do":"attitude","mode":"retrograde"},{"do":"control","throttle":0.3,"require":{"dv_left_above":400},
+ "until":{"periapsis_below":30000},"abort_if":{"stage_dv_left_below":20}},{"do":"control","throttle":0}]
+A "wait" step whose until is not met within its timeout_s (real seconds) fails, and so ends the plan unless
+it is optional. A staging step waits out the game's staging cool-down (up to 5 s). A quickload or a revert
+ends a running plan and its autopilot program; start a new one for the loaded flight."""
+
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: FLIGHT_PLAN_GUARDS joined in after the steps' keys; F07)
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
 when the one before has finished, including any autopilot program it started, so a mission leg needs one
 call instead of dozens, and it keeps running even if you are not waiting on it.
@@ -1734,6 +1801,7 @@ quicksave, control, attitude, part_do, science_run, dock, undock, drive, fly, ev
 add "until": {conditions as in ksp_wait} to hold until they are met, "timeout_s" (default 1800), and
 "optional": true to carry on if it fails. The plan stops at the first failed step. For part_do give the
 button as "action" (e.g. {"do":"part_do","part":"all","action":"Extend"}), since "do" names the command.
+""" + FLIGHT_PLAN_GUARDS + """
 Example to reach Mun orbit:
 [{"do":"launch","craft":"Mun Lander I"},{"do":"ascent","altitude_km":80},{"do":"set_target","name":"Mun"},
  {"do":"plan","maneuver":"transfer"},{"do":"execute_node"},{"do":"warp","to":"soi"},
@@ -1744,7 +1812,9 @@ Then ksp_wait until={"sequence_done": true}. action=status shows each step's res
 @tool("ksp_flight_plan", FLIGHT_PLAN_DESCRIPTION,
       {"action": enum("start", "status", "abort"),
        "name": STR,
-       "steps": {"type": "array", "items": {"type": "object"}, "description": "Steps for action=start."}},
+       "steps": {"type": "array", "items": {"type": "object"}, "description": "Steps for action=start."},
+       # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's own abort_if)
+       "abort_if": {"type": "object", "description": "Conditions checked every frame all through the plan: any one met is the safe stop and the plan ends as failed."}},
       ["action"], title="Flight plan")
 def t_flight_plan(a):
     action = a["action"]
@@ -1754,7 +1824,8 @@ def t_flight_plan(a):
         return text(rpc("sequence_abort"))
     if not a.get("steps"):
         raise BridgeError("Give 'steps'.")
-    return text(rpc("sequence_start", clean(a, "name", "steps")))
+    # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's own abort_if passed on)
+    return text(rpc("sequence_start", clean(a, "name", "steps", "abort_if")))
 
 
 @tool("ksp_call_limit",
@@ -1826,20 +1897,11 @@ def t_raw(a):
     return text(rpc(a["method"], a.get("params") or {}, timeout=float(a.get("timeout_s") or 60)))
 
 
-# FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md (the "In a career" line under "How to work")
-# FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md (the "A part marked locked" line)
-# FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md (the "clicks or keys do nothing" line)
 INSTRUCTIONS = """KSP AI Bridge lets you play Kerbal Space Program 1 for the user: design craft, launch, fly, land.
 
 How to work
 - Begin with ksp_status. If the game is not running use ksp_start_game. If no save is loaded, ask which
   save to use or create a sandbox save with ksp_saves; do not experiment in a career save without asking.
-- In a career, read the contracts (ksp_contracts list) before planning a mission: their objectives say what
-  to fly and where, and the game marks each one done as it happens.
-- A part marked locked needs research: ksp_research list part=... says which node, what it costs and whether
-  it can be had now. The world firsts still open (ksp_milestones) pay when done.
-- If the player says clicks or keys do nothing, look at ksp_debug locks (and clear the stuck one); when
-  something fails with no reason given, ksp_debug log shows the game's own errors.
 - You are slow compared with a rocket. Never try to steer by rapidly polling telemetry. Start an autopilot
   program (ksp_ascent, ksp_execute_node, ksp_land, ksp_fly, ksp_drive, ksp_dock, ksp_eva) or set a hold
   (ksp_attitude, throttle via ksp_control),
@@ -1913,6 +1975,18 @@ Flying
 - Electric charge running out makes probes uncontrollable; watch resources.
 
 When something looks wrong, take a ksp_screenshot or read ksp_events before acting."""
+
+# FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F20: our "How to work" lines as one bullet, the detail in the tools)
+# (Claude Code shows an AI only the first 4,096 characters of these instructions; upstream's own text is longer.
+# Our lines -- cs02, cs03, cs04, cs15, cs18 -- were 2,220 characters ahead of upstream's and pushed its units,
+# quicksave and rocket advice past the cut. Kept here as one bullet of at most 400 characters, put in after
+# upstream's last "How to work" bullet; its detail is in ksp_time, ksp_wait, ksp_flight_plan, ksp_contracts,
+# ksp_debug. bridge_check.py checks the length and that it is in.)
+FORK_HOW_TO_WORK = """- Time runs while you think. Plan on the pad and before each manoeuvre; say where a burn or a warp ends
+  before you start it (ksp_wait's until, ksp_flight_plan's abort_if and require). Read ksp_time before your
+  first flight (Realtime AI, AI Freeze). In a career read ksp_contracts first; a locked part: ksp_research;
+  clicks do nothing or something fails unexplained: ksp_debug."""
+INSTRUCTIONS = INSTRUCTIONS.replace("\n\nDesigning rockets", "\n" + FORK_HOW_TO_WORK + "\n\nDesigning rockets", 1)
 
 
 # --------------------------------------------------------------------------- MCP plumbing
