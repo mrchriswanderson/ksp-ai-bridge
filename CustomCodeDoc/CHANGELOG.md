@@ -29,6 +29,180 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- cs13, the science archive; cs14, autopilot fixes (F11, F12, F14, F17, F04); cs15 Realtime AI and AI Freeze; cs16 Take controls asks first; cs17 the flight recorder and its stats
+
+**Status:** `COMMITTED` 2026-12-03, not pushed (Chris: "Comitt your changes and move forward with the new coding"). In
+the game only as of build `20261202224112`; everything after it (cs14's F17 and warp mode, cs15's `ksp_time` and
+`ksp_auto_pause`, cs17's tries and baselines, the tooltips) compiled, not yet flown. **Model:** Claude Opus 5.5
+(`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "What is next ww want to code, from the backlog." Of the four offered (the science archive, autopilot
+  fixes, Recover and Delete, the panel's Setup page): "Let us go with 1 and 2."
+- **Before:** Flight 12 (`default`, Orbiter 2, the TT-38K test in a 144 km orbit; Valentina home): the playing session
+  reported F11 (a warp after a burn kept at 4x physics warp) and F12 (`dv_left` 0 during warp), now in
+  `upstream-tracking.md`. cs10: the Tracking Station and Mission Control upgraded to level 2 on Chris's word (manoeuvre
+  nodes now available in this career). cs12: Chris tried the Map / Ship button in flight: "it worked."
+- **cs13, the science archive** ([cs13](change-sets/cs13-science-archive.md)): `science_archive` (`ksp_science`
+  `archive`), read-only: each world's science collected and left, by situation and biome, with the experiments the
+  player can run now and why not the others; never adds a subject to the save (the game's `GetExperimentSubject`
+  would; `bridge_check.py` checks for it). New `ScienceArchiveApi.cs`; 1 marker each in `Registry.cs` and
+  `ksp_mcp.py`. In the game (two hot-swaps, each after the playing session's "clear": builds `20261202204700`,
+  `20261202204927`): `bridge_check.py` 1.12.0 PASS 55, FAIL 0; the numbers checked against the save and
+  `ScienceDefs.cfg`. The first try found the game's recovery science (25.7 of Kerbin's 82.7) uncounted: now named
+  apart; Breaking Ground's deployed experiments and `recovery` left out of the list.
+- **cs14, autopilot fixes** ([cs14](change-sets/cs14-autopilot-fixes.md)), in new `FlightFixes.cs`, 7 markers in
+  `NavApi.cs`, 2 in `FlightApi.cs`, 2 in `ksp_mcp.py`: **F11**, the warp waits for a burn's g-force to die away, asks
+  for rails again from 4x physics warp once the craft coasts, says what the game refused; `control`'s reply gives the
+  throttle as set (it read 0.3, a frame late). **F12**, `dv_left` never read in the middle of the game's multi-frame
+  delta-v simulation (which zeroes the totals first): the last whole ones instead. **F04**, `ksp_wait` over 30 s
+  gives the whole wait's times and every slice's events. Compiled; F04 tried without the game (PASS); into the game
+  after the playing session's "clear" (build `20261202210002`): `bridge_check.py` 1.13.0 PASS 56, WARN 0, FAIL 0. F11
+  and F12 need a flight.
+- **Also:** F13 in `upstream-tracking.md` (the screenshot's map distances, from the playing session); the
+  ledger's F11, F12 and F04 rows say what cs14 fixes. Two lost headings below restored (this entry's insert, and
+  `dcf217d`'s, had replaced the heading of the entry under them).
+- **Flight 13, the test of cs14** (the playing session, `default`, Orbiter 2, recovered at UT 49473; Chris: "Yes you
+  can run a test. Then if all looks good commit"): F11 PASS from a plan and by hand; F12 PASS in physics warp but 0
+  on rails; **F14 found** (under thrust above the air, the 4x physics warp fallback held at 1x: the game was left in
+  its on-rails warp mode, where `TimeWarp.setRate` checks every step against the rails limits; a warp by rate had no
+  fallback). Not all good, so **no commit**. Fixed in cs14 (`FlightFixes.cs` 1.1.0; `NavApi.cs` 10 markers,
+  `FlightApi.cs` 3): the vacuum delta-v above the air; physics mode put on first, a fallback for a warp by rate,
+  physics warp from the start while burning, the note's measured rate. `bridge_check.py` 1.14.0. A re-test flight
+  waits for Chris's word.
+- **cs15, Realtime AI** ([cs15](change-sets/cs15-realtime-ai.md); Chris: "For thinking", "Can we put the option
+  turned off next to the Update every 20 seconds", "We will call this aitch Realtime AI"): the game's own pause while
+  the AI thinks between its commands, while one of its holds or programs flies the ship, at most a minute; off unless
+  switched on (the panel's toggle beside "Update every 20 seconds"); each such wait in flight logged
+  (`PluginData/realtime_ai.log`, `realtime_ai`). New `RealtimeAi.cs`; `AiStatus.cs` 1.2.0, `PanelLook.cs` 1.8.0
+  (`TogglePair`); markers in `BridgeHost.cs` (2), `Company.cs`, `Registry.cs`.
+- **cs16, Take controls asks first** ([cs16](change-sets/cs16-take-controls-confirm.md); Chris: "When someone pushes
+  the Take Control, have a prompt of Yes / Not to confim they want to take control"): Yes / No on a row under the
+  buttons, drawn by the panel (the AI can press the game's own dialogs). New `TakeControls.cs`; 2 markers in
+  `BridgeHost.cs`. Chris asked whether there is a "give back to AI" button: there is not (the AI's next command
+  takes the ship again); offered.
+- **Into the game** with cs14's fixes, cs15 and cs16 (the playing session's fresh "clear", "done" sent): build
+  `20261202214451`, no error in the game's log; `realtime_ai` off, nothing logged; `bridge_check.py` PASS 56, WARN 1
+  (the game's own `ksc_ApplicationFocus` lock), FAIL 0.
+- **cs17, the flight recorder, AI Freeze % and the dump API** (first as `cs17-flight-recorder-and-ai-freeze.md`;
+  Chris: "The stat for each flight would be called "AI Freeze %" ...", "Create a CS for this and let us review the
+  design", "can you recommend some data points to store"; through the playing session: "Can we have a dump API
+  documented so the data can be extracted if needed?", "we want in the saved data area"): a design for review, no
+  code. Each mission recorded in the plugin (a row a second, the events, the game's log lines) in
+  `KSP/saves/<save>/AIBridge/`; `flight_data` and `ksp_flight_data` to list, read and export; what the game does with
+  the folder read in its code (deleting the game deletes it; quickloads and reverts do not touch it).
+- **Realtime AI's meaning turned round** (Chris: "Note that the Realtime AI is turn on so that mean no AI Freeze
+  happens when green"; "The button to allow for AI Freeze. This is off by default, but turned on for the game"): on
+  (green) is real time; off is **AI Freeze**, the game frozen while the AI thinks, a new game's default; each game's
+  setting in its save's folder (new `SaveData.cs`). The panel: "AI Update 20s" (Chris: "Note change to "AI Update
+  20s""), with a note when clicked as Realtime AI has; the chat box's hint "Send Message to AI (Shift+Enter for a new
+  line)" (cs05, `PanelLook.cs` 1.8.1); the heading "- AI Freeze: game paused while the AI thinks, N s" (`AiStatus.cs`
+  1.2.1). `RealtimeAi.cs` 1.1.0.
+- **cs17 coded** (Chris: "Can you start coding?"; his answers: "When first flown", "Only the AI's freezes", "Every
+  second"): new `FlightRecorder.cs` (each mission's rows, events, log lines and states, in
+  `KSP/saves/<save>/AIBridge/flights/`) and `FlightDataApi.cs` (`flight_data`: list, summary, samples, events,
+  export, settings); `ksp_flight_data` in `ksp_mcp.py` (export's `to_dir` copy); the AI Freeze line on the panel
+  (`PanelStatus.cs` 1.1.0; its breakdown on a line under the mouse: **the panel draws no tooltips at all**, so the
+  ones on Realtime AI and on Take controls' Yes and No never show; a question for Chris); `TakeControls.cs` 1.1.0
+  (the counts). AI Freeze % leaves the player's own Esc pauses out.
+- **cs15 and cs17 split** (Chris: "Wait let us move all the AI Freeze and AI Realtime ion to CS15 and the stats into
+  CS17", "I propose this becuase they are different"; for an hour they were one cs17, on his earlier answer "One cs17
+  for all"): Realtime AI and AI Freeze in [cs15](change-sets/cs15-realtime-ai.md) (4 markers: `BridgeHost.cs` 2,
+  `Company.cs`, `Registry.cs`), the stats in [cs17](change-sets/cs17-flight-recorder-and-stats.md) (renamed; 2
+  markers: `Registry.cs`, `ksp_mcp.py`). `bridge_check.py` 1.15.0: cs15, cs16 and cs17 markers, `realtime_ai` and
+  `flight_data` read-only; offline PASS 21, FAIL 0. `./build.sh check` compiles. Not yet in the game.
+- **Into the game** (Chris: "Please build and swap out so the other agent can fligh and test"; the playing session's
+  fresh "clear", "done" sent): build `20261202224112` at 10:41 PM, no error in the game's log; Realtime AI switched on
+  for `default`; `bridge_check.py` live PASS 65, FAIL 1 (cs10's upgrade costs in the VAB: the buildings reply takes the
+  VAB for the space centre when some buildings are loaded; not new). cs15's plan for telling the AI and refusing its
+  pause and slow motion while Realtime AI is on written (2.5; speeding time up allowed: Chris, "Note that AI can speed up
+  time in "AI Realtime""). "AI Connected" with a capital C (`AiStatus.cs` 1.2.2, cs07).
+- **Flight 14-1** (Jebediah, Orbiter 2; under way): Realtime AI **found off**, switched off at 10:42:20 PM by the panel or
+  the `realtime_ai` command (the log could not say which; now it does, `RealtimeAi.cs` 1.1.1). The panel **grew under
+  the pointer** (Chris: "the AI Bridge panel is expanding by it's self while I move around"): the AI Freeze line's
+  breakdown was drawn as lines under it on hover. Now one line with a tooltip, and the panel draws tooltips at last
+  (`PanelLook.DrawTooltip`, cs05 1.8.2, 18 markers; upstream's buttons', Realtime AI's and Take controls' tooltips were
+  never seen); seconds under 10 minutes (`FlightRecorder.cs` 1.0.1). `bridge_check.py` 1.15.1. Compiled; not yet in the
+  game.
+- **Flight 14-1's revert** (Chris: "the AI Freeze did not reset for this flight ... I think that is a bug"): reverted to
+  launch at 23:01:05, and Flight 14-2 (Chris's name for the retry) was added to the reverted mission (one mission, launch 12, AI Freeze 79.2% for
+  both). A revert to launch keeps the game's ids and stays in flight (read in `FlightDriver.RevertToLaunch`), so the
+  recorder never began a new one, and counted the revert as a quickload too (the game fires its post-load event
+  first). Fixed: the flight after a revert is the launch's next try, its own mission ("12-2"); the quickload decided
+  once the flight is ready (`FlightRecorder.cs` 1.1.0, `FlightDataApi.cs` 1.1.0, `bridge_check.py` 1.15.2). **The
+  pad** (Chris: "during the planning on the lauch pad the AI does not need to pause the system"): no AI Freeze there
+  (`RealtimeAi.cs` 1.2.0), and the clocks and AI Freeze % from lift-off. cs14's re-test so far: physics warp under
+  thrust and F04 PASS; the rate's note missing when the game was already in physics mode, a later rate then kept in
+  physics warp (proposed fix, not changed). Compiled; not yet in the game.
+- **AI Warp** (Chris: "Maybe we can also record the stat for AI Warp, which is the amount of time the AI doex greater
+  than 1x the time", "Could be a stat to track for the log", "Any warp of time we can record as AI Warp, if that makes
+  it easier"): any time warp, in each mission's record and the game's totals: `ai_warp_min` (real), `ai_warp_game_min`
+  (game time covered), the mean and highest rate; each warp's event gives the rate asked for and, at its end, how long
+  and how far (cs17 2.10, `FlightRecorder.cs` 1.2.0). Compiled; not yet in the game.
+- **The wiki copy compared with our code** (Chris: "Have you been able to review the files in ... kspwiki and compare
+  to information you have about the game for the coding?"; a read-only review): the delta-v figures, low orbits
+  around worlds with air, warp rules, building limits and science multipliers agree. **F15** (the AI's EVA and flag
+  skip the Astronaut Complex's level) and **F16** (low orbits around airless worlds below their mountains) in
+  `upstream-tracking.md`; several wiki pages out of date for 1.12.5 (hiring cost, upgrade costs).
+- **Flight 14-2** (the retry after the revert, recovered at 23:19:07; the playing session's report): cs14 tests 3
+  (`dv_total` on rails) and 4 (F04) PASS, F11 again; cs17's panel line and end-of-flight note shown. Fixed from it
+  (Chris: "Please move forward with the changes and fixes", "Yes fix the cs14 warp mode"):
+  - **F17, two "warp to" routines at once**: the game's `NullReferenceException` in `ScreenMessages.PostScreenMessage`
+    at a warp's end. Read in the game's code: `CancelAutoWarp` only clears a flag the running routine reads after its
+    next physics step, and does not withdraw a `WarpTo` not yet begun. A cancel and a new `WarpTo` in the same frame
+    ran two routines, and the first to end nulled the message the other then used. Now `FlightFixes.StopAutoWarp`
+    comes first everywhere the warp asks again (cs14 2.2d).
+  - **The warp-mode fix**: a warp by rate puts the game back on rails where allowed, unless burning, and notes
+    whenever it is physics warp. A throttle just cut is no longer taken for a burn (the control state is a frame
+    late). Both are cs14 2.2c; `FlightFixes.cs` 1.2.0, `NavApi.cs` 13 markers.
+  - **The recorder** (cs17): funds, science and reputation are measured from the values read again once a flight
+    is ready. A revert loads them back with no change event, so a recovery that gained 3,056 read "funds -6,544"
+    (`FlightRecorder.cs` 1.2.1). `flying_by` `player` explained.
+  - **Ledger**: F17 added; the last plan's "failed" status after a revert went into F06.
+  - `bridge_check.py` 1.15.3 (cs14 18 markers), offline PASS 21. Compiled; not yet in the game.
+- **The game's errors in `bridge_check.py`** (Chris: "Yes add a ... bridge_check.py step that lists each distinct
+  error"): with the game running, each distinct exception in its `Player.log` (with the stack) and error line in
+  `KSP.log` since the game started is a WARN. `--game-errors [N]` prints them in full for a flight's report:
+  - the clock time (from KSP.log) and how often;
+  - the stack, and whether our code is in it;
+  - the N lines before the first one.
+
+  It reads the files directly, so it works whether or not the bridge answers; the home folder shows as ~, and token
+  values are hidden. 1.16.0; documented in cs03 sec. 3.1. First run: Flight 14-2's error at 23:08:45, with the two
+  "Warping to UT" lines before it.
+- **Names**: the first try is Flight 14-1, as in the journal (Chris renamed it; the playing session's word), in all our
+  docs.
+- **The AI's own pause, slow motion and auto pause** (cs15 sec. 2.7). Chris asked:
+  - "Can we add a pause and slow down outside of the ksp_raw for the AI mcp and error if AI Realtime is on letting
+    the AI know it can not pause or slow down";
+  - "Can we add the command auto_pause, so the AI can conrol the rate and if it should auto pause";
+  - his answers "Speed while it thinks" and "Until the flight ends", and "It would be able to set the pause rate
+    from 0.5s to 15s".
+
+  What was built:
+  - **`ksp_time`**: pause, or slow motion at 0.1 to 1x. Slow motion is put back after each pause, since the game's
+    unpause resets the speed (read in `FlightDriver.SetPause` and `TimeWarp.updateRate`), and ends with a warp.
+  - **`ksp_auto_pause`**: for the AI's flight, whether AI Freeze holds the game, at what rate (a full pause, or slow
+    motion) and after what response time (0.5 to 15 s, 1.5 by default).
+  - **Refused with Realtime AI on**, the AI told why. Upstream's `pause` and `dev_timescale` are refused too (2
+    markers in `GameApi.cs`), so `ksp_raw` can't get round it.
+  - The AI's own pause counts as frozen for the AI in cs17's stats.
+
+  Files: `RealtimeAi.cs` 1.4.0, `AiStatus.cs` 1.2.3, `FlightRecorder.cs` 1.2.2, `ksp_mcp.py` (2 markers),
+  `bridge_check.py` 1.17.0 (cs15 8 markers, 53 tools); offline PASS 21. Compiled; not yet in the game.
+- **AI Freeze's rules written out in full** (cs15 sec. 2.8). Chris: "that can be the default, as long as the Realtime AI
+  is not turned on", "We might want to document this well". It covers:
+  - the default: 1.5 s after the AI's last command, a full pause;
+  - what counts as a command;
+  - the ten rules that must all hold, who sets each, and what is logged when one doesn't;
+  - the response time, rate and cap;
+  - what ends a hold.
+
+  Two items into cs15's backlog (sec. 6; Chris: "So document that as a backlog", "we might make this setup in the
+  panel, so add that to the backlog also"):
+  - **B1:** the AI sets the rules' flags for its flight (the pad, a flight plan, warp, a coast; perhaps the cap), so it
+    runs its own time with Realtime AI off.
+  - **B2:** the same setup in the panel, likely on the planned Setup page.
+
 ## 2026-12-02 -- Pushed; the KSPedia's place corrected
 
 **Status:** `COMMITTED` (not pushed; Chris: "Commit the change files but let thenkthwr agent work on the kspwiki
@@ -44,6 +218,8 @@ files"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
   never in a public repository, the sessions repository keeping it being private. (`1527d42`'s message, already
   pushed, says the export "stays out of every repository": overtaken by this.)
 
+
+## 2026-12-02 -- cs12, the tracking station and the map
 
 **Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 

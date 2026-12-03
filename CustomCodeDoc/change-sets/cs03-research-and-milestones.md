@@ -90,6 +90,11 @@ Upstream has no automated tests: its checks are the compile and flying in the ga
    both to buy and bought; each contract's id is unique; the active count is within the limit). PASS, WARN or FAIL
    per check, as `upstream-check.sh` reports. Run after every hot reload and every upstream merge: it catches a
    change in the game or in upstream's code that breaks ours.
+   With the game running it also reads the game's own logs since the game started, straight from the files: each
+   distinct exception (`Player.log`, with its stack) and error line (`KSP.log`) is a WARN. `bridge_check.py
+   --game-errors [N]` prints them in full for a flight's report: the clock time (KSP.log's), how often, the stack,
+   whether our code is in it, and the N lines before the first (20 by default). It works whether or not the bridge
+   answers (Chris, 2026-12-02: "Yes add a ... bridge_check.py step that lists each distinct error").
 3. **By hand, with Chris's word:** anything that changes a save (research, buy, accept, decline, cancel), each in a
    test career save or, where it is the player's own choice anyway, in `default`; each result recorded in the table
    below. The refusals are tried by hand too: a refusal that went wrong would change the save.
@@ -134,6 +139,7 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | `bridge_check.py` 1.16.0: the game's errors since it started, from its own logs, and `--game-errors` for a flight's report (Chris: "Yes add a ... bridge_check.py step that lists each distinct error"); first run on Flight 14-2's `NullReferenceException`: its time 23:08:45, the game's stack, the two "Warping to UT" lines before it. |
 | 2026-12-02 | `ResearchApi.cs` 1.0.1: each node of the tree once. Found by cs10's try in the game: with the R&D building open, the game's tree list (`RDTechTree.TechTreeNodes`) holds every node twice, its `SpawnTechTreeNodes` loading the tree again into the list without emptying it, and the second copies have no parents linked; `research` listed all 63 unresearched nodes as next (`bridge_check.py`: 49 with parents not researched). Now 63 nodes, 7 next (build `20261202153722`); `bridge_check.py` 1.8.1 checks each node once. |
 | 2026-12-02 | `MilestoneApi.cs` 1.1.0: the player's research in the R&D building in the event log, "researched by the player: ..." (for cs05's career news in the panel). Compiled; not yet in the game. |
 | 2026-12-02 | Chris's answers (form `Mac-1202-584b`): the two rules taken confirmed; into the game and Survivability researched in `default`, after his reboot (the game was not running). |

@@ -150,6 +150,8 @@ namespace AIBridge.Api
                 if (doing.Length == 0) doing = "using " + (a.Str("tool") ?? "a command");
                 if (doing.Length > 80) doing = doing.Substring(0, 80);
                 if (!atWork) { atWork = true; beganAt = now; did.Clear(); own = 0; }
+                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (AI Freeze: one of the AI's tools has begun, so a game held while it thought goes on at once, and a gap run on is logged)
+                RealtimeAi.Wake(a.Str("tool"));
                 running[id] = doing;
                 runningSince[id] = now;
                 // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (which tool, for the panel's heading)

@@ -3,23 +3,33 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.11.0
-# Changed: 2026-12-02 06:02:26 PM PST
+# Version: 1.17.0
+# Changed: 2026-12-03 12:00:51 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
 #   cs04 input locks and the game's log, cs05 the panel's look, cs06 the version in it,
 #   cs07 the AI's status in color and the ship's under it, cs08 an AI still here, cs09 the
 #   crew roster and hiring, cs10 the space centre's buildings and strategies, cs11 the
-#   game's pre-flight checks, cs12 the tracking station and the map).
+#   game's pre-flight checks, cs12 the tracking station and the map, cs13 the science
+#   archive, cs14 the autopilot's fixes, cs15 Realtime AI and AI Freeze, cs16 Take
+#   controls asks first, cs17 the flight recorder and its stats).
 #   Offline: each change set's FORK markers are all in upstream's files, the two Python
 #   files compile, the MCP server lists our tools, and each Markdown file's frontmatter
-#   reads as YAML (no unquoted ": " or " #" in a value, no tab, no key twice, closed). Against the running game (when the
+#   reads as YAML (no unquoted ": " or " #" in a value, no tab, no key twice, closed), and the
+#   science archive's code never calls the game's GetExperimentSubject (it adds a subject to
+#   the save). Against the running game (when the
 #   bridge answers): the replies of status, contracts, research, milestones, input_locks,
 #   game_log, panel_look (asked with nothing, so it only reads), crew, buildings,
-#   strategies and vessels have their
+#   strategies, vessels, science_archive, realtime_ai, time_control and auto_pause (asked with nothing, so they only read)
+#   and flight_data (list and summary only: export and settings write) have their
 #   fields and agree with themselves (each "next" node's parents are researched; nothing is
-#   both researched and next; ids are unique; no world is both reached and not).
+#   both researched and next; ids are unique; no world is both reached and not; one world's
+#   detail agrees with the summary). And, with the game running, the game's own logs since it
+#   started: each distinct exception (Player.log, with its stack) and error line (KSP.log)
+#   is a WARN. --game-errors prints them in full for a flight's report: the clock time (from
+#   KSP.log), how often, the stack, whether our code is in it, and the lines before the
+#   first one. Read straight from the files, so it works whether or not the bridge answers.
 #   It calls only those commands (and craft_info in the editor), which change nothing; the bridge's token is read
 #   from the game's bridge.json and never printed. Run it after every hot reload and every
 #   upstream merge (cs03 sec. 3.1). Anything that changes a save is tried by hand.
@@ -27,8 +37,10 @@
 #   Usage:
 #     python3 CustomCodeBuildScripts/bridge_check.py              # offline, then the game if it answers
 #     python3 CustomCodeBuildScripts/bridge_check.py --offline    # offline only
+#     python3 CustomCodeBuildScripts/bridge_check.py --game-errors [N]   # the game's errors, N lines before each (20)
 #     python3 CustomCodeBuildScripts/bridge_check.py --help | --version
 #   Exit status: 0 = no FAIL (a WARN is something to look at); 1 = a FAIL; 2 = a bad option.
+#   --game-errors: 0 = none; 1 = at least one; 2 = no log found.
 #   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
 #-------------------------------------------------------------------------------------/
 import json
@@ -39,7 +51,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.11.0"
+VERSION = "1.17.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -49,7 +61,7 @@ MARKERS = {
     "cs02": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs03": (6, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs04": (4, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
-    "cs05": (17, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
+    "cs05": (18, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
     "cs06": (1, ["src/AIBridge/Core/BridgeHost.cs"]),
     "cs07": (12, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs"]),
     "cs08": (4, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
@@ -57,11 +69,24 @@ MARKERS = {
     "cs10": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs11": (8, ["src/AIBridge/Api/EditorApi.cs", "mcp/ksp_mcp.py"]),
     "cs12": (6, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/CameraApi.cs", "src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs13": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs14": (18, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
+    "cs15": (8, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs", "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py"]),
+    "cs16": (2, ["src/AIBridge/Core/BridgeHost.cs"]),
+    "cs17": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
 }
-OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones", "ksp_debug", "ksp_crew", "ksp_space_center"]
-READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log", "panel_look", "crew", "buildings", "strategies", "craft_info", "vessels"}
+OUR_TOOLS = ["ksp_contracts", "ksp_research", "ksp_milestones", "ksp_debug", "ksp_crew", "ksp_space_center", "ksp_flight_data", "ksp_time", "ksp_auto_pause"]
+READ_ONLY = {"status", "contracts", "research", "milestones", "input_locks", "game_log", "panel_look", "crew", "buildings", "strategies", "craft_info", "vessels", "science_archive",
+             "realtime_ai", "flight_data", "time_control", "auto_pause"}
 
 counts = {"PASS": 0, "WARN": 0, "FAIL": 0}
+
+# The game's Unity log, written afresh at each start (macOS's tried; the others are Unity's usual places, not tried).
+PLAYER_LOGS = ["~/Library/Logs/Squad/KSP/Player.log",
+               "~/AppData/LocalLow/Squad/Kerbal Space Program/Player.log",
+               "~/.config/unity3d/Squad/Kerbal Space Program/Player.log"]
+EXCEPTION = re.compile(r"^[A-Za-z_][\w.+`]*Exception(: |$)")
+KSP_LINE = re.compile(r"^\[(ERR|EXC) (\d\d:\d\d:\d\d)\.\d+\] (.*)$")
 
 
 def report(level, name, detail=""):
@@ -87,6 +112,11 @@ def offline():
     report("FAIL" if missing else "PASS", "MCP tools", ("missing " + ", ".join(missing)) if missing
            else f"{len(listed)} listed, ours among them")
     frontmatter()
+    # (cs13: the game's GetExperimentSubject registers a subject it does not know, so the archive builds its own)
+    code = [l for l in open(os.path.join(ROOT, "src/AIBridge/Api/ScienceArchiveApi.cs"), encoding="utf-8").read().split("\n")
+            if not l.lstrip().startswith("//")]
+    used = [l.strip() for l in code if "GetExperimentSubject" in l]
+    report("FAIL" if used else "PASS", "science archive never registers a subject", "; ".join(used)[:160] or "no GetExperimentSubject")
 
 
 def frontmatter():
@@ -132,6 +162,10 @@ def frontmatter():
 def call(method, params=None):
     """One read-only bridge command; (ok, result or error text). Never anything that changes the game."""
     assert method in READ_ONLY, method
+    # (realtime_ai only reads when asked with nothing; flight_data's export and settings write)
+    assert method != "realtime_ai" or not params, params
+    assert method not in ("time_control", "auto_pause") or not params, params
+    assert method != "flight_data" or (params or {}).get("action", "list") in ("list", "summary"), params
     with open(os.path.join(KSP_DIR, "GameData/AIBridge/PluginData/bridge.json")) as f:
         info = json.load(f)
     body = json.dumps({"method": method, "params": params or {}, "timeout": 20}).encode()
@@ -150,6 +184,108 @@ def fields(name, obj, keys):
 
 def unknown(text):
     return "unknown" in text.lower() and "method" in text.lower() or "no such" in text.lower()
+
+
+def private(text):
+    """A log line fit to show: the home folder as ~, and anything after a "token" hidden."""
+    text = text.replace(os.path.expanduser("~"), "~")
+    return re.sub(r'(?i)(token"?\s*[:=]\s*"?)[^"\s,}]+', r"\1<hidden>", text)
+
+
+def frame(line):
+    """A stack line without its IL offset and assembly hash, so the same place reads the same each time."""
+    return re.sub(r"\s*\[0x[0-9a-f]+\] in <[0-9a-f]+>:\d+\s*$", "", line.strip())
+
+
+def game_errors(before=20):
+    """
+    The game's errors since it started: each distinct exception in Player.log (the same message and first three stack
+    frames) and each distinct [ERR] line in KSP.log, oldest first. Each: kind, text, count, the clock time of the first
+    (KSP.log's [EXC] lines, in order), the stack, whether our code (AIBridge.) is in it, and the lines before the first
+    (blank lines and Unity's "(Filename: ..." lines left out). And the two files' paths (None when not found).
+    """
+    player = next((p for p in (os.path.expanduser(c) for c in PLAYER_LOGS) if os.path.isfile(p)), None)
+    ksp_log = os.path.join(KSP_DIR, "KSP.log")
+    ksp_log = ksp_log if os.path.isfile(ksp_log) else None
+    exc_times, err_lines = [], []
+    if ksp_log:
+        for line in open(ksp_log, encoding="utf-8", errors="replace"):
+            m = KSP_LINE.match(line.rstrip("\n"))
+            if m:
+                (exc_times if m.group(1) == "EXC" else err_lines).append((m.group(3).strip(), m.group(2)))
+    found = {}
+    if player:
+        lines = open(player, encoding="utf-8", errors="replace").read().split("\n")
+        for i, line in enumerate(lines):
+            if not EXCEPTION.match(line):
+                continue
+            text = line.strip()
+            stack = []
+            for nxt in lines[i + 1:i + 60]:
+                if not nxt.startswith("  at "):
+                    break
+                stack.append(frame(nxt))
+            # (its clock time: the next [EXC] line in KSP.log with the same message)
+            when = next((t for k, (msg, t) in enumerate(exc_times) if msg == text), "")
+            if when:
+                exc_times.pop(next(k for k, (msg, t) in enumerate(exc_times) if msg == text))
+            key = ("exception", text, tuple(stack[:3]))
+            if key in found:
+                found[key]["count"] += 1
+                continue
+            prior = []
+            for back in range(i - 1, -1, -1):
+                if len(prior) >= before:
+                    break
+                b = lines[back].rstrip()
+                if b.strip() and not b.startswith("(Filename:"):
+                    prior.insert(0, (back + 1, b))
+            found[key] = {"kind": "exception", "text": text, "count": 1, "first_line": i + 1, "time": when, "stack": stack,
+                          "ours": any("AIBridge." in f for f in stack), "before": prior}
+    else:
+        for text, when in exc_times:        # (no Player.log: KSP.log's exceptions, without their stacks)
+            key = ("exception", text, ())
+            found.setdefault(key, {"kind": "exception", "text": text, "count": 0, "first_line": None, "time": when,
+                                   "stack": [], "ours": False, "before": []})["count"] += 1
+    for text, when in err_lines:
+        key = ("error", text, ())
+        found.setdefault(key, {"kind": "error", "text": text, "count": 0, "first_line": None, "time": when, "stack": [],
+                               "ours": "AIBridge" in text or "[AIBridge]" in text, "before": []})["count"] += 1
+    return list(found.values()), player, ksp_log
+
+
+def show_game_errors(before=20):
+    """--game-errors: the report of game_errors(), for a flight's report."""
+    errors, player, ksp_log = game_errors(before)
+    if not player and not ksp_log:
+        print("No game log found: Player.log (" + ", ".join(PLAYER_LOGS) + ") or KSP.log in KSP_DIR.")
+        return 2
+    print("The game's errors since it started")
+    for name, path in (("Player.log", player), ("KSP.log", ksp_log)):
+        if path:
+            when = subprocess.run(["date", "-r", str(int(os.path.getmtime(path))), "+%Y-%m-%d %I:%M:%S %p %Z"],
+                                  capture_output=True, text=True).stdout.strip()
+            print(f"  {name}: {private(path)} (last written {when})")
+        else:
+            print(f"  {name}: not found")
+    if not errors:
+        print("\nNone.")
+        return 0
+    for n, e in enumerate(errors, 1):
+        print(f"\n{n}. {private(e['text'])}")
+        line = f"Player.log line {e['first_line']}" if e["first_line"] else ""
+        at = f", first at {e['time']}" + (f" ({line})" if line else "") if e["time"] else (f", first at {line}" if line else "")
+        where = ""
+        whose = "our code in the stack" if e["ours"] else ("the game's code in the stack (ours may still have set it up)"
+                                                             if e["stack"] else "")
+        print(f"   {e['kind']}, {e['count']} time{'s' if e['count'] != 1 else ''}{at}{where}" + (f"; {whose}" if whose else ""))
+        for f in e["stack"][:12]:
+            print(f"   {private(f)}")
+        if e["before"]:
+            print(f"   The {len(e['before'])} lines before it:")
+            for num, b in e["before"]:
+                print(f"     {num:>7} | {private(b)[:200]}")
+    return 1
 
 
 def live():
@@ -192,6 +328,15 @@ def live():
     elif fields("game_log", log, ["source", "last_id", "lines"]):
         report("PASS" if log["lines"] == [] else "WARN", "game_log: no errors since the bridge started",
                "; ".join(l["text"][:80] for l in log["lines"]))
+    errors, player, ksp_log = game_errors(0)
+    if not player and not ksp_log:
+        report("WARN", "the game's logs", "neither Player.log nor KSP.log found")
+    else:
+        ours = sum(1 for e in errors if e["ours"])
+        report("PASS" if not errors else "WARN", "the game's logs: no errors since the game started",
+               "" if not errors else f"{len(errors)} distinct ({ours} with our code): "
+               + "; ".join(f"{private(e['text'])[:70]} x{e['count']}" + (f" at {e['time']}" if e["time"] else "") for e in errors[:3])
+               + "; in full: bridge_check.py --game-errors")
 
     ok, look = call("panel_look")      # (nothing asked: it only says what they are)
     if not ok:
@@ -265,7 +410,7 @@ def live():
                    "; ".join(f"{v['name']} {v['launched']}" + (f", {v['mission_time']}" if "mission_time" in v else "") for v in flown[:4]) +
                    (f" and {len(flown) - 4} more" if len(flown) > 4 else ""))
     if mode not in ("career", "science"):
-        for method in ("research", "milestones"):
+        for method in ("research", "milestones", "science_archive"):
             ok, r = call(method)
             report("PASS" if not ok and not unknown(r) else "FAIL", f"{method} refused in a {mode} game", r if ok else "")
         return
@@ -300,6 +445,32 @@ def live():
         if abs(r["science"] - status.get("science", r["science"])) > 0.15:
             report("WARN", "research: science agrees with status", f"{r['science']} and {status.get('science')}")
 
+    ok, sa = call("science_archive")
+    if not ok:
+        report("WARN" if unknown(sa) else "FAIL", "science_archive", sa + (" (the running build is older than cs13: hot-swap first)" if unknown(sa) else ""))
+    elif fields("science_archive", sa, ["science", "worlds", "experiments"]):
+        names = [w["body"] for w in sa["worlds"]]
+        below = [w["body"] for w in sa["worlds"] if w["collected"] < 0 or w["left_now"] < 0]
+        report("PASS" if len(names) == len(set(names)) and not below else "FAIL", "science_archive: each world once, nothing below zero",
+               ", ".join(below) or f"{len(names)} worlds, {sum(w['collected'] for w in sa['worlds']):,.1f} collected, {sum(w['left_now'] for w in sa['worlds']):,.0f} left now")
+        exps = [x["id"] for x in sa["experiments"]]
+        report("PASS" if len(exps) == len(set(exps)) and all(x["available"] for x in sa["experiments"]) else "FAIL",
+               "science_archive: experiments once each, all available", ", ".join(exps))
+        if abs(sa["science"] - status.get("science", sa["science"])) > 0.15:
+            report("WARN", "science_archive: science agrees with status", f"{sa['science']} and {status.get('science')}")
+        most = max(sa["worlds"], key=lambda w: w["collected"])
+        ok, one = call("science_archive", {"body": most["body"]})
+        if not ok:
+            report("FAIL", f"science_archive for {most['body']}", one)
+        elif fields("science_archive for one world", one, ["collected", "left_now", "heights", "situations"]):
+            same = abs(one["collected"] - most["collected"]) < 0.15 and abs(one["left_now"] - most["left_now"]) < 0.15
+            report("PASS" if same else "FAIL", f"science_archive: {most['body']}'s detail agrees with the summary",
+                   f"collected {one['collected']} and {most['collected']}, left now {one['left_now']} and {most['left_now']}; "
+                   + ", ".join(x["situation"] for x in one["situations"]))
+
+    if status.get("save"):
+        realtime_and_flights()
+
     ok, m = call("milestones")
     if not ok:
         report("WARN" if unknown(m) else "FAIL", "milestones", m + (" (the running build is older than cs03: hot-swap first)" if unknown(m) else ""))
@@ -310,6 +481,52 @@ def live():
                f"{len(reached)} reached, {len(m['not_reached'])} not")
 
 
+def realtime_and_flights():
+    """cs15 and cs17, read only: Realtime AI's setting for the loaded game, and the flight recorder's missions."""
+    ok, rt = call("realtime_ai")
+    if not ok:
+        report("WARN" if unknown(rt) else "FAIL", "realtime_ai", rt + (" (the running build is older than cs15: hot-swap first)" if unknown(rt) else ""))
+    elif "means" not in rt:
+        report("WARN", "realtime_ai", "no 'means' (the running build has cs15's first meaning, on = pause: hot-swap first)")
+    elif fields("realtime_ai", rt, ["on", "means", "cap_s", "game", "state", "recent"]):
+        report("PASS" if rt["means"].startswith("real time") == bool(rt["on"]) else "FAIL", "realtime_ai: on means real time",
+               f"on {rt['on']}: {rt['means']} (game {rt['game']})")
+    ok, tc = call("time_control")
+    if not ok:
+        report("WARN" if unknown(tc) else "FAIL", "time_control", tc + (" (the running build is older than ksp_time: hot-swap first)" if unknown(tc) else ""))
+    elif fields("time_control", tc, ["paused", "paused_by", "speed", "realtime_ai"]):
+        report("PASS" if 0.1 <= tc["speed"] <= 1 and not (tc["realtime_ai"] and tc["speed"] < 1) else "FAIL",
+               "time_control: speed 0.1 to 1, none slowed with Realtime AI on", f"speed {tc['speed']}, Realtime AI {'on' if tc['realtime_ai'] else 'off'}")
+    ok, ap = call("auto_pause")
+    if not ok:
+        report("WARN" if unknown(ap) else "FAIL", "auto_pause", ap + (" (the running build is older than auto_pause: hot-swap first)" if unknown(ap) else ""))
+    elif fields("auto_pause", ap, ["on", "rate", "response_s", "realtime_ai", "means"]):
+        good = (ap["rate"] == 0 or 0.1 <= ap["rate"] <= 1) and 0.5 <= ap["response_s"] <= 15 and not (ap["realtime_ai"] and ap["on"])
+        report("PASS" if good else "FAIL", "auto_pause: rate and response time in range, never on with Realtime AI on",
+               f"on {ap['on']}, rate {ap['rate']}, response {ap['response_s']} s")
+    ok, fd = call("flight_data")
+    if not ok:
+        report("WARN" if unknown(fd) else "FAIL", "flight_data", fd + (" (the running build is older than cs17: hot-swap first)" if unknown(fd) else ""))
+        return
+    if not fields("flight_data", fd, ["game", "folder", "every_s", "totals", "missions"]):
+        return
+    ms = fd["missions"]
+    ids = [str(x.get("mission", x["launch_id"])) for x in ms]     # ("12", "12-2": a launch's tries after a revert, cs17 1.1.0)
+    out = [x["launch_id"] for x in ms if not 0 <= x["ai_freeze_pct"] <= 100]
+    report("PASS" if len(ids) == len(set(ids)) and not out else "FAIL", "flight_data: missions unique, AI Freeze % within 0 to 100",
+           (", ".join(map(str, out)) or f"{len(ms)} missions, the game's AI Freeze {fd['totals']['ai_freeze_pct']}%"))
+    stray = [x["launch_id"] for x in ms if x.get("folder") and "/AIBridge/flights/" not in x["folder"]]
+    report("FAIL" if stray or "/AIBridge/" not in (fd["folder"] or "/AIBridge/") else "PASS", "flight_data: kept in the save's AIBridge folder",
+           ", ".join(map(str, stray)) or fd["folder"] or "")
+    if ms:
+        ok, one = call("flight_data", {"action": "summary", "mission": str(ms[0].get("mission", ms[0]["launch_id"]))})
+        if not ok:
+            report("FAIL", "flight_data summary", one)
+        elif fields("flight_data summary", one, ["clock_min", "flying_by_min", "ai_min", "holds", "max", "start"]):
+            report("PASS" if abs(one["ai_freeze_pct"] - ms[0]["ai_freeze_pct"]) < 0.5 else "WARN", "flight_data: the summary agrees with the list",
+                   f"{one['ai_freeze_pct']}% and {ms[0]['ai_freeze_pct']}%")
+
+
 def main(argv):
     if argv and argv[0] in ("--help", "-h"):
         print(__doc__ or open(__file__).read().split("#-----")[0])
@@ -317,6 +534,12 @@ def main(argv):
     if argv and argv[0] == "--version":
         print(VERSION)
         return 0
+    if argv and argv[0] == "--game-errors":
+        try:
+            return show_game_errors(int(argv[1]) if len(argv) > 1 else 20)
+        except ValueError:
+            print(f"--game-errors takes a number of lines: {argv[1]}", file=sys.stderr)
+            return 2
     if argv and argv[0] != "--offline":
         print(f"unknown option: {argv[0]}", file=sys.stderr)
         return 2
@@ -362,4 +585,32 @@ if __name__ == "__main__":
 # 2026-12-02 - 1.11.0: Offline, each Markdown file's frontmatter reads as YAML (Chris: "Note I
 #                      get a 'Failed to parse frontmatter' ... when viewing with VS Code": cs12's
 #                      description held "the AI: a Map").
+# 2026-12-02 - 1.12.0: cs13 (2 markers); offline, the science archive never calls the game's
+#                      GetExperimentSubject; science_archive read-only in a career or science
+#                      game (each world once, nothing below zero, experiments once and
+#                      available, the most-collected world's detail agreeing with the summary),
+#                      refused in sandbox.
+# 2026-12-02 - 1.13.0: cs14 (11 markers: NavApi.cs 7, FlightApi.cs 2, ksp_mcp.py 2).
+# 2026-12-02 - 1.14.0: cs14 15 markers (NavApi.cs 10, FlightApi.cs 3, ksp_mcp.py 2): from
+#                      Flight 13, the vacuum delta-v above the air and F14, physics warp that
+#                      runs.
+# 2026-12-02 - 1.15.0: cs15 (4 markers: BridgeHost.cs 2, Company.cs, Registry.cs), cs16 (2:
+#                      BridgeHost.cs), cs17 (2: Registry.cs, ksp_mcp.py; ksp_flight_data among
+#                      our tools); realtime_ai read-only (on means real time) and flight_data
+#                      list and summary (ids unique, AI Freeze % within 0 to 100, kept in the
+#                      save's AIBridge folder, the summary agreeing). VERSION, left at 1.13.0,
+#                      follows the header again.
+# 2026-12-02 - 1.15.1: cs05 18 markers (the panel's tooltips, drawn over it last).
+# 2026-12-02 - 1.15.2: flight_data's missions by their key ("12", "12-2": a launch's tries).
+# 2026-12-02 - 1.15.3: cs14 18 markers (NavApi.cs 13): F17, one "warp to" at a time, and the
+#                      warp by rate's rails mode, from Flights 14-1 and 14-2.
+# 2026-12-02 - 1.16.0: The game's own logs since it started (Chris: "Yes add a ... bridge_check.py
+#                      step that lists each distinct error"): a WARN with the running game for each
+#                      distinct exception (Player.log) and error line (KSP.log); --game-errors
+#                      prints them in full, each with its time, count, stack, whether our code is
+#                      in it, and the lines before it.
+# 2026-12-02 - 1.17.0: cs15 7 markers (GameApi.cs 2: pause and dev_timescale refused with Realtime AI
+#                      on; ksp_mcp.py: ksp_time); ksp_time among our tools; time_control read with
+#                      nothing. auto_pause (cs15 8 markers; ksp_auto_pause among our tools; read with
+#                      nothing: rate and response time in range).
 #-------------------------------------------------------------------------------------/

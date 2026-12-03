@@ -396,6 +396,8 @@ namespace AIBridge.Api
             });
             Rpc.Sync("dev_timescale", "Development build only: slow the game down or speed it up (1 is normal). params: {scale}", a =>
             {
+                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (slowing refused while Realtime AI is on, as ksp_time's slow motion; upstream: any scale)
+                if (a.Num("scale", 1) < 1) RealtimeAi.RefuseWhileOn("slow motion (dev_timescale)");
                 Time.timeScale = (float)Pilot.OrbitMath.Clamp(a.Num("scale", 1), 0.01, 4);
                 return new JObj().Add("time_scale", Time.timeScale);
             });
@@ -1137,6 +1139,8 @@ namespace AIBridge.Api
         {
             if (HighLogic.LoadedScene != GameScenes.FLIGHT) throw new ApiException("Pause only applies in flight.");
             bool on = a.Bool("on", !FlightDriver.Pause);
+            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (refused while Realtime AI is on, as ksp_time's pause; going on always allowed; upstream: any time)
+            if (on) RealtimeAi.RefuseWhileOn("pause (the pause command)");
             FlightDriver.SetPause(on, true);
             return new JObj().Add("paused", FlightDriver.Pause);
         }

@@ -110,14 +110,18 @@ namespace AIBridge.Api
             VesselDeltaV dv = v.VesselDeltaV;
             if (dv != null && dv.IsReady)
             {
-                prop.Add("dv_total", R(dv.TotalDeltaVActual, 0));
-                prop.Add("dv_total_vac", R(dv.TotalDeltaVVac, 0));
+                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: the totals as last whole, never mid-simulation; upstream read TotalDeltaVActual and TotalDeltaVVac)
+                FlightFixes.DeltaV(v, out double dvActual, out double dvVac);
+                prop.Add("dv_total", R(dvActual, 0));
+                prop.Add("dv_total_vac", R(dvVac, 0));
+                if (FlightFixes.DvSimulating(v)) prop.Add("dv_note", "the game is working the delta-v out again: the totals are its last whole ones, the stages below may be partial");
                 var stages = new List<object>();
                 var infos = new List<DeltaVStageInfo>(dv.OperatingStageInfo);
                 infos.Sort((x, y) => y.stage.CompareTo(x.stage));
                 foreach (DeltaVStageInfo s in infos)
                     if (s.deltaVActual > 0.5f || s.deltaVinVac > 0.5f)
-                        stages.Add(new JObj().Add("stage", s.stage).Add("dv", R(s.deltaVActual, 0)).Add("dv_vac", R(s.deltaVinVac, 0)).Add("twr", R(s.TWRActual, 2)).Add("burn_s", R(s.stageBurnTime, 0)));
+                        // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: above the air the vacuum figure; upstream: s.deltaVActual, 0 on rails with the throttle held)
+                        stages.Add(new JObj().Add("stage", s.stage).Add("dv", R(FlightFixes.StageDv(v, s), 0)).Add("dv_vac", R(s.deltaVinVac, 0)).Add("twr", R(s.TWRActual, 2)).Add("burn_s", R(s.stageBurnTime, 0)));
                 if (stages.Count > 0) prop.Add("stages", stages);
             }
             o.Add("propulsion", prop);
@@ -308,7 +312,8 @@ namespace AIBridge.Api
 
             if (done.Count == 0) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");
             host.Note(string.Join(", ", done.ToArray()));
-            return new JObj().Add("done", done).Add("current_stage", v.currentStage).Add("throttle", R(v.ctrlState.mainThrottle, 2));
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F11: the throttle as set; upstream read v.ctrlState.mainThrottle, which the game updates a frame later)
+            return new JObj().Add("done", done).Add("current_stage", v.currentStage).Add("throttle", FlightFixes.Throttle(v));
         }
 
         static float Stick(Args a, string key) => (float)Math.Max(-1, Math.Min(1, a.Num(key, 0)));

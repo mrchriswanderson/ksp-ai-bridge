@@ -84,6 +84,7 @@ in the map view and the tracking station.
 | 2 | 2026-12-02, about 5:40 PM, the tracking station (the playing session's fresh "clear", "done" sent): build `20261202174020`, no exception; `bridge_check.py` PASS 47, WARN 0, FAIL 0 (no vessels but debris in the save). `vessels` with `include_debris`: both "Survey Hopper Debris" pieces `launched` "Year 1, Day 1 - 0h, 20m" (`launched_ut` 1222, 1243), `mission_time` "1d, 2h, 45m" at Y1 D02 03:05 (Kerbin's 6-hour days: right). No crewed vessel yet, so `crew` not seen |
 | 3 (focus) | The same visit, with the playing session's "ok": `camera` `{"focus": "Survey Hopper Debris"}` in the tracking station: `ok`; the game's log "[Tracking Station]: SetVessel(Survey Hopper Debris)", "[PlanetariumCamera]: Focus: Survey Hopper Debris". Then the game saved, "SetVessel(null)" and went from the tracking station to the space centre, the order of the station's own exit; the camera's path loads no scene and the bridge logged none (Chris, by hand: "Yes I left the tracking station. I did not know you where in it."). Funds, science, reputation unchanged. The Map button in flight not yet tried |
 | 4 | 2026-12-02, about 6:20 to 6:31 PM, Chris: "Kk move forward on your testing"; the playing session's "clear" and its line on the panel first. A name not there, and none: refused, no scene change. `show_vessel` "Survey Hopper Debris" from the space centre: **failed**, "Object reference not set to an instance of an object", inside the game's `GoToAndFocusVessel` (sec. 2.4); nothing changed in the game. Fixed (`TrackingApi.cs` 1.0.1: from the space centre, saved and loaded as `goto` does, then selected); compiled; hot-swapped after a fresh "clear" (build `20261202182950`, no exception). Again: the game saved, "Scene Change : From SPACECENTER to TRACKSTATION", "SetVessel(Survey Hopper Debris)", "Focus: Survey Hopper Debris", in about 1.3 s; the debris at the middle of the view, Fly / Recover / Delete shown (the station's list empty: its debris filter off). Then `show_vessel` "1204472715" (the other piece) in the station: selected, no scene change. Funds 458,615 throughout. Left in the tracking station for Chris; "done" sent |
+| 3 (button) | 2026-12-02, Flight 12 (`default`, Orbiter 2): Chris tried the panel's Map / Ship button in flight: "Yea I tried the Map Ship buttons and it worked." |
 
 ## 4. After an upstream merge
 
@@ -118,6 +119,7 @@ refused for a vessel with crew aboard. To try: one of the two "Survey Hopper Deb
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | The Map / Ship button tried by Chris in Flight 12: it works. |
 | 2026-12-02 | Step 4: `show_vessel` failed from the space centre (the game's call is a flight's only); `TrackingApi.cs` 1.0.1 fixed it, tried again in the game: works. |
 | 2026-12-02 | Item 5 (Recover and Delete) to the backlog, sec. 6 (Chris: "Let us hold up on the recover and delete and backlog it for now"). |
 | 2026-12-02 | Chris reviewed it: "CS12 looks good." The description reworded ("the AI: a Map" broke VS Code's frontmatter parse); `bridge_check.py` 1.11.0 checks every file's frontmatter. |

@@ -43,7 +43,7 @@ Any command at all counted for the heading, a `tools/rpc` check of ours too.
 
   | Status | Words in the heading | Color | When |
   | --- | --- | --- | --- |
-  | Connected | AI connected | green `#60ff80` | one of the AI's commands is running, it is listening for the player, or it was seen in the last 30 s |
+  | Connected | AI Connected | green `#60ff80` | one of the AI's commands is running, it is listening for the player, or it was seen in the last 30 s |
   | Idle | AI idle | grey `#a0a0a0` | seen in the last 5 minutes, not in the last 30 s |
   | Not connected | No AI connected | red `#ff6060` | not seen for 5 minutes, or never since the game started |
   | Paused | AI paused by you | orange `#ffb040` | the player pressed Pause AI (upstream's) |
@@ -89,6 +89,7 @@ Upstream coloring its own status and toolbar button, with one test of "connected
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | "AI Connected", the C upper case (`AiStatus.cs` 1.2.2; Chris: "Can you change the working from "AI connected" to "AI Connected" with uppercase "c""). Compiled; not yet in the game. |
 | 2026-12-02 | Built (`AiStatus.cs` 1.1.0, `PanelStatus.cs` 1.0.0, BridgeHost 8 markers, Company 4): "Bridge offline"; the middle's words while empty follow the status ("What you say to the AI, and what it does, shows here" while an AI is here); the two "no AI" lines in red; the note under the box left out; in the heading's middle, what the AI is doing ("waiting on the ship · ksp_wait · 12 s", "Thinking…", "Listening for you", "Done: waiting for you"; Chris, form `Mac-1202-ef87` answers 2 and 3c, from Company's own record of the running tools, their names now kept); under the heading, between thin lines, the ship: the autopilot's line, named, and while flying where it is (body, situation, altitude, apoapsis, periapsis) and what it has left (stage, fuel by mass, delta-v) (answer 4: "look at the A, B and C"); minimized, one line of the ship under the status (Chris: "when minimized, is showing the status ... and also one more line there"). The "still here" signal is [cs08](cs08-ai-still-here.md). |
 | 2026-12-02 | Chris, form `Mac-1202-8eab`: the colors and times kept (answer 1); next, the "no AI" lines in the middle in red (4), "Bridge offline" for "OFFLINE" (5), the orange note under the box dropped (3); a "still here" signal from the MCP server (2) as its own change set, so that red means no AI session open. |
 | 2026-12-02 | Written, with the code (Chris: the colors, "Why is it saying idle when the AI is not connected?", the toolbar icon). |

@@ -17,7 +17,7 @@ retires it.
 | --- | --- |
 | **Change set** | `cs05` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Core/PanelLook.cs` (new, ours, 1.7.0); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 16 markers); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `CustomCodeBuildScripts/bridge_check.py` 1.6.0; the player's research as career news: `MilestoneApi.cs` 1.1.0 (cs03's) |
+| **Touches** | `src/AIBridge/Core/PanelLook.cs` (new, ours, 1.7.0); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 17 markers); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `CustomCodeBuildScripts/bridge_check.py` 1.6.0; the player's research as career news: `MilestoneApi.cs` 1.1.0 (cs03's) |
 | **Upstream** | To offer as a pull request once tried, on Chris's yes (style-guide sec. 7): the panel is upstream's, and a box that wraps would help every player |
 | **Related** | [cs04](cs04-input-locks-and-game-log.md) (made at the same time); style-guide sec. 4 and sec. 8.1 |
 
@@ -76,7 +76,7 @@ and (a) a panel resized from its bottom right corner, the conversation scrolling
   (`everything`, `no_game_news`, `conversation`) and/or `buttons` (`game`, `flat`), sets them. Always allowed: it
   changes only the panel.
 
-### 2.2 `src/AIBridge/Core/BridgeHost.cs` (upstream's panel; 16 markers)
+### 2.2 `src/AIBridge/Core/BridgeHost.cs` (upstream's panel; 17 markers)
 
 | Marker | Change |
 | --- | --- |
@@ -90,10 +90,11 @@ and (a) a panel resized from its bottom right corner, the conversation scrolling
 | the "Aa" button | Beside the panel's `-` and `x`; opens and closes the picker |
 | the font picker | Under the panel's heading when open: Font `<` name `>`, Text size `-` steps `+` |
 | the middle | The conversation, the notes of what the AI did and (1.7.0) the flight's and the career's news, as the picker's "Middle" chooses, in the order they came (`PanelLook.Middle`; a note with its time, in its kind's color, `PanelLook.NoteColor`; the scroll's end by `PanelLook.MiddleMark`); the bridge's last word ("waiting for an AI to connect") while it is empty; upstream's last 5 lines and 3 notes, or with a height set all of them (60 each) in the scroll area (`BeginConversation` / `EndConversation`); `LineLength` (260 or the whole line); the sizes, `PanelLook.Tag` |
-| the box | A text area as wide as the panel, wrapping, at least two and a half lines high and growing with the text, in the chosen font and size, up to 600 characters (what the chat keeps, `ChatApi.Said`); Enter sends as before, **Shift+Enter starts a new line**; the hint says so; Ask and Tell on a row of their own below it |
+| the box | A text area as wide as the panel, wrapping, at least two and a half lines high and growing with the text, in the chosen font and size, up to 600 characters (what the chat keeps, `ChatApi.Said`); Enter sends as before, **Shift+Enter starts a new line**; the hint says so ("Send Message to AI (Shift+Enter for a new line)", `PanelLook.cs` 1.8.1); Ask and Tell on a row of their own below it |
 | the controls' row | Pause AI (Resume AI) and Take controls moved onto Ask and Tell's row, each as wide as its words: Pause AI on the left, Take controls (while the autopilot holds the ship) in the middle of the space between, Ask and Tell on the right (upstream: a row of their own, full width) |
 | the size (twice) | "never silent" and the footer, `PanelLook.Tag`; the footer's reminder of how to bring the panel back left out (Chris: "Do not think this is needed"; the x button's tooltip says it), the bridge's port (from the heading) and the count of commands, "1 command" in the singular |
 | the corner | `PanelLook.ResizeCorner(...)` before the panel's carrying, which would otherwise take the click |
+| the tooltips (1.8.2) | `PanelLook.DrawTooltip(panelHigh)` after it: the tooltip of what the pointer is over, drawn over the panel last, in a dark box below the pointer (above it when there is no room). The game's skin draws none, so until then no tooltip in the panel was ever seen (upstream's buttons', Realtime AI's, Take controls' Yes and No) |
 | a thin line (1.6.0) | `PanelLook.Divider()` between the talking and the settings (the toggle), Chris, form `Mac-1202-8eab` answer 9 |
 
 ### 2.3 `src/AIBridge/Api/Registry.cs`
@@ -130,9 +131,9 @@ Results:
 ## 4. After an upstream merge
 
 - `PanelLook.cs` is ours: check it still compiles.
-- `BridgeHost.cs` is upstream's panel, and upstream changes it often: check each of the sixteen `FORK: cs05`
+- `BridgeHost.cs` is upstream's panel, and upstream changes it often: check each of the seventeen `FORK: cs05`
   markers is still there with its change (`grep -n 'FORK: cs05' src/AIBridge/Core/BridgeHost.cs
-  src/AIBridge/Api/Registry.cs`: 17 markers), and put back by hand what a merge took out (sec. 2.2 says what each one
+  src/AIBridge/Api/Registry.cs`: 18 markers), and put back by hand what a merge took out (sec. 2.2 says what each one
   is). A new `<size=...>` of upstream's in the panel is a place to use `PanelLook.Tag`.
 - If upstream changes the box or the panel's sizes itself, compare, and keep only what it does not cover.
 
@@ -145,6 +146,8 @@ register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | 1.8.2: the panel's tooltips drawn (`PanelLook.DrawTooltip`, 1 marker more in `BridgeHost.cs`: 18 in all): the game's skin draws none, and the AI Freeze line's breakdown, drawn as lines under it while the pointer was over it, made the panel grow and shrink (Chris, in Flight 14-1: "the AI Bridge panel is expanding by it's self while I move around"). Compiled; not yet in the game. |
+| 2026-12-02 | The box's hint "Send Message to AI (Shift+Enter for a new line)" (`PanelLook.cs` 1.8.1; Chris: "change the text in the chat window from "say something to the AI (Enter send.." to "Send Message to AI (Shift+Enter for a new line)""). Compiled; not yet in the game. |
 | 2026-12-02 | Take controls in the middle of the buttons' row, between Pause AI and Ask and Tell (Chris: "Put the take control in middle area on that line of buttons"). Compiled; not yet in the game. |
 | 2026-12-02 | 1.7.0: the flight's and the career's news in the middle, lavender and gold among the AI's grey notes, from the flight log; the picker's "Middle" (everything, no game news, conversation only) and "Buttons" (the game's, flat); the player's own research among the career news (`MilestoneApi.cs` 1.1.0); the middle's scroll follows each new line shown, also once the lists are full (Chris, form `Mac-1202-8eab` answers 6 and 8). The marker count corrected: 16 in `BridgeHost.cs` since 1.6.0's thin line. |
 | 2026-12-02 | 1.6.0: thin lines between the sections (`Divider`, answer 9: under the heading and around the ship's lines, cs07, and above the toggle); the "Aa" button left out while the panel is minimized (Chris: "Remove the 'Aa' font selection as a button when it is Minimize"); `CenterLabel` for the heading's middle (cs07). Still to do: the middle's flight events and career news with the conversation-only setting (answer 6), the flat buttons (answer 8). |

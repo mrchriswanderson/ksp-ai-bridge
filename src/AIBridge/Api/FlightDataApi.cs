@@ -1,0 +1,264 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/FlightDataApi.cs
+// Version: 1.1.0
+// Changed: 2026-12-02 11:07:58 PM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   The dump API (Chris: "Can we have a dump API documented so the data can be extracted if
+//   needed?"): flight_data reads the flight recorder's missions (FlightRecorder) for the
+//   loaded game: list (every mission and the game's totals), summary, samples and events
+//   (inline, thinned or the last ones), export (files cut to a mission and a range of game
+//   time, written only inside the save's own AIBridge/exports/ folder, their paths given:
+//   the MCP tool ksp_flight_data copies them out where asked), settings (the sample
+//   interval). Nothing in the game changes. Never touches PluginData/bridge.json or the
+//   bridge's token, nor any file outside the save's AIBridge/ folder.
+//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace AIBridge.Api
+{
+    /// <summary>flight_data: the flight recorder's missions, read and exported.</summary>
+    public static class FlightDataApi
+    {
+        public static void Register(BridgeHost host)
+        {
+            Rpc.Sync("flight_data", "The flight recorder's missions for the loaded game (kept in KSP/saves/<save>/AIBridge/): each mission's AI Freeze % (flight time over real time, time warp counting as normal speed, the game frozen for the AI not, the player's own pauses left out), its time in each state, a row of data points a second, every event and the game's log lines. params: {action: list (default) | summary | samples | events | export | settings, mission: a mission from list (\"12\" the latest try of launch 12, \"12-2\" its second try, after a revert to launch) or \"current\" (the mission flown now or the latest), from_ut, to_ut, columns: [names] (samples), rows: most rows, thinned evenly, event rows kept (samples, 200), kinds: [event kinds] (events), last: most events (events, 50), parts: [samples, events, summary, game_log] (export, all), every_s: 1 to 60 (settings)}. export writes the files into the save's AIBridge/exports/ folder and gives their paths; nothing in the game changes", Handle).AlwaysAllowed = true;
+        }
+
+        static object Handle(Args a)
+        {
+            if (FlightRecorder.Game == null) throw new ApiException("No game is loaded: the flight recorder keeps each game's missions in its save's folder.");
+            string action = (a.Str("action") ?? "list").ToLowerInvariant();
+            switch (action)
+            {
+                case "list": return List();
+                case "summary": return FlightRecorder.Describe(Resolve(a), true);
+                case "samples": return Samples(Resolve(a), a);
+                case "events": return Events(Resolve(a), a);
+                case "export": return Export(Resolve(a), a);
+                case "settings":
+                    if (a.Has("every_s")) FlightRecorder.SetEvery((float)a.Num("every_s", FlightRecorder.EveryS));
+                    return new JObj().Add("game", FlightRecorder.Game).Add("every_s", FlightRecorder.EveryS);
+                default: throw new ApiException("Give action: list, summary, samples, events, export or settings.");
+            }
+        }
+
+        static JObj List()
+        {
+            var list = new List<object>();
+            List<FlightRecorder.Mission> all = FlightRecorder.Missions;
+            for (int i = all.Count - 1; i >= 0; i--) list.Add(FlightRecorder.Describe(all[i], false));
+            string dir = SaveData.Dir;
+            return new JObj().Add("game", FlightRecorder.Game).Add("folder", dir != null ? SaveData.Shown(dir) : null).Add("every_s", FlightRecorder.EveryS)
+                .Add("totals", FlightRecorder.Totals()).Add("missions", list);
+        }
+
+        static FlightRecorder.Mission Resolve(Args a)
+        {
+            string which = a.Str("mission") ?? "current";
+            FlightRecorder.Mission m;
+            if (which == "current" || which == "latest") m = FlightRecorder.Current;
+            else if ((m = FlightRecorder.ByKey(which)) == null && !char.IsDigit(which.Length > 0 ? which[0] : 'x'))
+                throw new ApiException("mission: a mission from flight_data list (\"12\", the latest try of launch 12; \"12-2\", its second try), or \"current\".");
+            if (m == null) throw new ApiException(which == "current" ? "No mission recorded in this game yet." : "No mission " + which + " in this game (flight_data list).");
+            FlightRecorder.Instance?.Flush(false);
+            return m;
+        }
+
+        static bool InRange(double ut, Args a) => (!a.Has("from_ut") || ut >= a.Num("from_ut")) && (!a.Has("to_ut") || ut <= a.Num("to_ut"));
+
+        // ------------------------------------------------------------------ samples
+
+        static JObj Samples(FlightRecorder.Mission m, Args a)
+        {
+            string path = FlightRecorder.FolderOf(m) + "samples.csv";
+            if (!File.Exists(path)) return new JObj().Add("mission", m.Key).Add("launch_id", m.LaunchId).Add("columns", new List<object>()).Add("rows", new List<object>()).Add("total_rows", 0);
+            string[] lines = File.ReadAllLines(path);
+            if (lines.Length == 0) return new JObj().Add("mission", m.Key).Add("launch_id", m.LaunchId).Add("rows", new List<object>()).Add("total_rows", 0);
+            List<string> header = ParseCsv(lines[0]);
+            int utCol = header.IndexOf("ut_s"), evCol = header.IndexOf("event");
+            var wanted = new List<int>();
+            List<string> asked = a.Strings("columns");
+            if (asked.Count == 0) for (int i = 0; i < header.Count; i++) wanted.Add(i);
+            else foreach (string c in asked) { int i = header.IndexOf(c); if (i < 0) throw new ApiException("No column '" + c + "'. The columns: " + string.Join(", ", header.ToArray())); wanted.Add(i); }
+            var rows = new List<List<string>>();
+            for (int n = 1; n < lines.Length; n++)
+            {
+                List<string> r = ParseCsv(lines[n]);
+                if (utCol >= 0 && utCol < r.Count && double.TryParse(r[utCol], NumberStyles.Float, CultureInfo.InvariantCulture, out double ut) && !InRange(ut, a)) continue;
+                rows.Add(r);
+            }
+            int most = Math.Max(1, Math.Min(5000, a.Int("rows", 200)));
+            List<List<string>> kept = Thin(rows, most, evCol);
+            var outRows = new List<object>();
+            foreach (List<string> r in kept)
+            {
+                var one = new List<object>();
+                foreach (int i in wanted) one.Add(i < r.Count ? Value(r[i]) : null);
+                outRows.Add(one);
+            }
+            var cols = new List<object>();
+            foreach (int i in wanted) cols.Add(header[i]);
+            return new JObj().Add("mission", m.Key).Add("launch_id", m.LaunchId).Add("ship", m.Ship).Add("columns", cols).Add("rows", outRows).Add("total_rows", rows.Count).Add("shown_rows", outRows.Count);
+        }
+
+        /// <summary>At most so many rows, spread evenly, the rows made for an event kept first.</summary>
+        static List<List<string>> Thin(List<List<string>> rows, int most, int evCol)
+        {
+            if (rows.Count <= most) return rows;
+            var keep = new bool[rows.Count];
+            int count = 0;
+            for (int i = 0; i < rows.Count && count < most / 2; i++)
+                if (evCol >= 0 && evCol < rows[i].Count && rows[i][evCol].Length > 0) { keep[i] = true; count++; }
+            int left = most - count;
+            double step = (double)rows.Count / Math.Max(1, left);
+            for (double x = 0; x < rows.Count && count < most; x += step) { int i = (int)x; if (!keep[i]) { keep[i] = true; count++; } }
+            var result = new List<List<string>>();
+            for (int i = 0; i < rows.Count; i++) if (keep[i]) result.Add(rows[i]);
+            return result;
+        }
+
+        /// <summary>A CSV field as JSON: empty null, a number a number (never NaN or infinity, which JSON has not), else the text.</summary>
+        static object Value(string s)
+        {
+            if (s.Length == 0) return null;
+            if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && !double.IsNaN(d) && !double.IsInfinity(d)) return d;
+            return s;
+        }
+
+        /// <summary>One line of the recorder's CSV: fields separated by commas, a field with a comma or quote in double quotes.</summary>
+        public static List<string> ParseCsv(string line)
+        {
+            var fields = new List<string>();
+            var sb = new StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char ch = line[i];
+                if (quoted)
+                {
+                    if (ch == '"' && i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else if (ch == '"') quoted = false;
+                    else sb.Append(ch);
+                }
+                else if (ch == '"') quoted = true;
+                else if (ch == ',') { fields.Add(sb.ToString()); sb.Length = 0; }
+                else sb.Append(ch);
+            }
+            fields.Add(sb.ToString());
+            return fields;
+        }
+
+        // ------------------------------------------------------------------ events
+
+        static JObj Events(FlightRecorder.Mission m, Args a)
+        {
+            string path = FlightRecorder.FolderOf(m) + "events.jsonl";
+            var list = new List<object>();
+            List<string> kinds = a.Strings("kinds");
+            int total = 0;
+            if (File.Exists(path))
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    if (line.Trim().Length == 0) continue;
+                    object parsed;
+                    try { parsed = Json.Parse(line); } catch { continue; }
+                    var e = new Args(parsed);
+                    if (kinds.Count > 0 && !kinds.Contains(e.Str("kind") ?? "")) continue;
+                    if (e.Has("ut_s") && !InRange(e.Num("ut_s"), a)) continue;
+                    total++;
+                    list.Add(parsed);
+                }
+            int last = Math.Max(1, Math.Min(2000, a.Int("last", 50)));
+            if (list.Count > last) list.RemoveRange(0, list.Count - last);
+            return new JObj().Add("mission", m.Key).Add("launch_id", m.LaunchId).Add("ship", m.Ship).Add("events", list).Add("total_events", total).Add("shown_events", list.Count);
+        }
+
+        // ------------------------------------------------------------------ export
+
+        static JObj Export(FlightRecorder.Mission m, Args a)
+        {
+            string from = FlightRecorder.FolderOf(m), root = SaveData.Dir;
+            if (from == null || root == null) throw new ApiException("The save's folder cannot be reached.");
+            bool ranged = a.Has("from_ut") || a.Has("to_ut");
+            string name = m.Folder + (ranged ? " UT " + (a.Has("from_ut") ? Math.Round(a.Num("from_ut")).ToString(CultureInfo.InvariantCulture) : "start") + "-" + (a.Has("to_ut") ? Math.Round(a.Num("to_ut")).ToString(CultureInfo.InvariantCulture) : "end") : "");
+            string to = root + "exports/" + name + "/";
+            Directory.CreateDirectory(to);
+            List<string> parts = a.Strings("parts");
+            bool all = parts.Count == 0;
+            var files = new List<object>();
+            if (all || parts.Contains("samples"))
+            {
+                var sb = new StringBuilder();
+                if (File.Exists(from + "samples.csv"))
+                {
+                    string[] lines = File.ReadAllLines(from + "samples.csv");
+                    int utCol = lines.Length > 0 ? ParseCsv(lines[0]).IndexOf("ut_s") : -1;
+                    for (int n = 0; n < lines.Length; n++)
+                    {
+                        if (n > 0 && ranged && utCol >= 0)
+                        {
+                            List<string> r = ParseCsv(lines[n]);
+                            if (utCol < r.Count && double.TryParse(r[utCol], NumberStyles.Float, CultureInfo.InvariantCulture, out double ut) && !InRange(ut, a)) continue;
+                        }
+                        sb.Append(lines[n]).Append('\n');
+                    }
+                }
+                else sb.Append(string.Join(",", FlightRecorder.Columns)).Append('\n');
+                files.Add(Write(to + "samples.csv", sb.ToString()));
+            }
+            if (all || parts.Contains("events"))
+            {
+                var sb = new StringBuilder();
+                if (File.Exists(from + "events.jsonl"))
+                    foreach (string line in File.ReadAllLines(from + "events.jsonl"))
+                    {
+                        if (line.Trim().Length == 0) continue;
+                        if (ranged) { try { var e = new Args(Json.Parse(line)); if (e.Has("ut_s") && !InRange(e.Num("ut_s"), a)) continue; } catch { continue; } }
+                        sb.Append(line).Append('\n');
+                    }
+                files.Add(Write(to + "events.jsonl", sb.ToString()));
+            }
+            if (all || parts.Contains("summary")) files.Add(Write(to + "summary.json", Json.Write(FlightRecorder.Describe(m, true))));
+            if (all || parts.Contains("game_log"))
+            {
+                var sb = new StringBuilder();
+                if (File.Exists(from + "game-log.txt"))
+                    foreach (string line in File.ReadAllLines(from + "game-log.txt"))
+                    {
+                        if (ranged)
+                        {
+                            // (each line: local time | UT n | type | text)
+                            string[] p = line.Split(new[] { " | " }, 3, StringSplitOptions.None);
+                            if (p.Length >= 2 && p[1].StartsWith("UT ", StringComparison.Ordinal) && double.TryParse(p[1].Substring(3), NumberStyles.Float, CultureInfo.InvariantCulture, out double ut) && !InRange(ut, a)) continue;
+                        }
+                        sb.Append(line).Append('\n');
+                    }
+                files.Add(Write(to + "game-log.txt", sb.ToString()));
+            }
+            return new JObj().Add("mission", m.Key).Add("launch_id", m.LaunchId).Add("ship", m.Ship).Add("folder", SaveData.Shown(to)).Add("path", to).Add("files", files);
+        }
+
+        static JObj Write(string path, string text)
+        {
+            File.WriteAllText(path, text);
+            return new JObj().Add("name", Path.GetFileName(path)).Add("path", path).Add("bytes", new FileInfo(path).Length);
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-02 - 1.0.0: First version, change set cs17 (Chris: "Can we have a dump API
+//                     documented so the data can be extracted if needed?", "Can you start
+//                     coding?").
+// 2026-12-02 - 1.1.0: A mission by its key, "12" or "12-2" (the second try of launch 12, after
+//                     a revert to launch); "mission" in every reply (Flight 14).
+//-------------------------------------------------------------------------------------/

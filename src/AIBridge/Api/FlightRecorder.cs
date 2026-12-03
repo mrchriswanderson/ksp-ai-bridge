@@ -1,0 +1,951 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/FlightRecorder.cs
+// Version: 1.2.2
+// Changed: 2026-12-02 11:56:33 PM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   The flight recorder: every mission recorded all through its flight, whether or not the
+//   AI is waiting on it, and its AI Freeze % (Chris: "The stat for each flight would be called
+//   "AI Freeze %" ... So 100 minutes / 120 minutes is AI Freeze 83%"; "We would track this by
+//   each mission"; "Can we have a dump API documented so the data can be extracted if
+//   needed?"). A mission is the active craft's root part's missionID (the game gives every
+//   part of a launch the same one, and an EVA kerbal its craft's); a revert to launch keeps
+//   it, so the flight after one is the launch's next try ("12-2"). Each frame in flight after
+//   lift-off adds
+//   its real time (a second at most) to the mission, and as flight time the same times the
+//   game's speed up to 1: time warp counts in full, a pause not at all, slowing down in part;
+//   and files it under the game's clock, who flies and the AI's state; in time warp, the game
+//   time it covered too (AI Warp: any warp). A row of about 65 data
+//   points each real second while the game runs (one as a pause begins and one as it ends),
+//   a row at each event, every event (the autopilot's flight log, funds, science, reputation,
+//   contracts, Realtime AI, Take controls, Pause AI, warps, quickloads, reverts, recovery) and
+//   the game's errors and warnings. Kept in the save's own folder (SaveData):
+//   KSP/saves/<save>/AIBridge/flights.json (every mission's summary) and flights/<launch id>
+//   <ship>/samples.csv, events.jsonl, game-log.txt, summary.json, appended as the flight goes.
+//   A component on the bridge's object, so a hot-swap's teardown unhooks it. Read and exported
+//   by FlightDataApi (flight_data). The panel's line (PanelStatus) asks PanelLine.
+//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using AIBridge.Pilot;
+using Contracts;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>The flight recorder: each mission's samples, events, game log lines, its states' times and its AI Freeze %.</summary>
+    public sealed class FlightRecorder : MonoBehaviour
+    {
+        // ------------------------------------------------------------------ a mission
+
+        public static readonly string[] ClockStates = { "normal", "rails", "physics", "slowed", "paused_ai", "paused" };
+        public static readonly string[] ByStates = { "ai", "plan", "player", "ai_paused" };
+        public static readonly string[] AiStates = { "working", "thinking", "idle", "away" };
+
+        /// <summary>One mission: what is kept of it in flights.json.</summary>
+        public sealed class Mission
+        {
+            public uint MissionId, LaunchId;
+            public string Ship = "", Folder = "", BeganLocal = "", EndedLocal = "", Outcome = "flying";
+            public double BeganUT = double.NaN, LiftoffUT = double.NaN, EndedUT = double.NaN;
+            /// <summary>Which try of its launch: a revert to launch puts the craft back as it was at launch, its ids with it, and the
+            /// flight after it is the launch's next try (Flight 14: the flight after a revert was added to the reverted one).</summary>
+            public int Try = 1;
+            /// <summary>The key of the try this one followed by a revert ("12", "12-2"), or empty.</summary>
+            public string RevertedFrom = "";
+            /// <summary>Its name in flight_data: the launch ID, and "-2", "-3" for a later try ("12", "12-2").</summary>
+            public string Key => Try > 1 ? LaunchId.ToString(CultureInfo.InvariantCulture) + "-" + Try.ToString(CultureInfo.InvariantCulture) : LaunchId.ToString(CultureInfo.InvariantCulture);
+            public double RealS, FlightS, PadRealS, GameS;
+            /// <summary>AI Warp: the game time covered in time warp (any warp, faster than 1x), and the highest rate. Its real time is
+            /// Clock[1] + Clock[2] (Chris: "the amount of time the AI doex greater than 1x the time"; "Any warp of time we can record
+            /// as AI Warp").</summary>
+            public double WarpGameS, WarpMaxRate;
+            public double WarpRealS => Clock[1] + Clock[2];
+            public double[] Clock = new double[6], By = new double[4], Ai = new double[4];
+            public int Holds, RunOns, TakeAsked, TakeYes, PauseAi, Quickloads, Warps, Rows, Events, LogLines, GameErrors;
+            public double HoldLongestS, MaxAltM, MaxSpeedMs, MaxG, MaxQKpa;
+            public JObj Start, End;
+            public List<string> Crew = new List<string>();
+
+            /// <summary>
+            /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: Chris, "during the planning on the
+            /// lauch pad the AI does not need to pause the system"), the player's own pauses (the Esc menu) left out of both (Chris:
+            /// "Only the AI's freezes"), one decimal; 100 before any time.
+            /// </summary>
+            public double Pct => Freeze(RealS, FlightS, Clock[5]);
+        }
+
+        /// <summary>AI Freeze %: flight time over the real time less the player's own pauses.</summary>
+        public static double Freeze(double realS, double flightS, double playerPausedS)
+        {
+            double counted = realS - playerPausedS;
+            return counted > 0.5 ? Math.Round(100.0 * Math.Min(flightS, counted) / counted, 1) : 100.0;
+        }
+
+        // ------------------------------------------------------------------ state
+
+        public static FlightRecorder Instance { get; private set; }
+        /// <summary>A sample row each so many real seconds while the game runs (1 to 60), each game its own.</summary>
+        public static float EveryS = 1f;
+
+        static BridgeHost host;
+        static readonly List<Mission> missions = new List<Mission>();   // this game's, oldest first
+        static string loadedSave;                                       // the game whose missions are loaded (null: none)
+        static Mission cur;                                             // the mission recorded now, or the latest
+        static bool inFlight;
+        static float curEndedAt = -1000f;                               // (real time its flight ended: funds after a recovery still go to it)
+
+        readonly StringBuilder rowsBuf = new StringBuilder(), eventsBuf = new StringBuilder(), logBuf = new StringBuilder();
+        readonly List<string> frameEvents = new List<string>();
+        readonly object logGate = new object();
+        readonly Queue<string[]> logQueue = new Queue<string[]>();
+        float nextRowAt, flushAt, summaryAt;
+        double lastUT = double.NaN;
+        int lastLogId, lastTaken, lastAsked, lastRate, errors;
+        bool lastPaused, lastHolding, lastAiEnabled = true, leavingScene, reverting, lostCheck;
+        float holdStart;
+        string lastPlan, lastLogLine;
+        int logRepeats;
+        uint lostMission;
+        double lastFunds = double.NaN, lastScience = double.NaN, lastRep = double.NaN;
+        static readonly string Home = Environment.GetEnvironmentVariable("HOME") ?? "";
+
+        public static void Register(BridgeHost h)
+        {
+            host = h;
+            if (h.GetComponent<FlightRecorder>() == null) h.gameObject.AddComponent<FlightRecorder>();
+            FlightDataApi.Register(h);
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            lastLogId = Autopilot.I.Log.LastId;
+            lastAsked = TakeControls.Asked; lastTaken = TakeControls.Taken;
+            Application.logMessageReceivedThreaded += OnLog;
+            GameEvents.onGameSceneLoadRequested.Add(OnSceneRequested);
+            GameEvents.onFlightReady.Add(OnFlightReady);
+            GameEvents.onGameStatePostLoad.Add(OnStateLoaded);
+            GameEvents.OnRevertToLaunchFlightState.Add(OnRevert);
+            GameEvents.OnRevertToPrelaunchFlightState.Add(OnRevert);
+            GameEvents.onVesselRecovered.Add(OnRecovered);
+            GameEvents.onVesselWillDestroy.Add(OnWillDestroy);
+            GameEvents.OnFundsChanged.Add(OnFunds);
+            GameEvents.OnScienceChanged.Add(OnScience);
+            GameEvents.OnReputationChanged.Add(OnReputation);
+            GameEvents.Contract.onAccepted.Add(OnContractAccepted);
+            GameEvents.Contract.onCompleted.Add(OnContractCompleted);
+            GameEvents.Contract.onFailed.Add(OnContractFailed);
+            GameEvents.Contract.onCancelled.Add(OnContractCancelled);
+            GameEvents.Contract.onParameterChange.Add(OnParameter);
+            RealtimeAi.Recorded += OnRealtime;
+        }
+
+        void OnDestroy()
+        {
+            try { Flush(true); } catch { }
+            Application.logMessageReceivedThreaded -= OnLog;
+            GameEvents.onGameSceneLoadRequested.Remove(OnSceneRequested);
+            GameEvents.onFlightReady.Remove(OnFlightReady);
+            GameEvents.onGameStatePostLoad.Remove(OnStateLoaded);
+            GameEvents.OnRevertToLaunchFlightState.Remove(OnRevert);
+            GameEvents.OnRevertToPrelaunchFlightState.Remove(OnRevert);
+            GameEvents.onVesselRecovered.Remove(OnRecovered);
+            GameEvents.onVesselWillDestroy.Remove(OnWillDestroy);
+            GameEvents.OnFundsChanged.Remove(OnFunds);
+            GameEvents.OnScienceChanged.Remove(OnScience);
+            GameEvents.OnReputationChanged.Remove(OnReputation);
+            GameEvents.Contract.onAccepted.Remove(OnContractAccepted);
+            GameEvents.Contract.onCompleted.Remove(OnContractCompleted);
+            GameEvents.Contract.onFailed.Remove(OnContractFailed);
+            GameEvents.Contract.onCancelled.Remove(OnContractCancelled);
+            GameEvents.Contract.onParameterChange.Remove(OnParameter);
+            RealtimeAi.Recorded -= OnRealtime;
+            if (Instance == this) Instance = null;
+        }
+
+        void Update()
+        {
+            try { Tick(); }
+            catch (Exception ex) { if (errors++ < 5) BridgeHost.LogWarn("flight recorder: " + ex); }
+        }
+
+        // ------------------------------------------------------------------ each frame
+
+        void Tick()
+        {
+            string save = SaveData.Save;
+            if (save != loadedSave) { Flush(true); LoadGame(save); }
+            if (save == null) return;
+            DrainLog();
+            if (lostCheck) CheckLost();
+            Vessel v = FlightGlobals.ActiveVessel;
+            // (nothing recorded between a revert and the flight it brings being ready: the old ship may still be there a frame or two)
+            bool flying = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && v != null && v.rootPart != null && !SceneWatch.Loading && !reverting;
+            if (!flying)
+            {
+                // (the flight left for another scene: told once; a quickload's loading frames are only skipped)
+                if (inFlight && HighLogic.LoadedScene != GameScenes.FLIGHT && !SceneWatch.Loading) LeftFlight();
+                if (Time.realtimeSinceStartup >= flushAt) Flush(false);
+                return;
+            }
+            uint id = v.rootPart.missionID;
+            // (a reverted mission's craft again, the scene never left: a revert to launch stays in flight, its ids kept)
+            if (cur == null || cur.MissionId != id || !inFlight || cur.Outcome == "reverted") Enter(v);
+            inFlight = true;
+            Account(v);
+            Edges(v);
+            float now = Time.realtimeSinceStartup;
+            bool paused = Paused;
+            if (paused != lastPaused) { frameEvents.Add(paused ? "pause" : "unpause"); lastPaused = paused; }
+            if (frameEvents.Count > 0) { WriteRow(v, string.Join("+", frameEvents.ToArray())); frameEvents.Clear(); nextRowAt = now + EveryS; }
+            else if (!paused && now >= nextRowAt) { WriteRow(v, ""); nextRowAt = now + EveryS; }
+            if (now >= flushAt) Flush(false);
+        }
+
+        static bool Paused => FlightDriver.Pause || Time.timeScale <= 0f;
+
+        int ClockState()
+        {
+            // (frozen for the AI: AI Freeze's hold, or the AI's own pause, ksp_time)
+            if (Paused) return RealtimeAi.Holding || RealtimeAi.AiPaused ? 4 : 5;
+            if (TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0) return TimeWarp.WarpMode == TimeWarp.Modes.HIGH ? 1 : 2;
+            if (Time.timeScale < 0.999f) return 3;
+            return 0;
+        }
+
+        int ByState()
+        {
+            if (host != null && !host.AiEnabled) return 3;
+            if (SequenceApi.Running) return 1;
+            if (Autopilot.Engaged) return 0;
+            return 2;
+        }
+
+        static int AiState()
+        {
+            if (!AiStatus.Present) return 3;
+            if (Company.Busy) return 0;
+            if (Autopilot.Engaged || SequenceApi.Running) return 1;
+            return 2;
+        }
+
+        void Account(Vessel v)
+        {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 1f);
+            if (dt <= 0f) return;
+            double speed = Mathf.Clamp01(Time.timeScale);
+            double ut = Planetarium.GetUniversalTime();
+            // (on the pad, before lift-off, only the pad's time: the clocks and AI Freeze % count from lift-off)
+            if (v.situation == Vessel.Situations.PRELAUNCH) { cur.PadRealS += dt; lastUT = ut; return; }
+            if (double.IsNaN(cur.LiftoffUT)) cur.LiftoffUT = ut;
+            int clock = ClockState();
+            double gained = !double.IsNaN(lastUT) && ut > lastUT ? ut - lastUT : 0;
+            cur.RealS += dt;
+            cur.FlightS += dt * speed;
+            cur.Clock[clock] += dt;
+            cur.By[ByState()] += dt;
+            cur.Ai[AiState()] += dt;
+            cur.GameS += gained;
+            // (AI Warp: any time warp, on rails or physics)
+            if (clock == 1 || clock == 2) { cur.WarpGameS += gained; cur.WarpMaxRate = Math.Max(cur.WarpMaxRate, TimeWarp.CurrentRate); }
+            lastUT = ut;
+            if (!v.LandedOrSplashed || v.altitude > cur.MaxAltM) cur.MaxAltM = Math.Max(cur.MaxAltM, v.altitude);
+            cur.MaxSpeedMs = Math.Max(cur.MaxSpeedMs, v.srfSpeed);
+            if (!v.packed) cur.MaxG = Math.Max(cur.MaxG, v.geeForce);
+            cur.MaxQKpa = Math.Max(cur.MaxQKpa, v.dynamicPressurekPa);
+        }
+
+        float warpBeganAt;
+        double warpBeganUT;
+
+        /// <summary>The warp rate at that index in the game's mode now (its rails or physics rates).</summary>
+        static double TargetRate(int index)
+        {
+            float[] rates = TimeWarp.fetch == null ? null : TimeWarp.WarpMode == TimeWarp.Modes.HIGH ? TimeWarp.fetch.warpRates : TimeWarp.fetch.physicsWarpRates;
+            return rates != null && index >= 0 && index < rates.Length ? rates[index] : TimeWarp.CurrentRate;
+        }
+
+        /// <summary>The changes polled each frame: Realtime AI's holds, Take controls, Pause AI, warps, flight plans, the flight log.</summary>
+        void Edges(Vessel v)
+        {
+            float now = Time.realtimeSinceStartup;
+            bool holding = RealtimeAi.Holding;
+            if (holding && !lastHolding) { cur.Holds++; holdStart = now; }
+            if (!holding && lastHolding) cur.HoldLongestS = Math.Max(cur.HoldLongestS, now - holdStart);
+            lastHolding = holding;
+            if (TakeControls.Asked != lastAsked) { lastAsked = TakeControls.Asked; cur.TakeAsked++; Event("take_controls", "Take controls pressed: asked Yes / No", null); }
+            if (TakeControls.Taken != lastTaken) { lastTaken = TakeControls.Taken; cur.TakeYes++; Event("take_controls", "Take controls: Yes, the player took the controls", null); }
+            bool enabled = host == null || host.AiEnabled;
+            if (enabled != lastAiEnabled) { lastAiEnabled = enabled; if (!enabled) cur.PauseAi++; Event("pause_ai", enabled ? "player resumed AI control" : "player paused AI control", null); }
+            int rate = TimeWarp.fetch != null ? TimeWarp.CurrentRateIndex : 0;
+            // (the rate asked for, not the game's rate of the moment, which climbs to it: "1x on rails" until 1.1.0)
+            if (rate > 0 && lastRate == 0)
+            {
+                cur.Warps++; warpBeganAt = now; warpBeganUT = Planetarium.GetUniversalTime();
+                Event("warp", "time warp began: " + Num(TargetRate(rate), 1) + "x " + (TimeWarp.WarpMode == TimeWarp.Modes.HIGH ? "on rails" : "physics"), null);
+            }
+            else if (rate == 0 && lastRate > 0)
+            {
+                double real = now - warpBeganAt, game = Planetarium.GetUniversalTime() - warpBeganUT;
+                Event("warp", "time warp ended: " + Span(real) + " real, " + Span(game) + " of game time" + (real > 0.5 ? " (" + Num(game / real, 1) + "x on average)" : ""), null);
+            }
+            lastRate = rate;
+            string plan = SequenceApi.Summary();
+            if (plan != lastPlan) { if (plan != null && SequenceApi.Running) Event("plan_step", plan, null); lastPlan = plan; }
+            int last = Autopilot.I.Log.LastId;
+            if (last > lastLogId)
+            {
+                foreach (object o in Autopilot.I.Log.Since(lastLogId, 50))
+                    if (o is JObj j && j["event"] is string text) Event(KindOf(text), text, null);
+                lastLogId = last;
+            }
+        }
+
+        static string KindOf(string text)
+        {
+            if (text.StartsWith("stage ", StringComparison.Ordinal)) return "staging";
+            if (text.StartsWith("part destroyed", StringComparison.Ordinal) || text.StartsWith("crash", StringComparison.Ordinal) || text.StartsWith("structural failure", StringComparison.Ordinal) || text.StartsWith("crew member killed", StringComparison.Ordinal)) return "part_lost";
+            if (text.StartsWith("situation changed", StringComparison.Ordinal) || text == "lift-off") return "situation";
+            if (text.StartsWith("entered the sphere", StringComparison.Ordinal)) return "soi";
+            if (text.StartsWith("flight plan", StringComparison.Ordinal)) return "plan_step";
+            if (text.StartsWith("program", StringComparison.Ordinal) || text.StartsWith("autopilot", StringComparison.Ordinal)) return "autopilot";
+            if (text.StartsWith("now controlling", StringComparison.Ordinal) || text.StartsWith("active vessel", StringComparison.Ordinal)) return "switch";
+            if (text.StartsWith("docked", StringComparison.Ordinal)) return "docking";
+            return "flight_log";
+        }
+
+        // ------------------------------------------------------------------ missions begin and end
+
+        void Enter(Vessel v)
+        {
+            Part root = v.rootPart;
+            Mission m = Find(root.missionID);
+            if (m == null || m.Outcome == "reverted")
+            {
+                // (a reverted mission's craft again: a revert to launch keeps the game's ids, so this is the launch's next try)
+                Mission before = m;
+                m = new Mission
+                {
+                    MissionId = root.missionID, LaunchId = root.launchID, Ship = v.GetDisplayName(),
+                    BeganLocal = Local(), BeganUT = Planetarium.GetUniversalTime(), Start = Snapshot(v)
+                };
+                if (before != null) { m.Try = before.Try + 1; m.RevertedFrom = before.Key; pendingRevertedFrom = ""; }
+                else if (pendingRevertedFrom.Length > 0) { m.RevertedFrom = pendingRevertedFrom; pendingRevertedFrom = ""; }
+                m.Folder = (m.LaunchId > 0 ? m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) : m.MissionId.ToString(CultureInfo.InvariantCulture))
+                    + (m.Try > 1 ? "-" + m.Try.ToString(CultureInfo.InvariantCulture) : "") + " " + Safe(m.Ship);
+                foreach (ProtoCrewMember c in v.GetVesselCrew()) m.Crew.Add(c.name);
+                missions.Add(m);
+            }
+            if (cur != null && cur != m) Flush(true);
+            bool resumed = cur == m && !inFlight;
+            cur = m;
+            // (back to a mission that had ended, by a quickload: flying again)
+            if (cur.Outcome != "flying") { cur.Outcome = "flying"; cur.EndedLocal = ""; cur.EndedUT = double.NaN; }
+            lastUT = Planetarium.GetUniversalTime();
+            lastRate = TimeWarp.fetch != null ? TimeWarp.CurrentRateIndex : 0;
+            lastPaused = Paused;
+            lastHolding = RealtimeAi.Holding;
+            lastAiEnabled = host == null || host.AiEnabled;
+            Event("mission", (m.Rows == 0 ? "mission began: " : resumed ? "back to the mission: " : "flying the mission: ") + m.Ship + " (launch " + m.LaunchId
+                + (m.Try > 1 ? ", try " + m.Try + ", after the revert of " + m.RevertedFrom : "") + ")", null);
+            nextRowAt = 0f;
+            summaryAt = 0f;
+        }
+
+        static string pendingRevertedFrom = "";
+
+        void LeftFlight()
+        {
+            inFlight = false;
+            if (cur == null) return;
+            if (cur.Outcome == "flying") Event("mission", "left the flight (" + HighLogic.LoadedScene + ")", null);
+            curEndedAt = Time.realtimeSinceStartup;
+            host?.Note((cur.Outcome == "flying" ? "Left the flight: " : "Flight over: ") + cur.Ship + " · AI Freeze " + Pct(cur) + "% (" + Span(cur.FlightS) + " of flight in " + Span(cur.RealS - cur.Clock[5])
+                + "; frozen for the AI " + Span(cur.Clock[4]) + ")");
+            Flush(true);
+        }
+
+        void End(Mission m, string outcome, string text, Vessel v)
+        {
+            if (m == null || m.Outcome == outcome) return;
+            m.Outcome = outcome;
+            m.EndedLocal = Local();
+            m.EndedUT = Planetarium.GetUniversalTime();
+            m.End = v != null ? Snapshot(v) : Money(new JObj());
+            Event(outcome == "recovered" ? "recovered" : outcome == "reverted" ? "revert" : "mission", text, m);
+            Flush(true);
+        }
+
+        void OnSceneRequested(GameScenes to) { leavingScene = true; }
+        void OnFlightReady()
+        {
+            // (a revert, a quickload or a new flight loads the game's funds, science and reputation back without a change event)
+            Baselines();
+            // (a saved game loaded in flight and no revert with it: a quickload. FlightDriver.RevertToLaunch fires
+            // onGameStatePostLoad before OnRevertToLaunchFlightState, so the load alone cannot tell them apart.)
+            if (loadedIn != null && !reverting)
+            {
+                loadedIn.Quickloads++;
+                Event("quickload", "a saved game loaded (quickload): the mission goes on, its real time kept", loadedIn);
+            }
+            loadedIn = null;
+            leavingScene = false;
+            reverting = false;
+        }
+
+        Mission loadedIn;
+
+        void OnStateLoaded(ConfigNode node)
+        {
+            if (inFlight && cur != null && !reverting) loadedIn = cur;
+        }
+
+        void OnRevert(FlightState state) => Revert();
+        void OnRevert(EditorFacility facility) => Revert();
+
+        void Revert()
+        {
+            reverting = true;
+            loadedIn = null;
+            if (cur == null || !inFlight) return;
+            pendingRevertedFrom = cur.Key;
+            End(cur, "reverted", "reverted: " + cur.Ship + " (launch " + cur.LaunchId + ")", FlightGlobals.ActiveVessel);
+        }
+
+        void OnRecovered(ProtoVessel pv, bool quick)
+        {
+            if (pv == null || pv.protoPartSnapshots == null || pv.protoPartSnapshots.Count == 0) return;
+            int i = Mathf.Clamp(pv.rootIndex, 0, pv.protoPartSnapshots.Count - 1);
+            Mission m = Find(pv.protoPartSnapshots[i].missionID);
+            if (m == null) return;
+            End(m, "recovered", "recovered: " + pv.vesselName, pv.vesselRef != null && pv.vesselRef.loaded ? pv.vesselRef : null);
+        }
+
+        void OnWillDestroy(Vessel v)
+        {
+            if (leavingScene || cur == null || !inFlight || v == null || HighLogic.LoadedScene != GameScenes.FLIGHT || SceneWatch.Loading) return;
+            if (MissionOf(v) != cur.MissionId) return;
+            lostCheck = true;           // (looked at next frame: whether any craft of the mission is left)
+            lostMission = cur.MissionId;
+        }
+
+        void CheckLost()
+        {
+            lostCheck = false;
+            if (leavingScene || FlightGlobals.Vessels == null) return;
+            foreach (Vessel v in FlightGlobals.Vessels)
+                if (v != null && v.vesselType != VesselType.Debris && v.state != Vessel.State.DEAD && MissionOf(v) == lostMission) return;
+            End(Find(lostMission), "lost", "lost: no craft of the mission left", null);
+        }
+
+        static uint MissionOf(Vessel v)
+        {
+            if (v.rootPart != null) return v.rootPart.missionID;
+            ProtoVessel pv = v.protoVessel;
+            if (pv != null && pv.protoPartSnapshots != null && pv.protoPartSnapshots.Count > 0)
+                return pv.protoPartSnapshots[Mathf.Clamp(pv.rootIndex, 0, pv.protoPartSnapshots.Count - 1)].missionID;
+            return 0;
+        }
+
+        // ------------------------------------------------------------------ the game's money, science, contracts
+
+        Mission MoneyMission => cur != null && (inFlight || Time.realtimeSinceStartup - curEndedAt < 120f) ? cur : null;
+
+        /// <summary>
+        /// The game's funds, science and reputation as they stand: what the next change is measured against. A revert or a
+        /// quickload loads them back without a change event, so after one the old values stood (Flight 14-2: "funds -6,544" for
+        /// a recovery that gained 3,056, measured against the reverted try's funds).
+        /// </summary>
+        void Baselines()
+        {
+            lastFunds = Funding.Instance != null ? Funding.Instance.Funds : double.NaN;
+            lastScience = ResearchAndDevelopment.Instance != null ? ResearchAndDevelopment.Instance.Science : double.NaN;
+            lastRep = Reputation.Instance != null ? Reputation.CurrentRep : double.NaN;
+        }
+
+        void OnFunds(double funds, TransactionReasons why)
+        {
+            double was = lastFunds; lastFunds = funds;
+            Mission m = MoneyMission;
+            if (m == null || double.IsNaN(was) || Math.Abs(funds - was) < 0.5) return;
+            Event("funds", "funds " + Signed(funds - was, 0) + " (" + why + ") = " + Num(funds, 0), m);
+        }
+
+        void OnScience(float science, TransactionReasons why)
+        {
+            double was = lastScience; lastScience = science;
+            Mission m = MoneyMission;
+            if (m == null || double.IsNaN(was) || Math.Abs(science - was) < 0.05) return;
+            Event("science", "science " + Signed(science - was, 1) + " (" + why + ") = " + Num(science, 1), m);
+        }
+
+        void OnReputation(float rep, TransactionReasons why)
+        {
+            double was = lastRep; lastRep = rep;
+            Mission m = MoneyMission;
+            if (m == null || double.IsNaN(was) || Math.Abs(rep - was) < 0.05) return;
+            Event("reputation", "reputation " + Signed(rep - was, 1) + " (" + why + ") = " + Num(rep, 1), m);
+        }
+
+        void OnContractAccepted(Contract c) => ContractEvent("accepted", c);
+        void OnContractCompleted(Contract c) => ContractEvent("completed", c);
+        void OnContractFailed(Contract c) => ContractEvent("failed", c);
+        void OnContractCancelled(Contract c) => ContractEvent("cancelled", c);
+
+        void ContractEvent(string what, Contract c)
+        {
+            Mission m = MoneyMission;
+            if (m != null && c != null) Event("contract", "contract " + what + ": " + c.Title, m);
+        }
+
+        void OnParameter(Contract c, ContractParameter p)
+        {
+            Mission m = MoneyMission;
+            if (m == null || c == null || p == null || p.State != ParameterState.Complete) return;
+            Event("contract", "contract objective done: " + p.Title + " (" + c.Title + ")", m);
+        }
+
+        void OnRealtime(string what)
+        {
+            if (cur == null || !inFlight) return;
+            if (what.StartsWith("ran on", StringComparison.Ordinal)) cur.RunOns++;
+            Event("realtime_ai", what.StartsWith("AI Freeze", StringComparison.Ordinal) ? what : "Realtime AI: " + what, null);
+        }
+
+        // ------------------------------------------------------------------ the game's log lines
+
+        void OnLog(string text, string stack, LogType kind)
+        {
+            // (any thread: queued, written on the main thread; the game's loading noise (plain lines) left out)
+            bool ours = text != null && text.IndexOf("AIBridge", StringComparison.Ordinal) >= 0;
+            if (kind == LogType.Log && !ours) return;
+            string first = text ?? "";
+            if (kind == LogType.Exception && !string.IsNullOrEmpty(stack)) { int nl = stack.IndexOf('\n'); first += " at " + (nl > 0 ? stack.Substring(0, nl) : stack).Trim(); }
+            lock (logGate) { if (logQueue.Count < 2000) logQueue.Enqueue(new[] { kind.ToString(), first }); }
+        }
+
+        void DrainLog()
+        {
+            while (true)
+            {
+                string[] one;
+                lock (logGate) { if (logQueue.Count == 0) return; one = logQueue.Dequeue(); }
+                if (cur == null || !inFlight) continue;
+                string line = HomeOut(one[1]).Replace('\n', ' ').Replace('\r', ' ');
+                if (line.Length > 600) line = line.Substring(0, 600) + "…";
+                string key = one[0] + "|" + line;
+                if (key == lastLogLine) { logRepeats++; continue; }
+                if (logRepeats > 0) { AppendLog("Log", "(the line before repeated " + logRepeats + " more times)"); logRepeats = 0; }
+                lastLogLine = key;
+                if (cur.LogLines >= 5000) continue;
+                AppendLog(one[0], line);
+                if ((one[0] == "Error" || one[0] == "Exception") && cur.GameErrors < 200) { cur.GameErrors++; Event("game_error", one[0] + ": " + line, null); }
+            }
+        }
+
+        void AppendLog(string kind, string line)
+        {
+            cur.LogLines++;
+            logBuf.Append(Local()).Append(" | UT ").Append(Num(Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0, 1)).Append(" | ").Append(kind).Append(" | ").Append(line).Append('\n');
+        }
+
+        static string HomeOut(string s) => Home.Length > 1 ? s.Replace(Home, "~") : s;
+
+        // ------------------------------------------------------------------ events and rows
+
+        /// <summary>An event of the mission (the current one when m is null): a line in events.jsonl, and a row this frame.</summary>
+        void Event(string kind, string text, Mission m)
+        {
+            Mission to = m ?? cur;
+            if (to == null) return;
+            Vessel v = FlightGlobals.ActiveVessel;
+            double ut = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            var e = new JObj().Add("local", Local()).Add("real_s", Math.Round(to.RealS, 1)).Add("ut_s", double.IsNaN(ut) ? (object)null : Math.Round(ut, 1))
+                .Add("met_s", v != null && inFlight ? (object)Math.Round(v.missionTime, 1) : null).Add("kind", kind).Add("text", HomeOut(text ?? ""));
+            if (to != cur) { AppendTo(to, "events.jsonl", Json.Write(e) + "\n"); to.Events++; return; }
+            eventsBuf.Append(Json.Write(e)).Append('\n');
+            to.Events++;
+            if (inFlight && !frameEvents.Contains(kind)) frameEvents.Add(kind);
+        }
+
+        public static readonly string[] Columns =
+        {
+            "local_time", "real_s", "ut_s", "met_s", "clock", "warp_rate", "time_scale", "ai_freeze_pct",
+            "ai_state", "ai_tool", "flying_by", "ai_program", "ai_phase", "plan_step", "realtime_ai",
+            "body", "situation", "biome", "lat_deg", "lon_deg", "alt_m", "height_m",
+            "ap_m", "pe_m", "inc_deg", "ecc", "period_s", "t_ap_s", "t_pe_s",
+            "speed_surface_ms", "speed_orbit_ms", "speed_vertical_ms", "g", "mach", "q_kpa", "heat_pct",
+            "pitch_deg", "heading_deg", "roll_deg", "sas_mode",
+            "stage", "throttle", "thrust_kn", "twr", "dv_ms", "dv_vac_ms", "mass_t",
+            "lf", "lf_max", "ox", "ox_max", "mono", "mono_max", "solid", "solid_max", "xenon", "xenon_max", "ec", "ec_max", "ablator", "ablator_max",
+            "crew", "control", "signal_pct", "event"
+        };
+
+        static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
+
+        void WriteRow(Vessel v, string evt)
+        {
+            var c = new List<string>(Columns.Length);
+            double ut = Planetarium.GetUniversalTime();
+            c.Add(Local()); c.Add(Num(cur.RealS, 1)); c.Add(Num(ut, 1)); c.Add(Num(v.missionTime, 1));
+            c.Add(ClockStates[ClockState()]); c.Add(Num(TimeWarp.fetch != null ? TimeWarp.CurrentRate : 1, 1)); c.Add(Num(Time.timeScale, 2)); c.Add(Num(cur.Pct, 1));
+            Company.Doing(out string tool, out float _);
+            c.Add(AiStates[AiState()]); c.Add(tool ?? ""); c.Add(ByStates[ByState()]);
+            Pilot.Program prog = Autopilot.I.Program;
+            c.Add(prog != null ? prog.Name : Autopilot.I.Mode != AttitudeMode.Off ? "hold " + Autopilot.I.Mode : "");
+            c.Add(prog != null ? prog.Phase : ""); c.Add(SequenceApi.Running ? SequenceApi.Summary() : ""); c.Add(RealtimeAi.On ? "1" : "0");
+            c.Add(Places.Name(v.mainBody)); c.Add(v.situation.ToString().ToLowerInvariant());
+            string biome = "";
+            try { biome = ScienceUtil.GetExperimentBiome(v.mainBody, v.latitude, v.longitude) ?? ""; } catch { }
+            c.Add(biome); c.Add(Num(v.latitude, 5)); c.Add(Num(v.longitude, 5)); c.Add(Num(v.altitude, 1));
+            c.Add(v.radarAltitude < 20000 ? Num(v.radarAltitude, 1) : "");
+            Orbit o = v.orbit;
+            bool orbit = !v.LandedOrSplashed && o != null, closed = orbit && o.eccentricity < 1.0;
+            c.Add(closed ? Num(o.ApA, 0) : ""); c.Add(orbit ? Num(o.PeA, 0) : ""); c.Add(orbit ? Num(o.inclination, 3) : ""); c.Add(orbit ? Num(o.eccentricity, 5) : "");
+            c.Add(closed ? Num(o.period, 1) : ""); c.Add(closed ? Num(o.timeToAp, 1) : ""); c.Add(orbit ? Num(o.timeToPe, 1) : "");
+            c.Add(Num(v.srfSpeed, 2)); c.Add(Num(v.obt_speed, 2)); c.Add(Num(v.verticalSpeed, 2)); c.Add(Num(v.geeForce, 3)); c.Add(Num(v.mach, 3)); c.Add(Num(v.dynamicPressurekPa, 3)); c.Add(Num(Heat(v), 1));
+            Guidance.Attitude(v, out double pitch, out double heading, out double roll);
+            c.Add(Num(pitch, 1)); c.Add(Num(heading, 1)); c.Add(Num(roll, 1));
+            c.Add(v.ActionGroups != null && v.ActionGroups[KSPActionGroup.SAS] && v.Autopilot != null ? v.Autopilot.Mode.ToString().ToLowerInvariant() : "off");
+            Guidance.EngineStats(v, out double _, out double thrust, out double _, out int _, out int _);
+            double mass = v.GetTotalMass(), r = v.mainBody.Radius + v.altitude, gHere = v.mainBody.gravParameter / (r * r);
+            c.Add(v.currentStage.ToString(CultureInfo.InvariantCulture)); c.Add(Num(FlightFixes.Throttle(v), 2)); c.Add(Num(thrust, 1));
+            c.Add(mass > 0 && gHere > 0 ? Num(thrust / (mass * gHere), 2) : "");
+            if (FlightFixes.DeltaV(v, out double dv, out double dvVac)) { c.Add(Num(dv, 0)); c.Add(Num(dvVac, 0)); } else { c.Add(""); c.Add(""); }
+            c.Add(Num(mass, 3));
+            foreach (string name in ResourceNames)
+            {
+                PartResourceDefinition def = PartResourceLibrary.Instance != null ? PartResourceLibrary.Instance.GetDefinition(name) : null;
+                double amount = 0, most = 0;
+                if (def != null) v.GetConnectedResourceTotals(def.id, out amount, out most);
+                c.Add(most > 0 ? Num(amount, 2) : ""); c.Add(most > 0 ? Num(most, 2) : "");
+            }
+            c.Add(v.GetCrewCount().ToString(CultureInfo.InvariantCulture));
+            Vessel.ControlLevel level = v.CurrentControlLevel;
+            c.Add(level == Vessel.ControlLevel.FULL ? "full" : level == Vessel.ControlLevel.NONE ? "none" : "partial");
+            bool commNet = HighLogic.CurrentGame != null && HighLogic.CurrentGame.Parameters.Difficulty.EnableCommNet;
+            c.Add(commNet && v.connection != null ? Num(v.connection.SignalStrength * 100.0, 0) : "");
+            c.Add(evt);
+            var line = new StringBuilder();
+            for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
+            rowsBuf.Append(line).Append('\n');
+            cur.Rows++;
+        }
+
+        static double Heat(Vessel v)
+        {
+            double most = 0;
+            foreach (Part p in v.parts)
+            {
+                if (p.maxTemp > 0) most = Math.Max(most, p.temperature / p.maxTemp);
+                if (p.skinMaxTemp > 0) most = Math.Max(most, p.skinTemperature / p.skinMaxTemp);
+            }
+            return most * 100.0;
+        }
+
+        static JObj Snapshot(Vessel v)
+        {
+            var o = new JObj().Add("body", Places.Name(v.mainBody)).Add("situation", v.situation.ToString().ToLowerInvariant()).Add("alt_m", Math.Round(v.altitude));
+            if (!v.LandedOrSplashed && v.orbit != null) o.Add("ap_m", Math.Round(v.orbit.ApA)).Add("pe_m", Math.Round(v.orbit.PeA)).Add("inc_deg", Math.Round(v.orbit.inclination, 2));
+            return Money(o);
+        }
+
+        static JObj Money(JObj o)
+        {
+            if (Funding.Instance != null) o.Add("funds", Math.Round(Funding.Instance.Funds));
+            if (ResearchAndDevelopment.Instance != null) o.Add("science", Math.Round(ResearchAndDevelopment.Instance.Science, 1));
+            if (Reputation.Instance != null) o.Add("reputation", Math.Round(Reputation.CurrentRep, 1));
+            return o;
+        }
+
+        // ------------------------------------------------------------------ files
+
+        static string GameDir => SaveData.Dir;
+        public static string FolderOf(Mission m) => GameDir != null ? GameDir + "flights/" + m.Folder + "/" : null;
+
+        /// <summary>The buffers into the current mission's files; with all, the summaries too (else every 30 s).</summary>
+        public void Flush(bool all)
+        {
+            flushAt = Time.realtimeSinceStartup + 5f;
+            if (cur == null || loadedSave == null) { rowsBuf.Length = 0; eventsBuf.Length = 0; logBuf.Length = 0; return; }
+            string dir = FolderOf(cur);
+            if (dir == null) return;
+            try
+            {
+                Directory.CreateDirectory(dir);
+                if (rowsBuf.Length > 0)
+                {
+                    if (!File.Exists(dir + "samples.csv")) File.WriteAllText(dir + "samples.csv", string.Join(",", Columns) + "\n");
+                    File.AppendAllText(dir + "samples.csv", rowsBuf.ToString());
+                    rowsBuf.Length = 0;
+                }
+                if (eventsBuf.Length > 0) { File.AppendAllText(dir + "events.jsonl", eventsBuf.ToString()); eventsBuf.Length = 0; }
+                if (logBuf.Length > 0) { File.AppendAllText(dir + "game-log.txt", logBuf.ToString()); logBuf.Length = 0; }
+                if (all || Time.realtimeSinceStartup >= summaryAt)
+                {
+                    summaryAt = Time.realtimeSinceStartup + 30f;
+                    File.WriteAllText(dir + "summary.json", Json.Write(Describe(cur, true)));
+                    SaveMissions();
+                }
+            }
+            catch (Exception ex) { if (errors++ < 5) BridgeHost.LogWarn("flight recorder: " + ex.Message); }
+        }
+
+        static void AppendTo(Mission m, string file, string text)
+        {
+            string dir = FolderOf(m);
+            if (dir == null) return;
+            try { Directory.CreateDirectory(dir); File.AppendAllText(dir + file, text); }
+            catch (Exception ex) { BridgeHost.LogWarn("flight recorder: " + ex.Message); }
+        }
+
+        static void SaveMissions()
+        {
+            if (GameDir == null) return;
+            var list = new List<object>();
+            foreach (Mission m in missions) list.Add(Store(m));
+            File.WriteAllText(GameDir + "flights.json", Json.Write(new JObj().Add("game", loadedSave).Add("every_s", EveryS).Add("missions", list)));
+        }
+
+        void LoadGame(string save)
+        {
+            missions.Clear(); cur = null; inFlight = false; loadedSave = save;
+            EveryS = 1f;
+            Baselines();
+            if (save == null || GameDir == null) return;
+            try
+            {
+                string path = GameDir + "flights.json";
+                if (!File.Exists(path)) return;
+                var a = new Args(Json.Parse(File.ReadAllText(path)));
+                EveryS = Mathf.Clamp((float)a.Num("every_s", 1), 1f, 60f);
+                List<object> list = a.List("missions");
+                if (list != null) foreach (object o in list) if (o is Dictionary<string, object> d) missions.Add(Restore(new Args(d)));
+                if (missions.Count > 0) cur = missions[missions.Count - 1];
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("flight recorder: flights.json: " + ex.Message); }
+        }
+
+        /// <summary>The sample interval, kept for this game.</summary>
+        public static void SetEvery(float seconds)
+        {
+            EveryS = Mathf.Clamp(seconds, 1f, 60f);
+            try { SaveMissions(); } catch (Exception ex) { BridgeHost.LogWarn("flight recorder: " + ex.Message); }
+        }
+
+        static JObj Store(Mission m)
+        {
+            var o = new JObj().Add("mission_id", m.MissionId).Add("launch_id", m.LaunchId).Add("ship", m.Ship).Add("folder", m.Folder)
+                .Add("began_local", m.BeganLocal).Add("began_ut", N(m.BeganUT)).Add("liftoff_ut", N(m.LiftoffUT)).Add("ended_local", m.EndedLocal).Add("ended_ut", N(m.EndedUT))
+                .Add("try", m.Try).Add("outcome", m.Outcome).Add("reverted_from", m.RevertedFrom.Length > 0 ? m.RevertedFrom : null)
+                .Add("real_s", Math.Round(m.RealS, 2)).Add("flight_s", Math.Round(m.FlightS, 2)).Add("pad_real_s", Math.Round(m.PadRealS, 2)).Add("game_s", Math.Round(m.GameS, 1))
+                .Add("warp_game_s", Math.Round(m.WarpGameS, 1)).Add("warp_max_rate", Math.Round(m.WarpMaxRate, 1))
+                .Add("clock_s", States(ClockStates, m.Clock)).Add("flying_by_s", States(ByStates, m.By)).Add("ai_s", States(AiStates, m.Ai))
+                .Add("holds", m.Holds).Add("hold_longest_s", Math.Round(m.HoldLongestS, 1)).Add("run_ons", m.RunOns).Add("take_controls_asked", m.TakeAsked).Add("take_controls_taken", m.TakeYes)
+                .Add("pause_ai", m.PauseAi).Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("rows", m.Rows).Add("events", m.Events).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
+                .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
+                .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
+            return o;
+        }
+
+        static Mission Restore(Args a)
+        {
+            var m = new Mission
+            {
+                MissionId = (uint)a.Num("mission_id"), LaunchId = (uint)a.Num("launch_id"), Ship = a.Str("ship", ""), Folder = a.Str("folder", ""),
+                BeganLocal = a.Str("began_local", ""), BeganUT = a.Num("began_ut", double.NaN), LiftoffUT = a.Num("liftoff_ut", double.NaN),
+                EndedLocal = a.Str("ended_local", ""), EndedUT = a.Num("ended_ut", double.NaN), Outcome = a.Str("outcome", "flying"),
+                Try = Math.Max(1, a.Int("try", 1)), RevertedFrom = a.Str("reverted_from", ""),
+                RealS = a.Num("real_s"), FlightS = a.Num("flight_s"), PadRealS = a.Num("pad_real_s"), GameS = a.Num("game_s"),
+                WarpGameS = a.Num("warp_game_s"), WarpMaxRate = a.Num("warp_max_rate"),
+                Holds = a.Int("holds"), HoldLongestS = a.Num("hold_longest_s"), RunOns = a.Int("run_ons"), TakeAsked = a.Int("take_controls_asked"), TakeYes = a.Int("take_controls_taken"),
+                PauseAi = a.Int("pause_ai"), Quickloads = a.Int("quickloads"), Warps = a.Int("warps"), Rows = a.Int("rows"), Events = a.Int("events"), LogLines = a.Int("log_lines"), GameErrors = a.Int("game_errors")
+            };
+            Args mx = a.Obj("max");
+            if (mx != null) { m.MaxAltM = mx.Num("alt_m"); m.MaxSpeedMs = mx.Num("speed_ms"); m.MaxG = mx.Num("g"); m.MaxQKpa = mx.Num("q_kpa"); }
+            Fill(a.Obj("clock_s"), ClockStates, m.Clock); Fill(a.Obj("flying_by_s"), ByStates, m.By); Fill(a.Obj("ai_s"), AiStates, m.Ai);
+            m.Start = Copy(a.Obj("start")); m.End = Copy(a.Obj("end"));
+            foreach (string c in a.Strings("crew")) m.Crew.Add(c);
+            if (string.IsNullOrEmpty(m.Folder)) m.Folder = m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) + " " + Safe(m.Ship);
+            return m;
+        }
+
+        static JObj States(string[] names, double[] s)
+        {
+            var o = new JObj();
+            for (int i = 0; i < names.Length; i++) o.Add(names[i], Math.Round(s[i], 1));
+            return o;
+        }
+
+        static void Fill(Args a, string[] names, double[] into)
+        {
+            if (a == null) return;
+            for (int i = 0; i < names.Length; i++) into[i] = a.Num(names[i]);
+        }
+
+        static JObj Copy(Args a)
+        {
+            if (a == null) return null;
+            var o = new JObj();
+            foreach (KeyValuePair<string, object> kv in a.Map) o.Add(kv.Key, kv.Value);
+            return o;
+        }
+
+        // ------------------------------------------------------------------ for flight_data and the panel
+
+        public static List<Mission> Missions => missions;
+        public static Mission Current => cur;
+        public static bool InFlight => inFlight;
+        public static string Game => loadedSave;
+
+        public static Mission Find(uint missionId)
+        {
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].MissionId == missionId) return missions[i];
+            return null;
+        }
+
+        public static Mission ByLaunch(long launchId)
+        {
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launchId) return missions[i];
+            return null;
+        }
+
+        /// <summary>A mission by its key: "12" the latest try of launch 12, "12-2" its second try.</summary>
+        public static Mission ByKey(string key)
+        {
+            string[] p = (key ?? "").Trim().Split('-');
+            if (p.Length > 2 || !long.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long launch)) return null;
+            if (p.Length == 1) return ByLaunch(launch);
+            if (!int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int attempt)) return null;
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launch && missions[i].Try == attempt) return missions[i];
+            return null;
+        }
+
+        /// <summary>A mission as flight_data gives it: in brief for the list, in full for its summary.</summary>
+        public static JObj Describe(Mission m, bool full)
+        {
+            var o = new JObj().Add("mission", m.Key).Add("launch_id", m.LaunchId).Add("try", m.Try).Add("mission_id", m.MissionId).Add("ship", m.Ship)
+                .Add("began", m.BeganLocal).Add("began_ut", N(m.BeganUT)).Add("ended", m.EndedLocal.Length > 0 ? m.EndedLocal : null).Add("ended_ut", N(m.EndedUT))
+                .Add("outcome", m.Outcome).Add("ai_freeze_pct", m.Pct).Add("real_min", Math.Round(m.RealS / 60.0, 1)).Add("flight_min", Math.Round(m.FlightS / 60.0, 1))
+                .Add("frozen_for_ai_min", Math.Round(m.Clock[4] / 60.0, 1)).Add("player_pauses_min", Math.Round(m.Clock[5] / 60.0, 1))
+                .Add("ai_warp_min", Math.Round(m.WarpRealS / 60.0, 1)).Add("ai_warp_game_min", Math.Round(m.WarpGameS / 60.0, 1))
+                .Add("rows", m.Rows).Add("events", m.Events);
+            if (m == cur && inFlight) o.Add("flying_now", true);
+            if (m.RevertedFrom.Length > 0) o.Add("reverted_from", m.RevertedFrom);
+            string dir = FolderOf(m);
+            o.Add("folder", dir != null ? SaveData.Shown(dir) : null);
+            if (!full) return o;
+            o.Add("liftoff_ut", N(m.LiftoffUT)).Add("before_liftoff_min", Math.Round(m.PadRealS / 60.0, 1)).Add("game_time_s", Math.Round(m.GameS, 1))
+             .Add("clock_min", Minutes(ClockStates, m.Clock)).Add("flying_by_min", Minutes(ByStates, m.By)).Add("ai_min", Minutes(AiStates, m.Ai))
+             .Add("ai_warp_rate_mean", m.WarpRealS > 0.5 ? (object)Math.Round(m.WarpGameS / m.WarpRealS, 1) : null).Add("ai_warp_rate_max", Math.Round(m.WarpMaxRate, 1))
+             .Add("holds", m.Holds).Add("hold_longest_s", Math.Round(m.HoldLongestS, 1)).Add("hold_mean_s", m.Holds > 0 ? (object)Math.Round(m.Clock[4] / m.Holds, 1) : null)
+             .Add("run_ons", m.RunOns).Add("take_controls_asked", m.TakeAsked).Add("take_controls_taken", m.TakeYes).Add("pause_ai", m.PauseAi)
+             .Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
+             .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
+             .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
+            return o;
+        }
+
+        /// <summary>The game's totals over all its missions.</summary>
+        public static JObj Totals()
+        {
+            double real = 0, flight = 0, warpGame = 0;
+            var clock = new double[6];
+            foreach (Mission m in missions) { real += m.RealS; flight += m.FlightS; warpGame += m.WarpGameS; for (int i = 0; i < 6; i++) clock[i] += m.Clock[i]; }
+            return new JObj().Add("missions", missions.Count).Add("ai_freeze_pct", Freeze(real, flight, clock[5]))
+                .Add("real_min", Math.Round(real / 60.0, 1)).Add("flight_min", Math.Round(flight / 60.0, 1))
+                .Add("ai_warp_min", Math.Round((clock[1] + clock[2]) / 60.0, 1)).Add("ai_warp_game_min", Math.Round(warpGame / 60.0, 1))
+                .Add("clock_min", Minutes(ClockStates, clock));
+        }
+
+        static JObj Minutes(string[] names, double[] s)
+        {
+            var o = new JObj();
+            for (int i = 0; i < names.Length; i++) o.Add(names[i], Math.Round(s[i] / 60.0, 1));
+            return o;
+        }
+
+        /// <summary>
+        /// The panel's line in flight: "AI Freeze 83% · 1 h 40 min of flight in 2 h 00 min · frozen for the AI 18 min", the figure
+        /// colored (green from 90%, amber from 75%, red below), and its tooltip; null out of flight.
+        /// </summary>
+        public static string PanelLine(out string tip, out string brief)
+        {
+            tip = brief = null;
+            if (!inFlight || cur == null) return null;
+            Mission m = cur;
+            double pct = m.Pct;
+            string color = pct >= 90 ? "#7ee07e" : pct >= 75 ? "#ffb040" : "#ff7060";
+            string figure = "<color=" + color + ">AI Freeze " + Pct(m) + "%</color>";
+            brief = figure;
+            tip = "AI Freeze %: this mission's flight time over its real time (time warp counts as normal speed; the game frozen for the AI and slowing down do not; your own Esc pauses are left out). "
+                + "Real " + Span(m.RealS) + ", flight " + Span(m.FlightS) + ". Frozen for the AI " + Span(m.Clock[4]) + " (" + m.Holds + (m.Holds == 1 ? " hold" : " holds")
+                + (m.Holds > 0 ? ", the longest " + Math.Round(m.HoldLongestS) + " s" : "") + "), other pauses " + Span(m.Clock[5]) + ", slowed " + Span(m.Clock[3]) + ".";
+            return figure + " · " + Span(m.FlightS) + " of flight in " + Span(m.RealS - m.Clock[5]) + " · frozen for the AI " + Span(m.Clock[4]);
+        }
+
+        // ------------------------------------------------------------------ words and numbers
+
+        static string Pct(Mission m) => Math.Round(m.Pct).ToString(CultureInfo.InvariantCulture);
+
+        static string Span(double s)
+        {
+            if (s < 60) return Math.Round(s) + " s";
+            // (minutes and seconds under 10 minutes: whole minutes made "5 min of flight in 5 min" beside 88%, in Flight 14)
+            if (s < 600) { long t = (long)Math.Round(s); return t / 60 + " min " + (t % 60).ToString("00", CultureInfo.InvariantCulture) + " s"; }
+            if (s < 3600) return Math.Round(s / 60.0) + " min";
+            return Math.Floor(s / 3600.0) + " h " + (Math.Floor(s / 60.0) % 60).ToString("00", CultureInfo.InvariantCulture) + " min";
+        }
+
+        static string Local() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        static string Num(double d, int places) => double.IsNaN(d) || double.IsInfinity(d) ? "" : Math.Round(d, places).ToString(CultureInfo.InvariantCulture);
+        static string Signed(double d, int places) => (d >= 0 ? "+" : "") + Math.Round(d, places).ToString("N" + places, CultureInfo.InvariantCulture);
+        static object N(double d) => double.IsNaN(d) ? null : (object)Math.Round(d, 1);
+
+        static string Csv(string s) => s.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0 ? s : "\"" + s.Replace("\"", "\"\"").Replace('\n', ' ').Replace('\r', ' ') + "\"";
+
+        static string Safe(string name)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in name ?? "")
+                sb.Append(char.IsLetterOrDigit(ch) || ch == ' ' || ch == '-' || ch == '_' || ch == '.' ? ch : '_');
+            string s = sb.ToString().Trim('.', ' ');
+            return s.Length == 0 ? "ship" : s.Length > 60 ? s.Substring(0, 60) : s;
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-02 - 1.0.0: First version, change set cs17 (Chris: "The stat for each flight would
+//                     be called "AI Freeze %" ...", "We would track this by each mission",
+//                     "Can we have a dump API documented so the data can be extracted if
+//                     needed?", "we want in the saved data area", "Can you start coding?").
+// 2026-12-02 - 1.0.1: Minutes and seconds under 10 minutes in the panel's line (Flight 14's
+//                     "5 min of flight in 5 min" beside 88%).
+// 2026-12-02 - 1.1.0: From Flight 14 (Chris: "the AI Freeze did not reset for this flight ... I
+//                     think that is a bug"): a revert to launch keeps the game's ids and stays in
+//                     flight, so the flight after it was added to the reverted mission; now it is
+//                     the launch's next try ("12-2"), its own mission. A revert no longer also
+//                     counted as a quickload (the game fires its post-load event first). The
+//                     clocks and AI Freeze % from lift-off, the pad's time apart (Chris: "during
+//                     the planning on the lauch pad the AI does not need to pause the system").
+// 2026-12-02 - 1.2.0: AI Warp, any time warp (Chris: "Maybe we can also record the stat for AI
+//                     Warp, which is the amount of time the AI doex greater than 1x the time",
+//                     "Could be a stat to track for the log", "Any warp of time we can record as
+//                     AI Warp"): ai_warp_min, ai_warp_game_min, the mean and highest rate, in the
+//                     summary and the game's totals; each warp's event at its end says how long
+//                     and how far, at its start the rate asked for (it said "1x on rails").
+// 2026-12-02 - 1.2.1: From Flight 14-2: funds, science and reputation measured from the values
+//                     the game holds once a flight is ready (Baselines); after a revert the
+//                     reverted try's stood, so a recovery that gained 3,056 read "funds -6,544".
+// 2026-12-02 - 1.2.2: The AI's own pause (cs15's ksp_time) counted as frozen for the AI
+//                     (paused_ai), not as the player's pause.
+//-------------------------------------------------------------------------------------/

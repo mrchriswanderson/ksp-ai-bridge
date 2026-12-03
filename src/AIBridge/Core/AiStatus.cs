@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/AiStatus.cs
-// Version: 1.1.0
-// Changed: 2026-12-02 02:20:00 PM PST
+// Version: 1.2.3
+// Changed: 2026-12-03 12:00:51 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Whether an AI is connected, told in one place for the panel's heading, the chat's
@@ -13,9 +13,12 @@
 //   does (its commands, its asking after the player's words), never by a check made with
 //   tools/rpc, so those do not make it look connected. An AI's MCP server also says it is
 //   still there about once a minute (chat_here, change set cs08), so a quiet AI with its
-//   session open stays grey, and red means no AI session is open.
+//   session open stays grey, and red means no AI session is open. While the game is held
+//   for the AI's thinking (AI Freeze, with Realtime AI off: change set cs15), the heading
+//   says so after the status.
 //   FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md
 //   FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md
+//   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md
 //-------------------------------------------------------------------------------------/
 using System;
 using UnityEngine;
@@ -88,7 +91,7 @@ namespace AIBridge
             {
                 case State.Offline: return "Bridge offline";
                 case State.Paused: return "AI paused by you";
-                case State.Connected: return "AI connected";
+                case State.Connected: return "AI Connected";
                 case State.Idle: return "AI idle";
                 default: return "No AI connected";
             }
@@ -99,7 +102,8 @@ namespace AIBridge
             || line.StartsWith("Your message is still waiting", StringComparison.Ordinal));
 
         /// <summary>The status in words, in its color, for the panel's heading.</summary>
-        public static string Tagged(State state) => "<color=" + Hex(state) + ">" + Words(state) + "</color>";
+        public static string Tagged(State state) => "<color=" + Hex(state) + ">" + Words(state) + "</color>"
+            + (Api.RealtimeAi.Holding ? " <color=#ffb040>- AI Freeze: " + Api.RealtimeAi.HoldWords + " while the AI thinks, " + Mathf.RoundToInt(Api.RealtimeAi.HeldFor) + " s</color>" : "");
 
         static Texture2D paintedIcon;
         static State painted;
@@ -135,4 +139,12 @@ namespace AIBridge
 // 2026-12-02 - 1.1.0: Chris, form Mac-1202-8eab: "Bridge offline" (answer 5); the two "no AI"
 //                     lines in red (Alarm, answer 4); an AI's server saying it is still there
 //                     (chat_here, cs08, answer 2): Present, and grey while it does.
+// 2026-12-02 - 1.2.0: The heading says when the game is paused while the AI thinks (cs15;
+//                     Chris: "For thinking").
+// 2026-12-02 - 1.2.1: Its words "AI Freeze: game paused while the AI thinks" (Realtime AI on
+//                     now means real time; Chris: "no AI Freeze happens when green").
+// 2026-12-02 - 1.2.2: "AI Connected", the C upper case (cs07; Chris: "Can you change the
+//                     working from "AI connected" to "AI Connected" with uppercase "c"").
+// 2026-12-03 - 1.2.3: The heading says "game slowed to 0.25x" for a slow hold (cs15's
+//                     auto_pause), "game paused" otherwise.
 //-------------------------------------------------------------------------------------/
