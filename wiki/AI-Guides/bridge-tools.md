@@ -1,0 +1,117 @@
+---
+name: bridge-tools
+description: Which KSP AI Bridge tool does which job, the traps the flights have found with them and what to do instead, and how the game treats the AI's time while it thinks (Realtime AI, AI Freeze). For any AI flying with the bridge. Read it before using a tool for something new.
+metadata:
+  status: current -- a living guide; kept in step with the playing session's own and each hot-swap's tools note
+  owner: the owner
+  written: 2026-12-03
+---
+
+# Bridge tools -- which tool, and where it bites
+
+**What this is.** A map of the `ksp_*` tools by job, and the traps the flights have found, with what to do instead.
+It describes the bridge build in the game now (`20261203110240`). Each tool's own description, which every AI gets
+when it connects, has the details; a finding (F..) is in the fork's `CustomCodeDoc/upstream-tracking.md`.
+
+**What this is not.** Rules for a particular career or save: those are the player's. Anything that spends (a contract,
+research, a part, an upgrade, a hire, a strategy) is done only on the player's word, with the cost said first.
+
+## 1. Which tool for which job
+
+| Job | Tool | Notes |
+| --- | --- | --- |
+| Where the game stands | `ksp_status` | the first call of a session, and after the bridge is updated |
+| Talk to the player | `ksp_chat` `reply` | the player's panel messages arrive only inside a tool result; a reply also shows on the screen as a caption for 4 to 16 s |
+| Contracts | `ksp_contracts` `list`, `accept` | accept only what the mission in hand will complete |
+| Research | `ksp_research` `list`, `research` | `list` `part=...` says which node a locked part needs and what it costs |
+| World firsts | `ksp_milestones` | the open ones pay when done |
+| Buildings, strategies | `ksp_space_center` `buildings`, `strategies`, `upgrade`, `activate`, `end` | each building's level, what it allows now and next, the upgrade's cost (read at the space centre); an upgrade is refused while a vessel stands on that building |
+| Crew | `ksp_crew` `list`, `hire` | the roster, the applicants, the next hire's cost |
+| Other vessels | `ksp_vessels` `list`, `target`, `switch`, `show` | `show` opens the Tracking Station on a vessel: it changes the scene, so tell the player first |
+| Bodies | `ksp_bodies` | radius, gravity, the atmosphere's top, the low orbit |
+| Parts | `ksp_parts`, `ksp_part_info` | part names cannot be guessed: look them up |
+| Design | `ksp_build`; `ksp_craft` | read the stage table, "structure" and "preflight" in the reply |
+| Launch | `ksp_launch` | runs the game's own pre-flight checks (parts, size, mass, experimental parts, cost, the site, a control source): a stop refuses; `check_only` only reports; `anyway` past a warning only on the player's word |
+| A part's settings and menu | `ksp_raw` `part_set`, `part_menu` | for example a parachute's minimum pressure, or its "Safe to deploy?" rating |
+| Quicksave, recover | `ksp_flight_save` | quicksaves get an `ai_` prefix; loading one undoes everything after it |
+| A whole flight leg | `ksp_flight_plan` `start`, `status`, `abort` | steps such as `attitude`, `control` (throttle, stage), `wait` with `until`, `science_run`, `ascent`, `plan`, `execute_node`, `warp`; the game runs it unattended. A failed step ends the plan unless it is `optional`, and a `wait` whose `timeout_s` passes fails; a plan that fails does the safe stop below and says so. A step's `require` is checked once before it runs (every condition must hold); its `abort_if`, and the plan's own beside `steps`, every frame while it runs, at any warp: any one met is the safe stop (warp to 1x, program stopped, throttle held at 0, attitude hold kept) and the plan ends as failed, with a flight event saying what fired, the value read and what was done. A staging step waits out the game's staging cool-down; a quickload or a revert ends a running plan |
+| Wait for something | `ksp_wait`: `until`, `watch`, `every_s`, `stop_on_event` | `until`: conditions, any one of which ends the wait (the full list is in the tool's description), among them any watched value above or below a mark (`dv_left_below`, `mach_above` ...), each met with the value read; `"all": {...}` holds only when every condition in it does. `watch`: values sampled all through the wait and given back as series (at most 120 samples): `altitude`, `height`, `surface_speed`, `orbital_speed`, `vertical_speed`, `apoapsis`, `periapsis`, `time_to_apoapsis`, `time_to_periapsis`, `mach`, `dynamic_pressure`, `throttle`, `thrust`, `mass`, `pitch`, `heading`, `roll`, `g_force`, `distance_to_target`, `relative_speed`, `dv_left`, `stage_dv_left` (the stage now firing), `warp_rate`: a record of a climb or a burn. `stop_on_event` (true by default): any flight event ends the wait, and a wait started after an event returns at once with it; among them "no thrust" (the throttle up and 0 kN for 3 s, with why: on rails in warp, no engine lit, all flamed out) and "flameout". It also ends, saying why, when the player presses Pause AI or takes the controls, or the flight scene is left: tell the player and wait for them. `events_not_shown`: events not in the reply (it gives at most 40; `ksp_events` `since` gives up to 100). A command that starts a program while another runs replaces it, and its reply says so (`replaced`) |
+| Time warp | `ksp_warp`: one of `to` (`apoapsis`, `periapsis`, `node`, `soi`), `seconds`, `ut`, or `rate` (0 to 7, 0 = normal speed) | `to`, `seconds` and `ut` return on arrival (a long one says "still warping": call it again the same way); `rate` returns at once, and that warp runs on while the AI thinks; to a node it stops `lead_s` before it (60 s by default); on rails above the air with no thrust, physics warp (2x to 4x) in the air or under thrust, the reply's note saying why. A warp by `rate` under thrust is physics warp from the start (2x for rate 1), and its reply gives the rate set. A burn in warp under your throttle hold with no program or plan to end it: once you think past your response time, the game drops the warp to 1x (Realtime AI off) or only tells you (on), as a flight event |
+| Pause or slow the game | `ksp_time` (`pause`, `speed` 0.1 to 1); `ksp_auto_pause` (`on`, `rate`, `response_s`, `cap_s`, for this flight) | in flight; with Realtime AI on, pausing and slowing are refused (sec. 3) |
+| Maneuver nodes | `ksp_plan` `maneuver`: `circularize` (`at` apoapsis or periapsis), `set_apoapsis`, `set_periapsis` (`altitude_km`), `transfer`, `rendezvous`, `correct`, `return`, `match_planes`, `match_velocity`; `ksp_node` `list`, `add`, `edit`, `remove`; `ksp_execute_node` | `ksp_plan` makes the node and says where it leads, replacing any nodes; `ksp_execute_node` turns, warps to the node, burns, stages if a stage runs dry, removes it, and returns at once: then `ksp_wait` `until` `{"program_done": true}`. In a career, nodes need Mission Control and the Tracking Station at level 2 |
+| To orbit | `ksp_ascent` | auto-staging; its default climb is steep |
+| Point the craft | `ksp_attitude` | `pitch_heading`, `prograde`, `retrograde`, `surface_retrograde`, `off` and more; see the drift in sec. 2 |
+| Science | `ksp_science` `run`; `archive` | `run` can be a plan step (`science_run`). `archive` (read only, any scene; `body`, `experiment`, `all_experiments`): what each world has given and has left, and its best next three; values as recovered, transmitting gives less |
+| Distance and bearing to a spot | `ksp_terrain` | |
+| Telemetry | `ksp_vessel` | `control_level` (full, partial, none) and, where the save needs a signal, `comms` (connected and the signal, or a note): a probe out of reach may not be steerable, and science cannot be sent home |
+| The flight recorder | `ksp_flight_data` `list`, `summary`, `samples`, `events`, `export`, `settings` | every mission recorded all through its flight; read only, but for `settings` with `every_s` (1 to 60 s between rows) and `export` (`to_dir`, only when the player asks for a copy) |
+| Popups | `ksp_ui` | presses labelled buttons already on the screen; it cannot click a building (use `ksp_space_center` `upgrade`) |
+| The game's locks and log | `ksp_debug` | when clicks do nothing, or something fails with no reason given |
+| The game's errors | `ksp_debug` `log` (`file: true` for everything since the game started) | in a source checkout also `python3 CustomCodeBuildScripts/bridge_check.py --game-errors` (a shell, not a tool; not in a download): reads the game's two logs from disk, no bridge call, so fine in flight: each distinct error, its time, count and stack |
+| Anything else | `ksp_raw` `help` | lists every bridge command |
+
+## 2. Traps already hit
+
+| Trap | What happens | Do instead | Finding |
+| --- | --- | --- | --- |
+| A failed plan step | stops the whole plan: every step after it is skipped, safety steps too | nothing that can fail before a safety step; a wait before a safety step `optional` | |
+| A `wait` with several conditions | ends when any one holds | `"all": {...}` for "this and that" | |
+| Maneuver nodes with level-1 buildings | `ksp_plan`, `ksp_execute_node` and the plan's `plan` step are refused | burn by hand: `ksp_attitude`, `ksp_control` throttle, a `wait` on the orbit | F09 |
+| A burn in a warp, stopped by a later call | the game runs on at the warp's rate while the AI thinks: AI Freeze never pauses a warp (one flight: 6.9 s of thinking, 20.6 s more of burn, the apoapsis 194 to 254 km) | end it in the game: a plan step's `until` on the orbit, or its `abort_if` | F11 |
+| A burn's stop condition on the apsis it moves | never met: retrograde with `apoapsis_below` (the craft's own point becomes the apoapsis); prograde while falling with `periapsis_above`; the burn runs to its timeout or the tank's end | stop on the other apsis (`periapsis_below`, `apoapsis_above`); check the fuel first (`require` `dv_left_above`) and guard it (`abort_if` `dv_left_below` or `stage_dv_left_below`); `timeout_s` from the burn's time | |
+| `ksp_attitude` `pitch_heading` | drifts right during a climb: about 2 degrees, once 7.6 | aim about 2 degrees left, and watch the heading | F08 |
+| `ksp_land` for a hop on Kerbin | cannot aim a hop | a planned arc and a parachute | |
+| A low orbit around an airless world | the low orbits suggested can be below the mountains: the highest points are Bop 21.8 km, Ike 12.8 km, Tylo 11.3 km, the Mun 7.1 km | an orbit clear of the highest point, with a margin | F16 |
+| EVA and flags in a career | the bridge lets a kerbal out, or plant a flag, where the Astronaut Complex's level would not let the player | check the building's level first (`ksp_space_center` `buildings`) | F15 |
+| `ksp_screenshot`'s map distances | the description's distances do not match the game (5000 shows the whole of the Mun's orbit); a shot right after a big zoom change may catch the camera still moving | try a distance, look, adjust; wait a moment after a big change | F13 |
+| A screenshot with the AI's words on it | a `ksp_chat` reply shows as a caption for 4 to 16 s, and after 20 s of silence the bridge posts a line of its own | say the lines with `ksp_raw` `chat_reply` `{"text": ..., "on_screen": false}` and take the shot within 20 s | |
+| Checking a contract | a quicksave does not show it | the event in `ksp_wait`, or the funds in `ksp_status` | |
+
+## 3. The AI's time while it thinks
+
+The player's panel has a switch, **Realtime AI**, each save its own (off in a new save):
+
+- **On:** the game runs in real time while the AI thinks; a gap of over 1.5 s between commands is logged.
+- **Off (AI Freeze):** the game pauses from 1.5 s after a tool ends while one of the AI's holds or programs flies the
+  ship (at most 60 s), and goes on at the next tool, or when the player presses Esc. **It never pauses on the pad,
+  during a warp or during a flight plan.**
+- **The AI's own say:** `ksp_time` pauses or slows the game; `ksp_auto_pause` sets AI Freeze's hold for this flight
+  (a pause or slow motion, the response time, the cap). With Realtime AI on, pausing and slowing are refused.
+
+So fly so that pausing is rarely needed: plan on the pad and before each maneuver; hand a sequence to
+`ksp_flight_plan` (never paused: read data and plan while it flies); keep thinking short while a hold flies; end a
+burn in a warp with a plan step's `until` or `abort_if` (sec. 1). The panel shows each flight's **AI Freeze %** (the share of the flight not
+frozen for the AI; the flight recorder keeps it): the higher, the better.
+
+**Take controls** asks the player "Take the controls from the AI?" Yes / No first. The panel shows the button only
+while the AI's autopilot is engaged (a hold, a program, auto-staging). **Pause AI** stops the AI's commands: a
+command refused because AI control is paused means stop and tell the player.
+
+## 4. When the bridge is updated
+
+A new build reaches the game when a new version of the mod is installed (in development, the hot-swap). New tools
+reach an AI when its `ksp` MCP server is reconnected (or in a new chat); `ksp_raw` reaches new commands before that.
+**New instructions come only with a new chat:** a reconnect brings the server's tools, but the AI keeps the
+instructions it started with. And it sees only their first 4,096 characters: the instructions are upstream's text
+with one bullet of ours ("Time runs while you think ..."); the detail is in the tools' own descriptions (`ksp_time`,
+`ksp_wait`, `ksp_flight_plan`, `ksp_warp`, `ksp_contracts`, `ksp_debug`). A server newer than the game lists tools the game does not know yet: use none until the
+build is in.
+
+**When a tool's description and the wiki disagree, the wiki is right for the game you are flying.** The wiki
+describes the build in the game; a description can already describe the next build (the server can be newer than the
+game). The wiki's home page names the build it describes; the game's AI Bridge panel shows the build in the game at its
+foot (no tool gives it yet).
+
+## History
+
+| When | What |
+| --- | --- |
+| 2026-12-03 | For build `20261203110240`: "no thrust" and "flameout" events; a wait's end when the player pauses the AI, takes the controls or the flight scene is left; `events_not_shown`; `replaced`. |
+| 2026-12-03 | For build `20261203104601`: any failed plan does the safe stop. |
+| 2026-12-03 | For build `20261203103007`: a warp by `rate` under thrust is physics warp from the start; the reply's rate is the rate set. |
+| 2026-12-03 | For build `20261203102115`: the warp guard; a warp by `rate` while burning above the air can go on rails in this build; sec. 4, the instructions now upstream's with one bullet of ours. |
+| 2026-12-03 | For build `20261203093915`: `ksp_wait`'s conditions on any watched value and `all`, `stage_dv_left` and `warp_rate`; the flight plan's `require`, `abort_if` and safe stop (cs18); `ksp_time` and `ksp_auto_pause`, no AI Freeze on the pad (cs15); `control_level` and `comms` (cs22). Traps gone, fixed in this build: F05, F06, F14, F17, the recorder's revert and pad; F07's tag (the descriptions say it now). |
+| 2026-12-03 | From the playing session's third review: no link leaves `wiki/` (findings named as plain text); sec. 4, which wins when a description and the wiki disagree. |
+| 2026-12-03 | From the playing session's review (a review): the game's errors by `ksp_debug` `log` first (`bridge_check.py` is not in a download); two traps of the build in the game (a revert carries the mission on; AI Freeze % counts the pad); sec. 4 in words for any install. |
+| 2026-12-03 | Moved with the guides to `wiki/AI-Guides/` (the owner: "move CustomCodeAIGuides to wiki/AI-Guides"); its link to `upstream-tracking.md` one folder deeper. |
+| 2026-12-03 | Written, the general version of the playing session's `guides/bridge-tools.md` of 2026-12-03 (with the development session's review, groups 1 and 2): its tool map and live traps, without its save, flights, private notes and fixed traps; F13, F15 and F16 added from `upstream-tracking.md` (the owner: "Keep the guide in sync here - CustomCodeAIGuides/"). |

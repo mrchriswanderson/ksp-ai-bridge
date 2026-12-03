@@ -15,6 +15,20 @@ tools/trace 200       # the autopilot's flight recorder: attitude and control ou
 
 `./build.sh dev` installs a tiny loader that watches `GameData/AIBridge/PluginData/dev` and reloads the bridge without restarting the game; run `./build.sh release` to go back to the normal single DLL. (The commands whose names begin `dev_fx_` and `dev_mods_`, and `dev_set`, `dev_call`, `dev_explode` and `dev_destroy`, are for the sister mods: they do something only in a development build that has those mods folded into it, which is made in the workspace all of these repositories come from.) The development build also has a few testing aids that the release build leaves out (`dev_set_orbit` puts the vessel into orbit round any body, and `dev_set_position` sets it down anywhere on one (by how high the sun stands there, and on dry land, if asked), as the game's debug menu does; `dev_entry_model` and `dev_atmo` compare the entry prediction with the game; `dev_voice_tap` records what the ship's voice plays, `dev_voice_key` presses the talk key and `dev_voice_panel` does what the panel's voice and talk key buttons do; `dev_explode`, `dev_destroy`, `dev_fx_stats`, `dev_fx_set`, `dev_fx_call`, `dev_timescale`, `dev_fps` and `dev_frames` are for looking at explosions and timing them; `dev_record` writes a scripted stretch of the game to numbered pictures and a sound file, which `tools/fxvideo.py` turns into the explosions video, or with `live` keeps every frame the game draws while it runs normally; `dev_antialiasing` shows which kind of smoothing a visual mod's post-processing is using; `dev_camera` says where the flight camera really is, and `dev_raycast` lists everything solid on a line straight down from a spot). The game's log is `~/Library/Logs/Squad/KSP/Player.log`.
 
+A game in another folder (a GOG copy, or a second copy for testing): `KSP_DIR=/path/to/KSP ./build.sh dev`; `tools/rpc` reads `KSP_DIR` too.
+
+The fork's own scripts are in `CustomCodeBuildScripts/` (never shipped):
+
+```bash
+python3 CustomCodeBuildScripts/bridge_check.py --offline      # the fork's markers, the Python compiling, the tools listed
+python3 CustomCodeBuildScripts/bridge_check.py                # the same, then read-only checks against the running game
+python3 CustomCodeBuildScripts/bridge_check.py --game-errors  # each distinct error in the game's two logs, read from disk
+CustomCodeBuildScripts/upstream-check.sh                      # upstream's code, wiki, issues and pull requests
+python3 CustomCodeBuildScripts/wiki_sync.py check             # is wiki-orig/ upstream's latest wiki?
+```
+
+This wiki, `wiki/`, is the fork's: upstream's pages changed to match this build, and pages of its own. Upstream's wiki as it is, for comparing, is `wiki-orig/`, kept by `wiki_sync.py`; every change to `wiki/` is listed in `CustomCodeDoc/CHANGELOG-wiki.md`.
+
 Source layout:
 
 * `src/AIBridge/Core` – server, JSON, main-thread dispatch, in-game panel

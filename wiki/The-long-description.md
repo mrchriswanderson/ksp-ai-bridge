@@ -37,8 +37,10 @@ Then start KSP, open a new Claude session in this folder, approve the `ksp` serv
 ## You stay in charge
 
 * **Talk to it in the game.** The AI Bridge panel has a box to type in: **Ask** a question and the AI answers without changing what it is doing; **Tell** it something and it does that instead. [More](Talking-to-the-AI.md).
-* **Never silent.** What you say is answered at once, the AI says a line of its own first and then about every 20 seconds while it works, and when it cannot (it is thinking, or inside a long wait) the bridge says what it can see the AI doing. A switch in the panel turns it off.
-* **Pause AI** refuses every further command until you press Resume. **Take controls** stops the autopilot and hands the ship back.
+* **Never silent.** What you say is answered at once, the AI says a line of its own first and then about every 20 seconds while it works, and when it cannot (it is thinking, or inside a long wait) the bridge says what it can see the AI doing. A switch in the panel (**AI Update 20s**) turns it off.
+* **Pause AI** refuses every further command until you press Resume. **Take controls** asks "Take the controls from the AI?" first, then stops the autopilot and hands the ship back.
+* **Realtime AI or AI Freeze.** Off (a new save's default), the game pauses while the AI thinks and one of its holds or programs flies the ship (not on the pad); on, the game runs in real time. The AI has its own say too: `ksp_time` pauses the game or slows it down, and `ksp_auto_pause` sets how AI Freeze holds the game for its flight; with Realtime AI on, pausing or slowing the game is refused. The panel shows each flight's **AI Freeze %**. [More](Realtime-AI-and-AI-Freeze.md).
+* **Is an AI there?** The panel's heading and the toolbar's **AI** button are green while an AI is connected, grey while it is connected but quiet, red when none is.
 * The panel's **x** puts it away into an **AI** button on the game's toolbar; `Alt+F10` brings it back.
 * The server listens only on `127.0.0.1`, needs a token that changes at every game start, and rejects requests from web browsers.
 
@@ -46,13 +48,16 @@ Then start KSP, open a new Claude session in this folder, approve the `ksp` serv
 
 ## What the AI can do
 
-42 tools (43 in the voice edition). The autopilots: `ksp_ascent` (ground to orbit), `ksp_plan` and `ksp_execute_node` (transfers and burns), `ksp_land` (anywhere, at a chosen spot, with or without air), `ksp_dock`, `ksp_fly` (aircraft, take-off to landing), `ksp_drive` (rovers) and `ksp_eva`. `ksp_build` makes a craft from a parts list and reads back the game's own delta-v figures and whether the craft will hold together; `ksp_structure` measures how hard it is being strained in flight, `ksp_air` whether the air is steadying it or upsetting it, and `ksp_comms` how far its aerials reach.
+52 tools (53 in the voice edition). The autopilots: `ksp_ascent` (ground to orbit), `ksp_plan` and `ksp_execute_node` (transfers and burns), `ksp_land` (anywhere, at a chosen spot, with or without air), `ksp_dock`, `ksp_fly` (aircraft, take-off to landing), `ksp_drive` (rovers) and `ksp_eva`. `ksp_build` makes a craft from a parts list and reads back the game's own delta-v figures and whether the craft will hold together; `ksp_structure` measures how hard it is being strained in flight, `ksp_air` whether the air is steadying it or upsetting it, and `ksp_comms` how far its aerials reach. In a career it reads the contracts, the research, the world firsts, the space centre's buildings and strategies, the crew and the science still to be had, and `ksp_launch` runs the game's own pre-flight checks; every flight is recorded.
 
 * [Tools and autopilots](Tools-and-autopilots.md)
 * [Describing a craft](Describing-a-craft.md)
 * [Structure and strain](Structure-and-strain.md)
 * [The air and the radio](The-air-and-the-radio.md)
 * [Jobs longer than one tool call](Jobs-longer-than-one-tool-call.md)
+* [Playing a career](Playing-a-career.md)
+* [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md)
+* [The flight recorder](The-flight-recorder.md)
 * [Voice edition: the ship talks, and listens](Voice-edition.md)
 * [A model on your own computer, instead of Claude](A-model-on-your-own-computer.md)
 

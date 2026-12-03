@@ -12,7 +12,7 @@ While the AI is flying you can talk to it from inside the game, without going ba
 | **Tell** | An instruction. The AI does it, changing its plan and what the ship is doing if need be, and says what it is doing about it. |
 | Enter | Either: the AI judges from your words which you meant. |
 
-The AI's answer appears in the panel's conversation (its last five lines are shown) and across the top of the screen. In the voice edition you can still speak instead: hold the talk key.
+The AI's answer appears in the panel's conversation, which scrolls, and across the top of the screen. The panel can be resized, its text size and font picked (**Aa**), and the box grows as you type (Shift+Enter for a new line). In the voice edition you can still speak instead: hold the talk key.
 
 ## Never silent
 
@@ -24,11 +24,15 @@ An AI takes seconds to answer and minutes to do what it was asked, and through m
 
 In the voice edition these lines are spoken as well: the AI's `ksp_chat reply` in the ship's voice, the bridge's own by the ship's computer.
 
-The switch is in the panel: **never silent**. Off, the bridge says nothing of its own and the AI is not reminded. The 20 seconds can be changed (8 to 120) with the bridge command `chat_talk {"every_s": 30}`; both are kept in `GameData/AIBridge/PluginData/talk.txt`.
+The switch is in the panel: **AI Update 20s** (the figure is the interval). Off, the bridge says nothing of its own and the AI is not reminded; switching it says so in the panel. The 20 seconds can be changed (8 to 120) with the bridge command `chat_talk {"every_s": 30}`; both are kept in `GameData/AIBridge/PluginData/talk.txt`.
 
 Only an AI counts as one: the MCP server tells the game when one of its tools begins and ends. Commands sent to the bridge any other way (a script) start none of this.
 
 While you are typing in the box the game's own keys are held off, so an M does not open the map; Escape or a click anywhere else gives them back.
+
+## Is an AI there?
+
+The panel's heading and the toolbar's **AI** button say it in colour: **green** while an AI is connected, **grey** while one is connected but quiet, **red** when no AI session is open. An AI's MCP server tells the game about once a minute that it is still there, so a session that is open but idle stays grey, not red.
 
 ## How it reaches the AI
 

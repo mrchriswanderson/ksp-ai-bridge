@@ -2,17 +2,23 @@
 
 | Area | Tools |
 | --- | --- |
-| Session | `ksp_status`, `ksp_start_game`, `ksp_saves`, `ksp_goto`, `ksp_screenshot`, `ksp_ui`, `ksp_message` |
+| Session | `ksp_status`, `ksp_start_game`, `ksp_saves`, `ksp_goto`, `ksp_screenshot`, `ksp_ui`, `ksp_message`, `ksp_debug` (the game's input locks and its log, as its Alt+F12 window shows them: when clicks do nothing, or something fails with no reason given) |
 | Talking with you | `ksp_chat` (answer what you typed in the game's panel, or wait for you to say something: see [Talking to the AI](Talking-to-the-AI.md)) |
-| Design | `ksp_parts`, `ksp_part_info`, `ksp_build`, `ksp_craft`, `ksp_launch` |
-| Telemetry | `ksp_vessel`, `ksp_vessel_parts`, `ksp_structure` (see [Structure and strain](Structure-and-strain.md)), `ksp_air` and `ksp_comms` (see [The air and the radio](The-air-and-the-radio.md)), `ksp_events`, `ksp_bodies`, `ksp_vessels`, `ksp_terrain`, `ksp_science` |
+| Design | `ksp_parts`, `ksp_part_info`, `ksp_build`, `ksp_craft`, `ksp_launch` (the game's own pre-flight checks first: see [Playing a career](Playing-a-career.md)) |
+| Career | `ksp_contracts`, `ksp_research`, `ksp_milestones`, `ksp_space_center`, `ksp_crew`, `ksp_science` `archive` (see [Playing a career](Playing-a-career.md)) |
+| Telemetry | `ksp_vessel`, `ksp_vessel_parts`, `ksp_structure` (see [Structure and strain](Structure-and-strain.md)), `ksp_air` and `ksp_comms` (see [The air and the radio](The-air-and-the-radio.md)), `ksp_weather`, `ksp_events`, `ksp_bodies`, `ksp_vessels` (`show` opens the Tracking Station on a vessel: it changes the scene), `ksp_terrain`, `ksp_science` |
 | Flying | `ksp_control`, `ksp_attitude`, `ksp_part_action`, `ksp_autopilot` |
 | Autopilots | `ksp_ascent`, `ksp_plan`, `ksp_node`, `ksp_execute_node`, `ksp_land`, `ksp_dock`, `ksp_fly`, `ksp_drive`, `ksp_eva` |
-| Time and long jobs | `ksp_wait`, `ksp_warp`, `ksp_flight_plan`, `ksp_call_limit`, `ksp_flight_save` (quicksave, quickload, revert, recover) |
+| Time and long jobs | `ksp_wait`, `ksp_warp`, `ksp_flight_plan`, `ksp_call_limit`, `ksp_flight_save` (quicksave, quickload, revert, recover), `ksp_time` (pause, slow motion), `ksp_auto_pause` (how AI Freeze holds the game while the AI thinks, for this flight); see also [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md) |
+| Records | `ksp_flight_data` (every mission recorded all through its flight: see [The flight recorder](The-flight-recorder.md)) |
 | Voice edition | `ksp_voice` (narration on and off, say, listen, settings) |
 | Anything else | `ksp_raw` calls any plugin command; `{"method": "help"}` lists them |
 
 `ksp_status` with `all: true` (since 0.8.1) gives, in one reply, where the game is, the flown vessel's telemetry (as `ksp_vessel`) and the whole weather report (as `ksp_weather`), so that one call shows everything at once.
+
+`ksp_vessel`, and so `ksp_status` `all`, says how much the craft can be steered (`control_level`: full, partial or none) and, where the save needs a signal, whether it has one and how strong (`comms`: connected and the signal, or a note when there is none): a probe out of reach may not be steerable, and science cannot be sent home until it is back in reach ([The air and the radio](The-air-and-the-radio.md)).
+
+`ksp_wait` ends on any one of its `until` conditions, which can be any value `watch` knows, above or below a mark (`dv_left_below`, `stage_dv_left_below`, `mach_above`, `warp_rate_above` ...), or an `"all": {...}` group that holds only when every condition in it does. A `ksp_flight_plan` step can also have `require` (checked once before it runs: every condition must hold) and `abort_if` (checked every frame while it runs, at any warp; the plan can have its own): see [Jobs longer than one tool call](Jobs-longer-than-one-tool-call.md#what-stops-a-flight-plan).
 
 The game's clock can also be set straight to a later time without a warp (`ksp_raw` with `set_time`: a time, a number of seconds or hours on, or the sun at so many degrees above the horizon, rising or setting, where the craft is). Since 2026-10-20 the sun's height is found on worlds that turn backward or slowly too (Real Worlds' Venus, turning backward once in 243 days, whose sun goes round its sky once in 117): there it said the sun never stood so high. On so long a day the sun reached is a few degrees off the one asked for (on Venus 27.4 for 30, 55.5 for 60); on Earth and Kerbin it is within a tenth of a degree. The landing planner turns such a world's ground under the craft the right way now (it did not turn it at all), and the bodies' report gives their synchronous orbits.
 
