@@ -317,6 +317,8 @@ def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None):
     deadline = time.time() + total_s
     first = True
     watched = None
+    # FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F04: the whole wait's times and events, not the last slice's)
+    began, game_s, kept_events = time.time(), 0.0, []
     while True:
         remaining = deadline - time.time()
         if c.cancelled.is_set():
@@ -336,6 +338,14 @@ def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None):
         note_events(result)
         if watch:
             watched = join_watched(watched, result.pop("watched", None))
+        # FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F04: upstream returned the last slice's waited_real_s, game_time_passed_s and events only)
+        game_s += result.get("game_time_passed_s") or 0
+        kept_events.extend(result.get("events") or [])
+        result["waited_real_s"] = round(time.time() - began, 1)
+        if "game_time_passed_s" in result:
+            result["game_time_passed_s"] = round(game_s, 1)
+        if kept_events:
+            result["events"] = kept_events[-40:]
         if result.get("stopped_because") != "timeout" or deadline - time.time() <= 0.5:
             if watched is not None:
                 result["watched"] = finish_watched(watched)
@@ -1438,13 +1448,23 @@ def t_vessels(a):
     return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
 
 
+# FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md (archive: the career's science collected and left)
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
       value; run performs every experiment possible in the current situation (or the named one) without
-      popups; transmit sends stored data home by antenna; reset clears used experiments.""",
-      {"action": enum("status", "run", "transmit", "reset"), "experiment": STR}, ["action"], title="Science")
+      popups; transmit sends stored data home by antenna; reset clears used experiments.
+      action=archive (any scene, changes nothing) is the career's science archive: what has been collected
+      and what is left on every world, with the best next results, for planning where to go. With 'body',
+      one world in detail: each situation (landed, splashed, flying low or high, in space low or high, with
+      the heights where they change) and experiment, the biomes still worth most. 'experiment' narrows it to
+      one experiment (its id or part of its title); all_experiments also lists those not available yet and
+      why (no researched part, the R&D building's level). Values are as recovered; transmitting gives less.""",
+      {"action": enum("status", "run", "transmit", "reset", "archive"), "experiment": STR, "body": STR,
+       "all_experiments": BOOL}, ["action"], title="Science")
 def t_science(a):
     action = a["action"]
+    if action == "archive":
+        return text(rpc("science_archive", clean(a, "body", "experiment", "all_experiments")))
     params = clean(a, "experiment")
     if action == "status":
         return text(rpc("science"))
@@ -1454,6 +1474,103 @@ def t_science(a):
         return text(rpc("science_transmit", params))
     return text(rpc("science_reset", params))
 
+
+# FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder's missions: flight_data)
+@tool("ksp_flight_data",
+      """The flight recorder: every mission of the loaded game recorded all through its flight, kept in the
+      game's save folder (KSP/saves/<save>/AIBridge/). action=list (default) gives each mission (launch_id,
+      ship, outcome, its AI Freeze %: flight time over real time, time warp counting as normal speed, the game
+      frozen for the AI not, the player's own pauses left out; its AI Warp: the real minutes in time warp and the
+      game minutes they covered; minutes in each state) and the game's totals.
+      summary: one mission in full. samples: its rows of data points (one a second: clock, warp, AI Freeze %,
+      altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state, ...), at most 'rows'
+      spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
+      events: its events (staging, holds, warp, programs, funds, contracts, the game's errors), the last
+      'last', 'kinds' to pick some. export: writes the mission's files (samples.csv, events.jsonl,
+      summary.json, game-log.txt; 'parts' to pick, from_ut/to_ut to cut) into the save's AIBridge/exports/
+      folder and gives their paths; with to_dir also copies them there (never overwriting unless
+      overwrite=true). settings: every_s, the seconds between rows (1 to 60). 'mission' is a mission from
+      the list ("12" the latest try of launch 12, "12-2" its second try after a revert to launch) or "current"
+      (the mission flown now, or the latest). AI Freeze % counts from lift-off; the time on the pad is apart. Changes nothing in the game.""",
+      {"action": enum("list", "summary", "samples", "events", "export", "settings"),
+       "mission": desc(STR, 'A mission from action=list ("12", "12-2"), or "current".'),
+       "from_ut": NUM, "to_ut": NUM,
+       "columns": {"type": "array", "items": STR, "description": "samples: the columns wanted (all by default)."},
+       "rows": desc(NUM, "samples: the most rows (200 by default)."),
+       "kinds": {"type": "array", "items": STR, "description": "events: the kinds wanted (all by default)."},
+       "last": desc(NUM, "events: the most events, the latest (50 by default)."),
+       "parts": {"type": "array", "items": enum("samples", "events", "summary", "game_log"), "description": "export: the files wanted (all by default)."},
+       "to_dir": desc(STR, "export: a folder to copy the files into as well (made if missing)."),
+       "overwrite": desc(BOOL, "export: replace files already in to_dir."),
+       "every_s": desc(NUM, "settings: seconds between rows, 1 to 60.")},
+      title="Flight data")
+def t_flight_data(a):
+    params = clean(a, "action", "from_ut", "to_ut", "columns", "rows", "kinds", "last", "parts", "every_s")
+    if a.get("mission") is not None:
+        params["mission"] = str(a["mission"])
+    result = rpc("flight_data", params)
+    to_dir = a.get("to_dir")
+    if a.get("action") != "export" or not to_dir:
+        return text(result)
+    import shutil
+    game = ksp_dir()
+    root = os.path.realpath(os.path.join(game, "saves")) if game else None
+    target = os.path.abspath(os.path.expanduser(to_dir))
+    os.makedirs(target, exist_ok=True)
+    copied, skipped = [], []
+    for f in result.get("files", []):
+        src = os.path.realpath(f.get("path", ""))
+        name = os.path.basename(src)
+        # only the export's own files, from inside the save folder's AIBridge/exports/, never the bridge's settings
+        if not root or not src.startswith(root + os.sep) or (os.sep + "AIBridge" + os.sep + "exports" + os.sep) not in src or name == "bridge.json":
+            skipped.append(name + " (not an export file)")
+            continue
+        dest = os.path.join(target, name)
+        if os.path.exists(dest) and not a.get("overwrite"):
+            skipped.append(name + " (already in to_dir; overwrite=true replaces it)")
+            continue
+        shutil.copyfile(src, dest)
+        copied.append(dest)
+    result["copied_to"] = target
+    result["copied"] = copied
+    if skipped:
+        result["not_copied"] = skipped
+    return text(result)
+
+
+# FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (the AI's own pause and slow motion, refused while Realtime AI is on)
+@tool("ksp_time",
+      """Pause the game or slow it down (slow motion), in flight, or put it back. pause=true holds the
+      flight until you call pause=false (or the player presses Esc); commands that wait for game time do
+      not progress meanwhile. speed below 1 is slow motion (0.1 to 1; 1 is normal speed): it lasts until
+      speed=1, a time warp, or the flight's end, and comes back after a pause. To speed time up use
+      ksp_warp. Refused while the player's Realtime AI switch is on (the game then runs in real time while
+      you think; time warp is still allowed); going on (pause=false, speed=1) is always allowed. With
+      Realtime AI off (AI Freeze) the game already pauses by itself while you think between commands,
+      while one of your holds or programs flies the ship: no need to pause for that. With neither, says
+      how it is: paused and by whom, the speed, the switch.""",
+      {"pause": BOOL, "speed": desc(NUM, "0.1 to 1: below 1 slow motion, 1 normal speed.")},
+      title="Pause and slow motion")
+def t_time(a):
+    return text(rpc("time_control", clean(a, "pause", "speed")))
+
+
+# FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (auto_pause: the AI's say over AI Freeze for its flight)
+@tool("ksp_auto_pause",
+      """How the game waits for you while you think, for this flight (AI Freeze). With the player's
+      Realtime AI switch off: when your last command ends and no new one starts within response_s
+      (1.5 s by default), while one of your holds or programs flies the ship (not during a flight plan
+      or time warp, on the pad, or after the player takes the controls), the game is held at rate until
+      your next command begins, at most a minute. rate 0 (the default) is a full pause; 0.1 to 1 is slow
+      motion instead (1: normal speed, no hold). response_s is 0.5 to 15 s. on=false: no hold at all
+      this flight. Everything goes back to the defaults when the flight ends (leaving flight, a revert,
+      a quickload). With Realtime AI on the game is never held: turning it on is refused (on=false is
+      allowed). With nothing given, says how it is set.""",
+      {"on": BOOL, "rate": desc(NUM, "0: a full pause while you think (default); 0.1 to 1: slow motion instead."),
+       "response_s": desc(NUM, "0.5 to 15: seconds after your last command before the rate begins (default 1.5).")},
+      title="Auto pause")
+def t_auto_pause(a):
+    return text(rpc("auto_pause", clean(a, "on", "rate", "response_s")))
 
 # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
 @tool("ksp_contracts",

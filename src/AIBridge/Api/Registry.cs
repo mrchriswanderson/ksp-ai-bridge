@@ -27,6 +27,12 @@ namespace AIBridge.Api
             SpaceCenterApi.Register(host);
             // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md
             TrackingApi.Register(host);
+            // FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md
+            ScienceArchiveApi.Register(host);
+            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (Realtime AI and AI Freeze)
+            RealtimeAi.Register(host);
+            // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder, AI Freeze %, flight_data)
+            FlightRecorder.Register(host);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
             PanelLook.Register();
             // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md

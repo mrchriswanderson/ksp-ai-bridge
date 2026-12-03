@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/PanelStatus.cs
-// Version: 1.0.0
-// Changed: 2026-12-02 02:24:00 PM PST
+// Version: 1.1.1
+// Changed: 2026-12-02 10:56:02 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   What the AI and the ship are doing, for the AI panel. In the middle of the heading,
@@ -14,8 +14,12 @@
 //   (body, situation, altitude, apoapsis and periapsis) and what it has left (stage, fuel,
 //   delta-v), only while flying (answer 4: "look at the A, B and C"); one line of the ship
 //   while the panel is minimized (the owner: "when minimized, is showing the status ... and
-//   also one more line there for the updates").
+//   also one more line there for the updates"). In flight, a fourth line: the mission's AI
+//   Freeze % from the flight recorder (cs17), on one line that never wraps, its breakdown
+//   its tooltip (PanelLook.DrawTooltip), and "· AI Freeze 83%" at the end of the minimized
+//   line.
 //   FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md
+//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the AI Freeze % line)
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Globalization;
@@ -120,26 +124,48 @@ namespace AIBridge
         /// <summary>
         /// The ship under the heading. Open: between thin lines, the autopilot's line (what the bridge is holding or
         /// running for the AI, upstream's line, now named) and, while flying, where the ship is and what it has left.
-        /// Minimized: one line, where the ship is and what it has left, cut short to fit.
+        /// Minimized: one line, where the ship is and what it has left, cut short to fit. In flight, the mission's AI Freeze %
+        /// (the flight recorder, cs17): a line of its own when open, at the end of the one line when minimized.
         /// </summary>
         public static void DrawShip(GUIStyle label, bool minimized)
         {
             Measure();
             string open = PanelLook.Tag(10) + "<color=#c8d0d8>", close = "</color></size>";
+            // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the AI Freeze % line)
+            string freeze = Api.FlightRecorder.PanelLine(out string tip, out string brief);
             if (minimized)
             {
                 if (where == null) return;
                 GUIStyle one = PanelLook.OneLine(label);
                 string line = where + (left != null ? " · " + left : "");
                 Rect at = GUILayoutUtility.GetRect(new GUIContent(open + "Ag" + close), one, GUILayout.ExpandWidth(true), GUILayout.MinWidth(0f));
-                if (Event.current.type == EventType.Repaint) GUI.Label(at, open + Fit(line, one, open, close, at.width - 4f) + close, one);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    // (the AI Freeze figure kept whole at the end: only the ship's words are cut short)
+                    string end = brief != null ? " · " + brief : "";
+                    float endWidth = brief != null ? one.CalcSize(new GUIContent(open + end + close)).x : 0f;
+                    GUI.Label(at, open + Fit(line, one, open, close, at.width - 4f - endWidth) + end + close, one);
+                }
                 return;
             }
-            if (pilot == null && where == null) { PanelLook.Divider(); return; }
+            if (pilot == null && where == null && freeze == null) { PanelLook.Divider(); return; }
             PanelLook.Divider();
             if (pilot != null) GUILayout.Label(PanelLook.Tag(10) + "<color=#80c8ff>Autopilot: " + Plain(pilot) + "</color></size>", label);
             if (where != null) GUILayout.Label(open + where + close, label);
             if (left != null) GUILayout.Label(open + left + close, label);
+            if (freeze != null)
+            {
+                // (one line, cut short at its end, never wrapping, and its breakdown a tooltip: the panel keeps its height.
+                // A breakdown drawn as lines under it while the pointer was over it made the panel grow and shrink.)
+                GUIStyle one = PanelLook.OneLine(label);
+                Rect at = GUILayoutUtility.GetRect(new GUIContent(open + "Ag" + close), one, GUILayout.ExpandWidth(true), GUILayout.MinWidth(0f));
+                if (Event.current.type == EventType.Repaint)
+                {
+                    string rest = brief != null && freeze.StartsWith(brief, StringComparison.Ordinal) ? freeze.Substring(brief.Length) : "";
+                    float figureWidth = one.CalcSize(new GUIContent(open + brief + close)).x;
+                    GUI.Label(at, new GUIContent(open + brief + Fit(rest, one, open, close, at.width - 4f - figureWidth) + close, tip), one);
+                }
+            }
             PanelLook.Divider();
         }
 
@@ -180,4 +206,10 @@ namespace AIBridge
 // 2026-12-02 - 1.0.0: First version, change set cs07 (the owner's choice: the AI's
 //                     activity in the heading, "c" both words and tool; the ship's status
 //                     area, "A, B and C"; one ship line while minimized).
+// 2026-12-02 - 1.1.0: The AI Freeze % line in flight, its breakdown while the mouse is over
+//                     it, and the figure at the end of the minimized line (cs17; the owner: "What
+//                     will the UI look like for the AI Freeze %?").
+// 2026-12-02 - 1.1.1: The AI Freeze line on one line, its breakdown a tooltip: the lines drawn
+//                     under it while the pointer was over it made the panel grow (the owner: "the AI
+//                     Bridge panel is expanding by it's self while I move around").
 //-------------------------------------------------------------------------------------/

@@ -1,0 +1,509 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/RealtimeAi.cs
+// Version: 1.4.0
+// Changed: 2026-12-03 12:00:51 AM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
+//   and every such gap logged (the owner: "Is
+//   the MOD mcp able to pause while waiting for it to finish thinking", "For thinking", then
+//   "Let us also log realtime states on the waiting / pause of the game or now. We will call
+//   this switch Realtime AI"). The AI is slow beside a rocket: between one of its commands
+//   ending and the next beginning, the flight runs on. The MCP server already tells the
+//   game when each of the AI's tools begins and ends (chat_work, Company). With Realtime AI
+//   off (AI Freeze; a new game's default), once the last one has ended and none has begun for
+//   1.5 seconds, the game's own pause
+//   (FlightDriver.SetPause, as its Esc key) holds the flight, and it goes on the moment the
+//   AI's next tool begins. Only while one of the AI's holds or programs flies the ship
+//   (Autopilot.Engaged): not while a flight plan runs (it flies unattended, and its steps
+//   time out on the real clock), nor in time warp (the AI has asked for time to pass), nor
+//   on the pad before lift-off (the AI plans there), nor when the player has taken the
+//   controls or paused the AI, nor with no AI there. At most
+//   a minute (the AI may have finished and be talking to the player, which the game cannot
+//   see); the player can go on at any time with the game's own Esc menu. With Realtime AI on
+//   (the panel's toggle "Realtime AI", beside "AI Update 20s", green when on) the game runs on
+//   in real time and never pauses for the AI (the owner: "Note that the Realtime AI is turn on so
+//   that mean no AI Freeze happens when green"; until then the switch meant the pause).
+//   Logged, on or off: each gap of the AI's thinking in flight while something of
+//   its flies the ship, longer than 1.5 s: paused (and how it went on, after how long) or
+//   ran on (and why not paused, and how far the ship went meanwhile); in the panel's middle,
+//   in the game's realtime_ai.log (local time, the game's time, the ship) and in the
+//   realtime_ai command's reply (the last 30). The panel's heading says when the game is held.
+//   The switch and the log are each game's own, in its save's folder (SaveData:
+//   KSP/saves/<save>/AIBridge/): Realtime AI off (AI Freeze) in a new game, on where switched
+//   on (the owner: "This is off by default, but turned on for the game"). Each line is also given
+//   to Recorded (the flight recorder, cs17).
+//   The AI's own pause and slow motion (time_control, the MCP server's ksp_time; the owner: "Can
+//   we add a pause and slow down outside of the ksp_raw for the AI mcp and error if AI
+//   Realtime is on letting the AI know it can not pause or slow down"): in flight, the game's
+//   own pause until the AI goes on (or Esc), and slow motion at 0.1 to 1 (Time.timeScale).
+//   Refused while Realtime AI is on, here and in upstream's pause and dev_timescale
+//   (RefuseWhileOn), so no way in passes it; going on and normal speed always allowed. The
+//   game puts its speed back to the warp's rate when a pause ends (FlightDriver.SetPause
+//   calls TimeWarp.SetRate), so slow motion is put back each frame; it ends with a time
+//   warp, Realtime AI switched on, or the flight's end.
+//   And the AI's say over AI Freeze for the flight (auto_pause, the MCP server's
+//   ksp_auto_pause; the owner: "Can we add the command auto_pause, so the AI can conrol the rate
+//   and if it should auto pause", "Speed while it thinks", "Until the flight ends", "It would
+//   be able to set the pause rate from 0.5s to 15s"): whether it happens, the game's speed
+//   while the AI thinks (0, paused, as before; or slow motion, 0.1 to 1), and the response
+//   time, after the AI's last command, before that rate begins (0.5 to 15 s, 1.5 by default;
+//   the owner: "the auto pause can also set a response time, so from 0.5s to 15s before the rate
+//   kicks in"). Back to the
+//   defaults when the flight ends (a scene load: leaving flight, a revert, a quickload).
+//   With Realtime AI on, the AI cannot turn it on: the player's switch wins.
+//   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using AIBridge.Pilot;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>Realtime AI: on, the flight runs on in real time; off (AI Freeze), it is paused while the AI thinks between its commands. Each such gap logged.</summary>
+    public static class RealtimeAi
+    {
+        /// <summary>The player's switch (the panel's "Realtime AI"), each game its own: on, the game never pauses for the AI; off (a new game's default), AI Freeze.</summary>
+        public static bool On = false;
+        /// <summary>Each line logged (the flight recorder's events, cs17).</summary>
+        public static event Action<string> Recorded;
+        /// <summary>The longest hold, in real seconds, from the AI's last command ending.</summary>
+        public static float CapS = 60f;
+        public const float ShortestCap = 10f, LongestCap = 300f;
+        const float Grace = 1.5f;              // (between two commands the AI's server takes a moment; not counted as thinking)
+        public const float ShortestWait = 0.5f, LongestWait = 15f;
+
+        // (the AI's own say over AI Freeze, for this flight: auto_pause)
+        static bool autoOn = true;
+        static float autoRate = 0f, autoWait = Grace;
+        static float holdSpeed;                // (the hold under way: 0 paused, or the slow motion's speed)
+
+        /// <summary>The wait after the AI's last command before AI Freeze begins: the AI's for this flight, or 1.5 s.</summary>
+        static float Wait => autoWait;
+
+        /// <summary>The switch's tooltip.</summary>
+        public const string Tip = "Realtime AI on: the game runs on in real time while the AI thinks. Off (AI Freeze): while the AI thinks between its commands and one of its holds or programs flies the ship, the game pauses, and goes on when the AI acts, after a minute at most, or with Esc (not during a flight plan or time warp, nor after Take controls). Each such wait is logged. Kept for this game; off in a new game.";
+
+        static BridgeHost host;
+        static bool wasBusy, holding, spent, tracking;
+        static string loadedFor = "";          // (the save whose switch is loaded: each game has its own)
+        static float idleSince = -1f, heldAt;
+        static string gapShip;                 // the ship as the gap began: name, situation, altitude
+        static double gapUT;
+        static readonly List<object> recent = new List<object>();
+
+        // (each game's own, in its save's folder; the log, with no game loaded, in the bridge's own folder)
+        static string SettingsPath => SaveData.Dir != null ? SaveData.Dir + "realtime_ai.txt" : null;
+        static string LogPath => (SaveData.Dir ?? BridgeHost.DataDir) + "realtime_ai.log";
+        static float Now => Time.realtimeSinceStartup;
+
+        /// <summary>Whether the game is held now, and for how long.</summary>
+        public static bool Holding => holding;
+        /// <summary>What the hold does, for the panel's heading: "game paused" or "game slowed to 0.25x".</summary>
+        public static string HoldWords => holdSpeed > 0f ? "game slowed to " + Speed(holdSpeed) : "game paused";
+        /// <summary>Whether the game is paused by the AI's own command (time_control): frozen for the AI too, in the stats.</summary>
+        public static bool AiPaused => aiPaused && FlightDriver.Pause;
+        /// <summary>The AI's slow motion: the game's speed, below 1, or 1 for none.</summary>
+        public static float Slow => slow;
+        public const float SlowestSpeed = 0.1f;
+
+        static bool aiPaused;
+        static float slow = 1f;
+
+        /// <summary>What the AI is told when it asks to pause or slow the game with Realtime AI on.</summary>
+        public const string NotWithRealtime = "Not supported while Realtime AI is on: the game runs in real time while you think, so you cannot pause it or slow it down. Speeding time up (ksp_warp) is allowed. The player can switch Realtime AI off in the AI Bridge panel (AI Freeze): the game then pauses by itself while you think, and you may pause it or slow it down.";
+        public static float HeldFor => holding ? Now - heldAt : 0f;
+
+        public static void Register(BridgeHost h)
+        {
+            host = h;
+            Load();
+            Rpc.Sync("realtime_ai", "Realtime AI, each game its own: on, the game runs on in real time while the AI thinks; off (AI Freeze, a new game's default), the game pauses once the AI's last command has ended and no other has begun for 1.5 s, while one of its holds or programs flies the ship (not during a flight plan or time warp, nor on the pad before lift-off, nor after the player takes the controls), until its next command begins, for at most cap_s. And the last 30 such waits in flight, paused or run on. params: {on, cap_s: " + ShortestCap + " to " + LongestCap + "}; with none, it only says how it is set and what was logged", a =>
+            {
+                if (a.Has("on") || a.Has("cap_s")) Set(a.Bool("on", On), (float)a.Num("cap_s", CapS), "by the realtime_ai command");
+                Load();
+                return new JObj().Add("on", On).Add("means", On ? "real time: the game never pauses for the AI" : "AI Freeze: the game pauses while the AI thinks").Add("cap_s", Math.Round(CapS)).Add("game", SaveData.Save).Add("state", holding ? "paused for the AI" : "running")
+                    .Add("held_s", Math.Round(HeldFor, 1)).Add("log_file", SaveData.Shown(LogPath)).Add("recent", new List<object>(recent));
+            }).AlwaysAllowed = true;
+            Rpc.Sync("auto_pause", "AI Freeze as the AI wants it, for this flight: params {on: bool (whether the game is held while the AI thinks), rate: 0 (paused) or " + SlowestSpeed + " to 1 (slow motion while it thinks), response_s: " + ShortestWait + " to " + LongestWait + " (the response time: after the AI's last command, before the rate begins; 1.5 by default)}; with none, only how it is. Back to the defaults when the flight ends. With Realtime AI on it cannot be turned on.", AutoPause);
+            Rpc.Sync("time_control", "The AI's own pause and slow motion, in flight: params {pause: bool, speed: " + SlowestSpeed + " to 1 (below 1 slow motion, 1 normal)}; with none, only how it is. Refused while Realtime AI is on (going on and speed 1 always allowed); speeding up is time warp's.", TimeControl);
+        }
+
+        /// <summary>
+        /// With Realtime AI on, a pause or slow motion asked for by the AI is refused, logged and the AI told why (time_control, and
+        /// upstream's pause and dev_timescale, so ksp_raw does not get round it).
+        /// </summary>
+        public static void RefuseWhileOn(string what)
+        {
+            Load();
+            if (!On) return;
+            Record("refused: " + what + " (Realtime AI on)", null);
+            throw new ApiException(NotWithRealtime);
+        }
+
+        static object TimeControl(Args a)
+        {
+            Load();
+            bool inFlight = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready;
+            if (a.Has("pause") || a.Has("speed"))
+            {
+                if (!inFlight) throw new ApiException("Pausing and slow motion are for flight only (the game is in " + HighLogic.LoadedScene + ").");
+                double speed = a.Has("speed") ? a.Num("speed", 1) : double.NaN;
+                if (!double.IsNaN(speed) && (speed > 1.0001 || speed < SlowestSpeed - 0.0001))
+                    throw new ApiException("speed is " + SlowestSpeed + " to 1 (below 1 slow motion, 1 normal). To speed time up use ksp_warp.");
+                bool pause = a.Has("pause") && a.Bool("pause", false);
+                if (pause) RefuseWhileOn("pause");
+                if (!double.IsNaN(speed) && speed < 0.9999) RefuseWhileOn("slow motion " + Speed((float)speed));
+                if (!double.IsNaN(speed)) SetSlow((float)speed, "the AI asked");
+                if (pause && !FlightDriver.Pause)
+                {
+                    FlightDriver.SetPause(true, true);
+                    aiPaused = true;
+                    Record("AI paused the game: it goes on when the AI asks, or with Esc", Ship());
+                    ScreenMessages.PostScreenMessage("<color=#ffb040>The AI paused the game</color> (Esc to go on)", 4f, ScreenMessageStyle.UPPER_CENTER);
+                }
+                else if (a.Has("pause") && !pause && FlightDriver.Pause)
+                {
+                    aiPaused = false;
+                    FlightDriver.SetPause(false, true);
+                    Record("AI went on with the game", null);
+                }
+            }
+            bool paused = inFlight && FlightDriver.Pause;
+            var o = new JObj().Add("paused", paused)
+                .Add("paused_by", !paused ? "nobody" : holding ? "AI Freeze (while you thought)" : aiPaused ? "you (ksp_time)" : "the player or the game")
+                .Add("speed", Math.Round(slow, 2)).Add("realtime_ai", On);
+            if (On) o.Add("note", "Realtime AI is on: pausing and slow motion are refused; time warp (ksp_warp) is allowed.");
+            else if (paused && aiPaused) o.Add("note", "Paused until you call ksp_time pause=false (or the player presses Esc); commands that wait for game time do not progress meanwhile.");
+            else if (slow < 1f) o.Add("note", "Slow motion until speed=1, a time warp, or the flight's end; it comes back after a pause.");
+            return o;
+        }
+
+        static object AutoPause(Args a)
+        {
+            Load();
+            if (a.Has("on") || a.Has("rate") || a.Has("response_s"))
+            {
+                if (HighLogic.LoadedScene != GameScenes.FLIGHT) throw new ApiException("auto_pause is for a flight, and lasts until it ends: set it in flight (the game is in " + HighLogic.LoadedScene + ").");
+                bool on = a.Bool("on", autoOn);
+                double rate = a.Num("rate", autoRate), wait = a.Num("response_s", autoWait);
+                if (!(rate == 0 || (rate >= SlowestSpeed - 0.0001 && rate <= 1.0001)))
+                    throw new ApiException("rate is 0 (paused while you think) or " + SlowestSpeed + " to 1 (slow motion while you think).");
+                if (wait < ShortestWait - 0.0001 || wait > LongestWait + 0.0001)
+                    throw new ApiException("response_s is " + ShortestWait + " to " + LongestWait + " seconds after your last command.");
+                // (only turning it off holds nothing; anything else would pause or slow the game, which Realtime AI on refuses)
+                if (on && rate < 0.9999) RefuseWhileOn("auto pause");
+                SetAuto(on, (float)rate, (float)wait, "the AI asked");
+            }
+            bool active = autoOn && autoRate < 1f;
+            var o = new JObj().Add("on", active && !On).Add("rate", Math.Round(autoRate, 2)).Add("response_s", Math.Round(autoWait, 1)).Add("cap_s", Math.Round(CapS))
+                .Add("realtime_ai", On).Add("lasts", "until this flight ends (then on, rate 0, response_s 1.5)")
+                .Add("means", On ? "Realtime AI is on: the game is never held while you think, whatever is set here."
+                    : !active ? "Off for this flight: the game runs on in real time while you think."
+                    : "When your last command ends and no new one starts within " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s, while one of your holds or programs flies the ship (not during a flight plan or time warp, on the pad, or after the player takes the controls), the game is "
+                      + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " until your next command begins, at most " + Math.Round(CapS) + " s.");
+            return o;
+        }
+
+        /// <summary>The AI's say over AI Freeze for this flight; logged when it changes.</summary>
+        static void SetAuto(bool on, float rate, float wait, string why)
+        {
+            bool changed = on != autoOn || Math.Abs(rate - autoRate) > 0.001f || Math.Abs(wait - autoWait) > 0.01f;
+            autoOn = on;
+            autoRate = rate >= 0.9999f ? 1f : rate;
+            autoWait = Mathf.Clamp(wait, ShortestWait, LongestWait);
+            if (!changed) return;
+            if (holding && (!autoOn || autoRate >= 1f || Math.Abs(holdSpeed - autoRate) > 0.001f)) Release("auto pause changed");
+            Record("AI's auto pause " + (autoOn && autoRate < 1f ? "on: " + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s after its last command (its response time)" : "off") + ", for this flight: " + why, null);
+        }
+
+        static string Speed(float s) => s.ToString("0.##", CultureInfo.InvariantCulture) + "x";
+
+        /// <summary>The AI's slow motion set (1: none), logged when it changes.</summary>
+        static void SetSlow(float speed, string why)
+        {
+            float was = slow;
+            slow = Mathf.Clamp(speed, SlowestSpeed, 1f);
+            if (HighLogic.LoadedScene == GameScenes.FLIGHT && !FlightDriver.Pause && (TimeWarp.fetch == null || TimeWarp.CurrentRateIndex == 0)) Time.timeScale = slow;
+            if (Math.Abs(was - slow) > 0.001f)
+            {
+                Record(slow < 1f ? "AI slow motion " + Speed(slow) + ": " + why : "AI slow motion ended: " + why, null);
+                if (slow < 1f) ScreenMessages.PostScreenMessage("<color=#ffb040>Slow motion " + Speed(slow) + "</color> (the AI's)", 3f, ScreenMessageStyle.UPPER_CENTER);
+            }
+        }
+
+        /// <summary>
+        /// Each frame: the AI's slow motion kept (the game's speed goes back to the warp's rate when a pause ends) or ended (a time
+        /// warp, Realtime AI on, the flight over); the AI's pause forgotten once the player has gone on.
+        /// </summary>
+        static void KeepSlow()
+        {
+            if (aiPaused && !FlightDriver.Pause) aiPaused = false;
+            bool flightOver = HighLogic.LoadedScene != GameScenes.FLIGHT || SceneWatch.Loading;
+            // (the AI's auto pause is for its flight: the defaults again once it ends)
+            if (flightOver && (!autoOn || autoRate > 0f || Math.Abs(autoWait - Grace) > 0.01f)) SetAuto(true, 0f, Grace, "the flight ended");
+            if (slow < 1f)
+            {
+                string end = On ? "Realtime AI on" : flightOver ? "the flight ended"
+                    : TimeWarp.fetch != null && TimeWarp.CurrentRateIndex != 0 ? "time warp began" : null;
+                if (end != null) SetSlow(1f, end);
+            }
+            // (the game's speed: a slow hold's, or the AI's slow motion; the game puts it back to 1 when a pause ends)
+            float target = holding && holdSpeed > 0f ? holdSpeed : slow;
+            if (target < 1f && !flightOver && !FlightDriver.Pause && (TimeWarp.fetch == null || TimeWarp.CurrentRateIndex == 0)
+                && Time.timeScale > 0f && Math.Abs(Time.timeScale - target) > 0.001f) Time.timeScale = target;
+        }
+
+        /// <summary>Switched on or off, and the longest hold; kept. by: who switched it, for the log ("in the panel", "by the realtime_ai command").</summary>
+        public static void Set(bool on, float capS, string by = null)
+        {
+            bool was = On;
+            On = on;
+            CapS = Mathf.Clamp(capS, ShortestCap, LongestCap);
+            if (On && holding) Release("Realtime AI switched on");
+            // (real time from now: the AI's own slow motion and pause end too)
+            if (On && slow < 1f) SetSlow(1f, "Realtime AI switched on");
+            if (On && aiPaused && FlightDriver.Pause && HighLogic.LoadedScene == GameScenes.FLIGHT)
+            {
+                aiPaused = false;
+                try { FlightDriver.SetPause(false, true); } catch (Exception ex) { BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+                Record("AI's pause ended: Realtime AI switched on", null);
+            }
+            string who = string.IsNullOrEmpty(by) ? "" : " " + by;
+            if (was != On) Record((On ? "switched on" + who + ": the game runs on in real time while the AI thinks" : "switched off" + who + ": the game pauses while the AI thinks (AI Freeze)")
+                + (SaveData.Save != null ? ", for the game '" + SaveData.Save + "'" : " (no game loaded: not kept)"), null);
+            string path = SettingsPath;
+            if (path == null) return;
+            try { File.WriteAllText(path, (On ? "on" : "off") + "|" + Math.Round(CapS).ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception ex) { BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+        }
+
+        /// <summary>The loaded game's switch, read again whenever another game is loaded: off where none was kept.</summary>
+        static void Load()
+        {
+            string save = SaveData.Save ?? "";
+            if (save == loadedFor) return;
+            loadedFor = save;
+            if (holding) Release("another game loaded");
+            On = false;
+            CapS = 60f;
+            try
+            {
+                string path = SettingsPath;
+                if (path == null || !File.Exists(path)) return;
+                string[] kept = File.ReadAllText(path).Trim().Split('|');
+                On = kept[0].Trim() == "on";
+                if (kept.Length > 1 && float.TryParse(kept[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float c)) CapS = Mathf.Clamp(c, ShortestCap, LongestCap);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+        }
+
+        // ------------------------------------------------------------------ the AI's commands begin and end
+
+        /// <summary>One of the AI's tools has begun (Company, from chat_work): a held game goes on at once; a gap run on is logged.</summary>
+        public static void Wake(string tool)
+        {
+            string by = "the AI acted" + (string.IsNullOrEmpty(tool) ? "" : " (" + tool + ")");
+            if (holding) Release(by);
+            else EndRunOn(by);
+            wasBusy = true; spent = false; idleSince = -1f; tracking = false;
+        }
+
+        /// <summary>Every frame (BridgeHost, after Company): hold the game while the AI thinks; let it go when it acts or has been long.</summary>
+        public static void Tick()
+        {
+            if (host == null) return;
+            Load();
+            KeepSlow();
+            float now = Now;
+            if (Company.Busy)
+            {
+                if (holding) Release("the AI acted");
+                else EndRunOn("the AI acted");
+                wasBusy = true; spent = false; idleSince = -1f; tracking = false;
+                return;
+            }
+            if (wasBusy)
+            {
+                wasBusy = false; idleSince = now; spent = false;
+                // (not while the game is paused: by the AI's own command, say)
+                tracking = Flying() && !FlightDriver.Pause;
+                if (tracking) Snapshot();
+            }
+            if (holding)
+            {
+                // (the player went on with the game's own menu: not held again until the AI's next command has come and gone)
+                if (holdSpeed == 0f && !FlightDriver.Pause) { holding = false; spent = true; Record("AI Freeze: going on after " + Secs(now - heldAt) + ": you went on (Esc)", null); tracking = false; return; }
+                if (!Allowed()) Release(WhyNot() ?? "the flight changed");
+                else if (now - idleSince >= CapS) Release("the AI has been quiet for " + Mathf.RoundToInt(CapS) + " s (its turn may be over)");
+                return;
+            }
+            if (idleSince < 0f) return;
+            // (a gap run on that has lasted the cap: logged once, and no longer followed)
+            if (tracking && now - idleSince >= CapS) { EndRunOn("the AI quiet for " + Mathf.RoundToInt(CapS) + " s (its turn may be over)"); tracking = false; return; }
+            if (spent || now - idleSince < Wait || now - idleSince >= CapS) return;
+            if (FlightDriver.Pause || !Allowed()) return;
+            Hold();
+        }
+
+        // ------------------------------------------------------------------ when
+
+        /// <summary>In flight, an AI there and in charge, something of its flying the ship (a hold, a program or a flight plan): a gap worth logging.</summary>
+        static bool Flying() =>
+            host.AiEnabled && HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null
+            && !SceneWatch.Loading && AiStatus.Present && (Autopilot.Engaged || SequenceApi.Running)
+            // (never on the pad, before lift-off: the AI plans there, and nothing flies yet. the owner: "during the planning on the
+            // lauch pad the AI does not need to pause the system. It is better that it does not so the AI Freeze is not recorded.")
+            && FlightGlobals.ActiveVessel.situation != Vessel.Situations.PRELAUNCH;
+
+        /// <summary>Why a gap was not held, or null when it may be.</summary>
+        static string WhyNot()
+        {
+            if (On) return "Realtime AI on";
+            if (!autoOn || autoRate >= 1f) return "the AI turned its auto pause off for this flight";
+            if (!Flying()) return "nothing of the AI's flies the ship";
+            if (SequenceApi.Running) return "a flight plan flies the ship";
+            if (!Autopilot.Engaged) return "nothing of the AI's flies the ship";
+            if (TimeWarp.fetch == null || TimeWarp.CurrentRateIndex != 0) return "time warp";
+            return null;
+        }
+
+        static bool Allowed() => WhyNot() == null;
+
+        // ------------------------------------------------------------------ hold and go on
+
+        static void Hold()
+        {
+            try
+            {
+                // (slow motion while it thinks, never faster than the AI's own slow motion)
+                holdSpeed = autoRate > 0f && autoRate < 1f ? Math.Min(autoRate, slow) : 0f;
+                if (holdSpeed > 0f) Time.timeScale = holdSpeed;
+                else FlightDriver.SetPause(true, true);
+                holding = true; heldAt = Now;
+                string what = holdSpeed > 0f ? "slowed to " + Speed(holdSpeed) : "paused";
+                Record("AI Freeze: " + what + " while the AI thinks", Ship());
+                ScreenMessages.PostScreenMessage("<color=#ffb040>AI Freeze: " + what + " while the AI thinks</color> (it goes on when the AI acts, at most " + Mathf.RoundToInt(CapS) + " s"
+                    + (holdSpeed > 0f ? "" : "; Esc to go on now") + "; Realtime AI on: never)", 4f, ScreenMessageStyle.UPPER_CENTER);
+            }
+            catch (Exception ex) { holding = false; spent = true; BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+        }
+
+        static void Release(string why)
+        {
+            bool mine = holding;
+            holding = false;
+            spent = true;
+            tracking = false;
+            if (!mine) return;
+            float held = Now - heldAt;
+            float wasSpeed = holdSpeed;
+            holdSpeed = 0f;
+            try
+            {
+                if (wasSpeed > 0f)
+                {
+                    // (a slow hold: the game's speed back to the AI's own slow motion, or normal, unless a warp has it)
+                    if (HighLogic.LoadedScene == GameScenes.FLIGHT && !FlightDriver.Pause && (TimeWarp.fetch == null || TimeWarp.CurrentRateIndex == 0)) Time.timeScale = slow;
+                }
+                else if (FlightDriver.Pause && HighLogic.LoadedScene == GameScenes.FLIGHT) FlightDriver.SetPause(false, true);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+            Record("AI Freeze: going on after " + Secs(held) + ": " + why, null);
+        }
+
+        /// <summary>A gap followed and not held has ended: logged with why it was not held and how far the ship went.</summary>
+        static void EndRunOn(string by)
+        {
+            if (!tracking || idleSince < 0f) return;
+            tracking = false;
+            float gap = Now - idleSince;
+            if (gap < Wait) return;
+            string why = WhyNot() ?? (spent ? "held once already" : "not yet held");
+            string moved = null;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v != null && HighLogic.LoadedScene == GameScenes.FLIGHT)
+                moved = gapShip + " -> " + Math.Round(v.altitude).ToString("N0", CultureInfo.InvariantCulture) + " m, " + Secs((float)(Planetarium.GetUniversalTime() - gapUT)) + " of game time";
+            Record("ran on " + Secs(gap) + " while the AI thought (" + why + "); " + by, moved);
+        }
+
+        // ------------------------------------------------------------------ the log
+
+        static void Snapshot()
+        {
+            gapShip = Ship();
+            gapUT = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
+        }
+
+        static string Ship()
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null) return null;
+            return v.GetDisplayName() + ", " + v.situation.ToString().ToLowerInvariant() + ", " + Math.Round(v.altitude).ToString("N0", CultureInfo.InvariantCulture)
+                + " m, MET " + KSPUtil.PrintTimeCompact(Math.Max(0, v.missionTime), false);
+        }
+
+        static string Secs(float s) => s.ToString("0.0", CultureInfo.InvariantCulture) + " s";
+
+        /// <summary>One state change: the panel's middle, the log file, the command's recent list.</summary>
+        static void Record(string what, string ship)
+        {
+            string local = DateTime.Now.ToString("yyyy-MM-dd hh:mm:ss tt", CultureInfo.InvariantCulture);
+            double ut = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            var entry = new JObj().Add("time", local).Add("ut", double.IsNaN(ut) ? (object)null : Math.Round(ut, 1)).Add("what", what);
+            if (ship != null) entry.Add("ship", ship);
+            recent.Add(entry);
+            while (recent.Count > 30) recent.RemoveAt(0);
+            host?.Note(what.StartsWith("AI ", StringComparison.Ordinal) ? what : "Realtime AI: " + what);
+            try { Recorded?.Invoke(what); } catch (Exception ex) { BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+            try
+            {
+                // (past a megabyte the log becomes realtime_ai.log.old, replacing the one before, and a new one begins)
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 1000000) { File.Copy(LogPath, LogPath + ".old", true); File.Delete(LogPath); }
+                File.AppendAllText(LogPath, local + " | UT " + (double.IsNaN(ut) ? "-" : Math.Round(ut, 1).ToString(CultureInfo.InvariantCulture)) + " | " + what
+                    + (ship != null ? " | " + ship : "") + Environment.NewLine);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("realtime ai log: " + ex.Message); }
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-02 - 1.0.0: First version, change set cs15 (the owner: "Is the MOD mcp able to pause
+//                     while waiting for it o finish thjbkong also or slow down the flight?",
+//                     "For thinking"; its switch off unless switched on, beside "Update every
+//                     20 seconds"; "Let us also log realtime states on the waiting / pause of
+//                     the game or now. We will call this aitch Realtime AI").
+// 2026-12-02 - 1.1.0: The switch and the log each game's own, in its save's folder
+//                     (SaveData), off in a new game (the owner: "This is off by default, but
+//                     turned on for the game"); realtime_ai says which game. The switch's
+//                     sense turned round: on, real time, no pause; off, AI Freeze (the owner:
+//                     "Note that the Realtime AI is turn on so that mean no AI Freeze happens
+//                     when green"). Each line given to Recorded (cs17).
+// 2026-12-02 - 1.1.1: The log says who switched it: "in the panel" or "by the realtime_ai
+//                     command" (in Flight 14 it was found off, switched off at 10:42:20 PM by
+//                     one or the other, and the log could not say which).
+// 2026-12-02 - 1.2.0: Never on the pad: no freeze, nothing watched or logged before lift-off
+//                     (the owner: "during the planning on the lauch pad the AI does not need to pause
+//                     the system. It is better that it does not so the AI Freeze is not
+//                     recorded").
+// 2026-12-02 - 1.3.0: The AI's own pause and slow motion, refused while Realtime AI is on
+//                     (the owner: "Can we add a pause and slow down outside of the ksp_raw for the AI
+//                     mcp and error if AI Realtime is on letting the AI know it can not pause or
+//                     slow down"): time_control (ksp_time), RefuseWhileOn (also in upstream's
+//                     pause and dev_timescale), slow motion kept through a pause (KeepSlow),
+//                     both ended when Realtime AI is switched on; AiPaused for the stats.
+// 2026-12-03 - 1.4.0: auto_pause, the AI's say over AI Freeze for its flight (the owner: "Can we add
+//                     the command auto_pause, so the AI can conrol the rate and if it should auto
+//                     pause", "Speed while it thinks", "Until the flight ends", "It would be able
+//                     to set the pause rate from 0.5s to 15s"): on or off, paused or slowed to
+//                     0.1 to 1 while it thinks (a slow hold: Time.timeScale), the response time
+//                     0.5 to 15 s ("the auto pause can also set a response time");
+//                     the defaults again when the flight ends; HoldWords for the panel.
+//-------------------------------------------------------------------------------------/

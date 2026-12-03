@@ -226,6 +226,9 @@ namespace AIBridge
             catch (Exception ex) { LogWarn("voice update failed: " + ex.Message); }
             try { Api.Company.Update(); }
             catch (Exception ex) { LogWarn("company update failed: " + ex.Message); }
+            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (AI Freeze: with Realtime AI off the game paused while the AI thinks, and each such wait logged either way, after Company has seen its commands begin and end)
+            try { Api.RealtimeAi.Tick(); }
+            catch (Exception ex) { LogWarn("realtime ai failed: " + ex.Message); }
             Pointer();
 
             if (Input.GetKeyDown(KeyCode.F10) && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt))) ShowPanel(!hudVisible);
@@ -578,25 +581,39 @@ namespace AIBridge
                     Note(AiEnabled ? "player resumed AI control" : "player paused AI control");
                 }
                 GUILayout.FlexibleSpace();
-                if (Pilot.Autopilot.Engaged && GUILayout.Button("Take controls", GUILayout.ExpandWidth(false)))
-                {
-                    Pilot.Autopilot.Disengage("player took the controls");
-                    Note("player took the controls");
-                }
+                // FORK: cs16 -- CustomCodeDoc/change-sets/cs16-take-controls-confirm.md (asks Yes / No first, on the row below, the owner: "When someone pushes the Take Control, have a prompt of Yes / Not to confim
+                // they want to take control"; upstream: the controls taken at once)
+                if (Pilot.Autopilot.Engaged && GUILayout.Button("Take controls", GUILayout.ExpandWidth(false))) TakeControls.Ask();
                 // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (Map / Ship in flight, the game's map view, beside Take controls)
                 Api.TrackingApi.MapButton();
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button(new GUIContent("Ask", "A question: the AI answers and goes on with what it is doing."))) SayToAi("ask");
                 if (GUILayout.Button(new GUIContent("Tell", "An instruction: the AI does it, changing what it is doing if need be."))) SayToAi("tell");
                 GUILayout.EndHorizontal();
+                // FORK: cs16 -- CustomCodeDoc/change-sets/cs16-take-controls-confirm.md (the question's row, while asked; Yes takes the controls as upstream's button did)
+                if (TakeControls.Row(RichLabel))
+                {
+                    Pilot.Autopilot.Disengage("player took the controls");
+                    Note("player took the controls");
+                }
                 // (the AI is not to leave the player in silence: see Api.Company)
                 // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (a thin line between the talking and the settings, the owner's choice answer 9)
                 PanelLook.Divider();
                 // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the toggle wide enough that its mark does not run into its words, the words level with
                 // its mark, the owner: "center the text 'never silent..' on the button"; their size; the words shorter, the owner: "change it to Update every 20 seconds", "Do not need
                 // all the wording"; upstream: "never silent: says what it is doing, about every 20 s")
-                bool talks = PanelLook.ToggleRow(Api.Company.On, PanelLook.Tag(11) + "Update every " + Mathf.RoundToInt(Api.Company.Every) + " seconds</size>", RichLabel);
-                if (talks != Api.Company.On) Api.Company.Set(talks, Api.Company.Every);
+                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (the Realtime AI switch beside it, green when on: the game runs on in real time; off, AI Freeze, in a new game, the owner: "Can we put the option turned off next to the Update every 20 seconds"; upstream: one toggle, the whole row;
+                // the words "AI Update 20s", the owner: "Can you change "20 seconds" to "20 s"", "Also change to "AI Update Every 20s"", "Note change to "AI Update 20s"")
+                bool talks = PanelLook.TogglePair(Api.Company.On, PanelLook.Tag(11) + "AI Update " + Mathf.RoundToInt(Api.Company.Every) + "s</size>",
+                    Api.RealtimeAi.On, PanelLook.Tag(11) + "Realtime AI</size>", Api.RealtimeAi.Tip, RichLabel, out bool realtime);
+                // (a line in the panel's middle when "AI Update 20s" is switched, as Realtime AI's switch says, the owner: "Also display a message when the "AI Update 20s"
+                // button is clicked just like the "Realtime AI" button")
+                if (talks != Api.Company.On)
+                {
+                    Api.Company.Set(talks, Api.Company.Every);
+                    Note("AI Update " + Mathf.RoundToInt(Api.Company.Every) + "s: switched " + (talks ? "on (the AI says what it is doing about every " + Mathf.RoundToInt(Api.Company.Every) + " s)" : "off (no reminders to the AI to say what it is doing)"));
+                }
+                if (realtime != Api.RealtimeAi.On) Api.RealtimeAi.Set(realtime, Api.RealtimeAi.CapS, "in the panel");
                 // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the size; upstream's reminder of how to bring the panel back left out, the owner: "Do not think
                 // this is needed" (the x button's own tooltip says it); the bridge's port, from the heading, on the left, the count of commands on the right, the owner: "mv the
                 // command to the right side and keep port to the left. Also Upper case Port and Command")
@@ -610,6 +627,8 @@ namespace AIBridge
             BuildInfo.DrawTitleBar(PanelWide, RichLabel);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the corners that resize the panel: before the carrying, which would take the click)
             PanelLook.ResizeCorner(ref window, panelHigh, collapsed);
+            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the tooltip of what the pointer is over, drawn over the panel last: the game's skin draws none)
+            PanelLook.DrawTooltip(panelHigh);
             // Carried by any part of it that is not a button or the box (Pointer does the carrying). By hand: the game's
             // own way of it, GUI.DragWindow, is what made the panel blink while it was dragged (see where it is drawn).
             Event e = Event.current;

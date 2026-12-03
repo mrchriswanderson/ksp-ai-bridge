@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/PanelLook.cs
-// Version: 1.7.1
-// Changed: 2026-12-02 04:16:54 PM PST
+// Version: 1.8.2
+// Changed: 2026-12-02 10:56:02 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The AI panel's look, chosen by the player: its font (one of this computer's own, or
@@ -393,12 +393,13 @@ namespace AIBridge
             text = GUILayout.TextArea(text, 600, style, GUILayout.ExpandWidth(true), GUILayout.Height(boxHeight));
             if (typing && (key || text != before)) FollowCursor(style, text, line, tall - 4f);
             boxLength = text.Length;
-            // (the hint, inside the box while it is empty and not being typed in)
+            // (the hint, inside the box while it is empty and not being typed in; its words, the owner: "change the text in the chat window from "say
+            // something to the AI (Enter send.." to "Send Message to AI (Shift+Enter for a new line)"")
             if (text.Length == 0 && GUI.GetNameOfFocusedControl() != controlName && Event.current.type == EventType.Repaint)
             {
                 Rect box = GUILayoutUtility.GetLastRect();
                 GUI.Label(new Rect(box.x + 5f, box.y + 3f, box.width - 10f, box.height), Tag(11)
-                    + "<color=#808080>say something to the AI (Enter sends; Shift+Enter, a new line)</color></size>", hint);
+                    + "<color=#808080>Send Message to AI (Shift+Enter for a new line)</color></size>", hint);
             }
             GUILayout.EndScrollView();
             return text;
@@ -515,6 +516,77 @@ namespace AIBridge
 #if DEV
         static string devToggle = "not drawn";
 #endif
+
+        /// <summary>
+        /// Two toggles side by side on one row, each drawn as ToggleRow draws its one in half the width; returns the first,
+        /// the second in now2 (cs15: "AI Update 20s" and "Realtime AI", the owner: "Can we put the option
+        /// turned off next to the Update every 20 seconds").
+        /// </summary>
+        public static bool TogglePair(bool on, string words, bool on2, string words2, string tip2, GUIStyle label, out bool now2)
+        {
+            Load(); MakeRowStyles(label);
+            GUIStyle toggle = GUI.skin.toggle;
+            const float gap = 4f, between = 10f;
+            float natural = toggle.fixedHeight > 0f ? toggle.fixedHeight : toggle.CalcSize(new GUIContent("")).y;
+            float half = Mathf.Max(60f, (Width - GUI.skin.window.padding.horizontal - between) / 2f);
+            float wide = Mathf.Max(30f, half - ToggleWidth - gap);
+            GUIContent first = new GUIContent(words), second = new GUIContent(words2, tip2);
+            float tall1 = toggleWords.CalcHeight(first, wide), tall2 = toggleWords.CalcHeight(second, wide);
+            float line = toggleWords.CalcHeight(first, 100000f) - toggleWords.padding.vertical;   // one line of them
+            float row = Mathf.Max(natural, Mathf.Max(tall1, tall2));
+            Rect at = GUILayoutUtility.GetRect(1f, row, GUILayout.ExpandWidth(true));
+            float each = (at.width - between) / 2f;
+            bool now = ToggleIn(new Rect(at.x, at.y, each, row), on, first, tall1, line, natural, gap, toggle);
+            now2 = ToggleIn(new Rect(at.x + each + between, at.y, each, row), on2, second, tall2, line, natural, gap, toggle);
+            return now;
+        }
+
+        /// <summary>
+        /// The tooltip of whatever the pointer is over, drawn over the panel last of all, so it never moves anything (the
+        /// game's skin draws none by itself: until 2026-12-02 no tooltip in the panel was ever seen). Below the pointer, or
+        /// above it when there is no room below; inside the panel, whose window clips what it draws.
+        /// </summary>
+        public static void DrawTooltip(float panelHeight)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            string tip = GUI.tooltip;
+            if (string.IsNullOrEmpty(tip) || panelHeight <= 0f) return;
+            if (tipStyle == null || tipStyle.fontSize != Size(11))
+                tipStyle = new GUIStyle(GUI.skin.label) { wordWrap = true, richText = false, fontSize = Size(11), alignment = TextAnchor.UpperLeft, padding = new RectOffset(6, 6, 4, 4) };
+            tipStyle.normal.textColor = new Color(0.92f, 0.94f, 0.96f);
+            var content = new GUIContent(tip);
+            float w = Mathf.Min(Width - 16f, 360f);
+            float h = tipStyle.CalcHeight(content, w);
+            Vector2 at = Event.current.mousePosition;
+            float x = Mathf.Clamp(at.x + 12f, 4f, Mathf.Max(4f, Width - w - 4f));
+            float y = at.y + 20f;
+            if (y + h > panelHeight - 4f) y = Mathf.Max(2f, at.y - h - 6f);
+            var box = new Rect(x, y, w, h);
+            Color was = GUI.color;
+            GUI.color = new Color(0.08f, 0.09f, 0.11f, 0.96f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = new Color(0.45f, 0.5f, 0.55f, 1f);
+            GUI.DrawTexture(new Rect(x, y, w, 1f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y + h - 1f, w, 1f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y, 1f, h), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + w - 1f, y, 1f, h), Texture2D.whiteTexture);
+            GUI.color = was;
+            GUI.Label(box, content, tipStyle);
+        }
+
+        static GUIStyle tipStyle;
+
+        /// <summary>One toggle and its words in the space given, the mark level with the words' first line (as ToggleRow).</summary>
+        static bool ToggleIn(Rect at, bool on, GUIContent content, float tall, float line, float natural, float gap, GUIStyle toggle)
+        {
+            const float lettersMiddle = 0.59f;
+            float markMiddle = natural / 2f - 1f;
+            float wordsTop = at.y + (at.height - tall) / 2f;
+            float markTop = wordsTop + toggleWords.padding.top + line * lettersMiddle - markMiddle;
+            bool now = GUI.Toggle(new Rect(at.x, markTop, ToggleWidth, natural), on, new GUIContent("", content.tooltip), toggle);
+            GUI.Label(new Rect(at.x + ToggleWidth + gap, wordsTop, Mathf.Max(20f, at.width - ToggleWidth - gap), tall), content, toggleWords);
+            return now;
+        }
 
         /// <summary>
         /// The four corners that resize the panel, each marked with a small grey angle, and the dragging of them: the right
@@ -795,4 +867,15 @@ namespace AIBridge
 // 2026-12-02 - 1.7.1: Career news also: the roster's (cs09: hired, promoted, dismissed, back
 //                     on the roster), the buildings' (cs10: upgraded, collapsed) and the AI's
 //                     strategy changes (cs10: activated, ended).
+// 2026-12-02 - 1.8.0: TogglePair, two toggles side by side on one row: "Update every 20
+//                     seconds" and "Realtime AI" (cs15, Api.RealtimeAi; the owner: "For
+//                     thinking", then "Can we put the option turned off next to the Update
+//                     every 20 seconds").
+// 2026-12-02 - 1.8.1: The chat box's hint "Send Message to AI (Shift+Enter for a new line)"
+//                     (the owner: "change the text in the chat window from "say something to the
+//                     AI (Enter send.." to "Send Message to AI (Shift+Enter for a new line)"").
+// 2026-12-02 - 1.8.2: DrawTooltip, the panel's tooltips drawn over it at last (the game's skin
+//                     draws none); the AI Freeze line's breakdown is one, so the panel no longer
+//                     grows under the pointer (the owner: "the AI Bridge panel is expanding by it's
+//                     self while I move around").
 //-------------------------------------------------------------------------------------/

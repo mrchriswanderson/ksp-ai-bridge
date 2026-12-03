@@ -97,8 +97,8 @@ namespace AIBridge.Api
 
         static double DvAvailable(Vessel v)
         {
-            VesselDeltaV dv = v.VesselDeltaV;
-            return dv != null && dv.IsReady ? dv.TotalDeltaVActual : double.NaN;
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: never read in the middle of the game's delta-v simulation, when it is 0 or partial)
+            return FlightFixes.DvLeft(v);
         }
 
         static object LandOnAirless(Args a, Vessel v, bool warp, bool autostage)
@@ -634,7 +634,8 @@ namespace AIBridge.Api
                     case "g_force": return R(v.geeForce, 2);
                     case "distance_to_target": return target != null && target.GetTransform() != null ? R(((Vector3d)target.GetTransform().position - v.CoMD).magnitude, 1) : double.NaN;
                     case "relative_speed": return target != null ? R((v.obt_velocity - target.GetObtVelocity()).magnitude, 2) : double.NaN;
-                    case "dv_left": return v.VesselDeltaV != null && v.VesselDeltaV.IsReady ? R(v.VesselDeltaV.TotalDeltaVActual, 0) : double.NaN;
+                    // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: as DvAvailable)
+                    case "dv_left": return R(FlightFixes.DvLeft(v), 0);
                 }
                 return double.NaN;
             }
@@ -674,8 +675,9 @@ namespace AIBridge.Api
             Guidance.EngineStats(v, out double maxThrust, out double thrust, out double _, out int burning, out int flamedOut);
             o.Add("thrust_kn", R(thrust, 0));
             if (flamedOut > 0) o.Add("engines_flamed_out", flamedOut);
-            VesselDeltaV dv = v.VesselDeltaV;
-            if (dv != null && dv.IsReady) o.Add("dv_left", R(dv.TotalDeltaVActual, 0));
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: as DvAvailable; none rather than a 0 mid-simulation)
+            double dvLeft = FlightFixes.DvLeft(v);
+            if (!double.IsNaN(dvLeft)) o.Add("dv_left", R(dvLeft, 0));
             JObj ap = Autopilot.I.Status();
             if (Autopilot.I.Program != null) o.Add("autopilot", Autopilot.I.Program.Name + ": " + Autopilot.I.Program.Phase);
             else if (ap["last_program"] != null) o.Add("last_program", ap["last_program"]);
@@ -834,10 +836,17 @@ namespace AIBridge.Api
             if (a.Has("rate"))
             {
                 int index = (int)OrbitMath.Clamp(a.Int("rate"), 0, 7);
-                TimeWarp.fetch.CancelAutoWarp();
+                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F17: a "warp to" still running ended first; F14: the physics mode an earlier physics warp left put back to rails where allowed, unless burning; upstream: CancelAutoWarp, and the mode as found)
+                yield return FlightFixes.StopAutoWarp();
+                if (index > 0 && !FlightFixes.Burning(v)) PreferRails();
                 TimeWarp.SetRate(index, false, true);
                 yield return new WaitSec(0.5f);
-                c.Result = new JObj().Add("rate", TimeWarp.CurrentRate).Add("mode", TimeWarp.WarpMode == TimeWarp.Modes.HIGH ? "on_rails" : "physics");
+                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F14: burning, or held at 1x on rails, physics warp instead, and why whenever it is physics warp; the mode "none" at 1x; upstream: left at 1x and called "on_rails")
+                bool inPhysics = FlightFixes.RateInPhysics(v, index);
+                if (inPhysics) yield return new WaitSec(0.3f);
+                var rated = new JObj().Add("rate", TimeWarp.CurrentRate).Add("mode", FlightFixes.ModeName());
+                if (FlightFixes.InPhysicsWarp) rated.Add("note", FlightFixes.WhyRate(v));
+                c.Result = rated;
                 yield break;
             }
 
@@ -874,18 +883,26 @@ namespace AIBridge.Api
 
             host.Note("time warp for " + KSPUtil.PrintTimeCompact(target - now, false));
             float timeout = (float)OrbitMath.Clamp(a.Num("timeout_s", 120), 5, 600);
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F11: right after a burn, the g-force dies away first; at once otherwise, and on rails)
+            yield return FlightFixes.SettleAfterBurn(v);
             float started = Time.realtimeSinceStartup;
             bool resuming = Math.Abs(target - lastWarpTarget) < 2.0 && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.HIGH;
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F17: the last "warp to" ended first, and none asked for while burning, when physics warp runs alone, below; upstream: CancelAutoWarp, then WarpTo in the same frame)
+            bool burning = !resuming && FlightFixes.Burning(v);
             if (!resuming)
             {
-                TimeWarp.fetch.CancelAutoWarp();
-                PreferRails();
-                TimeWarp.fetch.WarpTo(target);
+                yield return FlightFixes.StopAutoWarp();
+                if (!burning) { PreferRails(); TimeWarp.fetch.WarpTo(target); }
             }
             lastWarpTarget = target;
             float lastProgressCheck = started;
             double lastUT = now;
             bool physicsFallback = false;
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F11: how many times rails were asked for again from 4x physics warp; F14: game time at the start, for the note)
+            int railsAgain = 0;
+            double startedUT = Planetarium.GetUniversalTime();
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F14: with the throttle on and an engine lit, physics warp from the start: on rails the engines do not burn, and the game may allow rails before the thrust has built)
+            if (burning) { physicsFallback = true; FlightFixes.PhysicsWarp(3); }
             int settleTries = 0;
             string stopped = null;
             int firstEvent = Autopilot.I.Log.LastId;
@@ -908,16 +925,27 @@ namespace AIBridge.Api
                         if (craft != null && craft.LandedOrSplashed && settleTries++ < 5)
                         {
                             // A vessel on the ground may warp on rails once it has stopped rocking; ask again.
-                            TimeWarp.fetch.CancelAutoWarp();
+                            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F17: the last "warp to" ended first; upstream: CancelAutoWarp, then WarpTo in the same frame)
+                            yield return FlightFixes.StopAutoWarp();
                             PreferRails();
                             TimeWarp.fetch.WarpTo(target);
                         }
                         else
                         {
                             physicsFallback = true;
-                            TimeWarp.fetch.CancelAutoWarp();
-                            TimeWarp.SetRate(3, false, false);
+                            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F14: the game's physics mode put on first; upstream: TimeWarp.SetRate(3) in whatever mode, held at 1x on rails under thrust)
+                            FlightFixes.PhysicsWarp(3);
                         }
+                    }
+                    // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F11: in 4x physics warp, rails asked for again once the craft coasts out of the air; F17: the last "warp to" ended first)
+                    else if (physicsFallback && railsAgain < 3 && FlightFixes.Coasting(FlightGlobals.ActiveVessel))
+                    {
+                        railsAgain++;
+                        physicsFallback = false;
+                        yield return FlightFixes.StopAutoWarp();
+                        TimeWarp.SetRate(0, true, false);
+                        PreferRails();
+                        TimeWarp.fetch.WarpTo(target);
                     }
                     lastProgressCheck = Time.realtimeSinceStartup;
                     lastUT = ut;
@@ -935,7 +963,9 @@ namespace AIBridge.Api
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
             if (stopped == "still warping")
                 o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("next", leaveRunning ? "The warp is still running and will stop by itself; call warp again with the same arguments to keep waiting." : "Call warp again with the same arguments to continue.");
-            if (physicsFallback) o.Add("note", "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp");
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp")
+            if (physicsFallback) o.Add("note", FlightFixes.WhyPhysics(FlightGlobals.ActiveVessel, railsAgain, Planetarium.GetUniversalTime() - startedUT, Time.realtimeSinceStartup - started));
+            else if (railsAgain > 0) o.Add("note", FlightFixes.RailsAfterAll);
             if (ChatApi.Waiting > 0) o.Add("player_messages", ChatApi.Take());
             List<object> events = Autopilot.I.Log.Since(firstEvent, 20);
             if (events.Count > 0) o.Add("events", events);
