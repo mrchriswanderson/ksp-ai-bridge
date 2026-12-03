@@ -21,6 +21,10 @@ namespace AIBridge.Api
             MilestoneApi.Register(host);
             // FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
             DiagnosticsApi.Register(host);
+            // FORK: cs09 -- CustomCodeDoc/change-sets/cs09-crew-roster-and-hiring.md
+            CrewApi.Register(host);
+            // FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+            SpaceCenterApi.Register(host);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
             PanelLook.Register();
             // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md

@@ -682,6 +682,10 @@ DOING = {
     "ksp_contracts": "looking at the contracts",
     # FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
     "ksp_research": "looking at the research", "ksp_milestones": "looking at the world firsts",
+    # FORK: cs09 -- CustomCodeDoc/change-sets/cs09-crew-roster-and-hiring.md
+    "ksp_crew": "looking at the crew",
+    # FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+    "ksp_space_center": "looking at the space centre",
     # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
     "ksp_debug": "checking the game's locks and log",
 }
@@ -806,8 +810,13 @@ def t_part_info(a):
     return text(rpc("part_info", {"names": a["names"]}))
 
 
+# FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks in the reply)
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
+'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
+against the VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, cost, a
+control source): 'stops' would refuse the launch, 'warnings' too unless the player agrees; fix them before
+launching (in a career the limits grow with the buildings' upgrades: ksp_space_center).
 
 'parts' is a list; the FIRST entry is the root and should be the topmost command pod or probe core (for an
 aircraft: the cockpit at the nose). Every later entry attaches to an earlier one:
@@ -890,11 +899,13 @@ def t_build(a):
     return text(slow_rpc("build_craft", clean(a, "name", "parts", "stages", "description", "facility", "theme", "show", "show_s")))
 
 
+# FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (info: the pre-flight checks)
 @tool("ksp_craft",
       """Work with saved craft. action=info gives stats and the part list of the craft open in the editor
       (with breakdown=true also where its mass and its money are: the parts grouped by kind, heaviest
       first, which is what to look at when a craft is too heavy or too dear); list shows saved craft
-      (including the stock ones); load opens one in the editor.""",
+      (including the stock ones); load opens one in the editor. info also gives 'preflight', the game's
+      own pre-flight checks for the craft (see ksp_build).""",
       {"action": enum("info", "list", "load"), "name": STR,
        "breakdown": desc(BOOL, "With info: also list the parts by kind with each kind's mass, cost and share of the whole.")},
       ["action"], title="Craft files")
@@ -909,18 +920,25 @@ def t_craft(a):
     return text(slow_rpc("load_craft", {"name": a["name"]}))
 
 
+# FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the checks; check_only, anyway)
 @tool("ksp_launch",
       """Roll a craft out and start the flight. With no craft name it launches whatever is open in the editor.
-      Anything already sitting on the launch site is recovered first. Returns telemetry on the pad; nothing
-      is ignited yet.""",
+      First the game's own pre-flight checks, as its Launch button runs them: the part count against the
+      VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, the cost, the
+      site working, a control source aboard. A failed check the game does not let the player launch past
+      refuses the launch; one it does (a warning) refuses it too unless anyway=true, given only on the
+      player's word. check_only=true runs the checks and launches nothing. Anything already sitting on the
+      launch site is recovered first. Returns telemetry on the pad; nothing is ignited yet.""",
       {"craft": desc(STR, "Saved craft name; omit to use the editor's craft."),
        "site": desc(STR, "LaunchPad (default for VAB craft) or Runway."),
        "crew": {"type": "array", "items": STR, "description": "Kerbal names to put aboard. Default: KSP's automatic crew."},
        "crew_count": desc(NUM, "Instead of names: so many kerbals aboard, the free ones first. Where too few are free more are hired (not in a career, where hiring costs)."),
-       "uncrewed": desc(BOOL, "Launch with empty seats.")},
+       "uncrewed": desc(BOOL, "Launch with empty seats."),
+       "check_only": desc(BOOL, "Only run the pre-flight checks and say what they find; nothing is launched."),
+       "anyway": desc(BOOL, "Launch despite the checks' warnings (never their stops). Only when the player has said so.")},
       title="Launch craft")
 def t_launch(a):
-    params = clean(a, "craft", "site", "crew")
+    params = clean(a, "craft", "site", "crew", "check_only", "anyway")
     if a.get("crew_count") and "crew" not in params:
         params["crew"] = int(a["crew_count"])
     if a.get("uncrewed"):
@@ -1477,6 +1495,71 @@ def t_research(a):
     if action == "research":
         return text(rpc("research_unlock", clean(a, "id")))
     return text(rpc("research_buy", clean(a, "part")))
+
+
+# FORK: cs09 -- CustomCodeDoc/change-sets/cs09-crew-roster-and-hiring.md
+@tool("ksp_crew",
+      """The crew. action=list shows every kerbal on the roster: role, level (0 to 5) and experience with the
+      experience the next level needs, what the flight they are on adds when they are recovered at home,
+      courage, stupidity, status (available, assigned) and the vessel they are on; how many of each role are
+      free; the applicants; how many kerbals are active against the Astronaut Complex's limit, the next
+      hire's cost and whether one can be hired now (why_not says why not). all=true adds the dead and the
+      missing. Roles: a pilot's level gives the SAS modes (0 stability assist only, 1 prograde and
+      retrograde, 2 normal and radial, 3 and up target and manoeuvre) and more g-tolerance; an engineer
+      repairs wheels, parachutes and failed parts and makes drills and converters work better by level; a
+      scientist resets experiments and adds 5% science per level. Experience comes from flights to new
+      places, counted when the kerbal is recovered. Check the crew before planning a crewed mission: who is
+      free for the seats, and whether the mission needs a role. hire takes an applicant by name, or the best
+      of a role, at the space centre; in a career it costs funds. Hire only when the player asks or agrees:
+      say who, why and the cost with ksp_chat reply first. Hires and promotions are reported in ksp_events.""",
+      {"action": enum("list", "hire"),
+       "name": desc(STR, "hire: an applicant's name, from list."),
+       "role": desc(STR, "hire: pilot, engineer or scientist; the applicant of that role with the least stupidity, then the most courage."),
+       "all": desc(BOOL, "list: also the dead and the missing.")},
+      ["action"], title="Crew")
+def t_crew(a):
+    if a["action"] == "list":
+        return text(rpc("crew", clean(a, "all")))
+    return text(rpc("crew_hire", clean(a, "name", "role")))
+
+
+# FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+@tool("ksp_space_center",
+      """The space centre's buildings and the Administration building's strategies.
+      action=buildings: each building's level and what it allows now and at the next level: the launch pad's
+      and runway's mass and size limits, the VAB's and SPH's part limits and action groups, the Tracking
+      Station's orbit display (patched conics), tracking and ground-station range, Mission Control's contract
+      limit and flight planning, the Astronaut Complex's crew limit and EVA, R&D's research cost limit, the
+      Administration's strategy limits; whether manoeuvre nodes are available (they need Mission Control's
+      flight planning and the Tracking Station's patched conics: until then ksp_plan and a plan's "plan" step
+      are refused, so fly burns by hand). At the space centre also each upgrade's cost after any strategy,
+      whether it can be afforded, the game's own words for each level, and damage. action=strategies: each
+      strategy (trading funds, science and reputation for one another, or changing costs and rewards) with
+      its effect, its setup cost at its commitment, whether it is active or could be activated and why not;
+      none has a time limit. Before planning a mission, check that the buildings allow the craft (mass, size,
+      parts) and what it needs (manoeuvre nodes, EVA).
+      Upgrades and strategies are the player's choices, and spend the career's funds, science or reputation:
+      suggest them with ksp_chat reply, with the cost and what they unlock, and act only when the player
+      asks or agrees. action=upgrade (building: a key from buildings, at the space centre) upgrades it as its
+      own Upgrade button does: refused while vessels stand on it; the game takes the cost and saves.
+      action=activate (strategy: its title; commitment_percent for a strategy with the slider, at most the
+      building's limit) activates it as the Administration building's Accept does, opening the building
+      first: the game takes the setup cost. action=end (strategy) ends one; its setup cost is not returned.
+      Upgrades and the AI's strategy changes are reported in ksp_events.""",
+      {"action": enum("buildings", "strategies", "upgrade", "activate", "end"),
+       "building": desc(STR, "upgrade: launch_pad, runway, vab, sph, tracking_station, mission_control, astronaut_complex, research_and_development or administration."),
+       "strategy": desc(STR, "activate, end: the strategy's title, or a unique part of it."),
+       "commitment_percent": desc(NUM, "activate: how far to commit (in the slider's steps, 5% in a 20-step slider; at most the Administration building's limit). Default: as it stands.")},
+      ["action"], title="Space centre")
+def t_space_center(a):
+    action = a["action"]
+    if action in ("buildings", "strategies"):
+        return text(rpc(action, {}))
+    if action == "upgrade":
+        return text(rpc("building_upgrade", clean(a, "building")))
+    if action == "activate":
+        return text(slow_rpc("strategy_activate", clean(a, "strategy", "commitment_percent")))
+    return text(rpc("strategy_end", clean(a, "strategy")))
 
 
 # FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md

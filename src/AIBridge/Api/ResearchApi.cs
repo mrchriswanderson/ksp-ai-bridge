@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ResearchApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-02 08:10:00 AM PST
+// Version: 1.0.1
+// Changed: 2026-12-02 03:36:06 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Research for the AI: the commands research (the tech tree as the save has it),
@@ -40,12 +40,25 @@ namespace AIBridge.Api
             return ResearchAndDevelopment.Instance;
         }
 
+        /// <summary>The tech tree, each node once. While the R&D building is open the game's list holds every node
+        /// twice (its SpawnTechTreeNodes loads the tree again into the list without emptying it), and the second
+        /// copies have no parents linked: so the first of each, or the one with its parents when the first has none.</summary>
         static ProtoRDNode[] Tree()
         {
             RDTechTree tree = AssetBase.RnDTechTree;
             ProtoRDNode[] nodes = tree != null ? tree.GetTreeNodes() : null;
             if (nodes == null || nodes.Length == 0) throw new ApiException("The tech tree is not loaded.");
-            return nodes;
+            var order = new List<string>();
+            var once = new Dictionary<string, ProtoRDNode>();
+            foreach (ProtoRDNode n in nodes)
+            {
+                if (n?.tech == null || string.IsNullOrEmpty(n.tech.techID)) continue;
+                if (!once.TryGetValue(n.tech.techID, out ProtoRDNode seen)) { once[n.tech.techID] = n; order.Add(n.tech.techID); }
+                else if ((seen.parents == null || seen.parents.Count == 0) && n.parents != null && n.parents.Count > 0) once[n.tech.techID] = n;
+            }
+            var list = new ProtoRDNode[order.Count];
+            for (int i = 0; i < order.Count; i++) list[i] = once[order[i]];
+            return list;
         }
 
         static object List(Args a)
@@ -292,4 +305,7 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-02 - 1.0.0: First version, change set cs03 (the owner: "please write up CS03 and code
 //                     it").
+// 2026-12-02 - 1.0.1: Each node of the tree once: with the R&D building open the game's
+//                     list holds every node twice, the copies without parents, and research
+//                     listed all 63 unresearched nodes as next (bridge_check, cs10's try).
 //-------------------------------------------------------------------------------------/
