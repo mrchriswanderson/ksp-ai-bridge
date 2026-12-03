@@ -106,6 +106,10 @@ For each item, write the answer in the merge's CHANGELOG entry.
    URL, network library or launched program goes in the merge's CHANGELOG entry and to Chris, and the review is
    brought up to date.
 
+   For how the game itself does something a release touches (a career feature, an event, a building), see
+   [`reference/game-sources.md`](reference/game-sources.md): the game's code first, then its own files, then the
+   [KSP wiki](https://wiki.kerbalspaceprogram.com/wiki/Main_Page).
+
 ## 4. Compile and check (no question needed)
 
 ```sh
@@ -137,6 +141,7 @@ Record what was tried, on what, and what happened, with numbers (style-guide sec
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | sec. 3 item 7: where to look up how the game does something, `reference/game-sources.md` and the KSP wiki (Chris: "link the Wiki to the review documents"). |
 | 2026-12-01 | sec. 3 item 7 (new): the call-home search on each release (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | sec. 2: `README.md` (cs01) is taken from upstream and cs01 redone at every merge that changes it (Chris: "Please finish fixing the README.md"). |
 | 2026-12-01 | sec. 3 item 6: `wiki/` is upstream's wiki with two formatting fixes (one line per paragraph and list item; page links name their files), made and refreshed by `wiki_sync.py`, never by hand (Chris: "we need to fix the wiki, as there are returns inside of the code ... document this in our upstream merge process and make sure that we keep the wiki up to date and check regularly for any changes, as we should the upstream code"). sec. 1 step 3: `upstream-check.sh` first. |

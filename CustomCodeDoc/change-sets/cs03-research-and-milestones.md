@@ -134,6 +134,7 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | `ResearchApi.cs` 1.0.1: each node of the tree once. Found by cs10's try in the game: with the R&D building open, the game's tree list (`RDTechTree.TechTreeNodes`) holds every node twice, its `SpawnTechTreeNodes` loading the tree again into the list without emptying it, and the second copies have no parents linked; `research` listed all 63 unresearched nodes as next (`bridge_check.py`: 49 with parents not researched). Now 63 nodes, 7 next (build `20261202153722`); `bridge_check.py` 1.8.1 checks each node once. |
 | 2026-12-02 | `MilestoneApi.cs` 1.1.0: the player's research in the R&D building in the event log, "researched by the player: ..." (for cs05's career news in the panel). Compiled; not yet in the game. |
 | 2026-12-02 | Chris's answers (form `Mac-1202-584b`): the two rules taken confirmed; into the game and Survivability researched in `default`, after his reboot (the game was not running). |
 | 2026-12-02 | Written, with the code (Chris: "please write up CS03 and code it"). The game's own research and purchase paths read from its code first, so the commands follow them. |

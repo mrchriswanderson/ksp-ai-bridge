@@ -71,6 +71,7 @@ Claude (or a local model) --MCP over stdio--> mcp/ksp_mcp.py --HTTP on 127.0.0.1
 | Record a finding; see what we offered upstream and whether it arrived | [`upstream-tracking.md`](upstream-tracking.md) |
 | See every change we make to upstream's files | [`change-sets/README.md`](change-sets/README.md) |
 | Know what the mod talks to off this computer, and when ("does it call home?") | [`reference/call-home-review.md`](reference/call-home-review.md) |
+| Look up how the game itself works (its code, its own files, the KSPedia, the [KSP wiki](https://wiki.kerbalspaceprogram.com/wiki/Main_Page)) | [`reference/game-sources.md`](reference/game-sources.md) |
 | Play a game: where each save stands, its change log and flight log, and the lessons learned | The game journal, its own repository: [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac beside this one, `../ksp-ai-bridge-sessions/`) |
 
 ## 4. Layout
@@ -87,6 +88,7 @@ CustomCodeDoc/
   upstream-tracking.md              upstream's items we watch, and our findings and offers
   reference/
     call-home-review.md             what the mod connects to off this computer, and when
+    game-sources.md                 where to look things up about the game, and which to trust
   change-sets/
     README.md                       the register of our changes to upstream's files
     csNN-<slug>.md                  one document per change set (cs01-readme-formatting.md)
@@ -122,6 +124,7 @@ The ones to know before writing anything here:
 | 2026-12-02 | The game journal moved out of this repository into its own, `ksp-ai-bridge-sessions`: the documents table points there, the layout leaves it out (Chris: "Let us move out the directory CustomCodeGame to the GitHub repository"). |
 | 2026-12-02 | `CustomCodeGame/flight-rules.md` in the layout (Chris: rules for designing, planning and flying, parachutes first). |
 | 2026-12-01 | `CustomCodeGame/`, the game journal, in the documents table and the layout (Chris: "save resume files and details in a Markdown file for this game? Changecol and history of flights and lessons learned?"; in git). |
+| 2026-12-02 | `reference/game-sources.md` (the game's code, its files, the KSPedia, the KSP wiki) in the documents table and the layout (Chris: "I want to link the Wiki to the review documents and maybe a place to look up things for the development"). |
 | 2026-12-01 | `reference/call-home-review.md` in the documents table and the layout (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | RULE 0 as eased for this project; our additions under CC BY 4.0; the upstream remote added (Chris, form `Mac-1201-c881`). |
 | 2026-12-01 | `cs01` and `md_join.py` in "Where we are" and the layout (Chris: "Please finish fixing the README.md"). |

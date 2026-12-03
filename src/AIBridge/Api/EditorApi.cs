@@ -22,7 +22,8 @@ namespace AIBridge.Api
             Rpc.Async("craft_info", "Stats for the craft currently in the editor: mass, cost, per-stage delta-v and TWR, parts. params: {parts: bool (the part list, default true), breakdown: bool (where the mass and the money are: the parts grouped by kind, heaviest first)}", CraftInfo).AlwaysAllowed = true;
             Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones.", ListCrafts).AlwaysAllowed = true;
             Rpc.Async("load_craft", "Open a saved craft in the editor. params: {name}", LoadCraft);
-            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight. params: {craft, site, crew, clear_site}", Launch);
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the help: the checks, check_only, anyway)
+            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew, clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
         }
 
         static object PartInfo(Args a)
@@ -158,6 +159,8 @@ namespace AIBridge.Api
             result.Add("dev_seconds", new JObj().Add("opening", Math.Round(t1 - t0, 2)).Add("tweaks_and_saving", Math.Round(t2 - t1, 2)).Add("showing", Math.Round(t3 - t2, 2)).Add("delta_v", Math.Round(Time.realtimeSinceStartup - t3, 2)));
 #endif
             result.Add("staging", builder.StagingReport());
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks, before any launch)
+            result.Add("preflight", PreflightApi.Report(ship, builder.Facility));
             if (builder.Fairings.Count > 0) result.Add("fairings", builder.Fairings);
             result.Add("ids", IdMap(builder));
             var warnings = new List<string>(builder.Warnings);
@@ -389,6 +392,8 @@ namespace AIBridge.Api
             if (c.Args.Bool("breakdown", false)) result.Add("breakdown", Breakdown(ship));
             List<string> warnings = DesignWarnings(ship);
             if (warnings.Count > 0) result.Add("warnings", warnings);
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks, before any launch)
+            result.Add("preflight", PreflightApi.Report(ship, EditorDriver.editorFacility));
             c.Result = result;
         }
 
@@ -799,6 +804,12 @@ namespace AIBridge.Api
                 if (total > Funding.Instance.Funds) throw new ApiException("Not enough funds: craft costs " + Math.Round(total) + ", you have " + Math.Round(Funding.Instance.Funds) + ".");
             }
 
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the game's pre-flight checks, before anything is done)
+            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false);
+            if (c.Args.Bool("check_only")) { c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson()).Add("note", "Nothing launched (check_only). The control-source test is run at the launch, with the crew going aboard."); yield break; }
+            string refusal = preflight.Refusal(c.Args.Bool("anyway"));
+            if (refusal != null) throw new ApiException(refusal);
+
             if (HighLogic.LoadedScene == GameScenes.FLIGHT)
             {
                 yield return GameApi.WaitClearToSave();
@@ -847,6 +858,10 @@ namespace AIBridge.Api
                     else crewProblem = "No kerbal is available, so the craft launched without crew and has no probe core: it cannot be controlled. Hire crew in the Astronaut Complex or add a probe core.";
                 }
             }
+
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (a control source aboard, with the crew going)
+            string noControl = PreflightApi.Control(site, manifest).Refusal(c.Args.Bool("anyway"));
+            if (noControl != null) throw new ApiException(noControl);
 
             string shipName = craftNode.GetValue("ship") ?? Path.GetFileNameWithoutExtension(path);
             host.Note("launching '" + Localizer.Format(shipName) + "' from " + site);

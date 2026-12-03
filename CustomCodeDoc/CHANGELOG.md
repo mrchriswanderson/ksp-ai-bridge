@@ -29,6 +29,96 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- cs10's actions (upgrades, strategies); cs11, the game's pre-flight checks (F10)
+
+**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "cs10: should the AI be able to upgrade buildings and activate strategies on your word please build so
+  I can coninute on with the game"; "Add fix for F10 as we should have a preflight check and also check wehn
+  building."
+- **cs10, `SpaceCenterApi.cs` 1.1.0:** `building_upgrade` (the building's own Upgrade path: the game's
+  obstructing-vessels warning, then `UpgradeFacility(pay)`, which takes the cost, rebuilds and saves),
+  `strategy_activate` (the Administration building opened first if need be, as a click does; the commitment set as
+  its slider sets it; `Strategy.Activate`, which takes the setup cost; the window drawn again), `strategy_end`.
+  `ksp_space_center` `upgrade`, `activate`, `end`: only on the player's word. The AI's strategy changes in the
+  event log; `PanelLook.cs` 1.7.1 shows them, and the roster's and buildings' news, as career news. cs10's note on
+  the upgrade's argument corrected: it means pay.
+- **cs11** (new; `PreflightApi.cs` ours; `EditorApi.cs` 5 markers, `ksp_mcp.py` 3): the game's own pre-flight
+  tests (part count, size, mass, experimental parts, cost, the site working, a control source), run without
+  their dialogs. `ksp_launch` runs them before anything is done: a stop refuses, a warning refuses unless
+  `anyway` (the player's word), `check_only` reports. `ksp_build` and `ksp_craft` `info` report them as
+  `preflight`.
+- **`bridge_check.py` 1.9.0:** cs11's markers; in the editor, `craft_info`'s `preflight`.
+- **Tried:** `./build.sh check` ok; `--offline` PASS 13. In the game (the playing session's fresh "clear", "done"
+  sent): build `20261202162114`, no exception, `bridge_check.py` PASS 44, WARN 1, FAIL 0. Orbiter 1 `check_only`:
+  the game's mass stop (26.19 t on the 18 t pad), nothing launched. `strategy_activate` of a strategy short of
+  science: the Administration building opened and the game's refusal. Nothing spent by those.
+- **The first real upgrade** (the playing session, on Chris's word in its chat): the Launch Pad to level 2, 50,000
+  paid (funds 458,615), 140 t; the game saved itself; `upgraded: Launch Pad to level 2` in the log. Orbiter 1's
+  `check_only` then passed.
+
+## 2026-12-02 -- cs10, the space centre's buildings and strategies (read-only); the KSPedia in Markdown; F10
+
+**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "Yes move forward with cs10, 'Space Center buildings and strategies' and where did we land on the crew
+  hiring CS?"; "Can you create a Wiki in the ksp-ai-bridge-sessions with these KSPedia documents and format in
+  Markdown file format so I can read with Obsidian?"
+- **cs10** (new; `SpaceCenterApi.cs` ours; Registry 1 marker, `ksp_mcp.py` 2), read-only: `buildings` (the nine
+  buildings' levels, what each allows now and next, at the space centre each upgrade's cost after strategies, the
+  game's own words for each level, damage; whether manoeuvre nodes are available and what they need), `strategies`
+  (the Administration building's limits; each strategy's effect, setup cost, whether it can be activated and why
+  not, by the game's own test while the building is open); upgrades and collapses in the event log.
+  `ksp_space_center`. Upgrading and activating come next, on Chris's word (cs10 sec. 4).
+- **Tried in the game three times** (each with the playing session's fresh "clear", "done" sent):
+  - The first try found three faults, each fixed:
+    - only the Runway's upgrade cost: the buildings were looked up by their shown names (`SpaceCenterApi.cs` 1.0.1);
+    - strategy durations of 0 days: from the game's code, it has none in effect (fields nothing sets), so the reply
+      says so (1.0.2);
+    - an old cs03 fault: with the R&D building open, `research` listed every unresearched node as next, since the
+      game's tree list then holds each node twice (`ResearchApi.cs` 1.0.1).
+  - Builds `20261202152953`, `20261202153722` and `20261202153918`. `bridge_check.py` 1.8.1 ends at PASS 43, WARN 1,
+    FAIL 0.
+  - All nine upgrade costs came through, affordable at 508,615 funds. Manoeuvre nodes need Mission Control (75,000)
+    and the Tracking Station (150,000).
+- **F10** (new, from the playing session reading `buildings`): `ksp_launch` skips the game's eight pre-flight tests
+  (mass, size, part count, ...); Flight 11's 26.19 t craft flew from an 18 t pad.
+- **cs09:** `CrewApi.cs` 1.0.1 (the Astronaut Complex's level away from the space centre).
+- **The KSPedia in Markdown:** `kspedia_export.py` 1.0.0 (standard library only: the Unity bundles unpacked, LZMA and
+  LZ4) wrote 182 pages and 183 pictures into `../ksp-ai-bridge-sessions/kspedia/` (35 MB), `Home.md` first, for
+  Obsidian. Squad's material: that repository's `.gitignore` now has `kspedia/` (its only change there). Eight empty
+  CommNet bundles skipped; one page without its picture. `reference/game-sources.md` points at it.
+- **`bridge_check.py` 1.8.0, 1.8.1:** cs10's markers and tool; `buildings` (nine, levels in range, manoeuvre nodes
+  agreeing, each upgrade's cost at the space centre), `strategies`, each research node once. **The probe 1.0.1**
+  shows 8-byte constants.
+
+## 2026-12-02 -- cs09, the crew roster and hiring; where to look things up about the game
+
+**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "Does the MOD allow for Crew member review and hire in the Astronaut complex?" (it did not); "Let us
+  design and code the cs09, 'crew roster and hiring', so the AI can review what might be needed for Astronauts to
+  keep the plan going"; "I want to link the Wiki to the review documents and maybe a place to look up things for the
+  development" (the KSP wiki); "Do you have access to the in game documents? Maybe they are in the install?"; "Is
+  there any AdminBuilding activity the MOD can do? If not let us talk about that."
+- **cs09** (new; `CrewApi.cs` ours; Registry 1 marker, `ksp_mcp.py` 2): `crew` (read-only: roles, levels,
+  experience and the next level's, what a flight adds at recovery, courage, stupidity, status, the vessel; free by
+  role; applicants; the Astronaut Complex's limit, the next hire's cost, `can_hire` / `why_not`), `crew_hire` (by
+  name or the best of a role, at the space centre, through `KerbalRoster.HireApplicant` as the Astronaut Complex's
+  button: the game's `Funding` takes the cost); hires, promotions, dismissals and returns in the event log and the
+  panel's career news. `ksp_crew`: hire only on the player's word. Read from the game's code first (cs09 sec. 2.4).
+- **The probe** of the game's code kept in the repository, `CustomCodeBuildScripts/ksp-probe/` (the cs03 one was in a
+  scratchpad, lost at the reboot). **`reference/game-sources.md`** (new): the game's code, its own files (strategies,
+  experience, tech tree, science, contracts, its words), the KSPedia (compressed bundles, not readable yet), the KSP
+  wiki; linked from the documents table and `upstream-merge-and-review` sec. 3 item 7.
+- **`bridge_check.py` 1.7.0:** cs09's markers, `ksp_crew`, `crew` read-only.
+- **Tried:** `./build.sh check` ok at the first try; `--offline` PASS 11. In the game (the playing session's fresh
+  "clear", "done" sent): build `20261202145856`, no exception; `bridge_check.py` PASS 34, WARN 1, FAIL 0; `crew`
+  matches the Astronaut Complex (4 of 5, next hire 62,113). No hire: that waits for Chris's word.
+- **The playing session's request** (Chris asked it whether the buildings' upgrades are affordable): a read-only list
+  of the buildings, their levels, upgrade costs and what each level unlocks. Put to Chris with the Administration
+  building (strategies).
+
 ## 2026-12-02 -- The flight's and the career's news in the panel's middle; flat buttons (cs05 1.7.0)
 
 **Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.

@@ -1,0 +1,10 @@
+<!-- KSP AI Bridge (fork): CustomCodeBuildScripts/ksp-probe/ksp-probe.csproj, the read-only probe of the
+     game's code (Program.cs says how to run it). Not part of the mod: build.sh compiles only src/. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>
