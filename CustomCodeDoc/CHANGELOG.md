@@ -29,6 +29,40 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- cs12, the tracking station and the map
+
+**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris:** "What does the MOD do for the tracking station, can we make sure to allow for tracking of the
+  different lauches there and maybe even a click to see the tracking station as the rockets lauch?"; of the five
+  items proposed, "Ok go forward with 1 through 4" (the fifth, recovering or deleting from the station, not built).
+- **cs12** (new; `TrackingApi.cs` ours; `BridgeHost.cs`, `NavApi.cs`, `CameraApi.cs`, `Registry.cs` 1 marker each,
+  `ksp_mcp.py` 2):
+  - a Map / Ship button on the panel's row in flight, beside Take controls (the game's map view, as its M key);
+  - `vessels`: each launch's `launched` (the game's date), `launched_ut`, `mission_time`, `crew`;
+  - the map's `focus` takes any vessel's name or id, in flight and in the tracking station (where it is selected
+    too, with the game's `SpaceTracking.SetVessel`; not its list's click, which flies a vessel on a double click);
+  - `show_vessel` (`ksp_vessels` `show`): the tracking station opened on a vessel with the game's own
+    `SpaceTracking.GoToAndFocusVessel`; refused while the autopilot or a flight plan flies, or when the flight
+    cannot be left.
+- **`bridge_check.py` 1.10.0:** cs12's markers; `vessels` (ids unique, each flown vessel with its launch).
+- **cs12's doc** would not parse in VS Code (Chris: "Failed to parse frontmatter"): its description held "the AI:
+  a Map", reworded. Every Markdown file's frontmatter in both repositories and the memory notes then parsed with
+  Ruby's YAML (708, none bad). **`bridge_check.py` 1.11.0:** offline, the frontmatter check (an unquoted ": " or
+  " #", a tab, a key twice, no closing `---`); shown to fail on the old line.
+- **Chris:** "CS12 looks good." Item 5 (the station's Recover and Delete), after its background: "Let us hold up on
+  the recover and delete and backlog it for now" (cs12 sec. 6 keeps the game's paths and the proposal).
+- **Tried:** `./build.sh check` ok; `--offline` PASS 14, FAIL 0 (1.11.0: 15). In the game (the playing session's fresh "clear",
+  "done" sent): build `20261202174020`, no exception, `bridge_check.py` PASS 47, WARN 0, FAIL 0; `vessels` gives the
+  debris' launch date and mission time; the map's focus on the debris in the tracking station selected it (the game's
+  log). The Map button not yet tried.
+- **`show_vessel` tried** (Chris: "Kk move forward on your testing"; the playing session's line on the panel first):
+  from the space centre it **failed** inside the game's own `GoToAndFocusVessel`, which reads the active vessel and
+  has none there. **`TrackingApi.cs` 1.0.1:** from the space centre the game saved and the station loaded as `goto`
+  does, then the vessel selected; from a flight as before. Hot-swapped (fresh "clear"; build `20261202182950`):
+  the station opened on the debris in about 1.3 s, the other piece then selected by its id; refusals right;
+  nothing spent.
+
 ## 2026-12-02 -- cs10's actions (upgrades, strategies); cs11, the game's pre-flight checks (F10)
 
 **Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.

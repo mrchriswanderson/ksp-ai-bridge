@@ -15,12 +15,12 @@ note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
 ## 2026-12-02 -- the game moved to `~/Projects/SourceCode-Personal/KSP`; cs05 pushed; Chris reboots, then cs03 to cs05 into the game
 
-**Now (2026-12-02, about 12:41 PM PST):**
+**Now (2026-12-02, about 6:56 PM PST):**
 
 | | |
 | --- | --- |
-| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07) + `55b0697` (how the two sessions work) + `fc875f9` (cs04) + `0b7efc5` (cs05) + `d77e596` (the game's new place) + `184a9c6` (the development environment) + `1bdfdbb` (the journal's `CLAUDE.md` named) + `2cd6c6e` (its settings) + `805f0b8` (cs02 to cs05 in the game), all pushed (`origin/main` = `805f0b8`) |
-| **Uncommitted** | cs05 1.1.0 to 1.5.2 (the panel's look and layout, the toggle's words, the footer, the box following the cursor), cs06 (the version and build in it) and cs07 (the AI's status in color, `AiStatus.cs`): code, documents, register rows; `bridge_check.py` 1.4.0; the fork's versioning (style-guide sec. 2 item 4, cs06 sec. 3); the Steam copy's removal; the two sessions' names and Remote Control (style-guide sec. 1 item 8); the CHANGELOG, this note. **In the game:** build `20261202133431`, seen working but for the box's scrolling (Chris to try with his keys). `./build.sh dev` is allowed for this session (`.claude/settings.local.json`, local), after the playing session's "clear" |
+| **Branch** | `main`: upstream's `v0.11.0` (`1e730cd`) + `174bb2d` (CustomCodeDoc, our scripts, `LICENSE.md`) + `1e2ef62` (cs01, the README) + `60462d8` (the wiki) + `b0143dc` (commit references) + `cf89f14` (after the first push) + `e506059` (call-home review, F03), + `e9c4d36` (the game journal, F04) + `d6a4df1` (the flight rules, Flights 2 to 6, F05, F06) + `18efb15` (cs02) + `ae2996b` (cs02 objectives both ways, cs03, `bridge_check.py`) + `82f7ab9` (the journal moved out) + `fae90d6` (both sessions' notes, F07) + `55b0697` (how the two sessions work) + `fc875f9` (cs04) + `0b7efc5` (cs05) + `d77e596` (the game's new place) + `184a9c6` (the development environment) + `1bdfdbb` (the journal's `CLAUDE.md` named) + `2cd6c6e` (its settings) + `805f0b8` (cs02 to cs05 in the game) + `a52e201` (cs05 to cs07, v0.11.1), all pushed (`origin/main` = `a52e201`); then three commits of the evening, not pushed (`git log a52e201..`) |
+| **Uncommitted** | Nothing here: everything of 2026-12-02 is committed, in three commits after `a52e201` (Chris: "You can check in the files as needed with the right messages assgined to them for check in"): the panel (cs05 1.6.0 and 1.7.0, cs07's status area, cs08); cs09 to cs11 (the crew, the buildings and strategies, the game's pre-flight checks, F10; the probe, the KSPedia export, `game-sources.md`); cs12 (the tracking station and the map; `bridge_check.py` 1.11.0). **Not pushed:** a push waits for Chris's word and a look at the other session (`ListAgents`). In the sessions repository, only its `.gitignore` line `kspedia/` (the export itself is ignored: Squad's). **In the game:** build `20261202182950` (everything above, cs12 since 5:40 PM, its `show_vessel` fix since 6:30 PM; each hot-swap after the playing session's "clear"; `bridge_check.py` PASS 47, WARN 0, FAIL 0); Chris to try the panel's Map button in flight; Chris to look at the middle's news, the picker's "Middle" and "Buttons" rows and Take controls in the middle. `./build.sh dev` is allowed for this session (`.claude/settings.local.json`, local), after the playing session's "clear" |
 | **Git settings here** | This repository's config: the noreply author address and `credential.username mrchriswanderson`; the Keychain holds Chris's token for this repository (on a fresh clone, session-start-and-checkpoint sec. 1 step 4) |
 | **Remotes** | `origin` (ours); `upstream` fetch-only, tags `v0.7.0` to `v0.11.0` fetched |
 | **The game journal** | Its own repository: [`mrchriswanderson/ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), on this Mac at `../ksp-ai-bridge-sessions/` (the noreply address, `credential.username mrchriswanderson`), `origin/main` = `42ad044`, pushed, clean; licensed CC BY 4.0. A local `.mcp.json` there (kept out of git by its `.gitignore`) gives a chat started there the ksp tools, with `KSP_DIR` set. Written only by the playing session (style-guide sec. 1 item 8); its 10 links back into this repository are broken until it repoints them |
@@ -95,11 +95,37 @@ again (12). Claude desktop still waits for Chris's review.
       `../CustomCodeDoc/...`)
 - [ ] The panel: a Setup page with its own button (Chris, 2026-12-02: the port from the footer, who sent the last
       command, and what else is set up there).
-- [ ] The panel, as Chris answered (form `Mac-1202-8eab`): the "no AI" lines in red, "Bridge offline", the note
-      under the box dropped (cs07); a "still here" signal from the MCP server (a new change set); the middle with
-      flight events and career news and a picker setting for the conversation only, a "flat" button style,
-      dividers (cs05); then into the game after the playing session's flights and its "clear". His question: a
-      "Thinking..." line while the AI works (answered with what the bridge can tell).
+- [x] The panel, as Chris answered (form `Mac-1202-8eab`): the "no AI" lines in red, "Bridge offline", the note
+      under the box dropped (cs07); a "still here" signal (cs08); the middle with flight events and career news and
+      "Middle" in the picker, flat buttons, dividers (cs05 1.6.0, 1.7.0): written and compiled
+- [x] Into the game after Flight 11, with a fresh "clear": cs05 1.7.0, Take controls in the middle, the middle's
+      words fix (build `20261202144645`, `bridge_check.py` PASS 28, WARN 1, FAIL 0)
+- [ ] Chris tries the "Middle" and "Buttons" rows, the news lines during a flight, and the box's cursor-following
+      (form `Mac-1202-8eab` question 10); the heartbeat once the playing session's MCP server restarts
+- [ ] F09 (a plan's `plan` step at level-1 buildings): draft for upstream when Chris wants it offered
+- [x] cs09 (the crew roster and hiring): written, compiled, into the game (build `20261202145856`), `crew` checked
+- [ ] cs09 step 3: one hire with Chris's word; a promotion's news after a crewed recovery
+- [x] cs10 (the buildings and strategies), read-only: written, into the game three times, fixed, `bridge_check.py`
+      PASS 43 (build `20261202153918`)
+- [x] cs10's actions written and in the game (`building_upgrade`, `strategy_activate`, `strategy_end`); a refusal tried
+- [x] cs10 step 4, an upgrade: the Launch Pad to level 2 by the playing session on Chris's word (50,000; 140 t)
+- [ ] cs10 step 4, the rest with Chris's word: a strategy activated and ended; a damaged building, a collapse
+- [x] cs11 (F10 fixed here): the game's pre-flight checks at launch and in `ksp_build` / `ksp_craft`; Orbiter 1's
+      mass stop seen with `check_only`
+- [ ] cs11 steps 3 and 4: `craft_info`'s `preflight` in the editor against the game's Launch button; a real launch
+- [x] cs12 items 1 to 4 (the Map button, launches in `vessels`, the map on a vessel, `show_vessel`): written, compiled
+- [x] cs12 into the game (build `20261202174020`): `vessels`' launches seen (the debris)
+- [x] cs12: the map's focus on a vessel in the tracking station (the debris selected, the game's log)
+- [x] cs12 step 4: `show_vessel` from the space centre (failed, fixed in 1.0.1, works) and in the station
+- [ ] cs12, needing a flight: the Map button for Chris; the map's focus in flight; `show_vessel` from a flight and its
+      refusal while the autopilot flies; `crew` on a crewed vessel
+- [ ] Backlog (Chris: "hold up ... and backlog it for now"): cs12 item 5, the tracking station's Recover and Delete on
+      the player's word (cs12 sec. 6 has the game's paths and the proposal)
+- [ ] Chris to decide: fork files' footers (his question, 2026-12-02; style guide)
+- [ ] F10: draft for upstream when Chris wants it offered (our fix, cs11, as the pull request)
+- [x] The KSPedia as Markdown for Obsidian (`../ksp-ai-bridge-sessions/kspedia/`, git-ignored)
+- [ ] Chris to choose: the science archive (what is left to collect where), the records' names in the news
+- [ ] "Thinking...": option B (Claude Code hooks in the playing session's settings) not decided
 - [ ] Chris could not click the space centre's buildings: what KSP's input-lock list (Alt+F12) shows
 - [ ] Chris reviews style-guide sec. 8.1: headers and footers for every file we create, C# included
 - [ ] F01, F02 and F03: draft for upstream when Chris wants them offered

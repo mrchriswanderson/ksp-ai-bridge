@@ -594,7 +594,8 @@ CAMERA_PROPS = {
     "distance": desc(NUM, "Camera distance in metres (map view: larger numbers, e.g. 5000 shows a low orbit, 100000 the Mun's orbit)."),
     "pitch": desc(NUM, "Camera elevation in degrees."),
     "heading": desc(NUM, "Camera compass direction in degrees."),
-    "focus": desc(STR, "Map view: a body name or 'vessel' to centre on."),
+    # FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (any vessel by name or id; upstream: "Map view: a body name or 'vessel' to centre on.")
+    "focus": desc(STR, "Map view and the tracking station: a body name, 'vessel' (the active one), or any vessel's name or id from ksp_vessels list to centre on (in the tracking station it is selected too)."),
 }
 
 
@@ -1414,11 +1415,16 @@ def t_bodies(a):
     return text(rpc("bodies", clean(a, "name")))
 
 
+# FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (the list's launches; show, the tracking station on a vessel)
 @tool("ksp_vessels",
-      """Other vessels. action=list shows every vessel in the save with an id; target sets the navigation
-      target to a vessel or body ('none' clears it); switch takes control of another vessel. 'name' may be
-      the vessel's name or, when several share a name, its id from the list.""",
-      {"action": enum("list", "target", "switch"), "name": STR, "include_debris": BOOL}, ["action"], title="Vessels and targets")
+      """Other vessels. action=list shows every vessel in the save with an id, and for each launch its date
+      (launched, launched_ut), mission_time and crew ("not launched" while it stands on its pad or runway);
+      target sets the navigation target to a vessel or body ('none' clears it); switch takes control of
+      another vessel; show opens the tracking station on a vessel, selected with the camera on it (from the
+      space centre or a flight, which the game saves first; refused while the autopilot or a flight plan
+      flies: then ksp_screenshot with view=map and focus=<its name> shows it from the flight).
+      'name' may be the vessel's name or, when several share a name, its id from the list.""",
+      {"action": enum("list", "target", "switch", "show"), "name": STR, "include_debris": BOOL}, ["action"], title="Vessels and targets")
 def t_vessels(a):
     action = a["action"]
     if action == "list":
@@ -1427,6 +1433,8 @@ def t_vessels(a):
         raise BridgeError("Give 'name'.")
     if action == "target":
         return text(rpc("set_target", {"name": a["name"]}))
+    if action == "show":
+        return text(note_events(slow_rpc("show_vessel", {"name": a["name"]})))
     return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
 
 
