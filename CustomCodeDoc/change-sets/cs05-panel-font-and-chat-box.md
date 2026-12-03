@@ -17,7 +17,7 @@ retires it.
 | --- | --- |
 | **Change set** | `cs05` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Core/PanelLook.cs` (new, ours, 1.5.2); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 15 markers); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `CustomCodeBuildScripts/bridge_check.py` 1.4.0 |
+| **Touches** | `src/AIBridge/Core/PanelLook.cs` (new, ours, 1.7.0); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 16 markers); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `CustomCodeBuildScripts/bridge_check.py` 1.6.0; the player's research as career news: `MilestoneApi.cs` 1.1.0 (cs03's) |
 | **Upstream** | To offer as a pull request once tried, on Chris's yes (style-guide sec. 7): the panel is upstream's, and a box that wraps would help every player |
 | **Related** | [cs04](cs04-input-locks-and-game-log.md) (made at the same time); style-guide sec. 4 and sec. 8.1 |
 
@@ -55,13 +55,28 @@ and (a) a panel resized from its bottom right corner, the conversation scrolling
   has room for its values; the box scrolls, with its scroll bar, past about six lines, keeping the end in view; an
   empty conversation says where it will be; the "never silent" toggle is wide enough that its mark does not run into its words (upstream's
   overlapped at any size).
-- **Kept** in `PluginData/panel_look.txt` (`<font>|<steps>|<width>|<height>`), as the panel keeps its other settings
-  (`panel.txt`, `talk.txt`).
-- **`panel_look`**, a command: with nothing, says the font, the steps, the width and height, the fonts offered and
-  those installed (read-only); with `font`, `bigger`, `width` and/or `height`, sets them. Always allowed: it changes
-  only the panel.
+- **The flight's and the career's news in the middle** (1.7.0, Chris, form `Mac-1202-8eab` answer 6): what the flight
+  log holds for `ksp_events` and `ksp_wait` (staging, lift-off, parts lost, crashes, a new situation, a new sphere of
+  influence, docking, the autopilot programs' own lines: parachutes, entry, touchdown, program done) in lavender
+  (`#c0b4ff`); its career lines (contracts accepted, completed, failed, objectives met; world firsts and worlds
+  reached; research, the AI's and, from 1.1.0 of `MilestoneApi.cs`, the player's own "researched by the player: ...")
+  in gold (`#e8c060`); the AI's notes stay grey. Read from the flight log (`Since`) as each frame begins, at the
+  layout only, folded up or not, so each line keeps its place in time and upstream's `FlightLog.cs` is not touched;
+  150 notes kept in all. The situations read in plain lower case ("situation changed: flying -> sub-orbital").
+- **"Middle"** in the picker (answer 6): `everything` (the default), `no game news` (the conversation and what the AI
+  did, as before 1.7.0) or `conversation only` (what the player and the AI say).
+- **"Buttons"** in the picker (answer 8): the game's, or `flat`: one plain color each (lighter under the mouse,
+  darker pressed, no rim), the game's sizes, padding and margins kept; in the panel's own copy of the skin only.
+- **The middle's scroll** goes to its end on each new line it shows (`MiddleMark`: the newest line's id and the
+  newest note's number); before 1.7.0 it followed counts, which stop growing once the lists are full.
+- **Kept** in `PluginData/panel_look.txt` (`<font>|<steps>|<width>|<height>|<middle>|<buttons>`), as the panel keeps its
+  other settings (`panel.txt`, `talk.txt`); an older file without the last two reads as `everything` and the game's.
+- **`panel_look`**, a command: with nothing, says the font, the steps, the width and height, the middle, the buttons,
+  the fonts offered and those installed (read-only); with `font`, `bigger`, `width`, `height`, `middle`
+  (`everything`, `no_game_news`, `conversation`) and/or `buttons` (`game`, `flat`), sets them. Always allowed: it
+  changes only the panel.
 
-### 2.2 `src/AIBridge/Core/BridgeHost.cs` (upstream's panel; 15 markers)
+### 2.2 `src/AIBridge/Core/BridgeHost.cs` (upstream's panel; 16 markers)
 
 | Marker | Change |
 | --- | --- |
@@ -74,11 +89,12 @@ and (a) a panel resized from its bottom right corner, the conversation scrolling
 | what the AI did, no longer above the conversation | Upstream's lines of notes ("waiting for an AI to connect", then the last 3 things the AI did) removed from above the conversation: they are in the middle now |
 | the "Aa" button | Beside the panel's `-` and `x`; opens and closes the picker |
 | the font picker | Under the panel's heading when open: Font `<` name `>`, Text size `-` steps `+` |
-| the middle | The conversation and the notes of what the AI did, in the order they came (`PanelLook.Middle`; a note in grey, with its time); the bridge's last word ("waiting for an AI to connect") while it is empty; upstream's last 5 lines and 3 notes, or with a height set all of them (60 each) in the scroll area (`BeginConversation` / `EndConversation`); `LineLength` (260 or the whole line); the sizes, `PanelLook.Tag` |
+| the middle | The conversation, the notes of what the AI did and (1.7.0) the flight's and the career's news, as the picker's "Middle" chooses, in the order they came (`PanelLook.Middle`; a note with its time, in its kind's color, `PanelLook.NoteColor`; the scroll's end by `PanelLook.MiddleMark`); the bridge's last word ("waiting for an AI to connect") while it is empty; upstream's last 5 lines and 3 notes, or with a height set all of them (60 each) in the scroll area (`BeginConversation` / `EndConversation`); `LineLength` (260 or the whole line); the sizes, `PanelLook.Tag` |
 | the box | A text area as wide as the panel, wrapping, at least two and a half lines high and growing with the text, in the chosen font and size, up to 600 characters (what the chat keeps, `ChatApi.Said`); Enter sends as before, **Shift+Enter starts a new line**; the hint says so; Ask and Tell on a row of their own below it |
-| the controls' row | Pause AI (Resume AI) and Take controls moved onto Ask and Tell's row, on the left, each as wide as its words; Ask and Tell on the right (upstream: a row of their own, full width) |
+| the controls' row | Pause AI (Resume AI) and Take controls moved onto Ask and Tell's row, each as wide as its words: Pause AI on the left, Take controls (while the autopilot holds the ship) in the middle of the space between, Ask and Tell on the right (upstream: a row of their own, full width) |
 | the size (twice) | "never silent" and the footer, `PanelLook.Tag`; the footer's reminder of how to bring the panel back left out (Chris: "Do not think this is needed"; the x button's tooltip says it), the bridge's port (from the heading) and the count of commands, "1 command" in the singular |
 | the corner | `PanelLook.ResizeCorner(...)` before the panel's carrying, which would otherwise take the click |
+| a thin line (1.6.0) | `PanelLook.Divider()` between the talking and the settings (the toggle), Chris, form `Mac-1202-8eab` answer 9 |
 
 ### 2.3 `src/AIBridge/Api/Registry.cs`
 
@@ -109,13 +125,14 @@ Results:
 | 2, 3, 6 (1.1.0, 1.2.0) | Into the game (2026-12-02, main menu, the playing session's "clear" each time): 1.1.0 by Chris (`20261202115854`; his screenshot: the title, the build, text size +5, the panel 497 x 459; the rows not level, the picker cramped, the toggle's mark on its words, an empty dark box). 1.2.0 by this session (`./build.sh dev`, now allowed): `20261202123927`, then two fixes after its screenshot, `20261202124015` (the box's hint inside it) and `20261202124055` (the box sized to its text, two to six lines, since a Unity scroll area takes the most height it may): the heading level with its buttons, the conversation filling the panel with its placeholder, the box two lines with its hint, Ask and Tell below, the toggle clear of its words, the footer's count left and build right, the four corner marks. No exception in `Player.log` |
 | 4 (1.2.1) | Chris (a screenshot, typing): "the typing area does not work to scroll correctly. It shifts up the window and spaces it odd". Looked into from here, with the development build's `panel_look draft`/`focus` and the box's sizes written to the log: with a long text the box's area grew to six lines (148) but the box stayed two (64), the text clipped, a gap under it: **inside a scroll area Unity lays a text box out as one line, however long its text.** Fixed by giving the box the height its text needs, measured at the panel's width: then a long text gives a box 166 high and 502 wide (the scroll bar showing) in an area of six lines (152), scrolled to its end, Ask and Tell right below (screenshots); a short one, two lines. Builds `20261202125013` to `...125226`, no exception; the logging taken out again; the box's focus given back (`input_locks`: only the game's own) |
 | 1 (1.1.0) | `./build.sh check`: `ok: compiles`, both variants, at the first try; no `<size=...>` left in the panel. `bridge_check.py` 1.3.0 `--offline`: PASS 8 (cs05 markers 14 of 14, cs06 2 of 2), FAIL 0. Not yet in the game |
+| 1 (1.7.0) | `./build.sh check`: `ok: compiles`. `bridge_check.py` 1.6.0 `--offline`: PASS 10, FAIL 0 (cs05 markers 17 of 17); against the game it also checks `panel_look`'s `middle` and `buttons`. Written during Flight 11, no hot-swap until it was over. Into the game after it (2026-12-02, about 2:46 PM, the playing session's fresh "clear"): build `20261202144645` loaded, no exception; `bridge_check.py` PASS 28, WARN 1 (the game's own `MissionSummaryDialog` lock after the recovery), FAIL 0; `panel_look`: middle `everything`, buttons `game`. The panel was minimized (Chris at the Astronaut Complex), so the middle, the picker's new rows and Take controls' place are for Chris to see |
 
 ## 4. After an upstream merge
 
 - `PanelLook.cs` is ours: check it still compiles.
-- `BridgeHost.cs` is upstream's panel, and upstream changes it often: check each of the fifteen `FORK: cs05`
+- `BridgeHost.cs` is upstream's panel, and upstream changes it often: check each of the sixteen `FORK: cs05`
   markers is still there with its change (`grep -n 'FORK: cs05' src/AIBridge/Core/BridgeHost.cs
-  src/AIBridge/Api/Registry.cs`: 16 markers), and put back by hand what a merge took out (sec. 2.2 says what each one
+  src/AIBridge/Api/Registry.cs`: 17 markers), and put back by hand what a merge took out (sec. 2.2 says what each one
   is). A new `<size=...>` of upstream's in the panel is a place to use `PanelLook.Tag`.
 - If upstream changes the box or the panel's sizes itself, compare, and keep only what it does not cover.
 
@@ -128,6 +145,9 @@ register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Take controls in the middle of the buttons' row, between Pause AI and Ask and Tell (Chris: "Put the take control in middle area on that line of buttons"). Compiled; not yet in the game. |
+| 2026-12-02 | 1.7.0: the flight's and the career's news in the middle, lavender and gold among the AI's grey notes, from the flight log; the picker's "Middle" (everything, no game news, conversation only) and "Buttons" (the game's, flat); the player's own research among the career news (`MilestoneApi.cs` 1.1.0); the middle's scroll follows each new line shown, also once the lists are full (Chris, form `Mac-1202-8eab` answers 6 and 8). The marker count corrected: 16 in `BridgeHost.cs` since 1.6.0's thin line. |
+| 2026-12-02 | 1.6.0: thin lines between the sections (`Divider`, answer 9: under the heading and around the ship's lines, cs07, and above the toggle); the "Aa" button left out while the panel is minimized (Chris: "Remove the 'Aa' font selection as a button when it is Minimize"); `CenterLabel` for the heading's middle (cs07). Still to do: the middle's flight events and career news with the conversation-only setting (answer 6), the flat buttons (answer 8). |
 | 2026-12-02 | Chris, form `Mac-1202-8eab`: next, the middle also shows flight events and career news (contracts, research, world firsts), with a picker setting for the conversation only (answer 6); the default font stays the game's (7); a "flat" button style in the picker (8); thin dividers and a little space between the sections (9). |
 | 2026-12-02 | 1.5.2: the typing box follows the cursor while it is typed in (only as far as needed to keep the cursor's line in view), no longer the end of the text whenever it grows: an edit further up made it jump to the last line, leaving the cursor out of view (Chris: "when editing in the chat window and you scroll up it then scrolls down to the last line but does not move the cursor and it should not"). Unity's text box scrolls only inside itself (UnityCsReference 2019.4, `TextEditor.cs`), so the jump was ours. |
 | 2026-12-02 | 1.5.1: the toggle's words "Update every 20 seconds" (Chris: "change it to Update every 20 seconds", "Do not need all the wording"; upstream: "never silent: says what it is doing, about every 20 s"); its mark placed level with the words' letters, as measured in the game: the dot drawn about half the box's natural height down it, the letters' middle about 0.59 of a line down (Chris: "It does not seem lined up"; a first try, the box the picture's height, drew a tall row); a development build's `panel_look` reports the row's measures (`dev_toggle`). |

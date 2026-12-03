@@ -17,7 +17,7 @@ changes, how it was tried, how to keep it through an upstream merge, and what re
 | --- | --- |
 | **Change set** | `cs07` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Core/AiStatus.cs` (new, ours); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 3 markers); `src/AIBridge/Api/Company.cs` (upstream's: 2 markers) |
+| **Touches** | `src/AIBridge/Core/AiStatus.cs` and `PanelStatus.cs` (new, ours); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 8 markers); `src/AIBridge/Api/Company.cs` (upstream's: 4 markers) |
 | **Upstream** | To offer as a pull request once tried: the heading's "idle" while no AI is there is upstream's too |
 | **Related** | [cs05](cs05-panel-font-and-chat-box.md) (the same panel; the review of its words and colors, form `Mac-1202-af08`) |
 
@@ -76,7 +76,7 @@ Any command at all counted for the heading, a `tools/rpc` check of ours too.
 
 - `AiStatus.cs` is ours: check it compiles.
 - `BridgeHost.cs` and `Company.cs` are upstream's: check the `FORK: cs07` markers
-  (`grep -c 'FORK: cs07' src/AIBridge/Core/BridgeHost.cs src/AIBridge/Api/Company.cs`: 3 and 2).
+  (`grep -c 'FORK: cs07' src/AIBridge/Core/BridgeHost.cs src/AIBridge/Api/Company.cs`: 8 and 4).
 - If upstream changes its own test of "connected" (the heading's 15 s, `Company`'s 30 s), use theirs in `AiStatus`
   and keep only the colors.
 
@@ -89,5 +89,6 @@ Upstream coloring its own status and toolbar button, with one test of "connected
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | Built (`AiStatus.cs` 1.1.0, `PanelStatus.cs` 1.0.0, BridgeHost 8 markers, Company 4): "Bridge offline"; the middle's words while empty follow the status ("What you say to the AI, and what it does, shows here" while an AI is here); the two "no AI" lines in red; the note under the box left out; in the heading's middle, what the AI is doing ("waiting on the ship · ksp_wait · 12 s", "Thinking…", "Listening for you", "Done: waiting for you"; Chris, form `Mac-1202-ef87` answers 2 and 3c, from Company's own record of the running tools, their names now kept); under the heading, between thin lines, the ship: the autopilot's line, named, and while flying where it is (body, situation, altitude, apoapsis, periapsis) and what it has left (stage, fuel by mass, delta-v) (answer 4: "look at the A, B and C"); minimized, one line of the ship under the status (Chris: "when minimized, is showing the status ... and also one more line there"). The "still here" signal is [cs08](cs08-ai-still-here.md). |
 | 2026-12-02 | Chris, form `Mac-1202-8eab`: the colors and times kept (answer 1); next, the "no AI" lines in the middle in red (4), "Bridge offline" for "OFFLINE" (5), the orange note under the box dropped (3); a "still here" signal from the MCP server (2) as its own change set, so that red means no AI session open. |
 | 2026-12-02 | Written, with the code (Chris: the colors, "Why is it saying idle when the AI is not connected?", the toolbar icon). |

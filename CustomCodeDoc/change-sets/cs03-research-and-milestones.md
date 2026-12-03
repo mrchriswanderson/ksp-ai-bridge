@@ -58,6 +58,7 @@ it.
 | --- | --- |
 | `milestones` | Read-only and always allowed. The game's record of world firsts (its progress tree): the firsts done (first launch, reaching space, the records, the space centre's landings and points of interest), and for each world reached, which of its firsts are done, by crew or uncrewed, and which are still open; and the worlds not reached yet |
 | The event log | A world first done (`world first: Orbit (Kerbin)`) and a world reached for the first time (`world reached: Mun`) go into the flight's event log (`ksp_events`, so `ksp_wait`'s replies and the narrator), from a small component on the bridge's own object, as cs02's contract news does. Records broken again and again (altitude, speed, distance, depth) are left out: they are many in every ascent |
+| The player's research (`MilestoneApi.cs` 1.1.0) | The player's own research in the R&D building goes into the event log too, named as theirs: `researched by the player: Survivability (45 science)`, from the game's `OnTechnologyResearched` when the building names the node (the AI's own research names none, and `ResearchApi` notes it as `researched: ...`). For the AI panel's career news (cs05 1.7.0, Chris, form `Mac-1202-8eab` answer 6) and for an AI reading `ksp_events` |
 | A world-first contract's objective | cs02 read "Achieve goal" and no target. `ContractApi.cs` 1.1.0 reads the milestone the objective holds (the game's `ProgressMilestone`): `milestones: [{goal: "ORBIT", body: "Kerbin", crew: ...}]` |
 
 ### 2.3 `src/AIBridge/Api/Registry.cs`
@@ -133,5 +134,6 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-02 | `MilestoneApi.cs` 1.1.0: the player's research in the R&D building in the event log, "researched by the player: ..." (for cs05's career news in the panel). Compiled; not yet in the game. |
 | 2026-12-02 | Chris's answers (form `Mac-1202-584b`): the two rules taken confirmed; into the game and Survivability researched in `default`, after his reboot (the game was not running). |
 | 2026-12-02 | Written, with the code (Chris: "please write up CS03 and code it"). The game's own research and purchase paths read from its code first, so the commands follow them. |

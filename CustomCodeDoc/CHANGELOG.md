@@ -29,6 +29,57 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-02 -- The flight's and the career's news in the panel's middle; flat buttons (cs05 1.7.0)
+
+**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Chris** (form `Mac-1202-8eab` answers 6 and 8): flight events and career news in the middle, "and like the picker
+  setting"; a "flat" button style.
+- **cs05 1.7.0** (`PanelLook.cs`; BridgeHost's existing middle marker, no new one): the flight log's lines in the
+  middle, lavender (staging, lift-off, parts lost, situation, sphere of influence, the programs' own lines) and gold
+  (contracts, world firsts, research), among the AI's grey notes, read as each frame begins so they keep their place in
+  time; upstream's `FlightLog.cs` untouched. The picker's "Middle": everything, no game news, conversation only. Its
+  "Buttons": the game's, flat. Both kept in `panel_look.txt` and taken by `panel_look` (`middle`, `buttons`). The
+  middle's scroll now goes to its end on each new line shown; before, it followed counts that stop once the lists are
+  full.
+- **Take controls in the middle** of the buttons' row, between Pause AI (left) and Ask and Tell (right) (Chris: "Put
+  the take control in middle area on that line of buttons"); BridgeHost's existing marker.
+- **cs03, `MilestoneApi.cs` 1.1.0:** the player's research in the R&D building goes into the event log as
+  "researched by the player: ..." (the AI's own already did).
+- **`bridge_check.py` 1.6.0:** `panel_look`'s `middle` and `buttons` checked; its `--version`, left at 1.3.0, now
+  1.6.0. The cs05 doc's marker count corrected (16 in BridgeHost since 1.6.0's thin line).
+- **Tried:** `./build.sh check` ok; `bridge_check.py --offline` PASS 10, FAIL 0. Written during Flight 11 (the playing
+  session asked for no hot-swaps or bridge calls until it was over). Into the game after it, with the playing session's
+  fresh "clear": build `20261202144645`, no exception; `bridge_check.py` 1.6.0 PASS 28, WARN 1 (the game's recovery
+  summary lock), FAIL 0; "done" sent. The panel was minimized, so the new rows are for Chris to see.
+- **The playing session's notes from Flight 11** (`upstream-tracking.md`): F09 (new), a flight plan's `plan` step
+  refused in a career with level-1 buildings, not said up front; F04 seen again.
+
+## 2026-12-02 -- `a52e201` pushed; the panel's status area (cs07), an AI still here (cs08), dividers (cs05 1.6.0)
+
+**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Committed and pushed** (Chris, form `Mac-1202-ef87` answer 1: "Yes"): `a52e201` "cs05 to cs07: the AI panel's
+  look, version and status in color; v0.11.1", after `ListAgents` (KSP AI Bridge Connection running, in its own
+  repository). `origin/main` = `a52e201`.
+- **The playing session's notes from Flights 9 and 10** (recorded in `upstream-tracking.md`): F04 seen again; F08 (new),
+  a pitch-and-heading hold 7.6 degrees off its heading in a climb.
+- **Chris** (form `Mac-1202-ef87`): the AI's activity in the heading's middle, "c" (words, tool and time), "Thinking…",
+  "Listening for you", "Done: waiting for you"; the ship status area, "look at the A, B and C"; then "Remove the 'Aa'
+  font selection as a button when it is Minimize", and "when minimized, is showing the status ... and also one more
+  line there for the updates".
+- **cs07** (`PanelStatus.cs` new; `AiStatus.cs` 1.1.0; BridgeHost 8 markers, Company 4): the activity, from Company's own
+  record of the running tools (their names now kept); the ship between thin lines (the autopilot's line, named
+  "Autopilot:"; while flying, body, situation, altitude, apoapsis, periapsis; stage, fuel by mass, delta-v); one ship
+  line when minimized; "Bridge offline"; the "no AI" lines in red; the note under the box left out.
+- **cs08** (new): the MCP server says `chat_here` every 60 s; grey while it comes, red 150 s after it stops; not counted.
+- **cs05 1.6.0:** dividers; no "Aa" when minimized.
+- **Tried:** `./build.sh check` ok; `bridge_check.py` 1.5.0 `--offline` PASS 10, FAIL 0. In the game (build
+  `20261202141633`, the playing session's "clear"): loaded, no exception, `bridge_check.py` PASS 27, WARN 1; `chat_here`
+  answers; the title v0.11.1; the heading "AI idle" (after a test `chat_here`) with "Waiting for you" in its middle; the
+  toolbar's "AI" grey; the divider above the toggle. The middle still said "waiting for an AI to connect": its words now
+  follow the status (next build).
+
 ## 2026-12-02 -- Chris's answers on the panel (form `Mac-1202-8eab`); the fork's version 0.11.1
 
 **Status:** `IN PROGRESS` (uncommitted). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
