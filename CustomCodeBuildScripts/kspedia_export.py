@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/kspedia_export.py
-# Version: 1.0.0
-# Changed: 2026-12-02 03:23:34 PM PST
+# Version: 1.0.1
+# Changed: 2026-12-02 07:20:47 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   Exports the game's own KSPedia (KSP 1.12.5, GameData/Squad/KSPedia/*.ksp) as Markdown
@@ -13,9 +13,10 @@
 #   screen, in a folder per category and subcategory, its picture, then its text boxes in
 #   reading order (top to bottom, then left to right), and links up, back and on.
 #
-#   The KSPedia is Squad's text and pictures: the export is for reading on this computer
-#   only. Never commit it to a public repository (Chris's copy, ../ksp-ai-bridge-sessions/
-#   kspedia/, is in that repository's .gitignore).
+#   The KSPedia is Squad's text and pictures: the export is for reading, and never goes into
+#   a public repository. Chris's copy, ../ksp-ai-bridge-sessions/kspedia/, is kept in that
+#   repository because it is private (his decision, 2026-12-02; not covered by its LICENSE);
+#   were it ever made public, the folder would come out first.
 #
 #   How: each .ksp is a Unity asset bundle (UnityFS; blocks LZMA, their index LZ4). Each
 #   screen's bundle holds its picture (a 1024x768 texture in the bundle's .resS) and the
@@ -731,8 +732,8 @@ def main(argv):
 
     h = ["# KSPedia", "",
          "The game's own KSPedia (Kerbal Space Program 1.12.5), exported for reading with "
-         "`CustomCodeBuildScripts/kspedia_export.py` in ksp-ai-bridge. It is Squad's text and pictures: kept on this "
-         "computer only, never in a public repository.", ""]
+         "`CustomCodeBuildScripts/kspedia_export.py` in ksp-ai-bridge. It is Squad's text and pictures: never in a "
+         "public repository.", ""]
     for depth, name, p in home:
         label = titles.get(p, name) if p in pages and depth > 0 and name == pages[p][0] else name
         entry = "[%s](%s)" % (label, link(p, home_path)) if p in pages else label
@@ -764,4 +765,7 @@ if __name__ == "__main__":
 # 2026-12-02 - 1.0.0: First version (Chris: "Can you create a Wiki in the
 #              ksp-ai-bridge-sessions with these KSPedia documents and format in Markdown file
 #              format so I can read with Obsidian?").
+# 2026-12-02 - 1.0.1: Its words on where the export may go: never in a public repository;
+#              the sessions repository keeps it, being private (Chris's decision). Before:
+#              "never commit it", the folder in that repository's .gitignore.
 #-------------------------------------------------------------------------------------/

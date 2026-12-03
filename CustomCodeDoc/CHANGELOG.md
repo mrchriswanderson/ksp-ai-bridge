@@ -29,9 +29,23 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
-## 2026-12-02 -- cs12, the tracking station and the map
+## 2026-12-02 -- Pushed; the KSPedia's place corrected
 
-**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+**Status:** `COMMITTED` (not pushed; Chris: "Commit the change files but let thenkthwr agent work on the kspwiki
+files"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+
+- **Pushed** (Chris: "Yes push"; `ListAgents` first, KSP AI Bridge Connection running in its own repository):
+  `66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`. The three entries below and session-resume say so.
+- **The KSPedia's place.** Chris: "I asked it to do its own check in." Looking (read-only, no git locks) at the
+  sessions repository: its `.gitignore` no longer ignores `kspedia/` or `kspwiki/`, by Chris's decision recorded there
+  ("this repository is private"); GitHub refuses an anonymous read of it, so it is private. Chris: "We choke in that
+  as that is for personal use not public" (checked in there: personal use, not public). Our words said "never
+  commit it": `kspedia_export.py` 1.0.1, `reference/game-sources.md`, the scripts README and session-resume now say
+  never in a public repository, the sessions repository keeping it being private. (`1527d42`'s message, already
+  pushed, says the export "stays out of every repository": overtaken by this.)
+
+
+**Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 
 - **Chris:** "What does the MOD do for the tracking station, can we make sure to allow for tracking of the
   different lauches there and maybe even a click to see the tracking station as the rockets lauch?"; of the five
@@ -65,7 +79,7 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-02 -- cs10's actions (upgrades, strategies); cs11, the game's pre-flight checks (F10)
 
-**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+**Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 
 - **Chris:** "cs10: should the AI be able to upgrade buildings and activate strategies on your word please build so
   I can coninute on with the game"; "Add fix for F10 as we should have a preflight check and also check wehn
@@ -93,7 +107,7 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-02 -- cs10, the space centre's buildings and strategies (read-only); the KSPedia in Markdown; F10
 
-**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+**Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 
 - **Chris:** "Yes move forward with cs10, 'Space Center buildings and strategies' and where did we land on the crew
   hiring CS?"; "Can you create a Wiki in the ksp-ai-bridge-sessions with these KSPedia documents and format in
@@ -128,7 +142,7 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-02 -- cs09, the crew roster and hiring; where to look things up about the game
 
-**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+**Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 
 - **Chris:** "Does the MOD allow for Crew member review and hire in the Astronaut complex?" (it did not); "Let us
   design and code the cs09, 'crew roster and hiring', so the AI can review what might be needed for Astronauts to
@@ -155,7 +169,7 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-02 -- The flight's and the career's news in the panel's middle; flat buttons (cs05 1.7.0)
 
-**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+**Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 
 - **Chris** (form `Mac-1202-8eab` answers 6 and 8): flight events and career news in the middle, "and like the picker
   setting"; a "flat" button style.
@@ -181,7 +195,7 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-02 -- `a52e201` pushed; the panel's status area (cs07), an AI still here (cs08), dividers (cs05 1.6.0)
 
-**Status:** `COMMITTED` (not pushed; Chris: "You can check in the files as needed"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
+**Status:** `COMMITTED`, pushed (`66ef959`, `1527d42`, `95d8f30`; `origin/main` = `95d8f30`; Chris: "You can check in the files as needed", "Yes push"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`); Extra high effort.
 
 - **Committed and pushed** (Chris, form `Mac-1202-ef87` answer 1: "Yes"): `a52e201` "cs05 to cs07: the AI panel's
   look, version and status in color; v0.11.1", after `ListAgents` (KSP AI Bridge Connection running, in its own
