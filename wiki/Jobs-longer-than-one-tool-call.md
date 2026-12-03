@@ -44,7 +44,7 @@ A `ksp_wait` returns at the first of these, and its `stopped_because` says which
 * **the player said something** in the panel;
 * **`timeout_s` passed.**
 
-The reply carries the flight events since the AI's last call, at most 40; **`events_not_shown`** says how many more there were (cut to those 40, or already gone from the game's log of the last 500). `ksp_events` with `since` gives up to 100, with the same count. A command that starts an autopilot program while another runs replaces it, as it always has, and its reply now says so (**`replaced`**).
+The reply carries the flight events since the AI's last call, at most 40; **`events_not_shown`** says how many more there were (cut to those 40, or already gone from the game's log of the last 500). `ksp_events` with `since` gives up to 100, with the same count. A command that starts an autopilot program while another runs replaces it, as it always has, and its reply now says so (**`replaced`**). A hold (`ksp_attitude`, a throttle set with `ksp_control`) is not a program: a program started over it takes the craft without a `replaced`.
 
 ## Watching values through a wait (since 0.10.0)
 
