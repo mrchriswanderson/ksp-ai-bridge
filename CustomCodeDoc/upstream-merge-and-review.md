@@ -80,7 +80,7 @@ For each item, write the answer in the merge's CHANGELOG entry.
 5. **What the AI is told.** A change to the tool descriptions or operating notes in `mcp/ksp_mcp.py` changes how the
    AI flies. Read those hunks in full.
 6. **The wiki.** Upstream keeps its wiki in a repository of its own, and has updated it with its releases (0.9.0,
-   0.10.0). Our `wiki/` is **upstream's wiki with two formatting fixes**, made by
+   0.10.0). Our `wiki-orig/` is **upstream's wiki with two formatting fixes**, for comparing and reviewing, made by
    [`CustomCodeBuildScripts/wiki_sync.py`](../CustomCodeBuildScripts/wiki_sync.py) and never by hand (Chris,
    2026-12-01: "It's not going to be a perfect copy. It will be formatting issues mostly"):
    - **each paragraph and list item is one line.** Upstream breaks its lines at about 110 characters. GitHub joins
@@ -93,8 +93,15 @@ For each item, write the answer in the merge's CHANGELOG entry.
 
    ```sh
    python3 CustomCodeBuildScripts/wiki_sync.py check     # read-only; a WARN line names each page upstream changed
-   python3 CustomCodeBuildScripts/wiki_sync.py update    # rewrites wiki/ from upstream's latest; commits nothing
+   python3 CustomCodeBuildScripts/wiki_sync.py update    # rewrites wiki-orig/ from upstream's latest; commits nothing
    ```
+
+   **Then carry upstream's changes into our wiki, `wiki/`, by hand** (Chris: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"). `wiki/` is upstream's pages changed to
+   match our build, and pages of our own (style-guide sec. 6):
+   - read the diff of `wiki-orig/` (`git diff wiki-orig/`): what upstream changed;
+   - make the same change in `wiki/`, keeping ours where a page differs (`diff -r wiki-orig wiki` shows where);
+   - read it against `wiki/AI-Guides/` too: a tool or behaviour they describe may have changed;
+   - a row in `CHANGELOG-wiki.md` for each page changed, naming upstream's wiki commit.
 
    Then review `wiki/` in VS Code: the diff is upstream's change alone, already fixed. Read what changed (the Limits
    and What-has-been-flown pages say what upstream tried), and put the wiki commit the script printed in "Last
@@ -141,6 +148,7 @@ Record what was tried, on what, and what happened, with numbers (style-guide sec
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | sec. 3 item 6: `wiki-orig/` is upstream's wiki for comparing; after an update, upstream's changes are carried into `wiki/`, our wiki, by hand, each in `CHANGELOG-wiki.md` (Chris: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"). |
 | 2026-12-02 | sec. 3 item 7: where to look up how the game does something, `reference/game-sources.md` and the KSP wiki (Chris: "link the Wiki to the review documents"). |
 | 2026-12-01 | sec. 3 item 7 (new): the call-home search on each release (Chris: "Can you check the code for any call back to a site?"). |
 | 2026-12-01 | sec. 2: `README.md` (cs01) is taken from upstream and cs01 redone at every merge that changes it (Chris: "Please finish fixing the README.md"). |

@@ -17,7 +17,7 @@ tried, how to keep it through an upstream merge, and what retires it.
 | --- | --- |
 | **Change set** | `cs04` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Api/DiagnosticsApi.cs` (new, ours); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (3 markers: the tool, its activity words, a line in the operating notes); `CustomCodeBuildScripts/bridge_check.py` 1.1.0 (its markers and two read-only checks) |
+| **Touches** | `src/AIBridge/Api/DiagnosticsApi.cs` (new, ours); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (2 markers: the tool, its activity words; its line in the operating notes moved into the tool's description, cs23 F20); `CustomCodeBuildScripts/bridge_check.py` 1.1.0 (its markers and two read-only checks) |
 | **Upstream** | To offer as a pull request once tried, on Chris's yes (style-guide sec. 7) |
 | **Related** | [cs03](cs03-research-and-milestones.md) (`bridge_check.py`); style-guide sec. 4 and sec. 8.1 |
 
@@ -94,4 +94,5 @@ and the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | The line in the server's instructions moved into the tool's own description, and its marker gone (F20, cs23 part 1, form `Mac-1203-bdb1`, answer 1): Claude Code shows only the first 4,096 characters of the instructions, and our lines pushed upstream's past the cut. The instructions keep one bullet of ours, cs23's. |
 | 2026-12-02 | Written, with the code (Chris, form `Mac-1202-c94e`, question 3). The game's lock manager and Unity's log hooks read from their code first. |

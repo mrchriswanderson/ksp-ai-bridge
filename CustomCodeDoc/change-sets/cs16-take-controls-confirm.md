@@ -40,7 +40,9 @@ Upstream's button let the AI's holds and programs go at once, so one stray click
 Chris asked: "Is there a give back to AI Button after a take control?" No: Take controls lets the AI's holds and
 programs go but does not pause the AI, so its next flying command takes the ship again, with no word from the
 player. A "Give back to AI" button would need Take controls to hold the AI off flying until it is pressed; offered,
-for Chris to decide.
+for Chris to decide. **Taken up in [cs21](cs21-ai-co-pilot.md)** (the AI as co-pilot, in the backlog): Take controls'
+Yes puts the AI in a co-pilot state, where it advises and flies only the jobs the player hands it, until Give back
+to AI.
 
 ## 3. How it was tried
 
@@ -64,11 +66,14 @@ for Chris to decide.
 ## 5. What retires it
 
 Upstream asking before Take controls in its own way. Then the markers and `TakeControls.cs` go, and the register says
-`RETIRED`.
+`RETIRED`. Or, once built, [cs21](cs21-ai-co-pilot.md)'s mode selector (in the backlog): the button goes, and its
+question lives on inside the selector, asked when the player leaves AI Pilot while the AI flies.
 
 ## History
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | Sec. 5: cs21's mode selector would retire the button and keep the question (Chris: "We could also then remove the take control as the "Co-Pilot" and other option would do that"). |
+| 2026-12-03 | Sec. 2.1: the Give back button taken up in cs21, the AI as co-pilot (Chris: "Can we write up a cs for "Take controls" and document a state of the AI ..."). |
 | 2026-12-02 | `TakeControls.cs` 1.1.0: `Asked` and `Taken`, counted for the flight recorder ([cs17](cs17-flight-recorder-and-stats.md)). Compiled; not yet in the game. |
 | 2026-12-02 | Written, with the code (Chris: "When someone pushes the Take Control, have a prompt of Yes / Not to confim they want to take control"); into the game. |

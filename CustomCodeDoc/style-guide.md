@@ -49,7 +49,7 @@ generic guide's.
 | sec. 2: writing style | Applies to **our** text. Upstream's text keeps upstream's voice (sec. 3 here). | Changes we may offer upstream must read as theirs. |
 | sec. 3: header and footer | Applies to **every file we create**, in its language's comment form: the `#` form as written, and the same header in `//` for C#, which the generic guide does not cover (sec. 8.1 here). Never to upstream's files, nor to a file written to go upstream. | Chris, 2026-12-01: "following the same rules for anything that we create". Upstream's files are not ours to restructure; a header would conflict at every merge. |
 | sec. 4: Markdown documents | Applies to everything in `CustomCodeDoc/`. | -- |
-| sec. 5: repository layout | Applies. Only `CustomCodeDoc/` exists so far; add a `CustomCode*` folder when it is needed. | "Create only the folders that the project needs." |
+| sec. 5: repository layout | Applies. `CustomCodeDoc/` and `CustomCodeBuildScripts/`; `wiki/`, our wiki, and `wiki-orig/`, upstream's for comparing (sec. 6, sec. 8.2); add a `CustomCode*` folder when it is needed. | "Create only the folders that the project needs." |
 | sec. 6: change log and status words | Applies. `LIVE-VERIFIED` means flown or seen in the game (sec. 5.3 here). No work items yet (sec. 9 here). | There is no test suite upstream; the game is the test. |
 | sec. 7: forks | Applies, adjusted for a GitHub upstream that we want to help (sec. 2, sec. 6 and sec. 7 here). The generic "never propose changes to upstream unless the operator asks" is replaced: helping upstream is part of the aim, and each filing still needs Chris's yes. | Chris, 2026-12-01: "participate in identifying and helping out to make it better". |
 | sec. 9: Docker; sec. 9.3 naming | **Not used.** | No containers, images or stacks. |
@@ -134,6 +134,14 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
      session asks `KSP AI Bridge Connection` for a fresh "clear" (nothing of its own running, no flight), waits for
      it, and sends "done" after (Chris: "Make sure to check that it is not flying when doing an update"); that
      session says before a flight starts and when it is over.
+   - **After every hot-swap, a tools note** (Chris, form `Mac-1203-07e0`, answer 3: "Yes"): the development session
+     sends `KSP AI Bridge Connection` a short note of the tools and behaviours new or changed in the game, for its
+     `guides/bridge-tools.md`, only what the game now does. The guides are the playing session's to edit.
+   - **The playing session's recommendations come to the development session** (Chris, form `Mac-1203-9393`,
+     answer 6: "Yes"): it sends them by message; the development session puts each decision into Chris's answer
+     form, gives the playing session's answer as the recommended one, and adds its own notes (where it agrees, what
+     the code shows, what it would change). Chris answers the form; neither session takes a message from the other
+     as his word.
 
 ## 2. The fork's aim: follow upstream, change only as needed, help make it better
 
@@ -142,15 +150,18 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
 2. **Every change to an upstream file is a change set** (sec. 6), and **every change set is a candidate to send
    upstream** (sec. 7). The best change set is one upstream takes, so that we can retire it at the next merge.
 3. **Ask "does this need to be ours?" first.** In this order:
-   1. It is upstream's problem and they would want it: offer it upstream (sec. 7). Carry it meanwhile only if we
-      need it before their next release.
+   1. It is upstream's problem and they would want it: offer it upstream (sec. 7). **A bug we see is fixed here
+      too, as a change set, and written up for upstream** (Chris, 2026-12-03: "Note we want to fix any issues we see and document for the upstream as a rule."):
+      the finding in the ledger, the fix in our build, the draft offered; the change set retires when upstream takes
+      the fix. A feature or a wording upstream would want is offered, and carried only if we need it first.
    2. It only matters to us: can it live in a file of our own (a script under `CustomCodeBuildScripts/`, a note in
       `CustomCodeDoc/`) instead of a change to theirs? Then do that.
    3. Only then change their file, as a change set.
 4. **Never change upstream's version numbers** (`BridgeHost.Version` in `src/AIBridge/Core/BridgeHost.cs` and
    `SERVER_VERSION` in `mcp/ksp_mcp.py`). A build of ours is "upstream `vX.Y.Z` plus change sets ...", said in the
    CHANGELOG. **The fork's own version** (Chris, 2026-12-02, form `Mac-1202-8912`) is `BuildInfo.Version` in
-   `src/AIBridge/Core/BuildInfo.cs` (cs06), shown in the panel's title, and nowhere else:
+   `src/AIBridge/Core/BuildInfo.cs` (cs06), shown in the panel's title and, from cs20's code, in `ksp_status` beside
+   upstream's `mod_version` with the build ID (Chris, form `Mac-1203-9393`, answer 5: "Yes"), and nowhere else:
    - its form is `0.Y.n`: `Y` is upstream's minor (`0.11.n` now), `n` ours;
    - `n` goes up by one each time a change set, or a group of them, has been tried in the game and checked in;
    - when we merge an upstream release with a new minor (`0.12.0`), we take it and `n` starts again (`0.12.0`);
@@ -161,6 +172,16 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
 5. **Take upstream's releases as they come** ([`upstream-merge-and-review.md`](upstream-merge-and-review.md)). Upstream
    publishes each release as **one commit** made in a private workspace (with sister mods such as Real Worlds and
    Warm Start), so a merge brings a whole release at once, with no history inside it to read.
+6. **Licensing: anything in doubt stays private; here we say what exists and where to get it** (Chris, 2026-12-03, form `Mac-1203-61b9`: "Any licensing or any questions of licensing that you might be concerned about, we will keep in the ksp-ai-bridge-sessions repo as that is private. Make sure we follow this at all time, if the license is a concern. This is a personal repo and want to make sure we do not break any license rules but we want to share. So we can always docuemtn what we found a where someone can get access to tools or documents that we can not provide."):
+   - this repository is public. Material whose licence is in doubt, or not ours to give (the game's own files and
+     documents, the KSPedia, anything copied from the game's code, exports of them), and our notes on any licensing
+     question (an EULA, decompiling, what may be shared), go in the private sessions repository,
+     `ksp-ai-bridge-sessions`, and never here. Its files are the playing session's to write: the development session
+     sends it the text;
+   - here we write what we found and where anyone can get it themselves: a source's name and address, the tool, what
+     it is good for, and that it is not provided here (`reference/game-sources.md` is the example);
+   - when in doubt, treat it as a concern and ask Chris before anything goes into this repository. Upstream's own
+     files (its pictures included) are upstream's, under its licence (sec. 7 item 6).
 
 ## 3. Writing: our voice, and upstream's
 
@@ -204,6 +225,7 @@ files follow sec. 8.
 | **Areas** | `Core/` the server, JSON, main-thread dispatch and panel; `Api/` the commands; `Pilot/` the attitude controller and the flight programs. |
 | **Commands** | Registered with `Rpc.Sync(name, help, handler)` or `Rpc.Async(...)`. The help string is the documentation the AI reads: every parameter, its unit and range, the game's default. |
 | **Development-only code** | Inside `#if DEV` (33 places), command names starting `dev_`. Check both variants: `./build.sh check`. |
+| **The modding guides** | Before writing or reviewing plugin code, check the community's guides (the KSPModdingWiki's plugin pages; a private copy in the sessions repository's `kspmod/`). Where the code goes outside them, add a row to [`reference/modding-guides.md`](reference/modding-guides.md) sec. 3 with the guide page's internet address, what we do instead and why (Chris, 2026-12-03: "create the rule to review the moding guides in the folder ... kspmod and note the internet link if we go outside the guide lines"). |
 
 ### 4.2 The MCP server and tools (Python, `mcp/`, `install.py`, `tools/`)
 
@@ -249,7 +271,7 @@ that belongs to one system; where a path or a tool differs, handle all three as 
 | `tools/mcp_call.py <tool> '<json>'` | Calls an MCP tool as Claude would | As above |
 | `tools/trace 200` | The autopilot's flight recorder | No |
 | `CustomCodeBuildScripts/upstream-check.sh` | The regular check of upstream: code, wiki, issues and pull requests | No (read-only) |
-| `python3 CustomCodeBuildScripts/wiki_sync.py update` | Rewrites `wiki/` from upstream's latest wiki, with our formatting fixes; commits nothing | No (seconds; say what changed) |
+| `python3 CustomCodeBuildScripts/wiki_sync.py update` | Rewrites `wiki-orig/` from upstream's latest wiki, with our formatting fixes; never touches `wiki/`; commits nothing | No (seconds; say what changed) |
 
 The game's log is `~/Library/Logs/Squad/KSP/Player.log`. `.mcp.json` holds this machine's paths: it is written by
 `./setup.sh` (`./setup.sh --mcp` writes only it) and must never be committed; `.git/info/exclude` keeps it out
@@ -326,10 +348,20 @@ The generic guide's sec. 7 applies. Here:
 - **Upstream's Markdown.** `README.md` is upstream's file, carried with change set
   [`cs01`](change-sets/cs01-readme-formatting.md): its lines joined by `md_join.py`, "Works on" as a list, and the
   fork notice, which must say what the fork changes for as long as it changes anything (CC BY 4.0).
-  `wiki/` is upstream's wiki with two formatting fixes (one line per paragraph and list item; page links that name
-  their files), made by `CustomCodeBuildScripts/wiki_sync.py` and **never edited by hand**
-  (upstream-merge-and-review sec. 3 item 6). A correction is offered upstream (sec. 7), written against upstream's own
-  page; what we need to say goes in `CustomCodeDoc/`.
+  **Two wikis** (Chris, 2026-12-03: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"):
+  - **`wiki-orig/`** is upstream's wiki with two formatting fixes (one line per paragraph and list item; page links
+    that name their files), made by `CustomCodeBuildScripts/wiki_sync.py` and **never edited by hand**: it is for
+    comparing and reviewing. When upstream changes its wiki, `wiki_sync.py update` rewrites it, and its diff shows
+    what upstream changed (upstream-merge-and-review sec. 3 item 6).
+  - **`wiki/`** is **our wiki**: upstream's pages changed to match our build, and pages of our own, so that an AI
+    reading it (cs20) learns this build, not upstream's. It is edited by hand, in upstream's voice and form (no front
+    matter, no History table, no `FORK:` markers: `diff -r wiki-orig wiki` shows everything of ours), except
+    `wiki/AI-Guides/`, whose pages keep the house style. It describes **the build in the game**: a tool or behaviour
+    comes into it with the hot-swap that brings it. Upstream's changes are carried in by hand from `wiki-orig/`.
+  - **Every change to `wiki/` is a row in [`CHANGELOG-wiki.md`](CHANGELOG-wiki.md)**: the page, what changed, why
+    (the change set or finding), newest first.
+  - A correction that is upstream's too is offered upstream (sec. 7), written against upstream's own page in
+    `wiki-orig/`.
 - **Branches.**
 
   | Branch | For |
@@ -347,7 +379,9 @@ Part of the aim. Chris, 2026-12-01: "We will suggest PRs when we see something t
 and test." The ledger and the procedure are in [`upstream-tracking.md`](upstream-tracking.md); the rules are:
 
 1. **Write a finding down when you find it**, as a row in the ledger: what, where (file and line, or wiki page), how it
-   was seen, and the evidence. A finding needs no permission.
+   was seen, and the evidence. A finding needs no permission. **Then fix it in our build** (a change set, sec. 2
+   item 3.1) and say in its row which change set fixed it and whether the fix has been tried in the game; the draft
+   for upstream describes the bug and offers our fix.
 2. **Check it before offering it**: against upstream's latest `main` (it may be fixed), against the wiki's
    [Limits](../wiki/Limits.md) page (it may be known), and in the game where it is about behaviour.
 3. **Draft the text in the ledger**, in upstream's voice (sec. 3.2). An issue says what was seen, on what (system,
@@ -500,7 +534,13 @@ Documents in `CustomCodeDoc/`; build and check scripts we write in `CustomCodeBu
 `package.sh` copies only upstream's files into the downloads), each listed in its
 [`README.md`](../CustomCodeBuildScripts/README.md). The journal of the games played through the bridge is not in this
 repository: it is its own, [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions), one folder per save (moved out of `CustomCodeGame/` here
-on 2026-12-02, Chris). Create a folder only when its first file arrives, with a `README.md`.
+on 2026-12-02, Chris). **Our wiki is `wiki/`** and upstream's, for comparing, is `wiki-orig/` (sec. 6). The guides
+for any AI that flies with the bridge are in `wiki/AI-Guides/` (Chris, 2026-12-03: "Keep the guide in sync here -
+CustomCodeAIGuides/", then "move CustomCodeAIGuides to wiki/AI-Guides ... Then the mcp can use just wiki"): the
+general version of the playing session's guides, written by the development session only, kept in step as its
+`README.md` says, and offered over MCP with the rest of `wiki/` (cs20). Their pages follow the house style (front
+matter, a History table), as in `CustomCodeDoc/`. Create a folder only when its first file arrives, with a
+`README.md`.
 
 ### 8.3 Scripts, functions and names
 
@@ -532,7 +572,10 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 1. **The wiki copy. Decided 2026-12-01 (Chris):** `wiki/` is kept in our repository as upstream's wiki with
    formatting fixes ("It's not going to be a perfect copy. It will be formatting issues mostly"), kept up to date and
-   checked every session like upstream's code. Now in sec. 6, upstream-merge-and-review sec. 3 item 6 and
+   checked every session like upstream's code. **Changed 2026-12-03 (Chris):** that copy is now `wiki-orig/`, for
+   comparing and reviewing, and `wiki/` is our wiki, edited to match our build (sec. 6; "With the wiki.original,
+   you'll be able to sync and use the script to keep them in sync. We'll create a change log CustomCodeDoc
+   CHANGELOG-wiki.md for reference"). Now in sec. 6, upstream-merge-and-review sec. 3 item 6 and
    session-start-and-checkpoint sec. 1 step 5. (Considered first: a separate clone kept out of our repository. It
    saved no step, since upstream's wiki is a repository of its own either way, and it was missing from a fresh
    checkout.)
@@ -568,6 +611,15 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | Sec. 1 item 8: the playing session's recommendations come to the development session, which puts them in Chris's forms as the recommended answers with its notes (Chris, form `Mac-1203-9393`, answer 6). |
+| 2026-12-03 | Sec. 2 item 4: the fork's version also in `ksp_status`, with the build ID, from cs20's code (Chris, form `Mac-1203-9393`, answer 5). |
+| 2026-12-03 | Sec. 4.1, the modding guides: check them before plugin code; every place we go outside them in `reference/modding-guides.md` with the guide's address (Chris, 2026-12-03: "create the rule to review the moding guides in the folder ... kspmod and note the internet link if we go outside the guide lines"). |
+| 2026-12-03 | Sec. 2 item 3.1 and sec. 7 item 1: every bug we see is fixed in our build as a change set and written up for upstream (Chris, 2026-12-03: "Note we want to fix any issues we see and document for the upstream as a rule."); before, a fix was carried only if needed before upstream's next release. |
+| 2026-12-03 | Sec. 2 item 6: licensing; anything in doubt stays in the private sessions repository, and this one says what exists and where to get it (Chris, form `Mac-1203-61b9`). |
+| 2026-12-03 | Secs. 0, 5.1, 6, 8.2 and 10 item 1: two wikis, `wiki-orig/` (upstream's, made by `wiki_sync.py` 1.1.0, for comparing) and `wiki/` (ours, edited to match our build, each change in `CHANGELOG-wiki.md`) (Chris: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"). |
+| 2026-12-03 | Sec. 8.2: the AI guides moved to `wiki/AI-Guides/` (Chris: "move CustomCodeAIGuides to wiki/AI-Guides ... Then the mcp can use just wiki"). |
+| 2026-12-03 | Sec. 8.2: `CustomCodeAIGuides/`, the AI guides kept in step with the playing session's (Chris: "Keep the guide in sync here - CustomCodeAIGuides/"). |
+| 2026-12-03 | Sec. 1 item 8: a tools note to the playing session after every hot-swap, for its guides (Chris, form `Mac-1203-07e0`, answer 3). |
 | 2026-12-02 | Sec. 1 item 8: the two sessions' names, `KSP AI Bridge Connection` (playing) and `KSP AI Bridge Devlopment` (development), and Claude Remote Control for both (Chris: "Document that the remote connection can be used and we have two of them"). |
 | 2026-12-02 | Sec. 2 item 4: the fork's own version, `0.Y.n`, in `BuildInfo.Version` (Chris, form `Mac-1202-8912`). |
 | 2026-12-02 | Sec. 1 item 4: the Steam copy uninstalled; its saves folder left behind (Chris). |

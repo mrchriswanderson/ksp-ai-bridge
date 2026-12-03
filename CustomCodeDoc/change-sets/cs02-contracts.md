@@ -19,7 +19,7 @@ part of it: a change set of its own when it comes.
 | --- | --- |
 | **Change set** | `cs02` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Api/ContractApi.cs` (new, ours); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (3 markers: the tool, its activity words, a line in the operating notes); `mcp/ksp_local.py` (1 marker: the tool in the core set) |
+| **Touches** | `src/AIBridge/Api/ContractApi.cs` (new, ours); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (2 markers: the tool, its activity words; its line in the operating notes moved into the tool's description, cs23 F20); `mcp/ksp_local.py` (1 marker: the tool in the core set) |
 | **Upstream** | The first change meant for upstream: offered as a pull request once flown, on Chris's yes (style-guide sec. 7), from an `upstream-pr/` branch with no markers and no header |
 | **Related** | The game journal's lesson L03 ([`lessons-learned.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/lessons-learned.md), in the journal's repository); [style-guide](../style-guide.md) sec. 4 (upstream's style) and sec. 8.1 (our header) |
 
@@ -120,6 +120,7 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | The line in the server's instructions moved into the tool's own description, and its marker gone (F20, cs23 part 1, form `Mac-1203-bdb1`, answer 1): Claude Code shows only the first 4,096 characters of the instructions, and our lines pushed upstream's past the cut. The instructions keep one bullet of ours, cs23's. |
 | 2026-12-02 | Objectives reported both ways, "now met" and "no longer met" (`ContractApi.cs` 1.2.0), after Flight 8 showed a part test's windows reported done four times each and never left (Chris: "Yes make the change"). |
 | 2026-12-02 | Checked in, after the journal's commit `d6a4df1` (Chris: "check in your changes as a separate change"). Step 5, accept: worked twice in `default`, at Chris's request (sec. 3); decline and cancel still to try. |
 | 2026-12-02 | Step 6 seen in a real flight: an objective done and the contract completed, both in the event log with what it paid (sec. 3). Step 7 (a lent, experimental part) added to the plan. |

@@ -20,7 +20,7 @@ it.
 | --- | --- |
 | **Change set** | `cs03` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Api/ResearchApi.cs` and `src/AIBridge/Api/MilestoneApi.cs` (new, ours); `src/AIBridge/Api/ContractApi.cs` (ours, cs02's: 1.1.0); `src/AIBridge/Api/Registry.cs` (1 marker, 2 lines); `mcp/ksp_mcp.py` (4 markers: the two tools, their activity words, a line in the operating notes); `mcp/ksp_local.py` (1 marker: `ksp_research` in the core set); `CustomCodeBuildScripts/bridge_check.py` (new: the read-only checks, sec. 3.1) |
+| **Touches** | `src/AIBridge/Api/ResearchApi.cs` and `src/AIBridge/Api/MilestoneApi.cs` (new, ours); `src/AIBridge/Api/ContractApi.cs` (ours, cs02's: 1.1.0); `src/AIBridge/Api/Registry.cs` (1 marker, 2 lines); `mcp/ksp_mcp.py` (3 markers: the two tools, their activity words; the line in the operating notes gone, cs23 F20: `ksp_research` and `ksp_milestones` already say it); `mcp/ksp_local.py` (1 marker: `ksp_research` in the core set); `CustomCodeBuildScripts/bridge_check.py` (new: the read-only checks, sec. 3.1) |
 | **Upstream** | To offer as a pull request once flown, after cs02 or with it, on Chris's yes (style-guide sec. 7) |
 | **Related** | The game journal's lesson L03 ([`lessons-learned.md`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions/blob/main/lessons-learned.md), in the journal's repository); [cs02](cs02-contracts.md); [style-guide](../style-guide.md) sec. 4 and sec. 8.1 |
 
@@ -139,6 +139,7 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | The line in the server's instructions moved into the tool's own description, and its marker gone (F20, cs23 part 1, form `Mac-1203-bdb1`, answer 1): Claude Code shows only the first 4,096 characters of the instructions, and our lines pushed upstream's past the cut. The instructions keep one bullet of ours, cs23's. |
 | 2026-12-02 | `bridge_check.py` 1.16.0: the game's errors since it started, from its own logs, and `--game-errors` for a flight's report (Chris: "Yes add a ... bridge_check.py step that lists each distinct error"); first run on Flight 14-2's `NullReferenceException`: its time 23:08:45, the game's stack, the two "Warping to UT" lines before it. |
 | 2026-12-02 | `ResearchApi.cs` 1.0.1: each node of the tree once. Found by cs10's try in the game: with the R&D building open, the game's tree list (`RDTechTree.TechTreeNodes`) holds every node twice, its `SpawnTechTreeNodes` loading the tree again into the list without emptying it, and the second copies have no parents linked; `research` listed all 63 unresearched nodes as next (`bridge_check.py`: 49 with parents not researched). Now 63 nodes, 7 next (build `20261202153722`); `bridge_check.py` 1.8.1 checks each node once. |
 | 2026-12-02 | `MilestoneApi.cs` 1.1.0: the player's research in the R&D building in the event log, "researched by the player: ..." (for cs05's career news in the panel). Compiled; not yet in the game. |

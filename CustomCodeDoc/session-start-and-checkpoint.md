@@ -132,7 +132,7 @@ python3 CustomCodeBuildScripts/bridge_check.py --offline    # no FAIL
    | --- | --- |
    | `code: upstream's main ... is not in our history` | Upstream has released or committed more: [`upstream-merge-and-review.md`](upstream-merge-and-review.md) |
    | `code: no upstream remote` / `can push` | Step 4 |
-   | `wiki: ... differs` / `new upstream` / `in wiki/, not upstream` | Upstream changed its wiki (or someone edited `wiki/`): `python3 CustomCodeBuildScripts/wiki_sync.py update`, then review `wiki/` in VS Code (upstream-merge-and-review sec. 3 item 6) |
+   | `wiki: ... differs` / `new upstream` / `in wiki-orig/, not upstream` | Upstream changed its wiki (or someone edited `wiki-orig/`): `python3 CustomCodeBuildScripts/wiki_sync.py update`, review `wiki-orig/`'s diff in VS Code, and carry upstream's changes into `wiki/`, our wiki (upstream-merge-and-review sec. 3 item 6) |
    | `items: ... is open and not in upstream-tracking.md` | Add a row to [`upstream-tracking.md`](upstream-tracking.md); read it for anything that touches what we use or carry |
    | `items: ... is now closed` / `merged` | Update that row |
 6. **The local exclusions** (`.git/info/exclude`, never tracked) hold `.mcp.json` and `.obsidian/` (style-guide
@@ -178,6 +178,7 @@ and at the end of a session. A result written into the documents alone can wait 
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | sec. 1 step 5: the wiki check is of `wiki-orig/`, upstream's; its changes are carried into `wiki/`, ours (Chris: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"). |
 | 2026-12-02 | Sec. 1 step 7: name each session (`KSP AI Bridge Devlopment`, `KSP AI Bridge Connection`) and turn on Claude Remote Control (Chris). |
 | 2026-12-02 | Sec. 1 step 8: the journal's `CLAUDE.md`, read by a session started there. |
 | 2026-12-02 | Sec. 0, the development environment: the .NET SDK, Chris's `~/.zshrc` block (`KSP_DIR`, `DOTNET_ROOT`), Python, the game, the two repositories, `.mcp.json`, and a check (Chris: "Let us document this in the setup of the enviorment"). |

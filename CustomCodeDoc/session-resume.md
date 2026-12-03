@@ -147,7 +147,9 @@ turn.
       mission, the funds' baselines: all fixed, compiled
 - [ ] Hot-swap everything since 10:41 PM after the playing session's next "clear"; then cs14 sec. 3 step 7 in a
       flight
-- [ ] cs10: the buildings reply takes the VAB for the space centre when some buildings are loaded (bridge_check FAIL)
+- [ ] cs10: the buildings reply took the VAB for the space centre when some buildings were loaded (bridge_check FAIL).
+      Fixed 2026-12-03 (`SpaceCenterApi.cs` 1.1.1, compiles; form `Mac-1203-32a5`: first); into the game at the next
+      swap, then `bridge_check.py` in the VAB and at the space centre
 - [ ] Chris to decide (from the playing session, not yet asked for): a `dv_left_below` wait condition (stage or
       total), so a plan can stop a burn at the fuel it may spend (Flight 14-1: "I think it is you did not check the
       fuel"; `fuel_below` fires only at flame-out)
@@ -164,6 +166,131 @@ turn.
 - [ ] Backlog (Chris: "we might make this setup in the panel, so add that to the backlog also"): cs15 sec. 6 B2, AI
       Freeze's setup in the panel (response time, rate, cap, B1's flags), likely on the Setup page below
 - [x] Tell the playing session about `bridge_check.py --game-errors` for its flight reports (sent, 11:39 PM)
+- [ ] cs18, alerts and guards (Chris, 2026-12-03: "This would help with the 4x time and other events the AI planned
+      but maybe does not happen as expected"): the design written for review, no code; Chris's answers to its 5
+      questions first. It would cover the `dv_left_below` idea and the warp under thrust (two items above)
+- [x] cs18 secs. 3.7 and 3.8: the alert list and the game's own Alarm Clock for time alerts; questions 6 to 9 decided
+      (form `Mac-1203-a45e`, 1 to 4), with the AI's `suggest` for the player's alarms, answered Yes or No in the panel.
+      Questions 1 to 5 and the start of coding: form `Mac-1203-ca71`, still open
+- [ ] Backlog (Chris: "Let us create the cs and backlog it."): cs21, the AI as co-pilot (the player flies; the AI
+      watches, recommends and asks, executes on the player's "Yes, please execute", does only the jobs handed to it);
+      one mode selector (AI Pilot, AI Co-Pilot, AI Review, Pause AI, No AI) replacing AI Update 20s, Pause AI and Take
+      controls; its document kept up to date; 9 questions in its sec. 10 for when it leaves the backlog
+- [ ] Backlog (Chris, form `Mac-1203-a45e`, answer 5: "put that change in the backlog"): cs19, the kOS link; its
+      document kept up to date as we go (answers 6 to 8: option 3 then 2, a kOS switch like Realtime AI, kOS an
+      option, never a dependency)
+- [x] The AI guides (Chris: "Keep the guide in sync here - CustomCodeAIGuides/"): `README.md` and
+      `bridge-tools.md`, the general version of the playing session's; kept in step with each tools note. Moved to
+      `wiki/AI-Guides/` (Chris: "move CustomCodeAIGuides to wiki/AI-Guides ... Then the mcp can use just wiki");
+      `wiki_sync.py` 1.1.0 leaves that folder alone
+- [ ] cs20, guides over MCP (answer 9): the design written, no code; the MCP serves `wiki/` alone (the move);
+      packaging decided yes (form `Mac-1203-5c21`); the rest on form `Mac-1203-c618` (it replaces `Mac-1203-4bfe`); then the
+      `ksp-pilot` skill's outline sent to the playing session
+- [x] Guides review (Chris, form `Mac-1203-07e0`): groups 1 and 2 sent to the playing session (ref
+      `Mac-1203-07e0.1`) for its guides; a tools note after every swap from now on (style guide sec. 1 item 8)
+- [x] Wiki review (Chris: "Can you review the upstream wiki and make sure we update it as needed."): all 15 pages
+      against upstream's 0.11.0 and our build. Upstream's pages unchanged (never by hand); F01 extended (the wiki's tool
+      count one short); the playing session reviewed it (ref `Mac-1203-c618.1`). Then (Chris): `wiki-orig/` is
+      upstream's wiki for comparing (`wiki_sync.py` 1.1.0), `wiki/` is our wiki, matched to the build in the game:
+      9 pages changed, 3 new, each in `CHANGELOG-wiki.md` (cs20)
+- [ ] At the next hot-swap: the wiki's "At the next hot-swap" list in `CHANGELOG-wiki.md` (tool count, `ksp_time`,
+      `ksp_auto_pause`, the pad, the recorder's revert, F14 and F17, cs22's `control_level` and `comms`)
+- [ ] Backlog (Chris, form `Mac-1203-5b8f`, answer 2: "Yes"): a Mac page for the KSPModdingWiki (it has plugin pages
+      for Windows and Linux, none for the Mac), from `build.sh`'s way (the .NET SDK's compiler against `KSP.app`'s
+      `Managed` folder). Writing it and publishing it outside the fork are each a separate yes
+- [ ] Plugin review against the KSPModdingWiki (form `Mac-1203-5b8f`, question 1): done read-only, the table given
+      to Chris; F18 and F19 written in `upstream-tracking.md`; nothing of ours to change. Chris (form `Mac-1203-c281`:
+      "Yes"): F18 tried at the playing session's next EVA (`board`, then the reply; asked, ref `Mac-1203-c281.1`), then
+      one upstream issue drafted for both, filing a separate yes
+- [ ] Fix what we see (Chris, 2026-12-03: "Note we want to fix any issues we see and document for the upstream as a
+      rule"; style-guide sec. 2 item 3.1). The order (form `Mac-1203-32a5`): cs10's VAB bug (done), cs18's A and C
+      with F05 to F07 (**in the game**, build `20261203093915`; form `Mac-1203-ca71`: `Conditions.cs`, `PlanGuards.cs`, 30 markers, bridge_check
+      1.20.0; the warp guard coded, `RealtimeAi.cs` 1.5.0, for the next swap: form `Mac-1203-1cfd`), then cs23 (F09,
+      F13, F15, F16, F18, F19, F03),
+      then cs20's code; F08 read from a flight's trace first; F02 offered only
+- [x] Hot-swap 2026-12-03 9:39 AM, build `20261203093915` (Chris, form `Mac-1203-1cfd`, answer 3: "Yes"; the playing
+      session's fresh "clear", in the VAB): F17, the warp mode, the recorder, the pad, cs22, cs10's fix, cs18's A and C,
+      cs24's part files (inert until the next game start). Live `bridge_check.py` 1.20.0 in the VAB: PASS 73, WARN 2,
+      FAIL 0; a refused wait shows cs18's list. The wiki's next-swap list applied (9 pages, `CHANGELOG-wiki.md`'s
+      top section; 90 links resolve; cs24's line kept for after its try); guides group 3 sent as pointers to those
+      pages (ref `Mac-1203-1cfd.4`)
+- [x] The playing session's MCP reconnected (Chris, `/mcp` there, 2026-12-03 about 9:46 AM); the playing session asked
+      to confirm the new `ksp_mcp.py` loaded (ref `Mac-1203-1cfd.5`). Its instructions' last sentence on the warp guard
+      describes the next swap: the guard (`RealtimeAi.cs` 1.5.0) is not in the game yet; the playing session told.
+      It never reached the AI: the playing session's prompt still has the instructions from before the reconnect
+      (cut at character 4,096 of the text without cs18's line), so `/mcp` refreshes the tools but not the
+      instructions. After a swap that changes `INSTRUCTIONS`, the playing session needs a new session to read them
+      Found with it (F20): Claude Code keeps only the first 4,096 characters of a server's instructions; a fix is
+      asked in form `Mac-1203-bdb1`
+- [x] Form `Mac-1203-9393`, all six "Yes": cs20 sec. 8 items 4, 9, 10 and 11 decided (the names check fails anywhere
+      in `wiki/`; one build ID in the plugin, the server and the wiki; the traps in the tools' descriptions; two MCP
+      prompts); the fork's version in `ksp_status` (style-guide sec. 2 item 4); the playing session's
+      recommendations come here and go into Chris's forms as the recommended answers (style-guide sec. 1 item 8).
+      The two trap lines (answer 3) written in `ksp_mcp.py` for the next swap (cs18, 32 markers, offline PASS 24)
+- [x] Form `Mac-1203-bdb1`, all nine "Yes": F20 part 1 coded (cs23: upstream's instructions text its own again,
+      ours one bullet of 382 characters, the detail in the tools; `bridge_check.py` 1.21.0, offline PASS 26, WARN 1
+      for upstream's own length, part 2's); cs25 written (`cs25-sandbox-test-bench.md`, the code after cs23); the
+      standing yes for test batches in the test save; T1 to T3 approved now
+- [ ] T1 to T3 under way (from about 10:05 AM) in the new sandbox save `aibridge-test`, "Test Probe T1" in a 100 km
+      Kerbin orbit; `bridge_check.py` 1.21.0 live in that flight in the playing session's window: every flight check
+      PASS (cs15, cs17, cs22, cs18's `guards_conditions`). Found by it, fixed in `bridge_check.py`: a sandbox game
+      returned before the flight checks; the world firsts expected refused in a sandbox game, which keeps them
+      (`MilestoneApi.cs` 1.1.1's refusal text, `ksp_milestones`' description). Two NullReferenceExceptions in the
+      game's log at 10:10:39, not from our code: asked the playing session what it was doing then
+- [x] Swap 2026-12-03 10:21 AM, build `20261203102115` (form `Mac-1203-bdb1`, answer 4; the playing session's fresh
+      "clear" after T1 to T3): the warp guard (`RealtimeAi.cs` 1.5.0), F20 part 1 and the trap lines (read by the
+      playing session's server only when it starts: **a new playing session**, Chris's call), `MilestoneApi.cs` 1.1.1.
+      T1 to T3's results in cs18 sec. 5.1: the guards PASS, T1 FAIL from cs14's warp by rate
+- [x] The warp fix (Chris: "Yes let us fix and review the warp bug and code"): coded and compiled (`NavApi.cs` in cs14's
+      markers, `FlightFixes.cs` 1.3.0; the wait's snapshot after a guard's event, cs18, 32 markers); `bridge_check.py`
+      offline PASS 26. Form `Mac-1203-e9a7`, answer 1: "Yes"; **in the game, build `20261203103007`** (10:30 AM, the
+      playing session's fresh "clear", ref `Mac-1203-e9a7.1`); T1 as designed under way. Answer 2: after T1's rerun, Chris starts a new playing
+      session (the instructions)
+- [x] T1 again on build `20261203103007`: PASS (cs18 sec. 5.1). Seen with it: F21 and F22, both fixed in our build
+      (cs23, for the next swap); the game's own NullReferenceException in `ApplicationLauncherButton.GetAnchorUR`
+      (the stock Contracts app destroyed in a sandbox game while its frame repositions: not ours, 4 times today)
+- [ ] Form `Mac-1203-1051`, all "yes" (the playing session's review of the other AI projects): cs18 sec. 3.10 (1 and 4
+      in the game since build `20261203110240` (11:02; form `Mac-1203-9f2e`): `FlightWatch.cs` 1.0.0, the wait's three
+      ends, the events not shown, `replaced`; `bridge_check.py` 1.22.0, cs18 48 markers; the wiki applied. Tests 4a,
+      4b, 4c, 4e running in the test save (ref `Mac-1203-9f2e.1`); 4d (Pause AI, Take controls) waits for Chris at the
+      panel; a /mcp reconnect when Chris is back brings `WAIT_ENDS` and the server's sum; 5 after cs23, its dead-man switch opt-in per flight); cs20 items 12 and 13 (a status line on every
+      result; new tools without a reconnect). Backlog after cs23 (answer 6), the first two first: autostaging never
+      drops a tank still holding fuel (a safety read of our code); `ksp_debug locks` names the "game window not in front"
+      lock (`flightDriver_ApplicationFocus`, it blocks staging); errors with a kind and a hint; forgiving input; the
+      characters each tool's answer returns, in the recorder. Later (answer 7): scene changes with a grace period; a
+      screen line naming the acting tool; other mods adding tools (cs24); frame cost with a profiler; values read
+      every frame for cs25
+- [ ] cs17: a quickload made from the space centre is not counted (`quickloads` 0) and the mission's game time runs on
+      across the load (`FlightRecorder.OnStateLoaded` counts only a load in flight). To fix with a test in the test save
+- [x] A failed flight plan does the safe stop too (form `Mac-1203-e9a7`, answer 3: "Yes"; cs18): any failure, not only
+      `abort_if`, leaves the warp at 1x and the throttle at 0, the attitude kept, and says so; an optional step's failure
+      carries on as now. **Coded** after the warp-fix swap (`SequenceApi.cs`, `PlanGuards.cs` 1.1.0; cs18 33 markers;
+      compiles, offline PASS); into the game with F21 at the next swap (Chris's go: form `Mac-1203-0ecb`, "yes"; the
+      playing session's fresh "clear", ref `Mac-1203-0ecb.1`): **in the game, build `20261203104601`** (10:46 AM), with
+      F21; offering it upstream a separate yes. Next: Chris starts the new playing session (instructions, F22); T4
+      there, from `bench-orbit-100`
+- [ ] The wiki's next-swap list (`CHANGELOG-wiki.md`): Home's build, the warp guard, the instructions' bullet
+- [ ] Backlog, nothing coded (form `Mac-1203-e9a7`, answer 4: "Yes"; Chris's remote-viewing question, the playing
+      session's research in its `kspmod/notable-mods.md` Part 2): (a) under Luna Multiplayer, AI Freeze, `ksp_time` and
+      the bridge's quickload said unavailable (LMP blocks every pause and shares one game); (b) a wiki caution on
+      Telemachus Reborn (no password; its pause and warp get round Realtime AI's refusals); (c) a read-only watch page
+      from the bridge's own server (status, the panel's chat, AI Freeze %), this Mac only by default. Screen sharing
+      already covers watching from another device
+- [ ] After that swap: guides group 3 with cs18 (sent, ref `Mac-1203-1cfd.4`); in
+      its first flight Chris allows, `bridge_check.py` live (cs22, cs18's `guards_conditions`) run from here; cs18's
+      flight tests 1 to 3 on Chris's approval; the next swap brings the warp guard
+- [ ] cs24, the onboard AI computer part (form `Mac-1203-5c90`, answers 1 to 4): phase 1 in the fork
+      (`src/Parts/AIComputer/`; `build.sh` copies it in every mode; `./build.sh dist` tried); into the game with the next
+      swap, tried in a sandbox save after the next game start (the playing session's steps); kept off career ships.
+      Questions 5 to 7 decided ("Yes" each); phases 2 to 4 after cs20
+- [ ] The modding guides (Chris: "create the rule to review the moding guides ... and note the internet link if we go
+      outside the guide lines"): `reference/modding-guides.md`, G1 to G7; style-guide sec. 4.1
+- [ ] cs22, the radio in the ship's status (Chris, form `Mac-1203-7fd5`: "Yes"): coded, compiles, `bridge_check.py`
+      1.18.0 offline PASS 22; into the game at the next swap, then `bridge_check.py` in a flight (with the game's
+      leave). The wiki's air and radio regrouped (B); their split into two pages at the next release's wiki review
+- [ ] After the next swap and the playing session's MCP reconnect: send guides group 3 (`ksp_time`,
+      `ksp_auto_pause`, the refusals with Realtime AI on, no AI Freeze on the pad, AI Warp, a warp by rate back on
+      rails, the instructions line)
 - [ ] Chris: cs15 sec. 2.5's question 2 (the switch's state when the AI connects; 1 and 3 answered by `ksp_time`);
       "No AI connected" capitalized too?; the AI's instructions for AI Freeze and `ksp_flight_data` (INSTRUCTIONS or a
       Markdown page)

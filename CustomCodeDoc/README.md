@@ -27,7 +27,8 @@ need to say goes here.
 | --- | --- |
 | **Ours** | GitHub, `mrchriswanderson/ksp-ai-bridge`, branch `main`. Remote `origin`. A GitHub fork of upstream. |
 | **Upstream** | GitHub, `IshiakiZ/ksp-ai-bridge`, branch `main`, release tags `vX.Y.Z`. Remote `upstream`, **fetch only** (added 2026-12-01; on a fresh clone, [session-start-and-checkpoint](session-start-and-checkpoint.md) sec. 1 step 4). |
-| **Upstream's wiki** | GitHub, `IshiakiZ/ksp-ai-bridge.wiki.git`, branch `master`. Our copy is `wiki/`: upstream's wiki with each paragraph on one line and page links naming their files, made by [`wiki_sync.py`](../CustomCodeBuildScripts/wiki_sync.py), never edited by hand ([style-guide](style-guide.md) sec. 6). |
+| **Upstream's wiki** | GitHub, `IshiakiZ/ksp-ai-bridge.wiki.git`, branch `master`. Our copy is `wiki-orig/`, for comparing and reviewing: upstream's wiki with each paragraph on one line and page links naming their files, made by [`wiki_sync.py`](../CustomCodeBuildScripts/wiki_sync.py), never edited by hand ([style-guide](style-guide.md) sec. 6). |
+| **Our wiki** | [`wiki/`](../wiki/Home.md): upstream's pages changed to match our build, our own pages, and [`wiki/AI-Guides/`](../wiki/AI-Guides/README.md), the guides for an AI that flies with the bridge. Edited by hand; each change in [`CHANGELOG-wiki.md`](CHANGELOG-wiki.md) (style-guide sec. 6). |
 | **Licence** | The mod: CC BY 4.0 ([`LICENSE`](../LICENSE); `LICENSE.md` is the same notice), Ishiaki's: credit Ishiaki, link back, and say what was changed. **Our additions** (`CustomCodeDoc/`, `CustomCodeBuildScripts/`, our change sets, the wiki's formatting) are by Chris, **under the same licence, CC BY 4.0** ([legal code](https://creativecommons.org/licenses/by/4.0/legalcode); Chris, 2026-12-01). |
 | **Where we are** | 2026-12-01: our `main` is upstream's `v0.11.0` (`1e730cd`), plus this folder, our scripts, the wiki's copy and one change set, [`cs01`](change-sets/cs01-readme-formatting.md) (the README's formatting and fork notice). |
 
@@ -65,13 +66,15 @@ Claude (or a local model) --MCP over stdio--> mcp/ksp_mcp.py --HTTP on 127.0.0.1
 | Start a session, or checkpoint one | [`session-start-and-checkpoint.md`](session-start-and-checkpoint.md) -- "run session-start-and-checkpoint" |
 | Pick up where the last session stopped | [`session-resume.md`](session-resume.md) |
 | See what changed and its status | [`CHANGELOG.md`](CHANGELOG.md) |
+| See what our wiki says that upstream's does not | [`CHANGELOG-wiki.md`](CHANGELOG-wiki.md); `diff -r wiki-orig wiki` |
 | Take an upstream release | [`upstream-merge-and-review.md`](upstream-merge-and-review.md) -- "run upstream-merge-and-review for `<tag>`" |
 | Check whether upstream's code, wiki, issues or pull requests have moved (every session) | [`CustomCodeBuildScripts/upstream-check.sh`](../CustomCodeBuildScripts/upstream-check.sh) |
-| Bring `wiki/` up to date with upstream's wiki | `python3 CustomCodeBuildScripts/wiki_sync.py update` -- [upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6 |
+| Bring `wiki-orig/` up to date with upstream's wiki, then carry its changes into `wiki/` | `python3 CustomCodeBuildScripts/wiki_sync.py update` -- [upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6 |
 | Record a finding; see what we offered upstream and whether it arrived | [`upstream-tracking.md`](upstream-tracking.md) |
 | See every change we make to upstream's files | [`change-sets/README.md`](change-sets/README.md) |
 | Know what the mod talks to off this computer, and when ("does it call home?") | [`reference/call-home-review.md`](reference/call-home-review.md) |
 | Look up how the game itself works (its code, its own files, the KSPedia, the [KSP wiki](https://wiki.kerbalspaceprogram.com/wiki/Main_Page)) | [`reference/game-sources.md`](reference/game-sources.md) |
+| Write or review plugin code against the community's modding guides, and see where the bridge goes outside them | [`reference/modding-guides.md`](reference/modding-guides.md) |
 | Play a game: where each save stands, its change log and flight log, and the lessons learned | The game journal, its own repository: [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac beside this one, `../ksp-ai-bridge-sessions/`) |
 
 ## 4. Layout
@@ -84,11 +87,13 @@ CustomCodeDoc/
   session-start-and-checkpoint.md   the start of every session, and every checkpoint
   session-resume.md                 where the work stands now (one current section)
   CHANGELOG.md                      one entry per piece of work, newest first
+  CHANGELOG-wiki.md                 every change to our wiki, wiki/, against upstream's in wiki-orig/
   upstream-merge-and-review.md      taking an upstream release
   upstream-tracking.md              upstream's items we watch, and our findings and offers
   reference/
     call-home-review.md             what the mod connects to off this computer, and when
     game-sources.md                 where to look things up about the game, and which to trust
+    modding-guides.md               the community's modding guides: the rule, and where we go outside them
   change-sets/
     README.md                       the register of our changes to upstream's files
     csNN-<slug>.md                  one document per change set (cs01-readme-formatting.md)
@@ -97,7 +102,9 @@ CustomCodeBuildScripts/             our own scripts, never shipped
   upstream-check.sh                 the regular check of upstream: code, wiki, issues and pull requests
   wiki_sync.py                      keeps wiki/ as upstream's wiki, with our formatting fixes
   md_join.py                        one line per paragraph and list item (the wiki, and README.md for cs01)
-wiki/                               upstream's wiki, formatted by wiki_sync.py (never edited by hand)
+wiki/                               our wiki: upstream's pages matched to our build, and our own (CHANGELOG-wiki.md)
+  AI-Guides/                        the guides for any AI flying with the bridge
+wiki-orig/                          upstream's wiki, formatted by wiki_sync.py, for comparing (never edited by hand)
 ```
 
 More `CustomCode*` folders are made when their first file arrives.
@@ -121,6 +128,9 @@ The ones to know before writing anything here:
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | `reference/modding-guides.md` in the documents table and the layout (Chris, 2026-12-03: "create the rule to review the moding guides in the folder ... kspmod and note the internet link if we go outside the guide lines"). |
+| 2026-12-03 | Two wikis in the documents table, the layout and the commands: `wiki-orig/` (upstream's, for comparing) and `wiki/` (ours, with `CHANGELOG-wiki.md`) (Chris: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"). |
+| 2026-12-03 | `wiki/AI-Guides/`, our guides for an AI, in the documents table and the layout (Chris: "move CustomCodeAIGuides to wiki/AI-Guides ... Then the mcp can use just wiki"). |
 | 2026-12-02 | The game journal moved out of this repository into its own, `ksp-ai-bridge-sessions`: the documents table points there, the layout leaves it out (Chris: "Let us move out the directory CustomCodeGame to the GitHub repository"). |
 | 2026-12-02 | `CustomCodeGame/flight-rules.md` in the layout (Chris: rules for designing, planning and flying, parachutes first). |
 | 2026-12-01 | `CustomCodeGame/`, the game journal, in the documents table and the layout (Chris: "save resume files and details in a Markdown file for this game? Changecol and history of flights and lessons learned?"; in git). |

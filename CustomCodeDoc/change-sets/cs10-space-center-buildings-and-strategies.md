@@ -17,7 +17,7 @@ to keep it through an upstream merge, and what retires it.
 | --- | --- |
 | **Change set** | `cs10` |
 | **Status** | `IN PROGRESS` (read-only part tried in the game; the actions written) |
-| **Touches** | `src/AIBridge/Api/SpaceCenterApi.cs` (new, ours; 1.1.0); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (2 markers: the tool, its activity words); `src/AIBridge/Core/PanelLook.cs` (cs05's, 1.7.1: the upgrades and the AI's strategy changes among the career news); `src/AIBridge/Api/CrewApi.cs` 1.0.1 (cs09's: the Astronaut Complex's level away from the space centre); `src/AIBridge/Api/ResearchApi.cs` 1.0.1 (cs03's: each node once while the R&D building is open, found by this change set's try); `CustomCodeBuildScripts/bridge_check.py` 1.8.1; `CustomCodeBuildScripts/ksp-probe/` 1.0.1 |
+| **Touches** | `src/AIBridge/Api/SpaceCenterApi.cs` (new, ours; 1.1.1); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (2 markers: the tool, its activity words); `src/AIBridge/Core/PanelLook.cs` (cs05's, 1.7.1: the upgrades and the AI's strategy changes among the career news); `src/AIBridge/Api/CrewApi.cs` 1.0.1 (cs09's: the Astronaut Complex's level away from the space centre); `src/AIBridge/Api/ResearchApi.cs` 1.0.1 (cs03's: each node once while the R&D building is open, found by this change set's try); `CustomCodeBuildScripts/bridge_check.py` 1.8.1; `CustomCodeBuildScripts/ksp-probe/` 1.0.1 |
 | **Upstream** | To offer as a pull request once tried, with cs02, cs03 and cs09 |
 | **Related** | [cs09](cs09-crew-roster-and-hiring.md); [F09](../upstream-tracking.md) (manoeuvre nodes refused at level-1 buildings); [game sources](../reference/game-sources.md) |
 
@@ -141,6 +141,7 @@ and the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | The VAB bug fixed (`SpaceCenterApi.cs` 1.1.1; Chris: "Note we want to fix any issues we see", form `Mac-1203-32a5`: cs10's fix first): `buildings` decides by the scene, reading costs, the game's words and damage only at the space centre and elsewhere giving the note. In the VAB some buildings are loaded too, and one was enough for the reply to call itself the space centre's (bridge_check's live FAIL since 2026-12-02). `./build.sh check`: `ok: compiles`; not yet in the game (the next hot-swap, then `bridge_check.py` in the VAB and at the space centre). |
 | 2026-12-02 | Two more upgrades in the game (the Tracking Station, Mission Control; manoeuvre nodes then available), recorded from the playing session's report. |
 | 2026-12-02 | `SpaceCenterApi.cs` 1.1.0: the actions, `building_upgrade`, `strategy_activate`, `strategy_end` (Chris: "build so I can coninute on with the game"); sec. 2.4's upgrade row corrected (the argument is pay). |
 | 2026-12-02 | Tried in the game three times: the buildings' lookup and the durations fixed (`SpaceCenterApi.cs` 1.0.2), and an old cs03 fault found and fixed (`ResearchApi.cs` 1.0.1); the playing session's launch finding recorded as F10. |
