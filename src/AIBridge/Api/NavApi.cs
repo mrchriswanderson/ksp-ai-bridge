@@ -654,7 +654,8 @@ namespace AIBridge.Api
                     case "time_to_periapsis": return o != null ? R(o.timeToPe, 1) : double.NaN;
                     case "mach": return R(v.mach, 2);
                     case "dynamic_pressure": return R(v.dynamicPressurekPa, 2);
-                    case "throttle": return v.ctrlState != null ? R(v.ctrlState.mainThrottle, 2) : double.NaN;
+                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 5.1, batch 3, 4a: the throttle as set, as F11's control reply; upstream: the control state, 0 on rails)
+                    case "throttle": return FlightFixes.ThrottleSet(v);
                     case "thrust": { Guidance.EngineStats(v, out double _, out double thrust, out double _, out int _, out int _); return R(thrust, 1); }
                     case "mass": return R(v.totalMass, 3);
                     case "pitch": return R(pitch, 1);
@@ -702,7 +703,8 @@ namespace AIBridge.Api
                 o.Add("periapsis_m", R(orbit.PeA, 0));
             }
             o.Add("stage", v.currentStage);
-            o.Add("throttle", R(v.ctrlState.mainThrottle, 2));
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 5.1, batch 3, 4e: the throttle as set; upstream: the control state, the frame before's after a plan's last step)
+            o.Add("throttle", FlightFixes.ThrottleSet(v));
             Guidance.EngineStats(v, out double maxThrust, out double thrust, out double _, out int burning, out int flamedOut);
             o.Add("thrust_kn", R(thrust, 0));
             if (flamedOut > 0) o.Add("engines_flamed_out", flamedOut);
