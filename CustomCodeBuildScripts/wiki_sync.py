@@ -3,11 +3,11 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/wiki_sync.py
-# Version: 1.0.1
-# Changed: 2026-12-01 10:05:00 PM PST
+# Version: 1.1.0
+# Changed: 2026-12-03 7:14:38 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
-#   Keeps wiki/ as upstream's wiki (IshiakiZ/ksp-ai-bridge.wiki.git, branch master), with two
+#   Keeps wiki-orig/ as upstream's wiki (IshiakiZ/ksp-ai-bridge.wiki.git, branch master), with two
 #   formatting fixes so that it reads the same in Obsidian, VS Code and GitHub's file view:
 #     1. Each paragraph and list item is one line. Upstream breaks its lines at about 110
 #        characters; GitHub joins them again, Obsidian shows every break.
@@ -17,22 +17,26 @@
 #   each page's words are checked to be the same before and after the fix: if not, the run stops
 #   and writes nothing.
 #
-#   Never edit wiki/ by hand: "update" rewrites it. A correction for upstream is written against
-#   upstream's own page, wrapped as upstream wraps it (CustomCodeDoc/style-guide.md sec. 7).
+#   wiki-orig/ is for comparing and reviewing only (Chris, 2026-12-03: "The wiki-orig is just for
+#   comparing and reviewing"). Never edit it by hand: "update" rewrites it. Our wiki is wiki/: upstream's
+#   pages changed to match our build, and our own pages; this script never touches it. When "update"
+#   changes wiki-orig/, its diff is what upstream changed: carry that into wiki/ by hand. A correction
+#   for upstream is written against upstream's own page, wrapped as upstream wraps it
+#   (CustomCodeDoc/style-guide.md sec. 7).
 #
 #   Usage:
-#     python3 CustomCodeBuildScripts/wiki_sync.py check             # read-only: is wiki/ upstream's latest, fixed?
-#     python3 CustomCodeBuildScripts/wiki_sync.py update            # rewrite wiki/ from upstream's latest; commits nothing
+#     python3 CustomCodeBuildScripts/wiki_sync.py check             # read-only: is wiki-orig/ upstream's latest, fixed?
+#     python3 CustomCodeBuildScripts/wiki_sync.py update            # rewrite wiki-orig/ from upstream's latest; commits nothing
 #     python3 CustomCodeBuildScripts/wiki_sync.py check --from DIR  # DIR, a copy of upstream's wiki, instead of a clone
 #     python3 CustomCodeBuildScripts/wiki_sync.py check --brief     # only the WARN and FAIL lines
 #     python3 CustomCodeBuildScripts/wiki_sync.py --help | --version
 #
-#   Exit status: 0 = wiki/ matches (check) or has been written (update); 1 = wiki/ differs
+#   Exit status: 0 = wiki-orig/ matches (check) or has been written (update); 1 = wiki-orig/ differs
 #   (check); 2 = an error (a bad option, GitHub not reachable, a fix that would change words).
 #   Needs git, and read-only access to github.com (no sign-in). Python 3.8+, standard library.
 #   The line joining is md_join.py's, beside this file.
 #-------------------------------------------------------------------------------------/
-"""Keeps wiki/ as upstream's wiki, with each paragraph on one line and page links naming files."""
+"""Keeps wiki-orig/ as upstream's wiki, with each paragraph on one line and page links naming files."""
 import os
 import re
 import shutil
@@ -40,9 +44,9 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WIKI_DIR = os.path.join(ROOT, "wiki")
+WIKI_DIR = os.path.join(ROOT, "wiki-orig")  # upstream's, for comparing; our wiki is wiki/
 WIKI_URL = "https://github.com/IshiakiZ/ksp-ai-bridge.wiki.git"
 SKIP = {".git", ".DS_Store"}
 
@@ -131,15 +135,15 @@ def emit(level, text, brief, counts):
 
 
 def compare(want, have, brief, counts):
-    """Report each file where wiki/ differs from upstream's fixed wiki; return how many differ."""
+    """Report each file where wiki-orig/ differs from upstream's fixed wiki; return how many differ."""
     differ = 0
     for rel in sorted(set(want) | set(have)):
         if rel not in have:
-            emit("WARN", "new upstream, not in wiki/: " + rel, brief, counts)
+            emit("WARN", "new upstream, not in wiki-orig/: " + rel, brief, counts)
         elif rel not in want:
-            emit("WARN", "in wiki/, not upstream: " + rel, brief, counts)
+            emit("WARN", "in wiki-orig/, not upstream: " + rel, brief, counts)
         elif want[rel] != have[rel]:
-            emit("WARN", "differs from upstream's (fixed): wiki/" + rel, brief, counts)
+            emit("WARN", "differs from upstream's (fixed): wiki-orig/" + rel, brief, counts)
         else:
             continue
         differ += 1
@@ -147,17 +151,17 @@ def compare(want, have, brief, counts):
 
 
 def write(want, have, counts):
-    """Make wiki/ hold exactly the files in want; leave everything uncommitted."""
+    """Make wiki-orig/ hold exactly the files in want; leave everything uncommitted."""
     for rel, data in sorted(want.items()):
         if have.get(rel) != data:
             path = os.path.join(WIKI_DIR, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(data)
-            emit("INFO", ("written: wiki/" if rel in have else "added: wiki/") + rel, False, counts)
+            emit("INFO", ("written: wiki-orig/" if rel in have else "added: wiki-orig/") + rel, False, counts)
     for rel in sorted(set(have) - set(want)):
         os.remove(os.path.join(WIKI_DIR, rel))
-        emit("INFO", "removed (no longer upstream): wiki/" + rel, False, counts)
+        emit("INFO", "removed (no longer upstream): wiki-orig/" + rel, False, counts)
     for folder, _, _ in sorted(os.walk(WIKI_DIR), reverse=True):
         if folder != WIKI_DIR and not [n for n in os.listdir(folder) if n not in SKIP]:
             shutil.rmtree(folder)
@@ -215,15 +219,15 @@ def main(argv):
         if mode == "check":
             differ = compare(want, have, brief, counts)
             if differ == 0:
-                emit("PASS", "wiki/ is upstream's wiki, fixed (%d files)" % len(want), brief, counts)
+                emit("PASS", "wiki-orig/ is upstream's wiki, fixed (%d files)" % len(want), brief, counts)
             else:
-                emit("WARN", "%d file(s) differ: run 'wiki_sync.py update', then review wiki/ in VS Code" % differ,
+                emit("WARN", "%d file(s) differ: run 'wiki_sync.py update', then carry upstream's changes in wiki-orig/ into wiki/" % differ,
                      brief, counts)
         else:
             write(want, have, counts)
-            emit("PASS", "wiki/ is upstream's wiki, fixed (%d files); nothing committed" % len(want), brief, counts)
-            emit("INFO", "next: review the changes to wiki/ in VS Code; record the commit above in "
-                 "CustomCodeDoc/upstream-tracking.md, 'Last checked'", brief, counts)
+            emit("PASS", "wiki-orig/ is upstream's wiki, fixed (%d files); nothing committed" % len(want), brief, counts)
+            emit("INFO", "next: review the changes to wiki-orig/ in VS Code, carry them into wiki/ by hand; record the "
+                 "commit above in CustomCodeDoc/upstream-tracking.md, 'Last checked'", brief, counts)
         print("Total: PASS %d, WARN %d, FAIL %d, INFO %d"
               % (counts.get("PASS", 0), counts.get("WARN", 0), counts.get("FAIL", 0), counts.get("INFO", 0)))
         return 1 if counts.get("WARN", 0) and mode == "check" else 0
@@ -244,4 +248,8 @@ if __name__ == "__main__":
 #              we keep the wiki up to date and check regularly for any changes").
 # 2026-12-01 - 1.0.1: The line joining moved to md_join.py, unchanged, so README.md's change set
 #              cs01 uses the same code (Chris: "Please finish fixing the README.md").
+# 2026-12-03 - 1.1.0: Keeps wiki-orig/ (upstream's, for comparing) instead of wiki/, which is now our
+#              wiki, edited to match our build (Chris: "create a folder wiki-orig that has the
+#              original wikis ... The wiki-orig is just for comparing and reviewing. Let's start
+#              making changes in the wiki folder itself").
 #-------------------------------------------------------------------------------------/

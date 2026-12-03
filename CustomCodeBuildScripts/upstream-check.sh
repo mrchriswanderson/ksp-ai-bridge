@@ -3,15 +3,16 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/upstream-check.sh
-# Version: 1.0.0
-# Changed: 2026-12-01 09:38:00 PM PST
+# Version: 1.0.1
+# Changed: 2026-12-03 7:14:38 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The regular check of upstream (IshiakiZ/ksp-ai-bridge) against this checkout. Run it at
 #   the start of every session and before an upstream merge. It answers three questions:
 #     1. Code: is upstream's main in our history, or has upstream released or committed more?
 #        Is the upstream remote there, and unable to push?
-#     2. Wiki: is wiki/ upstream's latest wiki, fixed (CustomCodeBuildScripts/wiki_sync.py)?
+#     2. Wiki: is wiki-orig/ upstream's latest wiki, fixed (CustomCodeBuildScripts/wiki_sync.py)?
+#        (wiki/ is our wiki, edited to match our build; it is not checked here.)
 #     3. Issues and pull requests: is there one upstream that CustomCodeDoc/upstream-tracking.md
 #        does not know of, or one it watches that has closed?
 #   Read-only: it changes nothing, and reads GitHub without signing in (one API call). A few
@@ -26,7 +27,7 @@
 #-------------------------------------------------------------------------------------/
 set -u
 
-VERSION="1.0.0"
+VERSION="1.0.1"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UPSTREAM_URL="https://github.com/IshiakiZ/ksp-ai-bridge.git"
 API_URL="https://api.github.com/repos/IshiakiZ/ksp-ai-bridge"
@@ -140,4 +141,6 @@ echo "Total: PASS $PASS, WARN $WARN, FAIL $FAIL, INFO $INFO"
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # 2026-12-01 - 1.0.0: First version (Chris: "make sure that we keep the wiki up to date and
 #              check regularly for any changes, as we should the upstream code").
+# 2026-12-03 - 1.0.1: The wiki check is of wiki-orig/, upstream's copy; wiki/ is our wiki (Chris:
+#              "The wiki-orig is just for comparing and reviewing"). Notes only; the code unchanged.
 #-------------------------------------------------------------------------------------/
