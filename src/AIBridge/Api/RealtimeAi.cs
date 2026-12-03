@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/RealtimeAi.cs
-// Version: 1.4.0
-// Changed: 2026-12-03 12:00:51 AM PST
+// Version: 1.5.0
+// Changed: 2026-12-03 09:42:04 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
@@ -51,9 +51,20 @@
 //   while the AI thinks (0, paused, as before; or slow motion, 0.1 to 1), and the response
 //   time, after the AI's last command, before that rate begins (0.5 to 15 s, 1.5 by default;
 //   the owner: "the auto pause can also set a response time, so from 0.5s to 15s before the rate
-//   kicks in"). Back to the
+//   kicks in"); and the cap, the longest hold (10 to 300 s, the game's 60 by default; the owner:
+//   "Yes, for its flight"). The rules themselves (the pad, warp, a coast, a flight plan) are not
+//   the AI's to change (the owner: "Keep with the current rule and do not pause"). Back to the
 //   defaults when the flight ends (a scene load: leaving flight, a revert, a quickload).
 //   With Realtime AI on, the AI cannot turn it on: the player's switch wins.
+//   And cs18's warp guard (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.4; the owner,
+//   the owner's choice, answer 1: "Yes"): AI Freeze never holds a warp, so a burn in warp ran
+//   on while the AI thought (Flight 14-1's overshoot). Once a gap, after the response time:
+//   a warp with an engine burning while one of the AI's holds flies the ship, and nothing set
+//   to end the burn (no flight plan, whose until and abort_if do; no program, which ends its
+//   own burn). Realtime AI off: the warp dropped to 1x, and AI Freeze then holds as for any
+//   other hold (if the AI has not turned it off for the flight). Realtime AI on: the warp
+//   left alone (never slower than real time). Either way the AI is told with details, as a
+//   flight event, and may warp again.
 //   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md
 //-------------------------------------------------------------------------------------/
 using System;
@@ -82,6 +93,10 @@ namespace AIBridge.Api
         static bool autoOn = true;
         static float autoRate = 0f, autoWait = Grace;
         static float holdSpeed;                // (the hold under way: 0 paused, or the slow motion's speed)
+        static float autoCap = -1f;            // (the AI's cap for its flight, or -1: the game's, CapS)
+
+        /// <summary>The longest hold: the AI's for this flight, or the game's (the player's, realtime_ai cap_s).</summary>
+        static float Cap => autoCap > 0f ? autoCap : CapS;
 
         /// <summary>The wait after the AI's last command before AI Freeze begins: the AI's for this flight, or 1.5 s.</summary>
         static float Wait => autoWait;
@@ -91,6 +106,7 @@ namespace AIBridge.Api
 
         static BridgeHost host;
         static bool wasBusy, holding, spent, tracking;
+        static bool warpTold;                  // (cs18: the warp guard has acted in this gap)
         static string loadedFor = "";          // (the save whose switch is loaded: each game has its own)
         static float idleSince = -1f, heldAt;
         static string gapShip;                 // the ship as the gap began: name, situation, altitude
@@ -130,7 +146,7 @@ namespace AIBridge.Api
                 return new JObj().Add("on", On).Add("means", On ? "real time: the game never pauses for the AI" : "AI Freeze: the game pauses while the AI thinks").Add("cap_s", Math.Round(CapS)).Add("game", SaveData.Save).Add("state", holding ? "paused for the AI" : "running")
                     .Add("held_s", Math.Round(HeldFor, 1)).Add("log_file", SaveData.Shown(LogPath)).Add("recent", new List<object>(recent));
             }).AlwaysAllowed = true;
-            Rpc.Sync("auto_pause", "AI Freeze as the AI wants it, for this flight: params {on: bool (whether the game is held while the AI thinks), rate: 0 (paused) or " + SlowestSpeed + " to 1 (slow motion while it thinks), response_s: " + ShortestWait + " to " + LongestWait + " (the response time: after the AI's last command, before the rate begins; 1.5 by default)}; with none, only how it is. Back to the defaults when the flight ends. With Realtime AI on it cannot be turned on.", AutoPause);
+            Rpc.Sync("auto_pause", "AI Freeze as the AI wants it, for this flight: params {on: bool (whether the game is held while the AI thinks), rate: 0 (paused) or " + SlowestSpeed + " to 1 (slow motion while it thinks), response_s: " + ShortestWait + " to " + LongestWait + " (the response time: after the AI's last command, before the rate begins; 1.5 by default), cap_s: " + ShortestCap + " to " + LongestCap + " (the longest hold; the game's by default)}; with none, only how it is. Back to the defaults when the flight ends. With Realtime AI on it cannot be turned on.", AutoPause);
             Rpc.Sync("time_control", "The AI's own pause and slow motion, in flight: params {pause: bool, speed: " + SlowestSpeed + " to 1 (below 1 slow motion, 1 normal)}; with none, only how it is. Refused while Realtime AI is on (going on and speed 1 always allowed); speeding up is time warp's.", TimeControl);
         }
 
@@ -187,7 +203,7 @@ namespace AIBridge.Api
         static object AutoPause(Args a)
         {
             Load();
-            if (a.Has("on") || a.Has("rate") || a.Has("response_s"))
+            if (a.Has("on") || a.Has("rate") || a.Has("response_s") || a.Has("cap_s"))
             {
                 if (HighLogic.LoadedScene != GameScenes.FLIGHT) throw new ApiException("auto_pause is for a flight, and lasts until it ends: set it in flight (the game is in " + HighLogic.LoadedScene + ").");
                 bool on = a.Bool("on", autoOn);
@@ -196,30 +212,35 @@ namespace AIBridge.Api
                     throw new ApiException("rate is 0 (paused while you think) or " + SlowestSpeed + " to 1 (slow motion while you think).");
                 if (wait < ShortestWait - 0.0001 || wait > LongestWait + 0.0001)
                     throw new ApiException("response_s is " + ShortestWait + " to " + LongestWait + " seconds after your last command.");
+                double cap = a.Num("cap_s", autoCap > 0f ? autoCap : -1);
+                if (a.Has("cap_s") && (cap < ShortestCap - 0.0001 || cap > LongestCap + 0.0001))
+                    throw new ApiException("cap_s is " + ShortestCap + " to " + LongestCap + " seconds: the longest the game is held while you think.");
                 // (only turning it off holds nothing; anything else would pause or slow the game, which Realtime AI on refuses)
                 if (on && rate < 0.9999) RefuseWhileOn("auto pause");
-                SetAuto(on, (float)rate, (float)wait, "the AI asked");
+                SetAuto(on, (float)rate, (float)wait, (float)cap, "the AI asked");
             }
             bool active = autoOn && autoRate < 1f;
-            var o = new JObj().Add("on", active && !On).Add("rate", Math.Round(autoRate, 2)).Add("response_s", Math.Round(autoWait, 1)).Add("cap_s", Math.Round(CapS))
-                .Add("realtime_ai", On).Add("lasts", "until this flight ends (then on, rate 0, response_s 1.5)")
+            var o = new JObj().Add("on", active && !On).Add("rate", Math.Round(autoRate, 2)).Add("response_s", Math.Round(autoWait, 1)).Add("cap_s", Math.Round(Cap)).Add("cap_is", autoCap > 0f ? "yours, for this flight" : "the game's")
+                .Add("realtime_ai", On).Add("lasts", "until this flight ends (then on, rate 0, response_s 1.5, the game's cap_s)")
                 .Add("means", On ? "Realtime AI is on: the game is never held while you think, whatever is set here."
                     : !active ? "Off for this flight: the game runs on in real time while you think."
                     : "When your last command ends and no new one starts within " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s, while one of your holds or programs flies the ship (not during a flight plan or time warp, on the pad, or after the player takes the controls), the game is "
-                      + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " until your next command begins, at most " + Math.Round(CapS) + " s.");
+                      + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " until your next command begins, at most " + Math.Round(Cap) + " s.");
             return o;
         }
 
         /// <summary>The AI's say over AI Freeze for this flight; logged when it changes.</summary>
-        static void SetAuto(bool on, float rate, float wait, string why)
+        static void SetAuto(bool on, float rate, float wait, float cap, string why)
         {
-            bool changed = on != autoOn || Math.Abs(rate - autoRate) > 0.001f || Math.Abs(wait - autoWait) > 0.01f;
+            if (cap > 0f) cap = Mathf.Clamp(cap, ShortestCap, LongestCap); else cap = -1f;
+            bool changed = on != autoOn || Math.Abs(rate - autoRate) > 0.001f || Math.Abs(wait - autoWait) > 0.01f || Math.Abs(cap - autoCap) > 0.01f;
             autoOn = on;
             autoRate = rate >= 0.9999f ? 1f : rate;
             autoWait = Mathf.Clamp(wait, ShortestWait, LongestWait);
+            autoCap = cap;
             if (!changed) return;
             if (holding && (!autoOn || autoRate >= 1f || Math.Abs(holdSpeed - autoRate) > 0.001f)) Release("auto pause changed");
-            Record("AI's auto pause " + (autoOn && autoRate < 1f ? "on: " + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s after its last command (its response time)" : "off") + ", for this flight: " + why, null);
+            Record("AI's auto pause " + (autoOn && autoRate < 1f ? "on: " + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s after its last command (its response time), at most " + Mathf.RoundToInt(Cap) + " s" : "off") + ", for this flight: " + why, null);
         }
 
         static string Speed(float s) => s.ToString("0.##", CultureInfo.InvariantCulture) + "x";
@@ -246,7 +267,7 @@ namespace AIBridge.Api
             if (aiPaused && !FlightDriver.Pause) aiPaused = false;
             bool flightOver = HighLogic.LoadedScene != GameScenes.FLIGHT || SceneWatch.Loading;
             // (the AI's auto pause is for its flight: the defaults again once it ends)
-            if (flightOver && (!autoOn || autoRate > 0f || Math.Abs(autoWait - Grace) > 0.01f)) SetAuto(true, 0f, Grace, "the flight ended");
+            if (flightOver && (!autoOn || autoRate > 0f || Math.Abs(autoWait - Grace) > 0.01f || autoCap > 0f)) SetAuto(true, 0f, Grace, -1f, "the flight ended");
             if (slow < 1f)
             {
                 string end = On ? "Realtime AI on" : flightOver ? "the flight ended"
@@ -311,7 +332,7 @@ namespace AIBridge.Api
             string by = "the AI acted" + (string.IsNullOrEmpty(tool) ? "" : " (" + tool + ")");
             if (holding) Release(by);
             else EndRunOn(by);
-            wasBusy = true; spent = false; idleSince = -1f; tracking = false;
+            wasBusy = true; spent = false; idleSince = -1f; tracking = false; warpTold = false;
         }
 
         /// <summary>Every frame (BridgeHost, after Company): hold the game while the AI thinks; let it go when it acts or has been long.</summary>
@@ -325,7 +346,7 @@ namespace AIBridge.Api
             {
                 if (holding) Release("the AI acted");
                 else EndRunOn("the AI acted");
-                wasBusy = true; spent = false; idleSince = -1f; tracking = false;
+                wasBusy = true; spent = false; idleSince = -1f; tracking = false; warpTold = false;
                 return;
             }
             if (wasBusy)
@@ -340,13 +361,15 @@ namespace AIBridge.Api
                 // (the player went on with the game's own menu: not held again until the AI's next command has come and gone)
                 if (holdSpeed == 0f && !FlightDriver.Pause) { holding = false; spent = true; Record("AI Freeze: going on after " + Secs(now - heldAt) + ": you went on (Esc)", null); tracking = false; return; }
                 if (!Allowed()) Release(WhyNot() ?? "the flight changed");
-                else if (now - idleSince >= CapS) Release("the AI has been quiet for " + Mathf.RoundToInt(CapS) + " s (its turn may be over)");
+                else if (now - idleSince >= Cap) Release("the AI has been quiet for " + Mathf.RoundToInt(Cap) + " s (its turn may be over)");
                 return;
             }
             if (idleSince < 0f) return;
+            // (cs18: the warp guard, once a gap, after the response time; before AI Freeze, which never holds a warp)
+            if (!warpTold && now - idleSince >= Wait) WarpGuard(now - idleSince);
             // (a gap run on that has lasted the cap: logged once, and no longer followed)
-            if (tracking && now - idleSince >= CapS) { EndRunOn("the AI quiet for " + Mathf.RoundToInt(CapS) + " s (its turn may be over)"); tracking = false; return; }
-            if (spent || now - idleSince < Wait || now - idleSince >= CapS) return;
+            if (tracking && now - idleSince >= Cap) { EndRunOn("the AI quiet for " + Mathf.RoundToInt(Cap) + " s (its turn may be over)"); tracking = false; return; }
+            if (spent || now - idleSince < Wait || now - idleSince >= Cap) return;
             if (FlightDriver.Pause || !Allowed()) return;
             Hold();
         }
@@ -388,7 +411,7 @@ namespace AIBridge.Api
                 holding = true; heldAt = Now;
                 string what = holdSpeed > 0f ? "slowed to " + Speed(holdSpeed) : "paused";
                 Record("AI Freeze: " + what + " while the AI thinks", Ship());
-                ScreenMessages.PostScreenMessage("<color=#ffb040>AI Freeze: " + what + " while the AI thinks</color> (it goes on when the AI acts, at most " + Mathf.RoundToInt(CapS) + " s"
+                ScreenMessages.PostScreenMessage("<color=#ffb040>AI Freeze: " + what + " while the AI thinks</color> (it goes on when the AI acts, at most " + Mathf.RoundToInt(Cap) + " s"
                     + (holdSpeed > 0f ? "" : "; Esc to go on now") + "; Realtime AI on: never)", 4f, ScreenMessageStyle.UPPER_CENTER);
             }
             catch (Exception ex) { holding = false; spent = true; BridgeHost.LogWarn("realtime ai: " + ex.Message); }
@@ -430,6 +453,45 @@ namespace AIBridge.Api
             if (v != null && HighLogic.LoadedScene == GameScenes.FLIGHT)
                 moved = gapShip + " -> " + Math.Round(v.altitude).ToString("N0", CultureInfo.InvariantCulture) + " m, " + Secs((float)(Planetarium.GetUniversalTime() - gapUT)) + " of game time";
             Record("ran on " + Secs(gap) + " while the AI thought (" + why + "); " + by, moved);
+        }
+
+        // ------------------------------------------------------------------ cs18: the warp guard
+
+        /// <summary>
+        /// A warp with an engine burning, one of the AI's holds flying the ship, nothing set to end the burn, the AI thinking past its
+        /// response time: with Realtime AI off the warp dropped to 1x (AI Freeze then holds, as for any other hold); with it on, left
+        /// alone. The AI told either way, with details, as a flight event; it may warp again.
+        /// </summary>
+        static void WarpGuard(float gap)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (!host.AiEnabled || !AiStatus.Present || HighLogic.LoadedScene != GameScenes.FLIGHT || !FlightGlobals.ready || v == null || SceneWatch.Loading) return;
+            if (FlightDriver.Pause || TimeWarp.fetch == null || TimeWarp.CurrentRateIndex == 0 || v.situation == Vessel.Situations.PRELAUNCH) return;
+            // (a flight plan's until and abort_if end its burns, and a program ends its own: only a hold's burn is unguarded)
+            if (!Autopilot.Engaged || Autopilot.I.Program != null || SequenceApi.Running || !FlightFixes.Burning(v)) return;
+            warpTold = true;
+            string warp = Math.Round(TimeWarp.CurrentRate, 1).ToString(CultureInfo.InvariantCulture) + "x " + (TimeWarp.WarpMode == TimeWarp.Modes.LOW ? "physics" : "on-rails") + " warp";
+            string burn = "the engine burning at throttle " + Math.Round(FlightFixes.Throttle(v) * 100) + "%";
+            var state = new List<string>();
+            if (v.orbit != null) state.Add("periapsis " + Math.Round(v.orbit.PeA).ToString("N0", CultureInfo.InvariantCulture) + " m");
+            if (v.orbit != null && v.orbit.eccentricity < 1.0) state.Add("apoapsis " + Math.Round(v.orbit.ApA).ToString("N0", CultureInfo.InvariantCulture) + " m");
+            double dv = FlightFixes.DvLeft(v);
+            if (!double.IsNaN(dv)) state.Add("dv_left " + Math.Round(dv) + " m/s");
+            string what;
+            if (On)
+                what = "warp guard: a " + warp + " runs with " + burn + " and nothing set to end the burn, " + Secs(gap) + " into the AI's thinking; "
+                     + "Realtime AI is on, so the warp runs on. End the burn or the warp, or fly the burn as a flight plan with until or abort_if";
+            else
+            {
+                try { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); }
+                catch (Exception ex) { BridgeHost.LogWarn("warp guard: " + ex.Message); }
+                what = "warp guard: a " + warp + " ran with " + burn + " and nothing set to end the burn, " + Secs(gap) + " into the AI's thinking: dropped to 1x"
+                     + (WhyNot() == null && !spent ? ", and AI Freeze holds the game until the AI acts" : "")
+                     + ". To burn in warp, fly the burn as a flight plan with until or abort_if, then warp again (ksp_warp)";
+            }
+            if (state.Count > 0) what += " (" + string.Join(", ", state.ToArray()) + ")";
+            Autopilot.I.Log.Add(what);
+            Record(what, Ship());
         }
 
         // ------------------------------------------------------------------ the log
@@ -506,4 +568,10 @@ namespace AIBridge.Api
 //                     0.1 to 1 while it thinks (a slow hold: Time.timeScale), the response time
 //                     0.5 to 15 s ("the auto pause can also set a response time");
 //                     the defaults again when the flight ends; HoldWords for the panel.
+// 2026-12-03 - 1.4.1: auto_pause's cap_s, the longest hold, the AI's for its flight (the owner: "Yes,
+//                     for its flight"); the rules themselves stay (the owner: "Keep with the current
+//                     rule and do not pause").
+// 2026-12-03 - 1.5.0: cs18's warp guard (the owner's choice, answer 1: "Yes"): WarpGuard,
+//                     once a gap after the response time; Realtime AI off, the warp to 1x then
+//                     AI Freeze; on, the warp left alone; the AI told with details either way.
 //-------------------------------------------------------------------------------------/

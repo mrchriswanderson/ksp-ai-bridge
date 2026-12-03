@@ -53,6 +53,8 @@ namespace AIBridge
             public float ResumeAt;
             public bool Blocked;
             public bool Finished;
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 4: the program this call's own code replaced, if any)
+            public string Replaced;
         }
 
         // ---- paths ----
@@ -339,7 +341,10 @@ namespace AIBridge
             {
                 if (entry.Sync != null)
                 {
+                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: a command that replaced a running program says so)
+                    int replacedBefore = Pilot.Autopilot.I.ReplacedCount;
                     call.Result = entry.Sync(call.Args);
+                    if (Pilot.Autopilot.I.ReplacedCount != replacedBefore) SayReplaced(call, Pilot.Autopilot.I.Replaced);
                     call.Done.Set();
                     return;
                 }
@@ -365,7 +370,11 @@ namespace AIBridge
                 {
                     if (r.Stack.Count == 0) { Finish(r); return; }
                     IEnumerator top = r.Stack.Peek();
-                    if (!top.MoveNext()) { r.Stack.Pop(); continue; }
+                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: a program replaced in this call's own step, not in another's running beside it; upstream: if (!top.MoveNext()))
+                    int replacedBefore = Pilot.Autopilot.I.ReplacedCount;
+                    bool more = top.MoveNext();
+                    if (Pilot.Autopilot.I.ReplacedCount != replacedBefore) r.Replaced = Pilot.Autopilot.I.Replaced;
+                    if (!more) { r.Stack.Pop(); continue; }
                     object y = top.Current;
                     if (y is IEnumerator nested) { r.Stack.Push(nested); continue; }
                     if (y is WaitSec w) { r.ResumeAt = Time.realtimeSinceStartup + w.Seconds; return; }
@@ -391,8 +400,17 @@ namespace AIBridge
 
         static void Finish(Routine r)
         {
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 4: a command that replaced a running program says so in its reply; upstream: only the flight event)
+            if (r.Replaced != null) SayReplaced(r.Call, r.Replaced);
             r.Finished = true;
             r.Call.Done.Set();
+        }
+
+        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: the reply's "replaced", only on a reply with no error)
+        static void SayReplaced(Call call, string replaced)
+        {
+            if (call.Error == null && call.Result is JObj done)
+                done.Add("replaced", "the program " + replaced + ", which was running: this one took over (upstream's way: one program at a time)");
         }
 
         // ---- in-game panel ----

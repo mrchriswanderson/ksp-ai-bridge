@@ -74,6 +74,19 @@ namespace AIBridge.Api
             o.Add("ut", R(Planetarium.GetUniversalTime(), 1));
             o.Add("met_s", R(v.missionTime, 1));
             o.Add("controllable", v.IsControllable);
+            // FORK: cs22 -- CustomCodeDoc/change-sets/cs22-radio-in-the-status.md (how much control, and the signal where the save needs one, in every reply; upstream: the signal with full only)
+            Vessel.ControlLevel level = v.CurrentControlLevel;
+            o.Add("control_level", level == Vessel.ControlLevel.FULL ? "full" : level == Vessel.ControlLevel.NONE ? "none" : "partial");
+            bool radio = v.connection != null && CommNet.CommNetScenario.CommNetEnabled;
+            if (radio)
+            {
+                var comms = new JObj().Add("connected", v.connection.IsConnected);
+                if (v.connection.IsConnected) comms.Add("signal", R(v.connection.SignalStrength, 2));
+                else comms.Add("note", v.GetCrewCount() > 0 ? "No signal: the crew can fly it, but science cannot be sent home (ksp_comms)."
+                    : level == Vessel.ControlLevel.FULL ? "No signal: science cannot be sent home until it is back in reach (ksp_comms)."
+                    : "No signal: the probe has " + (level == Vessel.ControlLevel.NONE ? "no" : "only partial") + " control until it is back in reach or a relay is in sight (ksp_comms).");
+                o.Add("comms", comms);
+            }
             if (v.packed) o.Add("on_rails", true);
             int crew = v.GetCrewCount();
             if (crew > 0 || full) o.Add("crew", crew);
@@ -161,7 +174,8 @@ namespace AIBridge.Api
                 foreach (ProtoCrewMember k in v.GetVesselCrew()) names.Add(k.name + " (" + k.trait + ")");
                 if (names.Count > 0) o.Add("crew_names", names);
                 o.Add("biome", ScienceUtil.GetExperimentBiome(body, v.latitude, v.longitude));
-                if (v.connection != null) o.Add("comms", new JObj().Add("connected", v.connection.IsConnected).Add("signal", R(v.connection.SignalStrength, 2)));
+                // FORK: cs22 -- CustomCodeDoc/change-sets/cs22-radio-in-the-status.md (given above already when the save needs a signal)
+                if (v.connection != null && !radio) o.Add("comms", new JObj().Add("connected", v.connection.IsConnected).Add("signal", R(v.connection.SignalStrength, 2)));
                 o.Add("part_count", v.parts.Count);
                 o.Add("terrain_altitude_m", R(v.terrainAltitude, 0));
                 o.Add("local_gravity", R(g, 3));
@@ -368,7 +382,12 @@ namespace AIBridge.Api
         static object Events(Args a)
         {
             int since = a.Int("since", Math.Max(0, Autopilot.I.Log.LastId - 30));
-            return new JObj().Add("events", Autopilot.I.Log.Since(since, 100)).Add("last_event_id", Autopilot.I.Log.LastId);
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 1: how many events after since were not given, beyond the 100 or gone from the log)
+            List<object> events = Autopilot.I.Log.Since(since, 100);
+            var o = new JObj().Add("events", events).Add("last_event_id", Autopilot.I.Log.LastId);
+            int notShown = Autopilot.I.Log.NotShown(since, events.Count);
+            if (notShown > 0) o.Add("events_not_shown", notShown);
+            return o;
         }
 
         static System.Collections.IEnumerator Revert(Call c)

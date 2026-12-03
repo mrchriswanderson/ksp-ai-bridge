@@ -13,6 +13,14 @@ cd "$(dirname "$0")"
 MODE="${1:-release}"
 . tools/build/common.sh
 GAMEDATA="$KSP_DIR/GameData/AIBridge"
+# FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md (the bridge's parts, src/Parts/, copied with the plugin; the game reads parts only at start)
+copy_parts() {  # copy_parts <GameData/AIBridge folder>: says so only when something changed
+  [ -d src/Parts ] || return 0
+  if ! diff -rq src/Parts "$1/Parts" >/dev/null 2>&1; then
+    mkdir -p "$1/Parts" && cp -R src/Parts/. "$1/Parts/"
+    echo "parts copied into $1/Parts (the game reads parts only at start: restart KSP to load a change)"
+  fi
+}
 
 case "$MODE" in
   check)
@@ -35,15 +43,18 @@ case "$MODE" in
     { ls -1 "$GAMEDATA/PluginData/dev"/AIBridge.Core.*.bin 2>/dev/null || true; } | sort | sed '$d' | while IFS= read -r old; do rm -f "$old"; done
     cp "$TMP/AIBridge.Core.$STAMP.dll" "$GAMEDATA/PluginData/dev/.incoming"
     mv "$GAMEDATA/PluginData/dev/.incoming" "$GAMEDATA/PluginData/dev/AIBridge.Core.$STAMP.bin"
+    copy_parts "$GAMEDATA"  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md (inert in a running game)
     echo "ok: dev build $STAMP published"
     ;;
   release|dist)
     mkdir -p GameData/AIBridge
     compile "GameData/AIBridge/AIBridge.dll" "" src/AIBridge
+    copy_parts GameData/AIBridge  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md (so package.sh's zip carries them)
     if [ "$MODE" = dist ]; then echo "ok: built into GameData/AIBridge"; exit 0; fi
     mkdir -p "$GAMEDATA"
     rm -f "$GAMEDATA/AIBridgeDev.dll"; rm -rf "$GAMEDATA/PluginData/dev"
     cp GameData/AIBridge/AIBridge.dll "$GAMEDATA/AIBridge.dll"
+    copy_parts "$GAMEDATA"  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md
     echo "ok: release build installed to $GAMEDATA (restart KSP to load it)"
     ;;
   *)

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MilestoneApi.cs
-// Version: 1.1.0
-// Changed: 2026-12-02 02:34:00 PM PST
+// Version: 1.1.1
+// Changed: 2026-12-03 10:12:48 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   World firsts for the AI: the command milestones (the game's progress tree: the firsts
@@ -42,7 +42,7 @@ namespace AIBridge.Api
         {
             ProgressTracking tracking = ProgressTracking.Instance;
             if (tracking == null || tracking.achievementTree == null)
-                throw new ApiException("The world firsts are not loaded here: they are kept in a career or science game, at the space centre, in the editors, in flight and in the tracking station.");
+                throw new ApiException("The world firsts are not loaded here: the game keeps them in every saved game (a career, a science game, a sandbox), at the space centre, in the editors, in flight and in the tracking station.");
             var l = new Lists();
             foreach (ProgressNode n in tracking.achievementTree) Walk(n, null, null, l);
             return new JObj().Add("done", l.Done).Add("under_way", l.UnderWay).Add("open", l.Open)
@@ -143,4 +143,7 @@ namespace AIBridge.Api
 // 2026-12-02 - 1.1.0: The player's research in the R&D building in the event log too,
 //                     "researched by the player: ..." (for the AI panel's career news, cs05,
 //                     the owner's choice answer 6).
+// 2026-12-03 - 1.1.1: The refusal no longer says the world firsts are only in a career or
+//                     science game: a sandbox game keeps them too (seen in the test save
+//                     aibridge-test, bridge_check.py 1.21.0).
 //-------------------------------------------------------------------------------------/

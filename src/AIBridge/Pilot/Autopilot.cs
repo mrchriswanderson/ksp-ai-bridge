@@ -222,11 +222,18 @@ namespace AIBridge.Pilot
             inputUntil = -1f;
         }
 
+        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 4: the program a new one replaced, and how many so far, for the new command's reply)
+        public string Replaced;
+        public int ReplacedCount;
+
         public void Start(Program program)
         {
             RequireVessel();
             if (Program != null)
             {
+                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: what was replaced, kept for the reply)
+                Replaced = Program.Name;
+                ReplacedCount++;
                 Program.Abort("replaced by " + program.Name);
                 EndProgram();
             }

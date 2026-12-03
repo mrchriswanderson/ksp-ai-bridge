@@ -1,0 +1,266 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/Conditions.cs
+// Version: 1.0.0
+// Changed: 2026-12-03 09:26:43 AM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   cs18 part A (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.1): any value
+//   ksp_wait's "watch" knows is a condition too, as <value>_above and <value>_below
+//   (dv_left_below, mach_above, g_force_above ...), and "all": {...} holds only when every
+//   condition inside it does; the rest of an "until" stays "any of", as upstream's. Upstream's
+//   23 conditions keep their names and meanings: a name among them is left to upstream's own
+//   NavApi.Met, so the two never disagree. Two new values, watchable and conditions:
+//   stage_dv_left (the delta-v of the stage now firing) and warp_rate (how fast the game runs
+//   now: 1, 2 to 4 in physics warp, 5 and up on rails). Each condition met says the value
+//   read, so the AI sees what happened ("dv_left 248 (below 250)").
+//   Read only once a frame by a wait, a flight plan's until, require or abort_if (C, in
+//   PlanGuards.cs). A value the game does not have now (no target, an escape orbit's
+//   apoapsis, the delta-v while the game works it out again) is NaN, and a condition on it
+//   does not hold.
+//   NavApi.cs (upstream's) carries the calls: CheckConditions and Met hand on what they do not
+//   know, and the watcher's reader is reachable (cs18 markers).
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using AIBridge.Pilot;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>cs18 A: conditions on any watched value, and "all of" groups.</summary>
+    public static class Conditions
+    {
+        /// <summary>The names upstream's conditions use for a value, where they differ from the watcher's.</summary>
+        static readonly Dictionary<string, string> aliases = new Dictionary<string, string>
+        {
+            { "speed", "surface_speed" }, { "height_above_ground", "height" }, { "node_in", "time_to_node" }
+        };
+
+        /// <summary>
+        /// Whether a name upstream's conditions do not know is one of ours: a watched value's _above or _below with a number,
+        /// or "all" with an object of known conditions. A malformed one of ours is refused with what is wrong.
+        /// </summary>
+        public static bool Accepts(string key, Args until)
+        {
+            if (key == "all")
+            {
+                Args group = until.Obj("all");
+                if (group == null || group.Map.Count == 0) throw new ApiException("\"all\" needs an object of conditions, every one of which must hold, e.g. {\"all\": {\"altitude_above\": 10000, \"surface_speed_above\": 300}}.");
+                foreach (string inner in group.Map.Keys)
+                {
+                    if (inner == "all") throw new ApiException("\"all\" cannot hold another \"all\": put every condition in the one group.");
+                    if (!NavApi.UpstreamCondition(inner) && !ValueCondition(inner, group))
+                        throw new ApiException("Unknown condition '" + inner + "' inside \"all\". " + Available());
+                }
+                return true;
+            }
+            return ValueCondition(key, until);
+        }
+
+        /// <summary>The text listing our conditions, after upstream's own list.</summary>
+        public static string Available() =>
+            "Also <value>_above or <value>_below for any of: " + string.Join(", ", NavApi.WatchedNames) +
+            "; and \"all\": {...}, which holds only when every condition inside it does.";
+
+        static bool ValueCondition(string key, Args where)
+        {
+            string name = ValueName(key, out bool _);
+            if (name == null) return false;
+            if (!IsNumber(where.Raw(key))) throw new ApiException("'" + key + "' needs a number (" + Units(name) + ").");
+            return true;
+        }
+
+        /// <summary>The watched value a _above or _below name is on, or null.</summary>
+        static string ValueName(string key, out bool above)
+        {
+            above = key.EndsWith("_above", StringComparison.Ordinal);
+            if (!above && !key.EndsWith("_below", StringComparison.Ordinal)) return null;
+            string name = key.Substring(0, key.Length - 6);
+            return Array.IndexOf(NavApi.WatchedNames, name) >= 0 ? name : null;
+        }
+
+        /// <summary>A number, or a string holding one (as upstream's Args.Num reads them); NaN otherwise.</summary>
+        static double ToNumber(object o)
+        {
+            if (o is double d) return d;
+            if (o is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)) return parsed;
+            if (o == null || o is bool) return double.NaN;
+            try { return Convert.ToDouble(o, CultureInfo.InvariantCulture); }
+            catch { return double.NaN; }
+        }
+
+        static bool IsNumber(object o) => !double.IsNaN(ToNumber(o));
+
+        /// <summary>
+        /// Called by NavApi.Met: the first of our conditions in u that holds, with the value read, or null. Upstream's own names
+        /// are left to Met.
+        /// </summary>
+        public static string Met(Args u, Vessel v)
+        {
+            if (u == null) return null;
+            foreach (KeyValuePair<string, object> kv in u.Map)
+            {
+                if (kv.Key == "all")
+                {
+                    string all = All(u.Obj("all"), v);
+                    if (all != null) return all;
+                    continue;
+                }
+                if (NavApi.UpstreamCondition(kv.Key)) continue;
+                string one = One(kv.Key, kv.Value, v);
+                if (one != null) return one;
+            }
+            return null;
+        }
+
+        /// <summary>A single condition, of either kind: what holds, or null.</summary>
+        public static string Holds(string key, object value, Vessel v)
+        {
+            if (key == "all") return All(new Args(value), v);
+            if (NavApi.UpstreamCondition(key)) return NavApi.Met(new Args(new Dictionary<string, object> { { key, value } }), v);
+            return One(key, value, v);
+        }
+
+        static string All(Args group, Vessel v)
+        {
+            if (group == null || group.Map.Count == 0) return null;
+            var held = new List<string>();
+            foreach (KeyValuePair<string, object> kv in group.Map)
+            {
+                string r = kv.Key == "all" ? null : Holds(kv.Key, kv.Value, v);
+                if (r == null) return null;
+                held.Add(r);
+            }
+            return "all of: " + string.Join("; ", held.ToArray());
+        }
+
+        static string One(string key, object value, Vessel v)
+        {
+            if (v == null) return null;
+            string name = ValueName(key, out bool above);
+            if (name == null || !IsNumber(value)) return null;
+            double limit = ToNumber(value);
+            double read = NavApi.WatchedValue(v, name);
+            if (double.IsNaN(read) || double.IsInfinity(read)) return null;
+            if (above ? read > limit : read < limit) return name + " " + Number(read) + " (" + (above ? "above " : "below ") + Number(limit) + ")";
+            return null;
+        }
+
+        /// <summary>
+        /// What the game reads now for the value a condition is on, for a require that failed or an abort_if that fired:
+        /// "dv_left is 640". Upstream's names too, where they are on a value; "" where there is nothing to read.
+        /// </summary>
+        public static string Reading(string key, object value, Vessel v)
+        {
+            if (key == "all")
+            {
+                Args group = new Args(value);
+                var parts = new List<string>();
+                foreach (KeyValuePair<string, object> kv in group.Map)
+                {
+                    string r = Reading(kv.Key, kv.Value, v);
+                    if (r.Length > 0) parts.Add(r);
+                }
+                return string.Join(", ", parts.ToArray());
+            }
+            if (key == "ut") return Planetarium.fetch != null ? "the time is " + Number(Planetarium.GetUniversalTime()) : "";
+            if (key == "scene") return "the scene is " + GameApi.SceneName(HighLogic.LoadedScene);
+            if (key == "program_done") return Autopilot.I.Program != null ? "the program " + Autopilot.I.Program.Name + " is running" : "no program is running";
+            if (key == "sequence_done") return SequenceApi.Running ? "a flight plan is running" : "no flight plan is running";
+            if (v == null) return "no vessel is flown";
+            if (key == "situation") return "the situation is " + v.situation;
+            if (key == "body") return "the craft is at " + Places.Name(v.mainBody);
+            if (key == "fuel_below")
+            {
+                Guidance.EngineStats(v, out double _, out double _, out double _, out int burning, out int flamedOut);
+                return burning + " engines burning, " + flamedOut + " flamed out";
+            }
+            string name = key.EndsWith("_above", StringComparison.Ordinal) || key.EndsWith("_below", StringComparison.Ordinal) ? key.Substring(0, key.Length - 6) : key;
+            if (aliases.TryGetValue(name, out string alias)) name = alias;
+            if (name == "time_to_node")
+            {
+                if (v.patchedConicSolver == null || v.patchedConicSolver.maneuverNodes.Count == 0) return "there is no maneuver node";
+                return "the node is " + Number(v.patchedConicSolver.maneuverNodes[0].UT - Planetarium.GetUniversalTime()) + " s away";
+            }
+            if (Array.IndexOf(NavApi.WatchedNames, name) < 0) return "";
+            double read = NavApi.WatchedValue(v, name);
+            return name + " is " + (double.IsNaN(read) || double.IsInfinity(read) ? "not known now" : Number(read));
+        }
+
+        // ------------------------------------------------------------------ the two new values
+
+        /// <summary>The values NavApi's watcher reads through this class: stage_dv_left and warp_rate.</summary>
+        public static double Extra(Vessel v, string name)
+        {
+            if (name == "warp_rate") return TimeWarp.fetch != null ? Math.Round(TimeWarp.CurrentRate, 2) : double.NaN;
+            if (name == "stage_dv_left") return Math.Round(StageDvLeft(v), 0);
+            return double.NaN;
+        }
+
+        static Guid stageVessel;
+        static int stageNumber = int.MinValue;
+        static double stageDv = double.NaN;
+        static float stageAt = -1000f;
+
+        /// <summary>
+        /// The delta-v of the stage now firing: the game's stage with the craft's current stage number (the engines it lit and
+        /// the fuel they burn until the next staging), in the air its actual figure and above it the vacuum one (as ksp_vessel's
+        /// stages). Before the first staging, the first stage that will fire. 0 once the craft is under way and its current
+        /// stage has none (dry, or nothing to burn until the next staging). Read only while the game is not working the
+        /// delta-v out again (cs14 F12: its totals are 0 or partial meanwhile); in between the last whole figure for this craft
+        /// and stage, up to a minute old, else NaN, so a guard never fires on a figure half worked out.
+        /// </summary>
+        public static double StageDvLeft(Vessel v)
+        {
+            VesselDeltaV dv = v != null ? v.VesselDeltaV : null;
+            if (dv == null || !dv.IsReady) return double.NaN;
+            if (dv.SimulationRunning)
+                return stageVessel == v.id && stageNumber == v.currentStage && Time.realtimeSinceStartup - stageAt <= 60f ? stageDv : double.NaN;
+            double value;
+            DeltaVStageInfo s = dv.GetStage(v.currentStage);
+            if (s != null) value = FlightFixes.StageDv(v, s);
+            else if (v.situation == Vessel.Situations.PRELAUNCH)
+            {
+                DeltaVStageInfo first = null;
+                foreach (DeltaVStageInfo i in dv.OperatingStageInfo)
+                    if (i.stage < v.currentStage && (first == null || i.stage > first.stage)) first = i;
+                value = first != null ? FlightFixes.StageDv(v, first) : 0;
+            }
+            else value = 0;
+            stageVessel = v.id; stageNumber = v.currentStage; stageDv = value; stageAt = Time.realtimeSinceStartup;
+            return value;
+        }
+
+        // ------------------------------------------------------------------ text
+
+        static string Number(double d) => Math.Abs(d) >= 100 ? Math.Round(d).ToString("#,0", CultureInfo.InvariantCulture) : Math.Round(d, 2).ToString(CultureInfo.InvariantCulture);
+
+        static string Units(string name)
+        {
+            switch (name)
+            {
+                case "altitude": case "height": case "apoapsis": case "periapsis": case "distance_to_target": return "metres";
+                case "surface_speed": case "orbital_speed": case "vertical_speed": case "relative_speed": case "dv_left": case "stage_dv_left": return "m/s";
+                case "time_to_apoapsis": case "time_to_periapsis": return "seconds";
+                case "dynamic_pressure": return "kPa";
+                case "thrust": return "kN";
+                case "mass": return "tonnes";
+                case "pitch": case "heading": case "roll": return "degrees";
+                case "throttle": return "0 to 1";
+                case "g_force": return "g";
+                case "warp_rate": return "times real time";
+                default: return "a number";
+            }
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-03 - 1.0.0: First version, change set cs18 part A (the owner's choice: "Yes - A
+//                     and C"; delta-v: "Both", the craft's and the current stage's).
+//-------------------------------------------------------------------------------------/
