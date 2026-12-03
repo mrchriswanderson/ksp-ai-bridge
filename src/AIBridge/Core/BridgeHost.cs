@@ -583,6 +583,8 @@ namespace AIBridge
                     Pilot.Autopilot.Disengage("player took the controls");
                     Note("player took the controls");
                 }
+                // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (Map / Ship in flight, the game's map view, beside Take controls)
+                Api.TrackingApi.MapButton();
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button(new GUIContent("Ask", "A question: the AI answers and goes on with what it is doing."))) SayToAi("ask");
                 if (GUILayout.Button(new GUIContent("Tell", "An instruction: the AI does it, changing what it is doing if need be."))) SayToAi("tell");

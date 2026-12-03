@@ -25,6 +25,8 @@ namespace AIBridge.Api
             CrewApi.Register(host);
             // FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
             SpaceCenterApi.Register(host);
+            // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md
+            TrackingApi.Register(host);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
             PanelLook.Register();
             // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md

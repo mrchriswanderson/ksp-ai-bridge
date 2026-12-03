@@ -1014,6 +1014,8 @@ namespace AIBridge.Api
                     o.Add("inclination_deg", R(v.orbit.inclination, 2));
                 }
                 if (active != null && v != active && v.mainBody == active.mainBody) o.Add("distance_m", R((v.GetWorldPos3D() - active.GetWorldPos3D()).magnitude, 0));
+                // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (each launch: launched, launched_ut, mission_time, crew)
+                TrackingApi.Launch(o, v);
                 list.Add(o);
             }
             return list;
