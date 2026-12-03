@@ -23,6 +23,8 @@ namespace AIBridge.Api
             DiagnosticsApi.Register(host);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
             PanelLook.Register();
+            // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md
+            AiStatus.Register();
             SequenceApi.Register(host);
             SurfaceApi.Register(host);
             DockApi.Register(host);

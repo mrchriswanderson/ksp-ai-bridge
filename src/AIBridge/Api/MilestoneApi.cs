@@ -2,14 +2,16 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MilestoneApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-02 08:10:00 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-02 02:34:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   World firsts for the AI: the command milestones (the game's progress tree: the firsts
 //   done, and for each world reached which of its firsts are done and which are open), and
 //   the news of a new one in the flight's event log (ksp_events). Records broken again and
 //   again (altitude, speed, distance, depth) are not news: they come many to an ascent.
+//   The player's own research in the R&D building is news there too, named as the
+//   player's (the AI's own is noted by ResearchApi).
 //   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
 //-------------------------------------------------------------------------------------/
 using System;
@@ -100,12 +102,25 @@ namespace AIBridge.Api
         {
             GameEvents.OnProgressComplete.Add(OnComplete);
             GameEvents.OnProgressReached.Add(OnReached);
+            GameEvents.OnTechnologyResearched.Add(OnResearched);
         }
 
         void OnDestroy()
         {
             GameEvents.OnProgressComplete.Remove(OnComplete);
             GameEvents.OnProgressReached.Remove(OnReached);
+            GameEvents.OnTechnologyResearched.Remove(OnResearched);
+        }
+
+        /// <summary>
+        /// The player's research in the R&amp;D building, in the AI's words (ResearchApi) and named as the player's, so the AI
+        /// reading the events knows it was not its own: the building names its node. The AI's own research names none
+        /// (there is no building's node to pass), and says so itself.
+        /// </summary>
+        void OnResearched(GameEvents.HostTargetAction<RDTech, RDTech.OperationResult> done)
+        {
+            if (done.host == null || done.target != RDTech.OperationResult.Successful) return;
+            MilestoneApi.Note("researched by the player: " + done.host.title + " (" + done.host.scienceCost + " science)");
         }
 
         void OnComplete(ProgressNode n)
@@ -125,4 +140,7 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-02 - 1.0.0: First version, change set cs03 (the owner: "Does the MCP have access to the
 //                     'World First Milestones'?", then "please write up CS03 and code it").
+// 2026-12-02 - 1.1.0: The player's research in the R&D building in the event log too,
+//                     "researched by the player: ..." (for the AI panel's career news, cs05,
+//                     the owner's choice answer 6).
 //-------------------------------------------------------------------------------------/

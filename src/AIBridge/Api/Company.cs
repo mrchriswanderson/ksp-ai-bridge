@@ -50,6 +50,18 @@ namespace AIBridge.Api
         // server was last seen, and whether one of its commands is running or it is listening for the player)
         internal static float SeenAgo => Now - aiSeenAt;
         internal static bool Busy => running.Count > 0 || ChatApi.Listening || VoiceApi.Collecting;
+        // (and for the heading's middle, what it is doing now: the command it began last, in words, which of its tools it is,
+        // and for how long; whether it has done anything yet)
+        static readonly Dictionary<string, string> runningTool = new Dictionary<string, string>();
+        internal static bool HasWorked => aiDidAt > 0f || aiSaidAt > 0f;
+        internal static string Doing(out string tool, out float since)
+        {
+            string doing = null; float latest = -1f; tool = null; since = 0f;
+            foreach (KeyValuePair<string, string> one in running)
+                if (runningSince[one.Key] > latest) { latest = runningSince[one.Key]; doing = one.Value; runningTool.TryGetValue(one.Key, out tool); }
+            if (doing != null) since = Now - latest;
+            return doing;
+        }
 
         public static void Register(BridgeHost h)
         {
@@ -100,7 +112,7 @@ namespace AIBridge.Api
             else if (running.Count > 0) line = "Got it: the AI will see this as soon as its present command returns.";
             else if (now - aiSeenAt < 30f) line = "Got it: the AI will see this with its next command.";
             // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (an AI seen in the last 5 minutes is idle, as the panel's heading says, not gone)
-            else if (now - aiSeenAt < AiStatus.IdleFor) line = "Got it: the AI is idle just now. It will see this with its next command.";
+            else if (AiStatus.Present) line = "Got it: the AI is idle just now. It will see this with its next command.";
             else line = "Got it, but no AI is connected just now. It will see this when one is.";
             Say(line);
             own = 0;                              // (the answer at once is not one of the lines that count a silence)
@@ -140,6 +152,8 @@ namespace AIBridge.Api
                 if (!atWork) { atWork = true; beganAt = now; did.Clear(); own = 0; }
                 running[id] = doing;
                 runningSince[id] = now;
+                // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (which tool, for the panel's heading)
+                runningTool[id] = a.Str("tool") ?? "";
                 aiDidAt = now;
             }
             else
@@ -147,6 +161,8 @@ namespace AIBridge.Api
                 if (running.TryGetValue(id, out string was))
                 {
                     running.Remove(id); runningSince.Remove(id);
+                    // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (which tool, for the panel's heading)
+                    runningTool.Remove(id);
                     did.Remove(was);
                     did.Add(was);
                     while (did.Count > 6) did.RemoveAt(0);

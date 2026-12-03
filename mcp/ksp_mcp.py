@@ -707,6 +707,23 @@ def work_mark(name, begins, mark=None):
     return mark
 
 
+# FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md
+STILL_HERE_S = 60
+
+
+def start_still_here():
+    """While this server runs (its AI's session is open), tell the game about once a minute that an AI is still here,
+    so that the panel can tell a quiet AI from none. Never fails and never prints; the game does not count it."""
+    def beat():
+        while True:
+            try:
+                rpc("chat_here", {}, timeout=5)
+            except Exception:
+                pass
+            time.sleep(STILL_HERE_S)
+    threading.Thread(target=beat, name="still-here", daemon=True).start()
+
+
 def speak_reply(words):
     """In the voice edition, while the ship's voice is in use, what the model says to the player is said aloud too."""
     if not VOICE_EDITION:
@@ -1941,6 +1958,8 @@ def main(argv):
     for stream in (sys.stdin, sys.stdout):
         if hasattr(stream, "reconfigure") and (stream.encoding or "").lower().replace("-", "") != "utf8":
             stream.reconfigure(encoding="utf-8")
+    # FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md (an AI is still here, about once a minute)
+    start_still_here()
     Server().serve()
     return 0
 

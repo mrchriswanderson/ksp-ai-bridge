@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/PanelLook.cs
-// Version: 1.5.2
-// Changed: 2026-12-02 01:52:00 PM PST
+// Version: 1.7.1
+// Changed: 2026-12-02 04:16:54 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The AI panel's look, chosen by the player: its font (one of this computer's own, or
@@ -12,7 +12,9 @@
 //   button in the panel opens the picker; the command panel_look does the same from
 //   outside. Kept in PluginData/panel_look.txt, as the panel keeps its other settings.
 //   With the game's font, no size step and the panel's own size, the panel is drawn
-//   exactly as upstream draws it.
+//   exactly as upstream draws it. The picker also chooses what the middle shows (the
+//   flight's and the career's news among the conversation, or not) and the buttons' look
+//   (the game's, or flat).
 //   FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
 //-------------------------------------------------------------------------------------/
 using System;
@@ -72,20 +74,28 @@ namespace AIBridge
 
         public static void Register()
         {
-            Rpc.Sync("panel_look", "The AI panel's font, how much bigger all its text is, and its size. params: {font: a name from fonts or installed (game: the game's own), bigger: " + Smallest + " to " + Largest + " (0: as it was), width: " + Narrowest + " to " + Widest + " (" + UpstreamWidth + ": as it was), height: 0 (as tall as its content) or " + Lowest + " and up}; with none, it only says what they are", a =>
+            Rpc.Sync("panel_look", "The AI panel's font, how much bigger all its text is, and its size. params: {font: a name from fonts or installed (game: the game's own), bigger: " + Smallest + " to " + Largest + " (0: as it was), width: " + Narrowest + " to " + Widest + " (" + UpstreamWidth + ": as it was), height: 0 (as tall as its content) or " + Lowest + " and up, middle: everything, no_game_news (the conversation and what the AI did) or conversation, buttons: game or flat}; with none, it only says what they are", a =>
             {
                 Load();
                 if (a.Has("font")) SetFont(a.Str("font"), true);
                 if (a.Has("bigger")) bigger = Mathf.Clamp((int)Math.Round(a.Num("bigger", 0)), Smallest, Largest);
                 if (a.Has("width")) pendingWidth = (float)a.Num("width", UpstreamWidth);
                 if (a.Has("height")) pendingHeight = (float)a.Num("height", 0);
+                if (a.Has("middle")) middleShows = MiddleFrom(a.Str("middle")) ?? throw new ApiException("middle is one of: " + string.Join(", ", MiddleKeys) + ".");
+                if (a.Has("buttons"))
+                {
+                    string look = (a.Str("buttons") ?? "").Trim().ToLowerInvariant();
+                    if (look != "game" && look != "flat") throw new ApiException("buttons is game or flat.");
+                    flat = look == "flat";
+                }
 #if DEV
                 if (a.Has("draft")) SetDraft(a.Str("draft") ?? "");
                 if (a.Has("focus")) focusBox = a.Bool("focus") ? 1 : -1;
 #endif
-                bool changed = a.Has("font") || a.Has("bigger") || a.Has("width") || a.Has("height");
+                bool changed = a.Has("font") || a.Has("bigger") || a.Has("width") || a.Has("height") || a.Has("middle") || a.Has("buttons");
                 if (changed) { Commit(); Save(); }
                 JObj reply = new JObj().Add("font", fontName).Add("bigger", bigger).Add("width", Math.Round(Width)).Add("height", Math.Round(Height))
+                    .Add("middle", MiddleKeys[(int)middleShows]).Add("buttons", flat ? "flat" : "game")
                     .Add("fonts", new List<object>(Choices().ToArray())).Add("installed", new List<object>(Installed()));
 #if DEV
                 reply.Add("dev_toggle", devToggle);
@@ -107,14 +117,16 @@ namespace AIBridge
         /// <summary>
         /// The game's skin in the chosen font and size, for the panel alone (Unity gives every OnGUI its own skin): the
         /// title, the buttons, the toggles and the boxes follow it. The game's own skin when nothing is chosen. Also the
-        /// moment a new panel size takes effect: only as a frame begins, so the laying out and the drawing agree.
+        /// moment a new panel size takes effect: only as a frame begins, so the laying out and the drawing agree. And the
+        /// moment the flight's and the career's news is taken in, folded up or not, so each line keeps its place in time.
         /// </summary>
         public static GUISkin Skin(GUISkin from)
         {
             Load();
             if (Event.current != null && Event.current.type == EventType.Layout) Commit();
-            if (from == null || (font == null && bigger == 0)) return from;
-            string madeFor = fontName + "|" + bigger;
+            TakeNews();
+            if (from == null || (font == null && bigger == 0 && !flat)) return from;
+            string madeFor = fontName + "|" + bigger + "|" + flat;
             if (skinMade == null || skinFrom != from || skinMadeFor != madeFor)
             {
                 if (skinMade != null) UnityEngine.Object.Destroy(skinMade);
@@ -126,10 +138,42 @@ namespace AIBridge
                     if (font != null) style.font = font;
                     style.fontSize = Scaled(style.fontSize);
                 }
+                if (flat && skinMade.button != null) Flatten(skinMade.button);
                 skinFrom = from;
                 skinMadeFor = madeFor;
             }
             return skinMade;
+        }
+
+        // ------------------------------------------------------------------ flat buttons
+
+        static bool flat;
+        static Texture2D flatUp, flatOver, flatDown;
+
+        /// <summary>
+        /// The panel's buttons flat (the owner's choice answer 8): one plain color each, lighter under the mouse, darker
+        /// while pressed, no rim; the game's own button keeps its size, its padding and its margins.
+        /// </summary>
+        static void Flatten(GUIStyle button)
+        {
+            if (flatUp == null) flatUp = Filled(new Color(0.25f, 0.28f, 0.31f, 0.95f));
+            if (flatOver == null) flatOver = Filled(new Color(0.34f, 0.38f, 0.42f, 1f));
+            if (flatDown == null) flatDown = Filled(new Color(0.17f, 0.19f, 0.22f, 1f));
+            button.normal.background = button.focused.background = flatUp;
+            button.hover.background = button.onHover.background = flatOver;
+            button.active.background = button.onActive.background = button.onNormal.background = button.onFocused.background = flatDown;
+            button.border = new RectOffset(0, 0, 0, 0);
+            Color words = new Color(0.88f, 0.90f, 0.92f);
+            button.normal.textColor = button.focused.textColor = button.onNormal.textColor = words;
+            button.hover.textColor = button.active.textColor = button.onHover.textColor = button.onActive.textColor = Color.white;
+        }
+
+        static Texture2D Filled(Color color)
+        {
+            var made = new Texture2D(1, 1, TextureFormat.ARGB32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            made.SetPixel(0, 0, color);
+            made.Apply();
+            return made;
         }
 
         /// <summary>Gives the panel's own label style the chosen font and size, from the game's label (not from a copy made earlier).</summary>
@@ -177,11 +221,11 @@ namespace AIBridge
         /// <summary>How long a line may be before it is cut: upstream's 260, or the whole line when the panel has a height.</summary>
         public static int LineLength => Sized ? 4000 : 260;
 
-        /// <summary>With a height set, the conversation goes in a scroll area that fills the panel, at its end when a line comes.</summary>
-        public static void BeginConversation(int lines)
+        /// <summary>With a height set, the conversation goes in a scroll area that fills the panel, at its end when a line comes (MiddleMark).</summary>
+        public static void BeginConversation(int mark)
         {
             if (!Sized) return;
-            if (lines != linesSeen) { linesSeen = lines; scroll.y = float.MaxValue; }
+            if (mark != linesSeen) { linesSeen = mark; scroll.y = float.MaxValue; }
             scroll = GUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUILayout.ExpandHeight(true));
         }
 
@@ -194,45 +238,119 @@ namespace AIBridge
 
         // ------------------------------------------------------------------ the middle: the conversation and the notes, in time order
 
-        /// <summary>One line of the middle: a line of the conversation, or a note of what the AI did.</summary>
+        /// <summary>What a note in the middle tells of: what the AI did (upstream's notes), the flight, or the career.</summary>
+        public enum NoteKind { Ai, Flight, Career }
+
+        /// <summary>What the middle shows: everything; the conversation and what the AI did; the conversation only.</summary>
+        public enum MiddleShows { Everything, NoGameNews, Conversation }
+
+        static readonly string[] MiddleWords = { "everything", "no game news", "conversation only" };
+        static readonly string[] MiddleKeys = { "everything", "no_game_news", "conversation" };
+        static readonly string[] MiddleTips = {
+            "The conversation, what the AI did, and the flight's and the career's news.",
+            "The conversation and what the AI did; no flight or career news.",
+            "Only what you and the AI say." };
+
+        /// <summary>One line of the middle: a line of the conversation, or a note (what the AI did, the flight's or the career's news).</summary>
         public sealed class Entry
         {
             public float At;
             public int Order;
             public Api.ChatApi.Line Line;
             public string Note;
+            public NoteKind Kind;
         }
 
         sealed class Noted
         {
             public float At;
+            public int Seq;
             public string Stamp, Text;
+            public NoteKind Kind;
         }
 
+        const int NotesKept = 150;
         static readonly List<Noted> notes = new List<Noted>();
+        static int noteSeq, newsSeen, middleMark;
+        static MiddleShows middleShows;
 
-        /// <summary>Keeps one of the bridge's panel notes (what the AI did), with when it came, for the middle (60 kept).</summary>
-        public static void Note(string stamp, string text)
+        /// <summary>Keeps one of the bridge's panel notes (what the AI did), with when it came, for the middle.</summary>
+        public static void Note(string stamp, string text) => Keep(stamp, text, NoteKind.Ai);
+
+        static void Keep(string stamp, string text, NoteKind kind)
         {
-            notes.Add(new Noted { At = Time.realtimeSinceStartup, Stamp = stamp, Text = text });
-            if (notes.Count > 60) notes.RemoveAt(0);
+            notes.Add(new Noted { At = Time.realtimeSinceStartup, Seq = ++noteSeq, Stamp = stamp, Text = text, Kind = kind });
+            if (notes.Count > NotesKept) notes.RemoveRange(0, notes.Count - NotesKept);
         }
-
-        /// <summary>How many notes are kept: with the conversation's count, the middle's scroll goes to its end when either grows.</summary>
-        public static int NoteCount => notes.Count;
 
         /// <summary>
-        /// The middle's lines: the conversation's (upstream's last 5, or all 60 with a height set) and the notes (upstream's last 3,
-        /// or all 60), in the order they came; a note with its time.
+        /// The flight's and the career's news, from the flight log where ksp_events and ksp_wait read it (staging, parts lost,
+        /// parachutes, landing, a new sphere of influence; contracts, world firsts, research): taken in as each frame begins
+        /// (Skin), only at the layout, so the lines drawn are the lines laid out.
+        /// </summary>
+        static void TakeNews()
+        {
+            if (Event.current == null || Event.current.type != EventType.Layout) return;
+            Pilot.FlightLog log = Pilot.Autopilot.I?.Log;
+            if (log == null) return;
+            if (log.LastId < newsSeen) newsSeen = 0;
+            if (log.LastId == newsSeen) return;
+            string stamp = DateTime.Now.ToString("HH:mm:ss");
+            foreach (object one in log.Since(newsSeen, NotesKept))
+            {
+                if (!(one is JObj item) || !(item["event"] is string text) || text.Length == 0) continue;
+                Keep(stamp, Readable(text), IsCareer(text) ? NoteKind.Career : NoteKind.Flight);
+            }
+            newsSeen = log.LastId;
+        }
+
+        static bool IsCareer(string text) => text.StartsWith("contract ", StringComparison.Ordinal) || text.StartsWith("world first", StringComparison.Ordinal)
+            || text.StartsWith("world reached", StringComparison.Ordinal) || text.StartsWith("researched", StringComparison.Ordinal)
+            || text.StartsWith("hired: ", StringComparison.Ordinal) || text.StartsWith("promoted: ", StringComparison.Ordinal)
+            || text.StartsWith("dismissed: ", StringComparison.Ordinal) || text.StartsWith("back on the roster: ", StringComparison.Ordinal)
+            || text.StartsWith("upgraded: ", StringComparison.Ordinal) || text.StartsWith("building collapsed", StringComparison.Ordinal)
+            || text.StartsWith("strategy activated: ", StringComparison.Ordinal) || text.StartsWith("strategy ended: ", StringComparison.Ordinal);
+
+        /// <summary>The flight log's words as the panel says them: its situations ("SUB_ORBITAL") in plain lower case.</summary>
+        static string Readable(string text)
+        {
+            const string situation = "situation changed: ";
+            if (!text.StartsWith(situation, StringComparison.Ordinal)) return text;
+            return situation + text.Substring(situation.Length).ToLowerInvariant().Replace('_', '-');
+        }
+
+        static bool Shows(NoteKind kind) => middleShows == MiddleShows.Everything || (middleShows == MiddleShows.NoGameNews && kind == NoteKind.Ai);
+
+        /// <summary>
+        /// Grows whenever a line the middle shows is new (the conversation's newest line, the newest note shown): the middle's
+        /// scroll goes to its end then. (A count would stop growing once the lists are full.)
+        /// </summary>
+        public static int MiddleMark => middleMark;
+
+        /// <summary>The color a note is shown in: what the AI did grey, the flight's news lavender, the career's gold.</summary>
+        public static string NoteColor(NoteKind kind) => kind == NoteKind.Flight ? "#c0b4ff" : kind == NoteKind.Career ? "#e8c060" : "#a8a8a8";
+
+        /// <summary>
+        /// The middle's lines: the conversation's (upstream's last 5, or all 60 with a height set) and the notes the player has
+        /// chosen to see (upstream's last 3, or the last 60), in the order they came; a note with its time.
         /// </summary>
         public static List<Entry> Middle(IList<Api.ChatApi.Line> said)
         {
+            Load();
             var list = new List<Entry>();
-            int order = 0;
+            int order = 0, newest = 0;
             for (int i = Math.Max(0, said.Count - ConversationLines); i < said.Count; i++)
                 list.Add(new Entry { At = said[i].At, Order = order++, Line = said[i] });
-            for (int i = Math.Max(0, notes.Count - (Sized ? 60 : 3)); i < notes.Count; i++)
-                list.Add(new Entry { At = notes[i].At, Order = order++, Note = notes[i].Stamp + "  " + notes[i].Text });
+            int from = notes.Count;
+            if (middleShows != MiddleShows.Conversation)
+                for (int take = Sized ? 60 : 3; from > 0 && take > 0; ) { from--; if (Shows(notes[from].Kind)) take--; }
+            for (int i = from; i < notes.Count; i++)
+            {
+                if (!Shows(notes[i].Kind)) continue;
+                list.Add(new Entry { At = notes[i].At, Order = order++, Note = notes[i].Stamp + "  " + notes[i].Text, Kind = notes[i].Kind });
+                newest = notes[i].Seq;
+            }
+            middleMark = (said.Count > 0 ? said[said.Count - 1].Id : 0) + newest;
             list.Sort((x, y) => x.At != y.At ? x.At.CompareTo(y.At) : x.Order.CompareTo(y.Order));
             return list;
         }
@@ -333,6 +451,27 @@ namespace AIBridge
 
         /// <summary>The style of a label in a row with buttons: level with them.</summary>
         public static GUIStyle RowLabel(GUIStyle label) { Load(); MakeRowStyles(label); return rowLabel; }
+
+        /// <summary>The style of a label in a row with buttons, its words centered (the heading's middle).</summary>
+        public static GUIStyle CenterLabel(GUIStyle label) { Load(); MakeRowStyles(label); return valueLabel; }
+
+        /// <summary>
+        /// A thin line across the panel with a little space either side, between its sections (the owner's choice
+        /// answer 9).
+        /// </summary>
+        public static void Divider()
+        {
+            GUILayout.Space(3f);
+            Rect line = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
+            if (Event.current.type == EventType.Repaint)
+            {
+                Color was = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.18f);
+                GUI.DrawTexture(line, Texture2D.whiteTexture);
+                GUI.color = was;
+            }
+            GUILayout.Space(3f);
+        }
 
         /// <summary>The style of a short label that is not to wrap, as wide as its words (the footer's).</summary>
         public static GUIStyle OneLine(GUIStyle label) { Load(); MakeRowStyles(label); return oneLine; }
@@ -458,7 +597,7 @@ namespace AIBridge
         {
             Load();
             MakeRowStyles(label);
-            float h = ButtonHeight(), key = Size(11) * 6.5f, small = Mathf.Max(24f, h * 1.25f), value = Size(11) * 9f;
+            float h = ButtonHeight(), key = Size(11) * 6.5f, small = Mathf.Max(24f, h * 1.25f), value = Size(11) * 10f;
             GUILayout.BeginHorizontal();
             GUILayout.Label(Tag(11) + "Font</size>", rowLabel, GUILayout.Width(key));
             if (GUILayout.Button(new GUIContent("<", "The font before this one."), GUILayout.Width(small), GUILayout.Height(h))) Step(-1);
@@ -471,6 +610,21 @@ namespace AIBridge
             if (GUILayout.Button(new GUIContent("-", "Smaller."), GUILayout.Width(small), GUILayout.Height(h)) && bigger > Smallest) { bigger--; Save(); }
             GUILayout.Label(Tag(11) + (bigger == 0 ? "as it was" : (bigger > 0 ? "+" : "") + bigger) + "</size>", valueLabel, GUILayout.Width(value));
             if (GUILayout.Button(new GUIContent("+", "Bigger."), GUILayout.Width(small), GUILayout.Height(h)) && bigger < Largest) { bigger++; Save(); }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(Tag(11) + "Middle</size>", rowLabel, GUILayout.Width(key));
+            int shows = (int)middleShows, kinds = MiddleWords.Length;
+            if (GUILayout.Button(new GUIContent("<", "Show more in the middle."), GUILayout.Width(small), GUILayout.Height(h))) { middleShows = (MiddleShows)((shows + kinds - 1) % kinds); Save(); }
+            GUILayout.Label(new GUIContent(Tag(11) + MiddleWords[shows] + "</size>", MiddleTips[shows]), valueLabel, GUILayout.Width(value));
+            if (GUILayout.Button(new GUIContent(">", "Show less in the middle."), GUILayout.Width(small), GUILayout.Height(h))) { middleShows = (MiddleShows)((shows + 1) % kinds); Save(); }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(Tag(11) + "Buttons</size>", rowLabel, GUILayout.Width(key));
+            if (GUILayout.Button(new GUIContent("<", "The game's buttons, or flat ones."), GUILayout.Width(small), GUILayout.Height(h))) { flat = !flat; Save(); }
+            GUILayout.Label(Tag(11) + (flat ? "flat" : "the game's") + "</size>", valueLabel, GUILayout.Width(value));
+            if (GUILayout.Button(new GUIContent(">", "The game's buttons, or flat ones."), GUILayout.Width(small), GUILayout.Height(h))) { flat = !flat; Save(); }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
@@ -559,6 +713,8 @@ namespace AIBridge
                 if (kept.Length > 1 && int.TryParse(kept[1], out int n)) bigger = Mathf.Clamp(n, Smallest, Largest);
                 if (kept.Length > 2 && float.TryParse(kept[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float w)) width = Mathf.Clamp(w, Narrowest, Widest);
                 if (kept.Length > 3 && float.TryParse(kept[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float h)) height = h <= 0f ? 0f : Mathf.Max(Lowest, h);
+                if (kept.Length > 4) middleShows = MiddleFrom(kept[4]) ?? MiddleShows.Everything;
+                if (kept.Length > 5) flat = kept[5].Trim() == "flat";
                 SetFont(kept[0], false);
             }
             catch (Exception ex) { BridgeHost.LogWarn("panel look: " + ex.Message); }
@@ -570,9 +726,19 @@ namespace AIBridge
             try
             {
                 File.WriteAllText(FilePath, fontName + "|" + bigger + "|" + Math.Round(width).ToString(CultureInfo.InvariantCulture)
-                    + "|" + Math.Round(height).ToString(CultureInfo.InvariantCulture));
+                    + "|" + Math.Round(height).ToString(CultureInfo.InvariantCulture) + "|" + MiddleKeys[(int)middleShows] + "|" + (flat ? "flat" : "game"));
             }
             catch (Exception ex) { BridgeHost.LogWarn("panel look: " + ex.Message); }
+        }
+
+        /// <summary>A choice of the middle by its key or its words (any case); null for neither.</summary>
+        static MiddleShows? MiddleFrom(string name)
+        {
+            name = (name ?? "").Trim();
+            for (int n = 0; n < MiddleKeys.Length; n++)
+                if (string.Equals(name, MiddleKeys[n], StringComparison.OrdinalIgnoreCase) || string.Equals(name, MiddleWords[n], StringComparison.OrdinalIgnoreCase))
+                    return (MiddleShows)n;
+            return null;
         }
     }
 }
@@ -618,4 +784,15 @@ namespace AIBridge
 //                     text: a line further up can be scrolled to and edited (the owner: "when
 //                     editing in the chat window and you scroll up it then scrolls down to the
 //                     last line but does not move the cursor and it should not").
+// 2026-12-02 - 1.6.0: Divider, thin lines between the panel's sections (the owner, form
+//                     a review answer 9); CenterLabel, for the heading's middle (cs07).
+// 2026-12-02 - 1.7.0: The flight's and the career's news in the middle, from the flight log,
+//                     lavender and gold among the AI's grey notes; the picker's "Middle"
+//                     (everything, no game news, conversation only) and "Buttons" (the game's,
+//                     or flat), kept with the rest and taken by panel_look (the owner, form
+//                     a review answers 6 and 8); the middle's scroll goes to its end on
+//                     each new line it shows, also once its lists are full (MiddleMark).
+// 2026-12-02 - 1.7.1: Career news also: the roster's (cs09: hired, promoted, dismissed, back
+//                     on the roster), the buildings' (cs10: upgraded, collapsed) and the AI's
+//                     strategy changes (cs10: activated, ended).
 //-------------------------------------------------------------------------------------/
