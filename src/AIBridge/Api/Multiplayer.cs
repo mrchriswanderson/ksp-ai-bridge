@@ -1,0 +1,487 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/Multiplayer.cs
+// Version: 1.3.0
+// Changed: 2026-12-03 04:28:48 PM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; Chris: "Let us document the CS
+//   for Luna and multiplay, and have a check for this mod and can stop those events that are
+//   not supported. ksp_flight_save"). LunaMultiplayer (LMP) keeps one universe on a server
+//   for every player. Its own patches refuse the game's pause and quickload while connected,
+//   allow a revert only of the craft launched in the flight, and check every time warp
+//   against the server's settings. Its clock sync also sets the game's speed back to 1. The
+//   bridge's own quickload, revert, pause and slow motion do not go through the menus LMP
+//   patches, so LMP cannot stop them: a quickload by the bridge would put back an old local
+//   copy of the shared universe. So the bridge asks first:
+//     Connected   LMP is loaded and its client connected (LmpClient.MainSystem.NetworkState
+//                 at Connected or past it, as LMP's own patches ask). Read by reflection:
+//                 the bridge does not depend on LMP to build or to run.
+//     Refusal     for a command and its params, null where allowed, or the AI's message:
+//                 what is not supported, why, and what to do instead. Asked in
+//                 BridgeHost.Begin (the AI's commands), and in SequenceApi for a flight
+//                 plan's steps, when the plan starts and again before each step runs.
+//     Status      the "multiplayer" part of the status command, where LMP is loaded.
+//     Tick        each frame (RealtimeAi.Tick): a note in the panel when the connection
+//                 begins or ends. AI Freeze is not held while connected (RealtimeAi.WhyNot).
+//   Spectating (Chris, form Mac-1203-ae0a, answer 3: "Yes"): while the player watches a craft
+//   another player flies, the commands that fly or change the ship are refused; reading,
+//   planning and switching to another craft are not.
+//   Where LMP is loaded and its state cannot be read (a later LMP that renamed it), the
+//   bridge counts it as connected, and says so: refusing a quickload is safer than
+//   rewinding a shared universe.
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using AIBridge.Pilot;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>cs27: LunaMultiplayer seen, and the bridge's commands it does not support refused.</summary>
+    public static class Multiplayer
+    {
+        const BindingFlags StaticPublic = BindingFlags.Public | BindingFlags.Static;
+        const int ClientConnected = 2;       // (LmpCommon.Enums.ClientState.Connected; Running is 36)
+
+        static bool looked;
+        static Assembly lmp;
+        static PropertyInfo networkState;
+        static int frame = -1;
+        static bool connected;
+        static string state = "";
+        static bool wasConnected;
+
+        /// <summary>LunaMultiplayer's client is installed (its assembly loaded by the game).</summary>
+        public static bool Loaded { get { Look(); return lmp != null; } }
+
+        /// <summary>LunaMultiplayer's client is connected to a server (or loaded and its state cannot be read).</summary>
+        public static bool Connected { get { Read(); return connected; } }
+
+        static void Look()
+        {
+            if (looked) return;
+            looked = true;
+            try
+            {
+                // By the file's name or the assembly's own: the game renames la.name to a KSPAssembly attribute's
+                // name, and LMP's is "LMP" ([assembly: KSPAssembly("LMP", 0, 30)]), so la.name is not "LmpClient".
+                foreach (AssemblyLoader.LoadedAssembly la in AssemblyLoader.loadedAssemblies)
+                    if (la != null && la.assembly != null && (la.dllName == "LmpClient" || la.assembly.GetName().Name == "LmpClient")) { lmp = la.assembly; break; }
+                if (lmp == null) return;
+                Type main = lmp.GetType("LmpClient.MainSystem");
+                networkState = main != null ? main.GetProperty("NetworkState", StaticPublic) : null;
+                if (networkState == null) BridgeHost.LogWarn("multiplayer: LunaMultiplayer is loaded but its NetworkState was not found; counted as connected");
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("multiplayer: " + ex.Message); }
+        }
+
+        /// <summary>The connection, read once a frame.</summary>
+        static void Read()
+        {
+            Look();
+            if (lmp == null) { connected = false; state = ""; return; }
+            if (frame == Time.frameCount) return;
+            frame = Time.frameCount;
+            if (networkState == null) { connected = true; state = "unknown (counted as connected)"; return; }
+            try
+            {
+                object v = networkState.GetValue(null, null);
+                state = v != null ? v.ToString() : "unknown";
+                connected = v != null && Convert.ToInt32(v) >= ClientConnected;
+            }
+            catch (Exception ex) { connected = true; state = "unknown (counted as connected): " + ex.Message; }
+        }
+
+        /// <summary>Each frame: the panel told when the connection begins or ends; the game's clock watched for jumps; the
+        /// autopilot let go of a craft the player only watches.</summary>
+        public static void Tick()
+        {
+            if (!Loaded) return;
+            bool now = Connected;
+            if (now != wasConnected)
+            {
+                wasConnected = now;
+                lastUT = double.NaN;
+                BridgeHost h = BridgeHost.Instance;
+                if (h != null)
+                    h.Note(now ? "multiplayer (LunaMultiplayer) connected: Realtime AI on; no quickload, quicksave, pause, slow motion or AI Freeze; revert only as LunaMultiplayer allows"
+                               : "multiplayer (LunaMultiplayer) disconnected: every command allowed again");
+            }
+            if (!now) return;
+            WatchClock();
+            // (spectating can begin with a program or hold running: the player's kerbal boards another player's craft, or
+            // another player takes this craft's control. The refusals stop new commands only; the hook would go on steering.)
+            if (Autopilot.Engaged && Spectating())
+            {
+                Autopilot.I.Release("watching a craft another player flies (LunaMultiplayer): only its pilot flies it", false);
+                BridgeHost.Instance?.Note("multiplayer: the autopilot let go: this game now watches a craft another player flies");
+            }
+        }
+
+        // ------------------------------------------------------------------ what is refused
+
+        /// <summary>Why the command is not supported in multiplayer now, or null where it is (or not connected).</summary>
+        public static string Refusal(string command, Args a)
+        {
+            if (string.IsNullOrEmpty(command) || !Connected) return null;
+            if (a == null) a = new Args(null);
+            if (FliesTheShip.Contains(command) && Spectating())
+                return No("flying or changing a craft you are only watching (" + command + ")", "You are watching a craft another player flies (spectating): only its pilot flies it. Switch to a craft of your own (ksp_vessels, then switch_vessel), or wait until the other player has left it.");
+            switch (command)
+            {
+                case "quickload":
+                    return No("loading a saved flight (quickload)", "The server keeps one universe for every player. A quickload would put back an old local copy of it, so LunaMultiplayer has no quickload; its own F9 is refused too. Fly with care instead; a craft launched in this flight can be reverted (ksp_flight_save revert_to_launch).");
+                case "quicksave":
+                    return No("saving the flight (quicksave)", "A saved flight cannot be loaded again in multiplayer (no quickload), so none is saved. The server keeps the universe itself.");
+                case "load_save":
+                case "new_save":
+                    return No("loading or starting another game", "While connected, the server's universe is the game. Leave the server first (LunaMultiplayer's own window: Disconnect), then load or start a game.");
+                case "revert":
+                    string why = RevertRefusal();
+                    return why == null ? null : No("reverting the flight", why);
+                case "pause":
+                    if (!a.Bool("on", !FlightDriver.Pause)) return null;
+                    return No("pausing the game", NoHold);
+                case "time_control":
+                    if (a.Has("pause") && a.Bool("pause", false)) return No("pausing the game", NoHold);
+                    if (a.Has("speed") && a.Num("speed", 1) < 0.9999) return No("slow motion", NoHold);
+                    return null;
+                case "realtime_ai":
+                    if (!a.Has("on") || a.Bool("on", true)) return null;
+                    return No("switching Realtime AI off", "While connected, Realtime AI stays on: the game is never held for the AI (it came on by itself when the game joined the server). It can be switched off again after leaving the server.");
+                case "auto_pause":
+                    if (!(a.Has("on") || a.Has("rate") || a.Has("response_s") || a.Has("cap_s"))) return null;
+                    if (!a.Bool("on", true) || a.Num("rate", 0) >= 0.9999) return null;
+                    return No("AI Freeze (auto_pause)", NoHold);
+                case "dev_timescale":
+                    if (Math.Abs(a.Num("scale", 1) - 1) < 0.0001) return null;
+                    return No("changing the game's speed", NoHold);
+                case "set_time":
+                    return No("setting the game's clock (set_time)", "LunaMultiplayer keeps each player's clock to the server's, and the bridge's clock jump has not been tried with it. Use ksp_warp: LunaMultiplayer allows time warp (it takes you ahead of the other players, into a later time of your own, until they catch up or you sync).");
+                case "warp":
+                    if (WarpMode() != 0) return null;
+                    return No("time warp", "This server allows no time warp (its warp mode is None). Plan with the game's clock as it runs.");
+                case "dev_set_orbit":
+                case "dev_set_position":
+                    if (AllowCheats()) return null;
+                    return No("moving a craft by hand (a cheat)", "This server does not allow cheats.");
+            }
+            return null;
+        }
+
+        /// <summary>The commands that fly or change the active craft: refused while spectating (reading, planning and switching are not).</summary>
+        static readonly System.Collections.Generic.HashSet<string> FliesTheShip = new System.Collections.Generic.HashSet<string>
+        {
+            "control", "attitude", "autostage", "ascent", "execute_node", "land", "fly", "drive", "dock", "undock", "eva",
+            "part_do", "part_set", "science_run", "science_reset", "science_transmit", "sequence_start", "recover", "warp",
+        };
+
+        /// <summary>Connected, and watching a craft another player flies (LMP's VesselCommon.IsSpectating); false where it cannot be read.</summary>
+        static bool Spectating()
+        {
+            try { return lmp != null && StaticValue(lmp.GetType("LmpClient.VesselUtilities.VesselCommon"), "IsSpectating") is bool s && s; }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>Why a pause, slow motion or AI Freeze cannot be had in multiplayer.</summary>
+        public const string NoHold = "Other players share the universe's clock, so LunaMultiplayer refuses the game's pause, and its clock sync sets the game's speed back to normal. The game runs in real time while you think, as with Realtime AI on. For anything of more than a step or two, use ksp_flight_plan: the game runs its steps without waiting for you.";
+
+        static string No(string what, string why) => "Not supported in multiplayer (LunaMultiplayer, connected to a server): " + what + ". " + why;
+
+        /// <summary>LunaMultiplayer's own rule for a revert (its PauseMenu_DrawRevertOptions): only the craft launched in this flight, and not while watching another player's craft.</summary>
+        static string RevertRefusal()
+        {
+            try
+            {
+                if (lmp == null) return "LunaMultiplayer's rule for a revert could not be read, so the revert is refused.";
+                object revert = StaticValue(lmp.GetType("LmpClient.Systems.Revert.RevertSystem"), "Singleton");
+                PropertyInfo startProp = revert != null ? revert.GetType().GetProperty("StartingVesselId") : null;
+                object start = startProp != null ? startProp.GetValue(revert, null) : null;
+                object spectating = StaticValue(lmp.GetType("LmpClient.VesselUtilities.VesselCommon"), "IsSpectating");
+                if (!(start is Guid launched) || !(spectating is bool watching))
+                    return "LunaMultiplayer's rule for a revert could not be read, so the revert is refused.";
+                if (watching) return "You are watching a craft another player flies (spectating): only its pilot can revert it.";
+                Vessel v = FlightGlobals.ActiveVessel;
+                if (v == null || launched == Guid.Empty || v.id != launched)
+                    return "LunaMultiplayer reverts only the craft launched in this flight, and only before switching to another one.";
+                return null;
+            }
+            catch (Exception ex) { return "LunaMultiplayer's rule for a revert could not be read (" + ex.Message + "), so the revert is refused."; }
+        }
+
+        /// <summary>The server's warp mode: 0 None, 1 Subspace; 1 where it cannot be read (LunaMultiplayer then checks each warp itself).</summary>
+        static int WarpMode()
+        {
+            object v = ServerSetting("WarpMode");
+            try { return v != null ? Convert.ToInt32(v) : 1; } catch (Exception) { return 1; }
+        }
+
+        /// <summary>Whether the server allows cheats; false where it cannot be read.</summary>
+        static bool AllowCheats() => ServerSetting("AllowCheats") is bool b && b;
+
+        static object ServerSetting(string name)
+        {
+            try
+            {
+                if (lmp == null) return null;
+                object settings = StaticValue(lmp.GetType("LmpClient.Systems.SettingsSys.SettingsSystem"), "ServerSettings");
+                PropertyInfo p = settings != null ? settings.GetType().GetProperty(name) : null;
+                return p != null ? p.GetValue(settings, null) : null;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>A public static property's value, declared on the type or a base type (LMP's Singleton is on its generic System&lt;T&gt;).</summary>
+        static object StaticValue(Type t, string name)
+        {
+            for (; t != null; t = t.BaseType)
+            {
+                PropertyInfo p = t.GetProperty(name, StaticPublic | BindingFlags.DeclaredOnly);
+                if (p != null) return p.GetValue(null, null);
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------ time: each player's subspace, the clock's jumps, the sync
+
+        const double InStep = 1.0;            // (seconds: closer than this counts as the same time)
+        static double lastUT = double.NaN, lastJumpS, lastJumpUT, quietUntil;
+        static int jumps, jumpsUntold;
+
+        sealed class Place { public string Player; public int Subspace; public double AheadS; }
+
+        /// <summary>LunaMultiplayer's WarpSystem (each player's subspace, the Sync button), or null.</summary>
+        static object Warp()
+        {
+            try { return lmp != null ? StaticValue(lmp.GetType("LmpClient.Systems.Warp.WarpSystem"), "Singleton") : null; }
+            catch (Exception) { return null; }
+        }
+
+        static object Prop(object o, string name)
+        {
+            PropertyInfo p = o != null ? o.GetType().GetProperty(name) : null;
+            return p != null ? p.GetValue(o, null) : null;
+        }
+
+        /// <summary>This game's player name on the server, or null.</summary>
+        static string MyName()
+        {
+            try { return Prop(StaticValue(lmp.GetType("LmpClient.Systems.SettingsSys.SettingsSystem"), "CurrentSettings"), "PlayerName") as string; }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>The other players, each with its subspace and how far it is ahead of this game's (negative: behind; NaN: not known).</summary>
+        static List<Place> Places(object warp, out int mine)
+        {
+            var list = new List<Place>();
+            mine = Prop(warp, "CurrentSubspace") is int c ? c : int.MinValue;
+            string me = MyName();
+            MethodInfo diff = warp.GetType().GetMethod("GetTimeDifferenceWithGivenSubspace", new[] { typeof(int) });
+            if (Prop(warp, "ClientSubspaceList") is IDictionary players)
+                foreach (DictionaryEntry e in players)
+                {
+                    string name = e.Key as string;
+                    if (name == null || name == me) continue;
+                    int sub = Convert.ToInt32(e.Value);
+                    double ahead = double.NaN;
+                    try
+                    {
+                        if (sub == mine) ahead = 0;
+                        else if (diff != null && sub != -1)
+                        {
+                            double d = Convert.ToDouble(diff.Invoke(warp, new object[] { sub }));
+                            if (d != double.MaxValue) ahead = d;
+                        }
+                    }
+                    catch (Exception) { }
+                    list.Add(new Place { Player = name, Subspace = sub, AheadS = ahead });
+                }
+            return list;
+        }
+
+        /// <summary>Each player's place in time, for status and the multiplayer command.</summary>
+        static JObj TimeStatus()
+        {
+            object warp = Warp();
+            if (warp == null) return null;
+            List<Place> places = Places(warp, out int mine);
+            var others = new List<object>();
+            Place ahead = null;
+            bool anyBehind = false;
+            foreach (Place p in places)
+            {
+                bool known = !double.IsNaN(p.AheadS);
+                var o = new JObj().Add("player", p.Player).Add("subspace", p.Subspace == -1 ? (object)"warping" : p.Subspace);
+                if (known) o.Add("ahead_s", Math.Round(p.AheadS, 1));
+                o.Add("where", !known ? "not known" : p.AheadS > InStep ? "ahead of you" : p.AheadS < -InStep ? "behind you" : "in step with you");
+                others.Add(o);
+                if (known && p.AheadS > InStep && (ahead == null || p.AheadS > ahead.AheadS)) ahead = p;
+                if (known && p.AheadS < -InStep) anyBehind = true;
+            }
+            var t = new JObj().Add("you", MyName()).Add("subspace", mine == -1 ? (object)"warping" : mine).Add("players", others);
+            if (Prop(warp, "WaitingSubspaceIdFromServer") is bool w && w) t.Add("waiting_for_server", true);
+            if (ahead != null)
+                t.Add("behind_by_s", Math.Round(ahead.AheadS, 1))
+                 .Add("sync", "You are " + Math.Round(ahead.AheadS) + " s behind " + ahead.Player + ": craft and changes from a later time reach you only when your clock gets there. ksp_multiplayer sync (player " + ahead.Player + ") jumps your clock ahead to theirs; agree it with them first, and only with no program, plan or burn running.");
+            else if (anyBehind)
+                t.Add("sync", "Another player is behind you. A sync only goes forward, so they sync to you (ask them).");
+            if (jumps > 0) t.Add("clock_jumps", new JObj().Add("count", jumps).Add("last_s", Math.Round(lastJumpS, 1)).Add("last_ut", Math.Round(lastJumpUT))
+                .Add("why", "LunaMultiplayer sets this game's clock when it falls 3.5 s behind the server (a low frame rate), taking the craft off its physics for a moment; a jump of minutes is a sync."));
+            return t;
+        }
+
+        /// <summary>Each frame, connected: a jump of the game's clock counted, and told (the first, every jump of 30 s or more, then a
+        /// summary at most once a minute).</summary>
+        static void WatchClock()
+        {
+            if (Planetarium.fetch == null) { lastUT = double.NaN; return; }
+            double ut = Planetarium.GetUniversalTime();
+            float rate = TimeWarp.fetch != null ? TimeWarp.CurrentRate : 1f;
+            double was = lastUT;
+            lastUT = ut;
+            if (double.IsNaN(was) || rate > 1.01f) return;
+            double jump = (ut - was) - UnityEngine.Time.deltaTime;
+            if (Math.Abs(jump) < 2.0) return;
+            jumps++;
+            lastJumpS = jump;
+            lastJumpUT = ut;
+            double real = UnityEngine.Time.realtimeSinceStartup;
+            bool big = Math.Abs(jump) >= 30;
+            if (!big && jumps > 1 && real < quietUntil) { jumpsUntold++; return; }
+            string line = big
+                ? "the game's clock jumped " + (jump > 0 ? "+" : "") + Math.Round(jump) + " s (a LunaMultiplayer sync to another player's time)"
+                : "the game's clock jumped " + (jump > 0 ? "+" : "") + Math.Round(jump, 1) + " s (LunaMultiplayer's time sync: this game had fallen behind the server, often a low frame rate; the craft was off its physics for a moment)"
+                  + (jumpsUntold > 0 ? "; " + jumpsUntold + " more such jump" + (jumpsUntold == 1 ? "" : "s") + " in the last minute" : "");
+            jumpsUntold = 0;
+            quietUntil = real + 60;
+            Autopilot.I?.Log.Add(line);
+            if (big || jumps == 1) BridgeHost.Instance?.Note("multiplayer: " + line);
+        }
+
+        /// <summary>Why a jump in time is not safe now, or null. Stricter than LunaMultiplayer's own check, which allows one in the air.</summary>
+        static string UnsafeToJump()
+        {
+            if (Spectating()) return "you are watching a craft another player flies (spectating).";
+            if (SequenceApi.Running) return "a flight plan is running, and its steps would see the clock jump.";
+            if (Autopilot.I != null && Autopilot.I.Program != null) return "an autopilot program is running (" + Autopilot.I.Program.Name + "), and it would see the clock jump.";
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT) return null;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null) return null;
+            if (FlightInputHandler.state != null && FlightInputHandler.state.mainThrottle > 0.001f) return "the throttle is open: a jump would cut the burn short. Set it to 0 first.";
+            switch (v.situation)
+            {
+                case Vessel.Situations.FLYING: return "the craft is in the air, and a jump moves it along its path without its physics.";
+                case Vessel.Situations.SUB_ORBITAL: return "the craft is on a suborbital path, and a jump could put it into the air or the ground.";
+                case Vessel.Situations.ESCAPING: return "the craft is leaving this world's sphere of influence.";
+            }
+            if (v.situation == Vessel.Situations.ORBITING && v.mainBody != null && v.mainBody.atmosphere && v.orbit != null && v.orbit.PeA < v.mainBody.atmosphereDepth)
+                return "the orbit dips into the atmosphere (periapsis " + Math.Round(v.orbit.PeA / 1000.0, 1) + " km), and a jump would skip the drag.";
+            return null;
+        }
+
+        /// <summary>LunaMultiplayer's Sync button: this game's clock forward to another player's time.</summary>
+        static JObj Sync(Args a)
+        {
+            if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
+            object warp = Warp();
+            if (warp == null) throw new ApiException("LunaMultiplayer's time sync could not be read.");
+            List<Place> places = Places(warp, out int mine);
+            if (mine == -1) throw new ApiException("This game is in time warp: stop the warp first, then sync.");
+            if (Prop(warp, "WaitingSubspaceIdFromServer") is bool w && w) throw new ApiException("LunaMultiplayer is still waiting for the server after a warp; try again in a few seconds.");
+            string who = a.Str("player", null);
+            Place target = null;
+            var names = new List<string>();
+            foreach (Place p in places)
+            {
+                names.Add(p.Player);
+                if (who != null) { if (string.Equals(p.Player, who, StringComparison.OrdinalIgnoreCase)) target = p; }
+                else if (!double.IsNaN(p.AheadS) && (target == null || p.AheadS > target.AheadS)) target = p;
+            }
+            if (target == null)
+                throw new ApiException(who != null ? "No player called '" + who + "' on the server (" + (names.Count > 0 ? "players: " + string.Join(", ", names.ToArray()) : "no other player") + ")." : "No other player on the server whose time is known.");
+            if (double.IsNaN(target.AheadS)) throw new ApiException(target.Player + "'s time is not known (they may be warping); try again shortly.");
+            if (target.AheadS <= InStep)
+                throw new ApiException(target.AheadS < -InStep ? target.Player + " is " + Math.Round(-target.AheadS) + " s behind you. A sync only goes forward, so " + target.Player + " syncs to you (ask them)." : "Already in step with " + target.Player + ".");
+            string why = UnsafeToJump();
+            if (why != null) throw new ApiException("Not now: " + why + " (The jump would be " + Math.Round(target.AheadS) + " s.)");
+            MethodInfo sync = warp.GetType().GetMethod("SyncToSubspace", new[] { typeof(int) });
+            if (sync == null) throw new ApiException("LunaMultiplayer's sync could not be found.");
+            double before = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
+            sync.Invoke(warp, new object[] { target.Subspace });
+            if (!(Prop(warp, "CurrentSubspace") is int now) || now != target.Subspace)
+                throw new ApiException("LunaMultiplayer refused the sync (its own check: not while spectating, nor on a path too low or leaving the world).");
+            lastUT = double.NaN;   // (this jump is the AI's own, not counted as LunaMultiplayer's)
+            string line = "synced with " + target.Player + ": the clock jumps " + Math.Round(target.AheadS) + " s ahead (LunaMultiplayer subspace " + target.Subspace + ")";
+            Autopilot.I?.Log.Add(line);
+            BridgeHost.Instance?.Note("multiplayer: " + line);
+            return new JObj().Add("synced", true).Add("with", target.Player).Add("jump_s", Math.Round(target.AheadS, 1)).Add("subspace", target.Subspace).Add("ut_before", Math.Round(before, 1));
+        }
+
+        /// <summary>The multiplayer command (ksp_multiplayer).</summary>
+        public static void Register(BridgeHost h)
+        {
+            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\", player: a player's name (sync: whose time to come to; the player furthest ahead when left out)}. status: each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs.", a =>
+            {
+                if (!Loaded) throw new ApiException("LunaMultiplayer is not installed in this game.");
+                string action = a.Str("action", "status");
+                if (action == "sync") return Sync(a);
+                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status or sync.");
+                return Status() ?? new JObj();
+            });
+        }
+
+        // ------------------------------------------------------------------ status
+
+        /// <summary>The status command's "multiplayer" part, or null where LunaMultiplayer is not installed.</summary>
+        public static JObj Status()
+        {
+            if (!Loaded) return null;
+            var o = new JObj().Add("mod", "LunaMultiplayer").Add("connected", Connected).Add("state", state);
+            if (!Connected) return o;
+            object spectating = null;
+            try { spectating = StaticValue(lmp.GetType("LmpClient.VesselUtilities.VesselCommon"), "IsSpectating"); } catch (Exception) { }
+            o.Add("time_warp", WarpMode() == 0 ? "none (the server allows no time warp)" : "subspace (a warp takes you ahead of the other players until they catch up)")
+             .Add("cheats", AllowCheats());
+            if (spectating is bool s) o.Add("spectating", s);
+            JObj time = null;
+            try { time = TimeStatus(); } catch (Exception ex) { BridgeHost.LogWarn("multiplayer: " + ex.Message); }
+            if (time != null) o.Add("time", time);
+            o.Add("not_supported", "quickload and quicksave, loading or starting another game, pause, slow motion, AI Freeze (the game runs in real time while you think), set_time"
+                + (WarpMode() == 0 ? ", time warp" : "") + "; a revert only of the craft launched in this flight, before switching to another"
+                + "; while spectating (watching another player's craft), flying or changing it");
+            return o;
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-03 - 1.0.0: First version, change set cs27 (Chris: "have a check for this mod and
+//                     can stop those events that are not supported. ksp_flight_save"):
+//                     LunaMultiplayer seen by reflection; quickload, quicksave, another game,
+//                     pause, slow motion, AI Freeze and set_time refused while connected;
+//                     a revert as LunaMultiplayer allows it; warp and cheats as the server
+//                     allows them; the status command's "multiplayer".
+// 2026-12-03 - 1.1.0: Spectating (Chris, form Mac-1203-ae0a, answer 3: "Yes"): the commands that
+//                     fly or change the craft refused while the player watches another player's.
+// 2026-12-03 - 1.1.1: LMP never seen in the game (the playing session, first flight on the
+//                     trial server: no "multiplayer" in status while connected). The game sets a
+//                     loaded assembly's name from its KSPAssembly attribute, and LMP's is "LMP",
+//                     so the match on la.name "LmpClient" failed; now the file's name (dllName)
+//                     or the assembly's own name.
+// 2026-12-03 - 1.2.0: Realtime AI on by itself while connected (RealtimeAi.cs 1.7.0; Chris, after
+//                     the first two-player flight); realtime_ai on:false refused while connected;
+//                     the connect note says so.
+// 2026-12-03 - 1.3.0: Time (Chris: "code the sync button if available then the two AI can chat
+//                     and request that they sync"; the log review): status's multiplayer.time,
+//                     each player's subspace and ahead_s, behind_by_s; the multiplayer command
+//                     (ksp_multiplayer) with sync, LunaMultiplayer's Sync button forward only,
+//                     refused while spectating, in the air, suborbital, an orbit into the
+//                     atmosphere, the throttle open, or a program or plan running; the clock's
+//                     jumps counted and told (WatchClock); the autopilot let go when spectating
+//                     begins with it engaged.
+//-------------------------------------------------------------------------------------/

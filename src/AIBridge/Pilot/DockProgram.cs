@@ -32,6 +32,9 @@ namespace AIBridge.Pilot
 
         public static bool IsDocked(ModuleDockingNode n) => n != null && n.state != null && (n.state.Contains("Docked") || n.state.Contains("PreAttached"));
 
+        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (its ports are the old craft's parts)
+        public override bool SurvivesRebuild(Vessel now) => false;
+
         public override bool SurvivesVesselChange(Vessel now)
         {
             // Docking merges the two vessels; whichever object survives becomes the active vessel.

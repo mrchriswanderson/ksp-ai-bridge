@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.22.1
-# Changed: 2026-12-03 11:08:38 AM PST
+# Version: 1.23.3
+# Changed: 2026-12-03 04:28:48 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -53,7 +53,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.22.1"
+VERSION = "1.23.3"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -81,7 +81,10 @@ MARKERS = {
                   "src/AIBridge/Api/FlightApi.cs", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/Autopilot.cs",
                   "src/AIBridge/Core/BridgeHost.cs"]),
     "cs24": (4, ["build.sh"]),
-    "cs23": (3, ["mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs"]),
+    "cs23": (6, ["mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/EvaControl.cs"]),
+    "cs27": (14, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/SequenceApi.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py",
+                  "src/AIBridge/Pilot/Autopilot.cs", "src/AIBridge/Pilot/DockProgram.cs", "src/AIBridge/Pilot/EvaControl.cs",
+                  "src/AIBridge/Api/Registry.cs"]),
 }
 
 # F20 (cs23): Claude Code shows an AI only the first 4,096 characters of the server's instructions. Our one bullet
@@ -733,4 +736,13 @@ if __name__ == "__main__":
 #                      FlightLog.cs 1, Autopilot.cs 2, BridgeHost.cs 5).
 # 2026-12-03 - 1.22.1: cs18 51 markers (NavApi.cs 13, FlightApi.cs 2: the throttle as set in the
 #                      wait's snapshot, the watched value and the vessel's summary; batch 3).
+# 2026-12-03 - 1.23.0: cs27 (5 markers: BridgeHost.cs 1, SequenceApi.cs 2, GameApi.cs 1,
+#                      ksp_mcp.py 1): the commands LunaMultiplayer does not support, refused
+#                      while connected.
+# 2026-12-03 - 1.23.1: cs23 6 markers (EvaControl.cs 3: F23, `board` let go of another ship's
+#                      ladder instead of climbing it).
+# 2026-12-03 - 1.23.2: cs27 6 markers (BridgeHost.cs 2: the panel keeps Realtime AI on while
+#                      connected to a LunaMultiplayer server).
+# 2026-12-03 - 1.23.3: cs27 14 markers (ksp_mcp.py 3: ksp_multiplayer; Autopilot.cs 3: the same
+#                      craft rebuilt; DockProgram.cs 1, EvaControl.cs 1; Registry.cs 1).
 #-------------------------------------------------------------------------------------/

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/RealtimeAi.cs
-// Version: 1.5.0
-// Changed: 2026-12-03 09:42:04 AM PST
+// Version: 1.7.0
+// Changed: 2026-12-03 04:14:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
@@ -65,6 +65,11 @@
 //   other hold (if the AI has not turned it off for the flight). Realtime AI on: the warp
 //   left alone (never slower than real time). Either way the AI is told with details, as a
 //   flight event, and may warp again.
+//   And cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md): connected to a
+//   LunaMultiplayer server, the game is never held while the AI thinks, as with Realtime AI
+//   on (LunaMultiplayer refuses the game's pause and its clock sync undoes slow motion); the
+//   AI's slow motion ends; the AI's own pause, slow motion and auto_pause are refused before
+//   they get here (Multiplayer.Refusal). Multiplayer.Tick runs from Tick.
 //   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md
 //-------------------------------------------------------------------------------------/
 using System;
@@ -194,7 +199,8 @@ namespace AIBridge.Api
             var o = new JObj().Add("paused", paused)
                 .Add("paused_by", !paused ? "nobody" : holding ? "AI Freeze (while you thought)" : aiPaused ? "you (ksp_time)" : "the player or the game")
                 .Add("speed", Math.Round(slow, 2)).Add("realtime_ai", On);
-            if (On) o.Add("note", "Realtime AI is on: pausing and slow motion are refused; time warp (ksp_warp) is allowed.");
+            if (Multiplayer.Connected) o.Add("note", "Multiplayer (LunaMultiplayer): pausing and slow motion are refused; time warp (ksp_warp) as the server allows.");
+            else if (On) o.Add("note", "Realtime AI is on: pausing and slow motion are refused; time warp (ksp_warp) is allowed.");
             else if (paused && aiPaused) o.Add("note", "Paused until you call ksp_time pause=false (or the player presses Esc); commands that wait for game time do not progress meanwhile.");
             else if (slow < 1f) o.Add("note", "Slow motion until speed=1, a time warp, or the flight's end; it comes back after a pause.");
             return o;
@@ -220,9 +226,10 @@ namespace AIBridge.Api
                 SetAuto(on, (float)rate, (float)wait, (float)cap, "the AI asked");
             }
             bool active = autoOn && autoRate < 1f;
-            var o = new JObj().Add("on", active && !On).Add("rate", Math.Round(autoRate, 2)).Add("response_s", Math.Round(autoWait, 1)).Add("cap_s", Math.Round(Cap)).Add("cap_is", autoCap > 0f ? "yours, for this flight" : "the game's")
+            var o = new JObj().Add("on", active && !On && !Multiplayer.Connected).Add("rate", Math.Round(autoRate, 2)).Add("response_s", Math.Round(autoWait, 1)).Add("cap_s", Math.Round(Cap)).Add("cap_is", autoCap > 0f ? "yours, for this flight" : "the game's")
                 .Add("realtime_ai", On).Add("lasts", "until this flight ends (then on, rate 0, response_s 1.5, the game's cap_s)")
-                .Add("means", On ? "Realtime AI is on: the game is never held while you think, whatever is set here."
+                .Add("means", Multiplayer.Connected ? "Multiplayer (LunaMultiplayer): the game is never held while you think, whatever is set here."
+                    : On ? "Realtime AI is on: the game is never held while you think, whatever is set here."
                     : !active ? "Off for this flight: the game runs on in real time while you think."
                     : "When your last command ends and no new one starts within " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s, while one of your holds or programs flies the ship (not during a flight plan or time warp, on the pad, or after the player takes the controls), the game is "
                       + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " until your next command begins, at most " + Math.Round(Cap) + " s.");
@@ -270,7 +277,7 @@ namespace AIBridge.Api
             if (flightOver && (!autoOn || autoRate > 0f || Math.Abs(autoWait - Grace) > 0.01f || autoCap > 0f)) SetAuto(true, 0f, Grace, -1f, "the flight ended");
             if (slow < 1f)
             {
-                string end = On ? "Realtime AI on" : flightOver ? "the flight ended"
+                string end = On ? "Realtime AI on" : Multiplayer.Connected ? "multiplayer (LunaMultiplayer)" : flightOver ? "the flight ended"
                     : TimeWarp.fetch != null && TimeWarp.CurrentRateIndex != 0 ? "time warp began" : null;
                 if (end != null) SetSlow(1f, end);
             }
@@ -339,7 +346,11 @@ namespace AIBridge.Api
         public static void Tick()
         {
             if (host == null) return;
+            Multiplayer.Tick();
             Load();
+            // (connected to a LunaMultiplayer server: the switch itself on, and kept for that game, Chris: "turn on the
+            // real-time AI so that it is automatically turned on and there is no pausing")
+            if (Multiplayer.Connected && !On) Set(true, CapS, "by itself: connected to a LunaMultiplayer server, where the game is never held");
             KeepSlow();
             float now = Now;
             if (Company.Busy)
@@ -388,6 +399,7 @@ namespace AIBridge.Api
         static string WhyNot()
         {
             if (On) return "Realtime AI on";
+            if (Multiplayer.Connected) return "multiplayer (LunaMultiplayer): the game cannot be held";
             if (!autoOn || autoRate >= 1f) return "the AI turned its auto pause off for this flight";
             if (!Flying()) return "nothing of the AI's flies the ship";
             if (SequenceApi.Running) return "a flight plan flies the ship";
@@ -574,4 +586,13 @@ namespace AIBridge.Api
 // 2026-12-03 - 1.5.0: cs18's warp guard (Chris, form Mac-1203-1cfd, answer 1: "Yes"): WarpGuard,
 //                     once a gap after the response time; Realtime AI off, the warp to 1x then
 //                     AI Freeze; on, the warp left alone; the AI told with details either way.
+// 2026-12-03 - 1.6.0: cs27 (Chris: "have a check for this mod and can stop those events that are
+//                     not supported"): connected to a LunaMultiplayer server, AI Freeze never
+//                     holds (WhyNot), the AI's slow motion ends, and time_control and auto_pause
+//                     say so; Multiplayer.Tick each frame.
+// 2026-12-03 - 1.7.0: cs27 (Chris, after the first two-player flight: "turn on the real-time AI so
+//                     that it is automatically turned on and there is no pausing"): connected to a
+//                     LunaMultiplayer server, the switch itself is put on (and kept for that game),
+//                     so the panel and the AI see what the game does; switching it off there is
+//                     refused (Multiplayer.Refusal, the panel).
 //-------------------------------------------------------------------------------------/

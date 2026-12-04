@@ -33,6 +33,8 @@ namespace AIBridge.Api
             RealtimeAi.Register(host);
             // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder, AI Freeze %, flight_data)
             FlightRecorder.Register(host);
+            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (ksp_multiplayer: each player's time, LunaMultiplayer's Sync)
+            Multiplayer.Register(host);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
             PanelLook.Register();
             // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md

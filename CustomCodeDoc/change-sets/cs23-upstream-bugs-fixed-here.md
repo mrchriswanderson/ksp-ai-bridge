@@ -15,8 +15,8 @@ covers why, what each fix is, how it will be tried, how to keep it through an up
 | | |
 | --- | --- |
 | **Change set** | `cs23` |
-| **Status** | `IN PROGRESS`: F20's first part coded, for the next swap (form `Mac-1203-bdb1`); the rest planned |
-| **Touches (planned)** | `src/AIBridge/Api/EvaApi.cs` (F15, F18), `src/AIBridge/Core/BridgeHost.cs` or `src/AIBridge/Api/GameApi.cs` (F19), `src/AIBridge/Api/NavApi.cs` and `mcp/ksp_mcp.py` (F16), `mcp/ksp_mcp.py` (F09, F13), `src/AIBridge/Api/SequenceApi.cs` (F09), `src/AIBridge/Api/CameraApi.cs` (F13), `setup_voice.sh` and `setup_voice.ps1` (F03): all upstream's, with markers. **Coded:** `mcp/ksp_mcp.py` (F20: 1 marker, our one bullet after upstream's instructions text, which is upstream's again word for word; F22: 1); `src/AIBridge/Pilot/FlightLog.cs` (F21: 1); `CustomCodeBuildScripts/bridge_check.py` 1.21.0 (ours) |
+| **Status** | `IN PROGRESS`: F20's first part, F21, F22 and F23 coded (F20 for the next swap, form `Mac-1203-bdb1`; F23 asked on form `Mac-1203-1584`, "Yes - Both"); **all four in both games** since 2026-12-03 4:59 PM (builds `20261203165927` and `20261203165932`), not yet tried there; the rest planned |
+| **Touches (planned)** | `src/AIBridge/Api/EvaApi.cs` (F15, F18), `src/AIBridge/Core/BridgeHost.cs` or `src/AIBridge/Api/GameApi.cs` (F19), `src/AIBridge/Api/NavApi.cs` and `mcp/ksp_mcp.py` (F16), `mcp/ksp_mcp.py` (F09, F13), `src/AIBridge/Api/SequenceApi.cs` (F09), `src/AIBridge/Api/CameraApi.cs` (F13), `setup_voice.sh` and `setup_voice.ps1` (F03): all upstream's, with markers. **Coded:** `mcp/ksp_mcp.py` (F20: 1 marker, our one bullet after upstream's instructions text, which is upstream's again word for word; F22: 1); `src/AIBridge/Pilot/FlightLog.cs` (F21: 1); `src/AIBridge/Pilot/EvaControl.cs` (F23: 3); `CustomCodeBuildScripts/bridge_check.py` 1.21.0 (ours) |
 | **Upstream** | Each finding offered with its fix, in `upstream-tracking.md` sec. 4; filing is Chris's yes, item by item |
 | **Related** | [cs18](cs18-alerts-and-guards.md) (F05, F06, F07 are fixed there, in the flight-plan code), [modding-guides](../reference/modding-guides.md) (G5 and G6 are F19 and F18) |
 
@@ -31,6 +31,7 @@ cs20's code).
 
 | Finding | The bug | The fix | Tried by |
 | --- | --- | --- | --- |
+| F23 | `board` climbs whatever ladder the kerbal holds, on whichever ship: out on his own ship's ladder, told to board another ship in orbit, he climbs his own rungs and fails ("the ladder ends 65.4 m short of the hatch") | **Coded:** `EvaControl.LadderOn(ship)` reads whose ladder it is (the trigger's part, `FlightGlobals.GetPartUpwardsCached`; where it cannot be told, as before); `Board` climbs only the boarded ship's ladder, lets go of another's and then flies (the jetpack) or walks, and on foot takes only the boarded ship's ladder | The next transfer between two ships in orbit: `board` straight from the ladder, with no `let_go` and `fly` first |
 | F18 | An EVA command's reply reads the crew of the active vessel with no check, and `board` switches vessels | Check for no vessel, and wait for the switch to settle before the reply | First the playing session's next EVA (form `Mac-1203-c281`), then `board` again with the fix |
 | F19 | `dev_mods_auto`'s handler stays when the bridge itself unloads | Remove it in `BridgeHost.OnDestroy` (or `GameApi`'s own end) | A hot-swap with it on: the old handler gone (the game's log) |
 | F15 | The AI's EVA and flag skip the Astronaut Complex's level | Ask the game's own checks first (`GameVariables.EVAIsPossible`, the flag's `CanPlantFlag`), refusing with the reason as the game gives it | In a career at level 1: EVA in orbit refused, on Kerbin's surface allowed |
@@ -65,6 +66,7 @@ Upstream fixing each bug, row by row; the change set retires with its last row.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-03 | F23 added and coded (the playing session's crew transfer on LunaMultiplayer, Bob from Kerbal X to the second game's Rendezvous Ferry; Chris's rule); `EvaControl.cs` 3 markers, `cs23 markers` 6, `bridge_check.py` 1.23.1; compiles, offline PASS 27, WARN 1. Into the game only with Chris's word (form `Mac-1203-1584`). |
 | 2026-12-03 | F21 and F22 added and coded (from the test bench's T1 rerun; Chris's rule); `cs23 markers` 3; compiles, offline PASS 26. |
 | 2026-12-03 | F20 added (form `Mac-1203-bdb1`, answers 1 to 3: "Yes"); part 1 coded: upstream's instructions text its own again, ours one bullet, the detail in the tools, `bridge_check.py` 1.21.0 (`cs23 markers` 1; the instructions' checks); offline PASS 26, WARN 1 (upstream's own length, part 2's). For the next swap (answer 4). |
 | 2026-12-03 | Written, planned (Chris: "Note we want to fix any issues we see and document for the upstream as a rule"; form `Mac-1203-32a5`, answers 1 and 2: "Yes"). |
