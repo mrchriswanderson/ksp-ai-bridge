@@ -475,6 +475,17 @@ Other findings of batch 3:
 - f5: the repeated `t_s` is F22, fixed in the MCP server the playing session has not reconnected to.
 - 4d (Pause AI and Take controls during a wait) waits for Chris at the panel.
 
+**Batch 3 rerun** (build `20261203133032`, from the last commit `f65ded5`, put in at Chris's restart at 13:30; form
+`Mac-1203-1827` answer 2, which also answers form `Mac-1203-4106` question 1; the playing session, still on the old MCP
+server; from `bench-orbit-100`):
+
+| Test | What | Result |
+| --- | --- | --- |
+| 4a | As in batch 3: prograde, warp `rate` 3 (on rails, 50x), throttle 0.1, a wait for `apoapsis_above` 2,000,000 with `abort_if` `dv_left_below` 3880 | **PASS**: on rails the snapshot read throttle 0.1 (batch 3: 0) and thrust 0; about 3 s real later (MET 21.8 to 164.5 at 50x): "no thrust: the throttle is at 10% and the engines have given 0 kN for 3 s: on rails in time warp at 50x, where nothing burns (end the warp, or warp by seconds or ut, which use physics warp under thrust)". The wait then timed out as meant, and the safe stop took the warp to 1x, held the throttle at 0, kept prograde |
+| f2 | A plan: throttle 0.1 (`require` `dv_left_above` 3920), a wait for `dv_left_below` 3929, throttle 0; then `ksp_wait` `sequence_done` | **PASS**: the snapshot read throttle 0 and thrust 0 in the same reply; the samples every 0.5 s: 0.1 and 6 kN four times, then 0 and 0 |
+
+Not run: `WAIT_ENDS` and the summed `events_not_shown` (F22, f5), which need the playing session's MCP reconnect.
+
 ## 6. What retires it
 
 Upstream adding its own conditions on any value, checks in flight plans, or alerts; each of A, B and C retires on
@@ -484,6 +495,7 @@ its own.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-03 | Sec. 5.1 batch 3 rerun (build `20261203133032`): 4a PASS ("no thrust" on rails at 50x), f2 PASS (the snapshot's throttle as set). |
 | 2026-12-03 | Sec. 5.1 batch 3 (build `20261203110240`): 4a FAIL (no "no thrust" on rails: the control state reads 0 there), fixed in `FlightWatch.cs` 1.1.0; 4b, 4c, 4e, F21 and the failed plan's safe stop PASS; f2 (the snapshot's throttle) and f4 (cs17's recorder at a save switch) fixed; f1 and f3 for Chris. For the next swap. |
 | 2026-12-03 | Sec. 3.10 into the game: build `20261203110240` at 11:02 (Chris, form `Mac-1203-9f2e`: "If you yes to test then let the Session know you want to run tests"; the playing session's fresh "clear"); its tests 4a to 4e asked of the playing session (ref `Mac-1203-9f2e.1`), 4d waiting for Chris at the panel. |
 | 2026-12-03 | Sec. 3.10 answers 1 and 4 coded ("As coded"): `FlightWatch.cs` ("no thrust", flameouts), the wait's three ends where the AI cannot act, `events_not_shown` (wait, warp, `ksp_events`, the MCP server's wait), `replaced` in the reply of the command that replaced a program; status and touches brought up to date (build `20261203104601`; 48 markers). For the next swap. |

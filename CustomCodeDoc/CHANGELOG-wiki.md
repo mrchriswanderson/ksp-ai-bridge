@@ -25,9 +25,21 @@ rewrites `wiki-orig/`; its diff (`git diff wiki-orig/`) is what upstream changed
 add a row naming upstream's wiki commit ([upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6).
 
 **Base:** upstream's wiki `be03b39` (2026-11-11, written for 0.10.0); upstream's code `v0.11.0`; the build in the
-game `20261203110240` (since 2026-12-03 11:02; before it `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
+game `20261203133032` (since 2026-12-03 13:30; before it `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
 
 ---
+
+## 2026-12-03 -- build `20261203133032` in the game (Chris's restart at 13:30)
+
+Form `Mac-1203-1827` answer 2 ("Yes", confirmed to the development session: "Batch 3 only"): cs18 batch 3's fixes,
+built from the last commit (`f65ded5`), without the uncommitted cs27; put in while the game was closed, with
+Telemachus. The next-swap list's batch 3 line applied; the batch 3 rerun passed (4a, f2).
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Home.md` | The build it describes: 2026-12-03 13:30 (`20261203133032`) | The restart |
+| `Jobs-longer-than-one-tool-call.md` | "No thrust": the throttle as set (the player's or the AI's hold, on rails too); the watched `throttle` the same | cs18 batch 3 (4a, f2) |
+| `AI-Guides/bridge-tools.md` | The build; the `ksp_wait` row the same; History | cs18 batch 3 (4a, f2) |
 
 ## 2026-12-03 -- a hold is not a program (the test bench's batch 3)
 
@@ -185,12 +197,14 @@ wiki and make the changes so the AI can use the wiki correctly."), with the play
 | `The-flight-recorder.md` (new) | What is recorded and where; `ksp_flight_data`'s actions; known in this build (a revert carries the mission on; AI Freeze % counts the pad), fixed in the next | cs17; the playing session's review, point 6 |
 | `AI-Guides/` | Moved in from `CustomCodeAIGuides/`; `bridge-tools.md`: the game's errors by `ksp_debug` `log` first, two recorder traps, sec. 4 for any install; `our-build.md` written and then removed, its contents now in the pages above | Chris: "move CustomCodeAIGuides to wiki/AI-Guides"; the playing session's review, points 5 to 7 |
 
-**At the next hot-swap** (the build after `20261203110240`; the rest of this list was applied with the builds above):
+**At the next hot-swap** (the build after `20261203133032`; the rest of this list was applied with the builds above):
 
 - with [cs24](change-sets/cs24-ai-computer-part.md) in the game, after the game's next start: a line on the AIB-1
   part (where it is, that it shows no status yet), once the playing session has tried it.
-- with cs18 batch 3's fixes: `AI-Guides/bridge-tools.md` and `Jobs-longer-than-one-tool-call.md`, "no thrust" also on
-  rails under the AI's throttle hold; the snapshot's and the watched `throttle` the throttle as set (on rails too).
+- with [cs27](change-sets/cs27-multiplayer-lmp.md) in the game (if Chris's answer to form `Mac-1203-ae0a` question 4 is
+  yes): `Realtime-AI-and-AI-Freeze.md` and `AI-Guides/bridge-tools.md`, under LunaMultiplayer no pause, slow motion or
+  AI Freeze; `ksp_flight_save`'s row, no quicksave or quickload there, and a revert as LMP allows; a line on `status`'s
+  `multiplayer`. The wiki stays inside `wiki/` (no link to LMP's wiki copy in Chris's LMP clone).
 
 **At the next release's wiki review** (the next release number; Chris, form `Mac-1203-7fd5`: "document this as a
 later change when we review the wiki with the next release number"):

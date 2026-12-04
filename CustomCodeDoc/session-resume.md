@@ -275,7 +275,82 @@ turn.
 - [ ] cs26, remote view (written 2026-12-03 at Chris's request, "using Telemachus or ... something else"): screen
       sharing now; Telemachus Reborn's code read (`IPADDRESS`, no password, commands always on, cameras); phases 1 to 3
       and four questions on form `Mac-1203-a987` (answers: Tailscale; install yes, the playing session downloads and
-      builds it; the fork Chris's; which first asked again on `Mac-1203-c9af`, with the watch page's ship list). It takes up (b) and (c) of the backlog item below
+      builds it; the fork Chris's; `Mac-1203-c9af`: "a", Telemachus first, the watch page after it). Waiting for the playing session's
+      status on the download, the build and any fork (ref `Mac-1203-a987.2`). It takes up (b) and (c) of the backlog item below
+- [ ] Form `Mac-1203-1827` answered (2026-12-03, 1:25 PM; confirmed here: "Yes, go", "Batch 3 only"): Telemachus's fork
+      build in the game's `GameData/Telemachus/` (375 files, `Telemachus.dll` `e0580807...`); bridge dev build
+      `20261203133032` from `f65ded5` (batch 3, no cs27). **Done:** loaded; batch 3 rerun 4a PASS, f2 PASS (cs18 sec.
+      5.1); the wiki on `20261203133032` (`CHANGELOG-wiki.md`); form `Mac-1203-4106` question 1 answered by it.
+      Telemachus: pages and the live feed work; the feed stops while the game is paused (AI Freeze); the
+      flight-control values read a status code, always in partless mode (upstream's bug since `96a4912`, in 1.12.0):
+      cs26 fork items j to l. WAIT_ENDS and the summed `events_not_shown` still wait for the MCP reconnect
+- [ ] cs26 phase 2, Chris's Telemachus fork (form `Mac-1203-9fa5`, 2:00 PM: k "Yes"; a "A - This is just a viewing tool
+      right now, so we do not want to allow command ... create the same directories"): in
+      `~/Projects/SourceCode-Personal/Telemachus-1`, uncommitted for Chris's review: `CustomCodeDoc/` (README,
+      style-guide, change-sets register, CHANGELOG, upstream-tracking F01 to F10) and `CustomCodeBuildScripts/README.md`;
+      `cs01` schema paths (the playing session's change, markers added), `cs02` read-only (`READONLY`, on by default,
+      refused in `KSPAPI.ProcessAPIString`, 403 on `/api/`), `cs03` partless power check (with cs02 only), `cs04` feed
+      on `Time.unscaledTime`; 14 markers. Built in the scratch folder's `tm-build/` (0 errors, upstream's 4 warnings,
+      no leaks; 954 schema paths relative). Built and staged by the playing session (ref `Mac-1203-db73.7` reply:
+      `Telemachus.dll` `25034ea5...`, `publish/GameData.zip` `88c71dd6...`; only the DLL, `config.xml` and `README.md`
+      differ from the build in the game). **Installed** 2026-12-03 2:27 PM at the restart (form `Mac-1203-a5ac`, answer
+      2 "Yes"): the three files copied; the install matches `publish/`. Next: the tries in each change set's doc
+- [ ] cs27, multiplayer with LunaMultiplayer (Chris, 2026-12-03: "Let us document the CS for Luna and multiplay, and
+      have a check for this mod and can stop those events that are not supported. ksp_flight_save"): LMP read in
+      Chris's fork (`8550d29a`); `Multiplayer.cs` 1.0.0 (ours) refuses while connected quickload, quicksave, another
+      game, pause, slow motion, AI Freeze (`RealtimeAi.cs` 1.6.0) and `set_time`; a revert as LMP allows; warp and
+      cheats as the server allows; `status`'s `multiplayer`. 5 markers; compiles; `bridge_check.py` 1.23.0 offline
+      PASS. Form `Mac-1203-ae0a` answered: quicksave refused; the LMP trial in this game; spectating refused (coded,
+      `Multiplayer.cs` 1.1.0); into the game at the next swap. Chris then: the AI flies on the server, a second KSP
+      watches as a spectator ("two KSPs connected at the same time"). Trial server `lmp-trial` running in Docker
+      (UDP 8800, not listed, no UPnP, no website, mod control off, password in the server's folder,
+      `lmp-server/passwords.txt` since 5:21 PM); LMP's client staged in `lmp-trial/client/GameData` (391 files). Form
+      `Mac-1203-9487` answer 1 "A": the second KSP a copy on this Mac, made (`~/Projects/SourceCode-Personal/KSP-LMP2`,
+      LMP only, no saves). Form `Mac-1203-a5ac` (replaces 9167): 1 "Yes", 2 "Yes", 3 "Not yet" (the bridge in the copy;
+      how: `reference/two-games-one-mac.md`). **Installed** 2:27 PM with KSP stopped (the playing session's "clear"):
+      bridge build `20261203142750` (cs27), LMP's client (392 files). Next: Chris starts the games (the second game
+      needs another LMP player name), the playing session runs sec. 6 First flight on the server (Kerbal X to orbit, 2:40 PM):
+      LMP not seen (`LoadedAssembly.name` is "LMP"); `Multiplayer.cs` 1.1.1 fixes it, compiled; the main game's swap
+      waits for Chris on the playing session's form `Mac-1203-e2b4`. Form `Mac-1203-b897` (1 "Yes", 2 "A", 3 "A",
+      4 "Yes"): the second game got the bridge (build `20261203144329`, with the fix) and Telemachus on 8086; its
+      session's folder `~/Projects/SourceCode-Personal/ksp-lmp2-pilot` (`.mcp.json`, `CLAUDE.md`); Chris starts it
+      (`reference/two-games-one-mac.md`). The second game crashed twice at startup (2:48, 2:52 PM, in LMP's startup,
+      inside Mono's JIT under Rosetta), then started (about 3:00 PM) with the same files and joined the server after
+      terrain quality High; no bisect (form `Mac-1203-0d9f`: 1 blank; 2, Telemachus's value doubted, "a second view
+      with Luna"). Its session, `ksp-lmp2-pilot-8c`, flies a rendezvous with Kerbal X and a crew transfer by
+      spacewalk (Chris's request); no swap of the second game until it says the flight is over. Found: `ksp_dock`
+      has no Klaw (`ModuleGrappleNode`) support; asked Chris (form `Mac-1203-ed4f`). The crew transfer: the main
+      game's kerbal boards 8c's pod; by LMP's source the boarding game sends the pod with a forced reload, no lock
+      checked (client sender, server `HandleVesselProto`). Done about 3:30 PM: Bob aboard the Ferry, nothing lost
+      or duplicated, no spectating (the main game switched back to Kerbal X). Found there: F23, `board` climbed
+      Kerbal X's ladder toward the Ferry; coded in cs23 (`EvaControl.cs`, patch also in the scratch folder's
+      `f23-evacontrol.patch`). Form `Mac-1203-1d39` answered "Yes" (the swap of 1.1.1 after both flights and a fresh
+      "clear"); whether F23 goes in the same swap is form `Mac-1203-1584`: without a yes, take F23 out for the
+      swap (`git apply -R` the patch) and put it back after. The main game then flew Kerbal X home (Chris, in the
+      panel). Both flights over by 4:30 PM (both sessions' "clear"). Chris then (after the flights): Telemachus out of
+      the games (set aside in both at their next stop); Realtime AI on by itself while connected (coded, `RealtimeAi.cs`
+      1.7.0); "code the sync button" (coded: `ksp_multiplayer` status and sync, `Multiplayer.cs` 1.3.0); the same craft
+      rebuilt carries on, letting go when spectating begins, the clock's jumps told (coded; cs27 14 markers); our own
+      dashboard as cs28 (backlog). All compile, offline PASS 27, WARN 1. The install at the restart: form
+      `Mac-1203-f9f9` (1d39 and 1584 approved 1.1.1 and F23 only). **Installed** 4:59 PM, both games stopped (no KSP
+      process): build `20261203165927` in the main game and `20261203165932` in the second (`KSP_DIR=... ./build.sh dev`,
+      the same code); Telemachus moved out of both to `<game>/_aside/Telemachus`. `ksp_mcp.py` changed (the
+      `ksp_multiplayer` tool): each session's `/mcp` again. The LMP server's folder moved 5:21 PM to
+      `lmp-server/` beside the repositories (form `Mac-1203-b0f7`, "Yes"), `lmp-trial` made again on it: same universe. Found, to fix next (Chris's rule), first the three
+      that touch safety: a plan's `warp` step says "arrived" while the warp still slows, and its next `stage` fails
+      and ends the plan before the safety steps (8c); a plan goes on after the active craft changes to another (Bill's
+      EVA during re-entry, Chris's own click in the game's window while he synced, "I clicked the window. SO it was
+      me.": not a bug itself; the bridge's side is: the hold let go, the plan went on, and its later steps would have
+      acted on Bill); a step's `timeout_s` under about 5 s
+      runs about 5 s (8c). Then: the world first `CelestialBodyTransfer` shown raw (it is the crew transfer;
+      `MilestoneApi.cs`); raw `#autoLOC_` craft names in four places (`CrewApi.cs`, `FlightRecorder.cs`, `EditorApi.cs`).
+      LMP's own, for its tracker: the unloaded-update locks not taken back after a boarding, and a lock race at an
+      EVA's start (the log review). It takes up (a) of the
+      backlog item below, and answers form `Mac-1203-7d31` question 2
+- [ ] Backlog (Chris: "Let us create a cs and backlog about this and what we think could be a web dashboard and the tech
+      that works best."): cs28, our own web dashboard: the bridge's data, once a second, to a read-only page (Flight
+      Dynamics, Ascent, Rendezvous, the AI, Multiplayer) pushed by Server-Sent Events from a watch-only listener; MQTT
+      later as a second feed. Takes the place of Telemachus and of (c) below
 - [ ] Backlog, nothing coded (form `Mac-1203-e9a7`, answer 4: "Yes"; Chris's remote-viewing question, the playing
       session's research in its `kspmod/notable-mods.md` Part 2): (a) under Luna Multiplayer, AI Freeze, `ksp_time` and
       the bridge's quickload said unavailable (LMP blocks every pause and shares one game); (b) a wiki caution on

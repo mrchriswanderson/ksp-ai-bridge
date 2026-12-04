@@ -75,6 +75,7 @@ Claude (or a local model) --MCP over stdio--> mcp/ksp_mcp.py --HTTP on 127.0.0.1
 | Know what the mod talks to off this computer, and when ("does it call home?") | [`reference/call-home-review.md`](reference/call-home-review.md) |
 | Look up how the game itself works (its code, its own files, the KSPedia, the [KSP wiki](https://wiki.kerbalspaceprogram.com/wiki/Main_Page)) | [`reference/game-sources.md`](reference/game-sources.md) |
 | Write or review plugin code against the community's modding guides, and see where the bridge goes outside them | [`reference/modding-guides.md`](reference/modding-guides.md) |
+| Run two games on this Mac on one LMP server: each game's AI Bridge port and MCP client, its Telemachus port, its LMP name | [`reference/two-games-one-mac.md`](reference/two-games-one-mac.md) |
 | Play a game: where each save stands, its change log and flight log, and the lessons learned | The game journal, its own repository: [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac beside this one, `../ksp-ai-bridge-sessions/`) |
 
 ## 4. Layout
@@ -94,6 +95,7 @@ CustomCodeDoc/
     call-home-review.md             what the mod connects to off this computer, and when
     game-sources.md                 where to look things up about the game, and which to trust
     modding-guides.md               the community's modding guides: the rule, and where we go outside them
+    two-games-one-mac.md            two games on one Mac and one LMP server: what each keeps apart
   change-sets/
     README.md                       the register of our changes to upstream's files
     csNN-<slug>.md                  one document per change set (cs01-readme-formatting.md)
@@ -128,6 +130,7 @@ The ones to know before writing anything here:
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | `reference/two-games-one-mac.md` in the documents table and the layout (Chris, form `Mac-1203-a5ac`: "Can we document this on how to run two on the same server. This also include the port number for Telemachus."). |
 | 2026-12-03 | `reference/modding-guides.md` in the documents table and the layout (Chris, 2026-12-03: "create the rule to review the moding guides in the folder ... kspmod and note the internet link if we go outside the guide lines"). |
 | 2026-12-03 | Two wikis in the documents table, the layout and the commands: `wiki-orig/` (upstream's, for comparing) and `wiki/` (ours, with `CHANGELOG-wiki.md`) (Chris: "create a folder wiki-orig that has the original wikis ... The wiki-orig is just for comparing and reviewing. Let's start making changes in the wiki folder itself"). |
 | 2026-12-03 | `wiki/AI-Guides/`, our guides for an AI, in the documents table and the layout (Chris: "move CustomCodeAIGuides to wiki/AI-Guides ... Then the mcp can use just wiki"). |

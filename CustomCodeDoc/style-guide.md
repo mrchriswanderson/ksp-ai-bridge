@@ -182,6 +182,10 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
      it is good for, and that it is not provided here (`reference/game-sources.md` is the example);
    - when in doubt, treat it as a concern and ask Chris before anything goes into this repository. Upstream's own
      files (its pictures included) are upstream's, under its licence (sec. 7 item 6).
+   - **and anything else that needs to be private** (Chris, 2026-12-03: "Anything we need to be private let us place in
+     the other repo - ksp-ai-bridge-sessions"): a weakness found in someone else's project until it has been offered
+     to that project (here only that it exists and where the details are), names and accounts, anything from Chris's
+     own machine. The same way: the playing session writes it there, the development session sends it the text.
 
 ## 3. Writing: our voice, and upstream's
 
@@ -611,6 +615,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | Sec. 2 item 6: anything that needs to be private goes to the sessions repository, not only licensing (Chris: "Anything we need to be private let us place in the other repo"). |
 | 2026-12-03 | Sec. 1 item 8: the playing session's recommendations come to the development session, which puts them in Chris's forms as the recommended answers with its notes (Chris, form `Mac-1203-9393`, answer 6). |
 | 2026-12-03 | Sec. 2 item 4: the fork's version also in `ksp_status`, with the build ID, from cs20's code (Chris, form `Mac-1203-9393`, answer 5). |
 | 2026-12-03 | Sec. 4.1, the modding guides: check them before plugin code; every place we go outside them in `reference/modding-guides.md` with the guide's address (Chris, 2026-12-03: "create the rule to review the moding guides in the folder ... kspmod and note the internet link if we go outside the guide lines"). |
