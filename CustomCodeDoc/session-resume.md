@@ -342,7 +342,11 @@ turn.
       "A"), coded and in both games at 7:09 PM (builds `20261203190934`, `20261203190942`), not yet tried; `ksp_mcp.py`
       changed again (`target_part`). Form `Mac-1203-7a3b` (1 "A", 2 "Yes code it"): cs30 `ksp_vessels rename` (name and type)
       and cs27's part button relay under LMP (`Multiplayer.cs` 1.4.0), coded, offline PASS 29 WARN 1, in both games at
-      7:58 PM (build `20261203195841` in each, games stopped). The station plan (the playing session's form `Mac-1203-5a1d`): the core made a Station
+      7:58 PM (build `20261203195841` in each, games stopped); committed `68a9a28`, `45434db`, pushed. Chris's questions
+      (8:00 PM): the AI Computer part needs no sync (LMP sends no parts; both games' `Parts/` match the repo; the server's
+      mod control off); a spaceplane: `ksp_fly` takes off, cruises and lands, no program for the climb to orbit or
+      re-entry (form `Mac-1203-0ea5`); the station tutorial he named is cut short in the sessions repo's copy (the live
+      page refused the fetch: bot protection), the fuller ones passed to the playing session. The station plan (the playing session's form `Mac-1203-5a1d`): the core made a Station
       before the first dock (the game keeps the higher vessel type, then the heavier). Asked: form `Mac-1203-7a3b`. Found, to fix next (Chris's rule), first the three
       that touch safety: a plan's `warp` step says "arrived" while the warp still slows, and its next `stage` fails
       and ends the plan before the safety steps (8c); a plan goes on after the active craft changes to another (Bill's
