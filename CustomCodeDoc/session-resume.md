@@ -336,7 +336,14 @@ turn.
       process): build `20261203165927` in the main game and `20261203165932` in the second (`KSP_DIR=... ./build.sh dev`,
       the same code); Telemachus moved out of both to `<game>/_aside/Telemachus`. `ksp_mcp.py` changed (the
       `ksp_multiplayer` tool): each session's `/mcp` again. The LMP server's folder moved 5:21 PM to
-      `lmp-server/` beside the repositories (form `Mac-1203-b0f7`, "Yes"), `lmp-trial` made again on it: same universe. Found, to fix next (Chris's rule), first the three
+      `lmp-server/` beside the repositories (form `Mac-1203-b0f7`, "Yes"), `lmp-trial` made again on it: same universe. Committed `98d1943` (code) and
+      `61b8bd3` (docs), pushed (Chris: "Check in and push all the code"); Telemachus-1 `3d11a91` committed, its push refused
+      (this Mac's GitHub login is another account: Chris pushes it). cs29, the Klaw in `ksp_dock` (form `Mac-1203-76a8`,
+      "A"), coded and in both games at 7:09 PM (builds `20261203190934`, `20261203190942`), not yet tried; `ksp_mcp.py`
+      changed again (`target_part`). Form `Mac-1203-7a3b` (1 "A", 2 "Yes code it"): cs30 `ksp_vessels rename` (name and type)
+      and cs27's part button relay under LMP (`Multiplayer.cs` 1.4.0), coded, offline PASS 29 WARN 1, in both games at
+      7:58 PM (build `20261203195841` in each, games stopped). The station plan (the playing session's form `Mac-1203-5a1d`): the core made a Station
+      before the first dock (the game keeps the higher vessel type, then the heavier). Asked: form `Mac-1203-7a3b`. Found, to fix next (Chris's rule), first the three
       that touch safety: a plan's `warp` step says "arrived" while the warp still slows, and its next `stage` fails
       and ends the plan before the safety steps (8c); a plan goes on after the active craft changes to another (Bill's
       EVA during re-entry, Chris's own click in the game's window while he synced, "I clicked the window. SO it was
