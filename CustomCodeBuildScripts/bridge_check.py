@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.23.3
-# Changed: 2026-12-03 04:28:48 PM PST
+# Version: 1.25.0
+# Changed: 2026-12-03 07:58:10 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -53,7 +53,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.23.3"
+VERSION = "1.25.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -82,9 +82,11 @@ MARKERS = {
                   "src/AIBridge/Core/BridgeHost.cs"]),
     "cs24": (4, ["build.sh"]),
     "cs23": (6, ["mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/EvaControl.cs"]),
-    "cs27": (14, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/SequenceApi.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py",
+    "cs27": (15, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/SequenceApi.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py",
                   "src/AIBridge/Pilot/Autopilot.cs", "src/AIBridge/Pilot/DockProgram.cs", "src/AIBridge/Pilot/EvaControl.cs",
-                  "src/AIBridge/Api/Registry.cs"]),
+                  "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/PartApi.cs"]),
+    "cs29": (4, ["src/AIBridge/Api/DockApi.cs", "mcp/ksp_mcp.py"]),
+    "cs30": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
 }
 
 # F20 (cs23): Claude Code shows an AI only the first 4,096 characters of the server's instructions. Our one bullet
@@ -745,4 +747,9 @@ if __name__ == "__main__":
 #                      connected to a LunaMultiplayer server).
 # 2026-12-03 - 1.23.3: cs27 14 markers (ksp_mcp.py 3: ksp_multiplayer; Autopilot.cs 3: the same
 #                      craft rebuilt; DockProgram.cs 1, EvaControl.cs 1; Registry.cs 1).
+# 2026-12-03 - 1.24.0: cs29 4 markers (DockApi.cs 3: the Klaw in ports, dock and undock;
+#                      ksp_mcp.py 1: ksp_dock's description and target_part).
+# 2026-12-03 - 1.25.0: cs27 15 markers (PartApi.cs 1: a part button press relayed under
+#                      LunaMultiplayer as a click is); cs30 2 markers (Registry.cs 1, ksp_mcp.py 1:
+#                      rename_vessel, ksp_vessels rename).
 #-------------------------------------------------------------------------------------/

@@ -19,7 +19,7 @@ metadata:
 | --- | --- |
 | **Change set** | `cs27` |
 | **Status** | `IN PROGRESS` (2026-12-03): coded; both variants compile; `bridge_check.py --offline` passes. **In both games** since 4:59 PM (builds `20261203165927` and `20261203165932`, form `Mac-1203-f9f9` "A"); the tries of sec. 6 with 1.3.0 not yet done. Answers on form `Mac-1203-ae0a` (sec. 5): into the game at the next swap; the trial with LMP in this game, with a second KSP watching (sec. 6); the trial server running. |
-| **Touches (coded)** | `src/AIBridge/Api/Multiplayer.cs` 1.3.0 (new, ours); `src/AIBridge/Api/RealtimeAi.cs` 1.7.0 (ours: AI Freeze never holds in multiplayer; the Realtime AI switch on by itself while connected); `src/AIBridge/Core/BridgeHost.cs` 2 markers; `src/AIBridge/Api/SequenceApi.cs` 2 markers; `src/AIBridge/Api/GameApi.cs` 1 marker; `mcp/ksp_mcp.py` 3 markers; `src/AIBridge/Pilot/Autopilot.cs` 3; `src/AIBridge/Pilot/DockProgram.cs` 1; `src/AIBridge/Pilot/EvaControl.cs` 1; `src/AIBridge/Api/Registry.cs` 1 (14 markers); `CustomCodeBuildScripts/bridge_check.py` 1.23.3 (ours). |
+| **Touches (coded)** | `src/AIBridge/Api/Multiplayer.cs` 1.4.0 (new, ours); `src/AIBridge/Api/RealtimeAi.cs` 1.7.0 (ours: AI Freeze never holds in multiplayer; the Realtime AI switch on by itself while connected); `src/AIBridge/Core/BridgeHost.cs` 2 markers; `src/AIBridge/Api/SequenceApi.cs` 2 markers; `src/AIBridge/Api/GameApi.cs` 1 marker; `mcp/ksp_mcp.py` 3 markers; `src/AIBridge/Pilot/Autopilot.cs` 3; `src/AIBridge/Pilot/DockProgram.cs` 1; `src/AIBridge/Pilot/EvaControl.cs` 1; `src/AIBridge/Api/Registry.cs` 1; `src/AIBridge/Api/PartApi.cs` 1 (15 markers); `CustomCodeBuildScripts/bridge_check.py` 1.25.0 (ours). |
 | **Upstream** | Not offered yet. Anyone who plays with LMP needs the check, so it is a candidate for upstream once it has been tried with LMP (sec. 6). It gets a row in `upstream-tracking.md` when it is offered. Each offer needs a separate yes. |
 | **Related** | [cs15](cs15-realtime-ai.md) (Realtime AI and AI Freeze: the game held while the AI thinks), [cs18](cs18-alerts-and-guards.md) (flight plans, their guards), [cs25](cs25-sandbox-test-bench.md) (the test bench's save), [cs26](cs26-remote-view.md) (remote view; Chris asked about "multi-play" with it) |
 
@@ -56,6 +56,30 @@ ClientState.Connected`, where `LmpCommon/Enums/ClientState.cs` has `Connected` =
 | `Harmony/DebugToolbar_WindowCheats.cs` | The cheats window works only where the server allows cheats. |
 | `Harmony/SpaceTracking_FlyVessel.cs` | A craft on the pad can be flown from the tracking station only by the player who holds its lock. |
 | `MainSystem` | The game's save folder is `LunaMultiplayer`, for every server. |
+| `Systems/VesselCoupleSys/VesselCoupleEvents.cs` (`CoupleComplete`) | A dock keeps the craft the game makes dominant, with its id and its owner's locks. The other craft is removed on the server (`VesselRemove`), killed 500 ms later, its locks let go, and the docking player's clock jumps to the dominant owner's subspace. So a player who docks to a station another player owns is left watching that station (spectating), and the bridge then refuses dock, undock, control and EVA there (found by the second game's session, 2026-12-03, read only). |
+| `Systems/KerbalSys/KerbalEvents.cs`, the server's `System/KerbalSystem.cs` | One roster for every player, kept on the server (`Universe/Kerbals/<name>.txt`), starting with Jebediah, Bill, Bob and Valentina. LMP names no kerbal: a new one gets the game's own name when it is hired, and is sent to the server and to the other players. At a launch each crew member is set Assigned and locked to the launching player (`AcquireKerbalLock`); the lock is let go when the craft is recovered or destroyed. A kerbal locked to another player is not changed here. |
+
+**LMP's mod support** (its wiki's Mod-support, Mod-file, Mod-testing and Parts-syncronization pages, and its code;
+Chris, 2026-12-03: "Make sure to review the mod support in the multiplayer"):
+
+- **Every game needs the same parts.** Our server has mod control off (sec. 6), so nothing is checked at the door, and a
+  player whose game lacks a part does not see any craft with that part. The bridge's AI Computer part (cs24) is in both
+  games now; a third game would need the bridge too, or it would not see those craft.
+- **Docking, a Klaw's grab, undocking and decoupling** are LMP's patches on the game's `Part.Couple`, `Part.Undock` and
+  `Part.decouple`, so the other players see them whoever does them (cs29's Klaw too).
+- **A part's state** reaches the other players through the fields LMP tracks for its module (`PartSync/*.xml`, 75 of the
+  game's modules), caught after the module's update and button methods run, however they were called.
+- **A part's button press** is relayed as a press only when a player clicks it in the part's menu
+  (`Harmony/UIPartActionButton_OnClick.cs`). The bridge's `ksp_part_action` calls the button directly, so its press
+  reaches the others only through tracked fields: a light, a solar panel or an antenna shows (fields), a Klaw's Free
+  Pivot or Lock Pivot (a method with no field) did not. **Fixed** (Chris, form `Mac-1203-7a3b`, answer 2: "Yes code it"):
+  `Multiplayer.PartButton` fires LMP's own `PartModuleEvent.onPartModuleMethodCalling` just before the bridge presses a
+  button LMP relays (its module's PartSync methods), as LMP's click hook does; `PartApi.cs` 1 marker, and the Klaw's Arm
+  and Release (cs29).
+- **Not supported by LMP:** life-support mods; Kerbal Konstructs' statics in real time; Procedural Parts, KSP Recall,
+  VesselMover, KSP1 Retooled. None is installed here.
+- **Its mod test** (two games, one server: a visual, a function and a persistence test) is the shape of our own two-game
+  tries; the AI Computer part and the Klaw get it.
 
 LMP's wiki says the same on its Limitations page (the copy in the clone's `wiki/`):
 
@@ -270,6 +294,9 @@ to read them by reflection. Any licence notes go in the private sessions reposit
 
 | Date | Change |
 | --- | --- |
+| 2026-12-03 | `Multiplayer.cs` 1.4.0: the bridge's part button presses relayed as LMP's click hook relays them (Chris, form `Mac-1203-7a3b`, answer 2); `rename_vessel` (cs30) refused while spectating; 15 markers. |
+| 2026-12-03 | Sec. 2: LMP's mod support reviewed (Chris): the same parts in every game, what is synced and how, the bridge's part buttons relayed only through fields. |
+| 2026-12-03 | Sec. 2: what a dock does under LMP (the dominant craft kept, the other removed, the docking player left watching; the second game's session) and LMP's one roster of kerbals, locked to the launching player (before the space station). |
 | 2026-12-03 | The server's folder moved out of the scratch folder to `lmp-server/`, the container made again on it (Chris, form `Mac-1203-b0f7`: "Yes you can move forward with the move"); sec. 6. |
 | 2026-12-03 | After the first two-player flights (Chris: document the rebuild, "code a bit more around this"; "code the sync button"): `Multiplayer.cs` 1.3.0 (`ksp_multiplayer` status and sync, the clock's jumps, letting go when spectating begins), the same craft rebuilt carries on (`Autopilot.cs`, `DockProgram.cs`, `EvaControl.cs`), `Registry.cs`; 14 markers, `bridge_check.py` 1.23.3; compiles, offline PASS 27, WARN 1. From the log review and both AIs' reports (sec. 4). Not in the approved swap; asked on form `Mac-1203-f9f9` (with the restart). |
 | 2026-12-03 | Realtime AI on by itself while connected (Chris, after the first two-player flight); `Multiplayer.cs` 1.2.0, `RealtimeAi.cs` 1.7.0, `BridgeHost.cs` 1 marker more (6 in all), `bridge_check.py` 1.23.2; compiles, offline PASS 27, WARN 1. Not in the approved swap (forms `Mac-1203-1d39`, `Mac-1203-1584`: 1.1.1 and F23); kept apart as a patch until Chris says. |

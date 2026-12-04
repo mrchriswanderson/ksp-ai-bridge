@@ -71,6 +71,8 @@ namespace AIBridge.Api
             var mine = new List<object>();
             foreach (ModuleDockingNode n in PortsOf(v)) mine.Add(Describe(n));
             o.Add("this_vessel", mine);
+            // FORK: cs29 -- CustomCodeDoc/change-sets/cs29-klaw.md (this vessel's Klaws, beside its ports)
+            List<object> klaws = KlawApi.List(v); if (klaws != null) o.Add("klaws", klaws);
             Vessel target = ResolveTarget(a, v, false);
             if (target != null)
             {
@@ -112,6 +114,8 @@ namespace AIBridge.Api
             if (relative > 15) throw new ApiException("The relative speed is " + Math.Round(relative, 1) + " m/s. Match velocities first (plan match_velocity, or hold target_retrograde and burn).");
 
             List<ModuleDockingNode> mine = PortsOf(v), theirs = PortsOf(target);
+            // FORK: cs29 -- CustomCodeDoc/change-sets/cs29-klaw.md (a Klaw instead of a port: when named, or the only way to hold on)
+            object grab = KlawApi.Dock(a, v, target, mine, theirs, distance, relative); if (grab != null) return grab;
             if (mine.Count == 0) throw new ApiException("This vessel has no docking port.");
             if (theirs.Count == 0) throw new ApiException("'" + target.GetDisplayName() + "' has no docking port.");
             int thrusters = 0;
@@ -163,6 +167,9 @@ namespace AIBridge.Api
             Vessel v = FlightApi.Active();
             var joined = new List<ModuleDockingNode>();
             foreach (ModuleDockingNode n in PortsOf(v)) if (DockProgram.IsDocked(n)) joined.Add(n);
+            // FORK: cs29 -- CustomCodeDoc/change-sets/cs29-klaw.md (a Klaw that holds something lets go)
+            ModuleGrappleNode klaw = KlawApi.Held(v, c.Args.Str("port"), joined.Count);
+            if (klaw != null) { IEnumerator letGo = KlawApi.Release(c, klaw, host); while (letGo.MoveNext()) yield return letGo.Current; yield break; }
             if (joined.Count == 0) throw new ApiException("No docking port of this vessel is docked.");
             ModuleDockingNode port = Pick(joined, c.Args.Str("port"), "this vessel") ?? joined[0];
             string was = port.state;
