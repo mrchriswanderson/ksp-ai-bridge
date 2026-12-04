@@ -97,6 +97,20 @@ namespace AIBridge.Pilot
             }
         }
 
+        // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: whose ladder it is)
+        /// <summary>Whether a ladder in reach (or held) belongs to this ship. True where it cannot be told, as before.</summary>
+        public bool LadderOn(Vessel ship)
+        {
+            var list = ladderTriggers != null ? ladderTriggers.GetValue(Eva) as List<Collider> : null;
+            if (list == null || list.Count == 0) return true;
+            foreach (Collider c in list)
+            {
+                Part p = c != null ? FlightGlobals.GetPartUpwardsCached(c.gameObject) : null;
+                if (p == null || p.vessel == null || p.vessel == ship) return true;
+            }
+            return false;
+        }
+
         public string State => Eva.fsm != null && Eva.fsm.Started ? Eva.fsm.currentStateName : "starting";
 
         public bool In(params KFSMState[] states)
@@ -130,6 +144,9 @@ namespace AIBridge.Pilot
         float walkSpeedWas;
         double startUT, bestDistance = double.MaxValue, bestUT, duty, distance, arrivedSince = -1, climbSince = -1, endSince = -1;
         string shipName = "";
+
+        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (its kerbal and the hatch it goes to are the old craft's parts)
+        public override bool SurvivesRebuild(Vessel now) => false;
 
         public override bool SurvivesVesselChange(Vessel now)
         {
@@ -299,7 +316,10 @@ namespace AIBridge.Pilot
             }
 
             // Holding a ladder: climb it to the hatch.
-            if (Eva.OnALadder)
+            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: only this ship's ladder
+            // leads to its hatch; another ship's, as the one the kerbal came out on, is let go of below)
+            bool othersLadder = Eva.OnALadder && !ctl.LadderOn(Goal.vessel);
+            if (Eva.OnALadder && !othersLadder)
             {
                 if (climbSince < 0) climbSince = ut;
                 Vector3d toHatch = Goal.airlock != null ? (Vector3d)Goal.airlock.position - (Vector3d)Eva.transform.position : Vector3d.zero;
@@ -323,7 +343,10 @@ namespace AIBridge.Pilot
             if (canFly) { ctl.WalkTarget = null; Fly(v, ut, true); return; }
 
             // Too heavy to fly: walk under the hatch and take any ladder that comes within reach.
-            if (ctl.LadderInReach && ctl.In(Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_idle_fl, Eva.st_swim_idle, Eva.st_walk_acd, Eva.st_run_acd))
+            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: let go of another ship's
+            // ladder and walk; take only this ship's)
+            if (othersLadder) { ctl.Stop(); Eva.fsm.RunEvent(Eva.On_ladderLetGo); Phase = "letting go of another ship's ladder"; return; }
+            if (ctl.LadderInReach && ctl.LadderOn(Goal.vessel) && ctl.In(Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_idle_fl, Eva.st_swim_idle, Eva.st_walk_acd, Eva.st_run_acd))
             {
                 ctl.Stop();
                 Eva.fsm.RunEvent(Eva.On_ladderGrabStart);

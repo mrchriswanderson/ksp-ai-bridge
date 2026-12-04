@@ -331,6 +331,14 @@ namespace AIBridge
                 call.Done.Set();
                 return;
             }
+            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (a command LunaMultiplayer does not support, refused while connected to a server)
+            string notInMultiplayer = Api.Multiplayer.Refusal(call.Method, call.Args);
+            if (notInMultiplayer != null)
+            {
+                call.Error = notInMultiplayer;
+                call.Done.Set();
+                return;
+            }
             // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md (an AI's server saying it is still there, once a minute, is not one of the commands counted)
             if (call.Method != AiStatus.StillHere)
             {
@@ -631,7 +639,9 @@ namespace AIBridge
                     Api.Company.Set(talks, Api.Company.Every);
                     Note("AI Update " + Mathf.RoundToInt(Api.Company.Every) + "s: switched " + (talks ? "on (the AI says what it is doing about every " + Mathf.RoundToInt(Api.Company.Every) + " s)" : "off (no reminders to the AI to say what it is doing)"));
                 }
-                if (realtime != Api.RealtimeAi.On) Api.RealtimeAi.Set(realtime, Api.RealtimeAi.CapS, "in the panel");
+                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (connected to a LunaMultiplayer server, Realtime AI stays on)
+                if (!realtime && Api.RealtimeAi.On && Api.Multiplayer.Connected) Note("Realtime AI stays on while connected to the LunaMultiplayer server: the game is never held for the AI");
+                else if (realtime != Api.RealtimeAi.On) Api.RealtimeAi.Set(realtime, Api.RealtimeAi.CapS, "in the panel");
                 // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the size; upstream's reminder of how to bring the panel back left out, the owner: "Do not think
                 // this is needed" (the x button's own tooltip says it); the bridge's port, from the heading, on the left, the count of commands on the right, the owner: "mv the
                 // command to the right side and keep port to the left. Also Upper case Port and Command")

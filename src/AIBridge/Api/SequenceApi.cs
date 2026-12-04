@@ -89,6 +89,9 @@ namespace AIBridge.Api
                 // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the step's require and abort_if)
                 step.Require = PlanGuards.Read(s, "require", "steps[" + n + "]");
                 step.AbortIf = PlanGuards.Read(s, "abort_if", "steps[" + n + "]");
+                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (a step LunaMultiplayer does not support refuses the plan before it starts)
+                string notInMultiplayer = what == "wait" ? null : Multiplayer.Refusal(what, step.Params);
+                if (notInMultiplayer != null) throw new ApiException("steps[" + n + "]: " + notInMultiplayer);
                 plan.Steps.Add(step);
             }
             plan.StartedReal = Time.realtimeSinceStartup;
@@ -168,6 +171,8 @@ namespace AIBridge.Api
                 }
                 if (plan.AbortRequested) { step.State = "aborted"; Finish(plan, "aborted", (plan.EndedBy != null ? plan.EndedBy + "; " : "") + "stopped before " + label); yield break; }
                 call.Error = Guard(plan, step) ?? PlanGuards.Require(step.Require, PlanGuards.Flown());
+                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (and again as the step runs: the connection may have begun since the plan started)
+                if (call.Error == null && step.Do != "wait") call.Error = Multiplayer.Refusal(step.Do, step.Params);
 
                 // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: no command once the require or an abort_if has failed; upstream: if (step.Do != "wait"), the settling above)
                 if (call.Error == null && step.Do != "wait")

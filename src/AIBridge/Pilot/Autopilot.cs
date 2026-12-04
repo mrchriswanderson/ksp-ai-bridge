@@ -92,9 +92,13 @@ namespace AIBridge.Pilot
 
         // ------------------------------------------------------------------ lifecycle
 
+        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (the craft bound, by id: LunaMultiplayer rebuilds a craft as a new object with the same id)
+        Guid boundId;
+
         void Bind(Vessel v)
         {
             Vessel = v;
+            boundId = v != null ? v.id : Guid.Empty;
             if (v == null) return;
             hook = OnFlyByWire;
             v.OnFlyByWire += hook;
@@ -140,9 +144,21 @@ namespace AIBridge.Pilot
             if (active != Vessel)
             {
                 bool hadVessel = Vessel != null;
+                Guid wasId = boundId;
                 Unbind();
                 Bind(active);
-                if (hadVessel && IsEngaged)
+                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (the same craft rebuilt, as LunaMultiplayer does when another player boards it or changes it: the
+                // holds carry on; a program carries on unless it keeps the old craft's parts)
+                if (wasId != Guid.Empty && active.id == wasId)
+                {
+                    if (IsEngaged)
+                    {
+                        string rebuilt = "'" + active.GetDisplayName() + "' was rebuilt by the game (the same craft as a new object: in multiplayer, after another player boarded or changed it)";
+                        if (Program != null && !Program.SurvivesRebuild(active)) Release(rebuilt + "; " + Program.Name + " keeps the old craft's parts, so it stopped: start it again", false);
+                        else { Log.Add(rebuilt + "; the autopilot carries on"); BridgeHost.Instance?.Note("autopilot: " + rebuilt + "; carrying on"); }
+                    }
+                }
+                else if (hadVessel && IsEngaged)
                 {
                     // Staging can hand focus to a new vessel object, and so can docking; anything else means
                     // the player switched ships.
@@ -575,6 +591,9 @@ namespace AIBridge.Pilot
         public virtual void OnEnd(Autopilot ap) { }
         /// <summary>Called when the game makes a different vessel the active one; return true to carry on (docking merges two vessels into one).</summary>
         public virtual bool SurvivesVesselChange(Vessel now) => false;
+        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (a program reads the craft each step, so most carry on when it is rebuilt; one that keeps its parts does not)
+        /// <summary>Called when the active craft is rebuilt as a new object with the same id (LunaMultiplayer); return false if the program keeps the old craft's parts.</summary>
+        public virtual bool SurvivesRebuild(Vessel now) => true;
 
         public void Finish(string message) { Done = true; Result = message; }
         public void Fail(string message) { Done = true; Failed = true; Result = message; }

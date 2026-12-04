@@ -710,6 +710,8 @@ DOING = {
     "ksp_space_center": "looking at the space centre",
     # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
     "ksp_debug": "checking the game's locks and log",
+    # FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md
+    "ksp_multiplayer": "checking the other players' time",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -1434,11 +1436,14 @@ def t_warp(a):
     return text(result)
 
 
+# FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (multiplayer: no quicksave or quickload; a revert as LunaMultiplayer allows; upstream: the description ended at "returns to the Space Center.")
 @tool("ksp_flight_save",
       """Save points and endings for a flight. quicksave / quickload store and restore the flight under
       'name' (do this before anything risky); revert_to_launch puts the craft back on the pad;
       revert_to_editor returns to the VAB with it; recover retrieves a vessel that has landed or splashed
-      down on Kerbin and returns to the Space Center.""",
+      down on Kerbin and returns to the Space Center. In multiplayer (ksp_status shows "multiplayer"
+      connected: LunaMultiplayer) there is no quicksave or quickload, and a revert only of the craft
+      launched in this flight, before switching to another; the bridge refuses the rest and says why.""",
       {"action": enum("quicksave", "quickload", "revert_to_launch", "revert_to_editor", "recover"), "name": STR},
       ["action"], title="Save, revert, recover")
 def t_flight_save(a):
@@ -1746,6 +1751,26 @@ def t_space_center(a):
       {}, read_only=True, title="World firsts")
 def t_milestones(a):
     return text(rpc("milestones"))
+
+
+# FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md
+@tool("ksp_multiplayer",
+      """Multiplayer with LunaMultiplayer (when this game is connected to a server; ksp_status shows "multiplayer").
+      Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others.
+      action=status (default): every other player's place in time (ahead_s: how far ahead of you, negative
+      behind), behind_by_s when someone is ahead, and the clock jumps LunaMultiplayer made in this game. While
+      you are behind a player, their craft and changes reach you only when your clock gets there, so a
+      rendezvous, a boarding or a docking with them needs the same time first. action=sync jumps your clock
+      ahead to a player's time (player=name; the one furthest ahead when left out), as LunaMultiplayer's Sync
+      button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first
+      (the clock jump happens in your game only, and they may be waiting for you). Refused while spectating,
+      in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or
+      while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.""",
+      {"action": enum("status", "sync"),
+       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it).")},
+      title="Multiplayer: the other players and their time")
+def t_multiplayer(a):
+    return text(rpc("multiplayer", clean(a, "action", "player")))
 
 
 # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
