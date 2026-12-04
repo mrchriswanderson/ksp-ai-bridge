@@ -1292,6 +1292,7 @@ def t_fly(a):
     return text(rpc("fly", params))
 
 
+# FORK: cs29 -- CustomCodeDoc/change-sets/cs29-klaw.md (the Klaw: a sentence in the description, target_part, and the speed's default with a Klaw; upstream's description ends "(the vessel becomes two; the reply names the other half).")
 @tool("ksp_dock",
       """Docking. action=ports lists the docking ports of this vessel and of the target with their sizes and
       states. action=dock flies the docking with RCS: it turns this vessel's port to face the target's,
@@ -1303,12 +1304,17 @@ def t_fly(a):
       turning slowly is followed round (up to about 12 degrees a second; steadier is cheaper), and roll is
       matched then, or whenever you give roll (degrees between the two ports' "up" marks). Returns at
       once; ksp_wait until={"program_done": true}. action=undock releases a docked port (the vessel becomes
-      two; the reply names the other half).""",
+      two; the reply names the other half).
+      A Klaw (Advanced Grabbing Unit) holds on to a craft with no docking port: my_port="klaw", or by itself
+      when this vessel has a Klaw and no free pair of ports fits. It is armed, turned to face a part of the
+      target (target_part, or whichever part it meets first), and closes until it grabs on touching (below
+      1 m/s). action=ports lists this vessel's Klaws too; action=undock port="klaw" lets go.""",
       {"action": enum("ports", "dock", "undock"),
        "target": desc(STR, "Vessel to dock with (name or id); default the current target."),
        "my_port": desc(STR, "Which of this vessel's ports to use (id or name from action=ports)."),
        "target_port": STR, "port": desc(STR, "For undock: which port to release."),
-       "speed": desc(NUM, "Top closing speed near the target, m/s (default 2)."),
+       "target_part": desc(STR, "For a Klaw: which part of the target to grab (title, name or id)."),
+       "speed": desc(NUM, "Top closing speed near the target, m/s (default 2; with a Klaw 1, at most 1)."),
        "roll": desc(NUM, "Match roll: degrees between the ports' up marks (0 lines them up).")},
       ["action"], title="Docking")
 def t_dock(a):
@@ -1317,7 +1323,7 @@ def t_dock(a):
         return text(rpc("ports", clean(a, "target")))
     if action == "undock":
         return text(note_events(rpc("undock", clean(a, "port"), timeout=30)))
-    return text(rpc("dock", clean(a, "target", "my_port", "target_port", "speed", "roll")))
+    return text(rpc("dock", clean(a, "target", "my_port", "target_port", "target_part", "speed", "roll")))
 
 
 @tool("ksp_eva",
@@ -1471,6 +1477,7 @@ def t_bodies(a):
 
 
 # FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (the list's launches; show, the tracking station on a vessel)
+# FORK: cs30 -- CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md (action=rename with new_name and type; upstream's description ends "when several share a name, its id from the list.")
 @tool("ksp_vessels",
       """Other vessels. action=list shows every vessel in the save with an id, and for each launch its date
       (launched, launched_ut), mission_time and crew ("not launched" while it stands on its pad or runway);
@@ -1478,12 +1485,21 @@ def t_bodies(a):
       another vessel; show opens the tracking station on a vessel, selected with the camera on it (from the
       space centre or a flight, which the game saves first; refused while the autopilot or a flight plan
       flies: then ksp_screenshot with view=map and focus=<its name> shows it from the flight).
-      'name' may be the vessel's name or, when several share a name, its id from the list.""",
-      {"action": enum("list", "target", "switch", "show"), "name": STR, "include_debris": BOOL}, ["action"], title="Vessels and targets")
+      'name' may be the vessel's name or, when several share a name, its id from the list.
+      rename sets a craft's name (new_name) and type (type), as the game's Rename Vessel does; name says which
+      craft (default the one flown). At a dock the game keeps the craft of the higher type (station over ship
+      over probe), then the heavier: make a station's core type station before others dock to it. Under
+      LunaMultiplayer only the craft you fly can be renamed.""",
+      {"action": enum("list", "target", "switch", "show", "rename"), "name": STR, "include_debris": BOOL,
+       "new_name": desc(STR, "For rename: the new name (leave out to keep it)."),
+       "type": desc(enum("station", "base", "ship", "lander", "rover", "plane", "probe", "relay", "debris"), "For rename: the craft's type.")},
+      ["action"], title="Vessels and targets")
 def t_vessels(a):
     action = a["action"]
     if action == "list":
         return text(rpc("vessels", clean(a, "include_debris")))
+    if action == "rename":
+        return text(rpc("rename_vessel", clean(a, "name", "new_name", "type")))
     if not a.get("name"):
         raise BridgeError("Give 'name'.")
     if action == "target":

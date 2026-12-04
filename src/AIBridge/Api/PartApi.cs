@@ -270,6 +270,8 @@ namespace AIBridge.Api
                         {
                             if (!Usable(e) || !Matches(e.guiName, e.name, want, exact)) continue;
                             string label = Loc(e.guiName);
+                            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (under LunaMultiplayer the press reaches the other players, as a click does)
+                            Multiplayer.PartButton(m, e.name);
                             e.Invoke();
                             done.Add(p.partInfo.title + ": " + label);
                             if (InEditor) foreach (Part twin in p.symmetryCounterparts) handled.Add(twin);

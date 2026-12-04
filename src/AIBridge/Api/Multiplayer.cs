@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.3.0
-// Changed: 2026-12-03 04:28:48 PM PST
+// Version: 1.4.0
+// Changed: 2026-12-03 07:57:36 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -178,6 +178,7 @@ namespace AIBridge.Api
         {
             "control", "attitude", "autostage", "ascent", "execute_node", "land", "fly", "drive", "dock", "undock", "eva",
             "part_do", "part_set", "science_run", "science_reset", "science_transmit", "sequence_start", "recover", "warp",
+            "rename_vessel",
         };
 
         /// <summary>Connected, and watching a craft another player flies (LMP's VesselCommon.IsSpectating); false where it cannot be read.</summary>
@@ -244,6 +245,45 @@ namespace AIBridge.Api
                 if (p != null) return p.GetValue(null, null);
             }
             return null;
+        }
+
+        /// <summary>A public static field's value (LMP keeps its events and its module store in fields), or null.</summary>
+        static object StaticField(Type t, string name)
+        {
+            FieldInfo f = t != null ? t.GetField(name, StaticPublic) : null;
+            return f != null ? f.GetValue(null) : null;
+        }
+
+        // ------------------------------------------------------------------ part buttons: the AI's presses relayed as a click is
+
+        static int relayed;
+        static bool relayFailTold;
+
+        /// <summary>
+        /// Just before the bridge presses a part's button (ksp_part_action, the Klaw's Arm and Release): under
+        /// LunaMultiplayer, tell LMP as its own click hook does (Harmony/UIPartActionButton_OnClick: a prefix that fires
+        /// PartModuleEvent.onPartModuleMethodCalling when the module's PartSync XML lists that method), so the other
+        /// players' copies of the part do the same. Nothing when not connected, or for a button LMP does not relay.
+        /// (the owner's choice, answer 2: "Yes code it".)
+        /// </summary>
+        public static void PartButton(PartModule m, string method)
+        {
+            if (m == null || string.IsNullOrEmpty(method) || !Connected) return;
+            try
+            {
+                IDictionary modules = StaticField(lmp.GetType("LmpClient.ModuleStore.FieldModuleStore"), "CustomizedModuleBehaviours") as IDictionary;
+                if (modules == null || !modules.Contains(m.moduleName)) return;
+                IDictionary methods = Prop(modules[m.moduleName], "CustomizedMethods") as IDictionary;
+                if (methods == null || !methods.Contains(method)) return;
+                var calling = StaticField(lmp.GetType("LmpClient.Events.PartModuleEvent"), "onPartModuleMethodCalling") as EventData<PartModule, string>;
+                if (calling == null) return;
+                calling.Fire(m, method);
+                relayed++;
+            }
+            catch (Exception e)
+            {
+                if (!relayFailTold) { relayFailTold = true; Debug.LogWarning("[AIBridge] LunaMultiplayer part button relay: " + e.Message); }
+            }
         }
 
         // ------------------------------------------------------------------ time: each player's subspace, the clock's jumps, the sync
@@ -484,4 +524,7 @@ namespace AIBridge.Api
 //                     atmosphere, the throttle open, or a program or plan running; the clock's
 //                     jumps counted and told (WatchClock); the autopilot let go when spectating
 //                     begins with it engaged.
+// 2026-12-03 - 1.4.0: The bridge's part button presses relayed to the other players as LMP's own
+//                     click hook relays them (PartButton; the owner's choice, answer 2);
+//                     rename_vessel (cs30) refused while spectating.
 //-------------------------------------------------------------------------------------/
