@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.6.0
-// Changed: 2026-12-05 02:42:02 AM PST
+// Version: 1.7.3
+// Changed: 2026-12-05 05:03:40 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; Chris: "Let us document the CS
@@ -101,6 +101,7 @@ namespace AIBridge.Api
         public static void Tick()
         {
             if (!Loaded) return;
+            ForgetJoined();   // (cs35, MultiplayerConnect.cs: the joined server's name, once the connection is gone)
             bool now = Connected, changed = now != wasConnected;
             if (changed)
             {
@@ -290,7 +291,8 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------ time: each player's subspace, the clock's jumps, the sync
 
         const double InStep = 1.0;            // (seconds: closer than this counts as the same time)
-        static double lastUT = double.NaN, lastJumpS, lastJumpUT, quietUntil;
+        static double lastUT = double.NaN, lastJumpS, lastJumpUT, quietUntil, warpSettledAt;
+        static float lastWarpRate = 1f;
         static int jumps, jumpsUntold;
 
         sealed class Place { public string Player; public int Subspace; public double AheadS; }
@@ -367,7 +369,7 @@ namespace AIBridge.Api
             if (Prop(warp, "WaitingSubspaceIdFromServer") is bool w && w) t.Add("waiting_for_server", true);
             if (ahead != null)
                 t.Add("behind_by_s", Math.Round(ahead.AheadS, 1))
-                 .Add("sync", "You are " + Math.Round(ahead.AheadS) + " s behind " + ahead.Player + ": craft and changes from a later time reach you only when your clock gets there. ksp_multiplayer sync (player " + ahead.Player + ") jumps your clock ahead to theirs; agree it with them first, and only with no program, plan or burn running.");
+                 .Add("sync", "You are " + Math.Round(ahead.AheadS) + " s behind " + ahead.Player + ": their changes to craft (new parts, docks, undocks, resources) reach you only once your clock passes theirs, which waiting never does; removals and positions come at once. Don't fly, dock to or transfer on a craft they changed until you have synced: your old copy would replace theirs on the server. ksp_multiplayer sync (player " + ahead.Player + ") jumps your clock ahead to theirs; agree it with them first, and only with no program, plan or burn running.");
             else if (anyBehind)
                 t.Add("sync", "Another player is behind you. A sync only goes forward, so they sync to you (ask them).");
             if (jumps > 0) t.Add("clock_jumps", new JObj().Add("count", jumps).Add("last_s", Math.Round(lastJumpS, 1)).Add("last_ut", Math.Round(lastJumpUT))
@@ -382,15 +384,19 @@ namespace AIBridge.Api
             if (Planetarium.fetch == null) { lastUT = double.NaN; return; }
             double ut = Planetarium.GetUniversalTime();
             float rate = TimeWarp.fetch != null ? TimeWarp.CurrentRate : 1f;
+            double real = UnityEngine.Time.realtimeSinceStartup;
+            // (F41: a time warp's last frames still step the clock by seconds after the rate reads 1 again; Player2's flight
+            // 007 had one counted as a LunaMultiplayer jump of +4 s. Not counted until half a second after any warp.)
+            if (rate > 1.01f || lastWarpRate > 1.01f) warpSettledAt = real + 0.5;
+            lastWarpRate = rate;
             double was = lastUT;
             lastUT = ut;
-            if (double.IsNaN(was) || rate > 1.01f) return;
+            if (double.IsNaN(was) || rate > 1.01f || real < warpSettledAt) return;
             double jump = (ut - was) - UnityEngine.Time.deltaTime;
             if (Math.Abs(jump) < 2.0) return;
             jumps++;
             lastJumpS = jump;
             lastJumpUT = ut;
-            double real = UnityEngine.Time.realtimeSinceStartup;
             bool big = Math.Abs(jump) >= 30;
             if (!big && jumps > 1 && real < quietUntil) { jumpsUntold++; return; }
             string line = big
@@ -399,8 +405,8 @@ namespace AIBridge.Api
                   + (jumpsUntold > 0 ? "; " + jumpsUntold + " more such jump" + (jumpsUntold == 1 ? "" : "s") + " in the last minute" : "");
             jumpsUntold = 0;
             quietUntil = real + 60;
-            Autopilot.I?.Log.Add(line);
-            if (big || jumps == 1) BridgeHost.Instance?.Note("multiplayer: " + line);
+            Autopilot.I?.Log.Add(line);   // (the panel shows it from the flight log; a panel note too printed it twice)
+            if (big || jumps == 1) BridgeHost.Instance?.Note("multiplayer: " + line, false);
         }
 
         /// <summary>Why a jump in time is not safe now, or null. Stricter than LunaMultiplayer's own check, which allows one in the air.</summary>
@@ -457,15 +463,15 @@ namespace AIBridge.Api
                 throw new ApiException("LunaMultiplayer refused the sync (its own check: not while spectating, nor on a path too low or leaving the world).");
             lastUT = double.NaN;   // (this jump is the AI's own, not counted as LunaMultiplayer's)
             string line = "synced with " + target.Player + ": the clock jumps " + Math.Round(target.AheadS) + " s ahead (LunaMultiplayer subspace " + target.Subspace + ")";
-            Autopilot.I?.Log.Add(line);
-            BridgeHost.Instance?.Note("multiplayer: " + line);
+            Autopilot.I?.Log.Add(line);   // (shown in the panel from the flight log)
+            BridgeHost.Instance?.Note("multiplayer: " + line, false);
             return new JObj().Add("synced", true).Add("with", target.Player).Add("jump_s", Math.Round(target.AheadS, 1)).Add("subspace", target.Subspace).Add("ut_before", Math.Round(before, 1));
         }
 
         /// <summary>The multiplayer command (ksp_multiplayer).</summary>
         public static void Register(BridgeHost h)
         {
-            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\" | \"chat\" | \"say\" | \"parts\", player: a player's name (sync: whose time to come to; the player furthest ahead when left out), text and to (say: all, the default, or server), last (chat: how many lines, default 20), parts (parts: names or titles; default the craft in the editor or the craft flown)}. status: the server (name, address, LunaMultiplayer's version, game mode, mod control), the players online with their craft, each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs. chat: the server chat's last lines. say: a line in the server chat for every player (or for the server's console only), one every 2 s at most. parts: whether the server's mod control is on, and the parts it would refuse.", a =>
+            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\" | \"chat\" | \"say\" | \"parts\" | \"servers\", player: a player's name (sync: whose time to come to; the player furthest ahead when left out), text and to (say: all, the default, or server), last (chat: how many lines, default 20), parts (parts: names or titles; default the craft in the editor or the craft flown)}. status: the server (its name, LunaMultiplayer's version, game mode, mod control), the players online with their craft, each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs. chat: the server chat's last lines. say: a line in the server chat for every player (or for the server's console only), one every 2 s at most. parts: whether the server's mod control is on, and the parts it would refuse. servers: the servers saved in LunaMultiplayer's window, by name (joining and leaving: multiplayer_connect).", a =>
             {
                 if (!Loaded) throw new ApiException("LunaMultiplayer is not installed in this game.");
                 string action = a.Str("action", "status");
@@ -474,9 +480,12 @@ namespace AIBridge.Api
                 if (action == "chat") return ChatRead(a);
                 if (action == "say") return Say(a);
                 if (action == "parts") return Parts(a);
-                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status, sync, chat, say or parts.");
+                // (cs35: the saved servers; joining and leaving are multiplayer_connect, MultiplayerConnect.cs)
+                if (action == "servers") return Servers();
+                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status, sync, chat, say, parts or servers.");
                 return Status() ?? new JObj();
             });
+            RegisterConnect();
         }
 
         // ------------------------------------------------------------------ status
@@ -486,7 +495,12 @@ namespace AIBridge.Api
         {
             if (!Loaded) return null;
             var o = new JObj().Add("mod", "LunaMultiplayer").Add("connected", Connected).Add("state", state);
-            if (!Connected) return o;
+            if (!Connected)
+            {
+                // (cs35: the connection in a word and the saved servers' names, so an AI at the main menu knows it can join)
+                o.Add("connection", ConnectionWord(StateNumber())).Add("servers", ServerNames());
+                return o;
+            }
             // (cs33: which server, LunaMultiplayer's version, who is online, and a line saying it plainly, MultiplayerServer.cs)
             JObj server = null;
             List<object> online = null;
@@ -544,4 +558,18 @@ namespace AIBridge.Api
 //                     server and players_online; the multiplayer command's chat, say and
 //                     parts; the server's chat watched from Tick.
 // 2026-12-05 - 1.6.0: resource_transfer (cs34) refused while spectating.
+// 2026-12-05 - 1.7.0: cs35 (MultiplayerConnect.cs, a partial of this class): the multiplayer
+//                     command's servers; multiplayer_connect registered; status gives the
+//                     connection and the saved servers' names while not connected; the
+//                     server's address no longer in the command's description.
+// 2026-12-05 - 1.7.1: F41 (Player2's flight 007 try 01): a time warp's last frames, which still step
+//                     the clock after the rate reads 1, are no longer counted as LunaMultiplayer
+//                     clock jumps (none counted until half a second after any warp). The
+//                     behind-in-time advice corrected from LMP's code (lmp-time-and-subspaces.md):
+//                     waiting never closes the gap; never fly or dock to a craft changed ahead.
+// 2026-12-05 - 1.7.2: cs35 review: Tick forgets the joined server's name once the connection
+//                     is gone (MultiplayerConnect.ForgetJoined).
+// 2026-12-05 - 1.7.3: The clock-jump and sync lines once in the panel, not twice: the panel
+//                     shows each flight-log line already (found with cs34's doubled "transfer
+//                     done", Player2's flight 008); their notes kept out of the panel.
 //-------------------------------------------------------------------------------------/

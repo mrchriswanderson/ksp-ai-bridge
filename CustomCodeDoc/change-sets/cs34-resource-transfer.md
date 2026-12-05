@@ -106,6 +106,23 @@ the transfer ends".
 **Not taken:** a transfer between craft that are not joined (the game has none); instant transfer; crew transfer (the
 game's own, a separate matter); a step of `ksp_flight_plan` (later, if asked).
 
+**A bug found in play** (Player2, flight 008, 2026-12-05): the panel printed "transfer done" twice in the same
+second. The panel shows every flight-log line as the game's news (`PanelLook.TakeNews`), and `End` also wrote the same
+line as a panel note. Fixed in `ResourceApi.cs` 1.0.2: the note is kept in the bridge's activity record only
+(`Note(text, false)`). The same double was in cs27's clock-jump and sync lines and in cs35's join and leave lines,
+fixed with it. Not installed yet.
+
+**Known limits** (the independent review, 2026-12-05; minor, documented rather than changed for now):
+
+- **`amount` and units in `leave` count per resource.** With `resource: ["LiquidFuel", "Oxidizer"]`, `amount: 100`
+  moves up to 100 units of each, and `leave: 50` keeps 50 units of each in the givers, not 100 or 50 in all. A share
+  (`leave: "50%"`) is of each resource's own capacity, so it reads the same either way.
+- **The panel's "Take controls" does not stop a running transfer.** It ends the AI's programs and holds; a transfer
+  is not a program (above), so it goes on until done, `ksp_resources stop`, or one of its own stops (sec. 4: Pause AI
+  pressed, another craft taken, a rails warp, its tanks gone).
+  The player stops one with the game's own part window, as for a transfer they started there. Whether "Take
+  controls" should stop it too is a question for Chris with the next cs34 change.
+
 ## 5. How it will be tried (on Chris's word, after the install)
 
 | # | Try | Expected |
@@ -118,6 +135,13 @@ game's own, a separate matter); a step of `ksp_flight_plan` (later, if asked).
 | 6 | A career with the R&D building at its first level | Refused, as the game hides its buttons |
 | 7 | `stop` halfway; a rails warp during a transfer | Ends at once, the moved part kept; the warp ends it with an event |
 | 8 | Under LMP, the joined station flown: a transfer, then the other game's `ksp_vessel_parts` | The other game's copy shows the new amounts within about 2.5 s; spectating: refused |
+
+**Tried so far** (in the game, under LunaMultiplayer):
+
+| When | Try | What happened |
+| --- | --- | --- |
+| 2026-12-05 4:26 AM | Like 4 and 8, on the station itself: Player1, flight 006 try 03, Station Core (69 parts) just after Power Module B docked; `transfer` MonoPropellant `from_craft` "Station Fuel Pod" `to_craft` "Station Power Module B" `leave` "580" | "will_move 6, reserve_kept 580", done in about 1 s ("the givers are down to the reserve kept"); the pod 586 to 580, Power Module B 91.9 to 97.9, the station's total 999.7 before and after. The server's copy (read by the development session against the 4:25 backup, tank by tank): the pod's RCSTank1-2 585.979 to 580.000, Power Module B's RCSFuelTank 91.915 to 97.894, the four other tanks unchanged, total 999.692: `from_craft`, `to_craft`, `leave` and the sync to the server all right. **Passes.** The other game's own copy not read (Player2 was at the Space Center); the undock part of try 4 not done |
+| 2026-12-05 5:00 AM | Try 4 in full, between craft: Player2, flight 008, its Dynawing (98 parts) docked to the pod's lower port (Station Core 167 parts); `transfer` MonoPropellant `from_craft` "Station Fuel Pod" `to_craft` "Dynawing" `leave` "50%"; then the undock | 205 units in 2 game s: the pod's FL-R750 580 to 375 (half its 750 kept), the Dynawing's six tanks filled in proportion to their room (+205.000 in all), the total 2,695.689 before and after, the same in Player2's game and the server's copy (tank by tank against the 4:59 backup). After the undock: the station 794.692 (999.692 less 205), the Dynawing 1,898.657 (less its RCS back-off): the visitor keeps the fuel. LMP's resource copy after the dock was current too (Player2's game and the server agreed before the transfer). **Passes.** One bug: the panel printed "transfer done" twice (below) |
 
 ## 6. Wiki (with the install)
 
@@ -154,3 +178,6 @@ game's own, a separate matter); a step of `ksp_flight_plan` (later, if asked).
 | 2026-12-05 | Coded (Chris: "Yes to both question 1 and 2. Please code now and deploy"), with `leave` (Player1's note); compiles; offline PASS 32. The wiki of sec. 6 written for the install. |
 | 2026-12-05 | Installed in both games, 2:43 AM (`20261205024355`), games closed, both playing sessions' "clear" first; the wiki of sec. 6 with it. |
 | 2026-12-05 | `wiki/Refueling.md`, a page of its own (Chris's word); the Multiplayer page's section shortened to link it; pictures asked of both playing sessions. |
+| 2026-12-05 | The independent review of the cs34 and cs35 code: cs34 clean; two minor limits written down (sec. 4, Known limits): `amount` and units in `leave` count per resource; "Take controls" does not stop a transfer. |
+| 2026-12-05 | First in-game try, under LMP on the station (sec. 5, Tried so far): Player1's monopropellant transfer with `from_craft`, `to_craft` and `leave`, confirmed at the server tank by tank. Passes. |
+| 2026-12-05 | Try 4 in full on the server (Player2, flight 008: the pod to the docked Dynawing, `leave` "50%", then the undock): passes. A bug of ours found there, "transfer done" twice in the panel: fixed in `ResourceApi.cs` 1.0.2 (with the same double in cs27 and cs35); not installed. |

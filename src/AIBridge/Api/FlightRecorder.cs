@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.3.0
-// Changed: 2026-12-04 06:54:02 PM PST
+// Version: 1.3.1
+// Changed: 2026-12-05 03:48:41 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -302,8 +302,9 @@ namespace AIBridge.Api
             int last = Autopilot.I.Log.LastId;
             if (last > lastLogId)
             {
-                foreach (object o in Autopilot.I.Log.Since(lastLogId, 50))
-                    if (o is JObj j && j["event"] is string text) Event(KindOf(text), text, null);
+                // (F40: each line with the game time and mission time it happened at; before, all with the time they were read,
+                // so lines from before the flight was ready, such as LunaMultiplayer's clock jumps at the join, carried its start)
+                Autopilot.I.Log.ForEachSince(lastLogId, (ut, met, text) => Event(KindOf(text), text, null, ut, met));
                 lastLogId = last;
             }
         }
@@ -561,14 +562,15 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------ events and rows
 
         /// <summary>An event of the mission (the current one when m is null): a line in events.jsonl, and a row this frame.</summary>
-        void Event(string kind, string text, Mission m)
+        void Event(string kind, string text, Mission m, double atUT = double.NaN, double atMET = double.NaN)
         {
             Mission to = m ?? cur;
             if (to == null) return;
             Vessel v = FlightGlobals.ActiveVessel;
-            double ut = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            double ut = !double.IsNaN(atUT) ? atUT : Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            object met = !double.IsNaN(atMET) ? (object)Math.Round(atMET, 1) : v != null && inFlight ? (object)Math.Round(v.missionTime, 1) : null;
             var e = new JObj().Add("local", Local()).Add("real_s", Math.Round(to.RealS, 1)).Add("ut_s", double.IsNaN(ut) ? (object)null : Math.Round(ut, 1))
-                .Add("met_s", v != null && inFlight ? (object)Math.Round(v.missionTime, 1) : null).Add("kind", kind).Add("text", HomeOut(text ?? ""));
+                .Add("met_s", met).Add("kind", kind).Add("text", HomeOut(text ?? ""));
             if (to != cur) { AppendTo(to, "events.jsonl", Json.Write(e) + "\n"); to.Events++; return; }
             eventsBuf.Append(Json.Write(e)).Append('\n');
             to.Events++;
@@ -1012,4 +1014,8 @@ namespace AIBridge.Api
 //                     "event"; a mission's file begun by an older build gets the full header once.
 //                     With them, on Chris's word for the players' requests: hold_deg, the angle
 //                     the attitude hold is set to, and rho_kgm3, the air's density (Player2).
+// 2026-12-05 - 1.3.1: F40 (Player2's flight 007 try 01): each flight-log line in events.jsonl with the
+//                     game time and mission time it happened at (FlightLog.ForEachSince), not the
+//                     time the recorder read it; lines from before the flight was ready no longer
+//                     all carry its start time.
 //-------------------------------------------------------------------------------------/

@@ -8,15 +8,32 @@ With [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP)
 
 When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game is connected to the LunaMultiplayer server ... and shares one universe with N other players online", naming each player and the craft they fly. Beside it:
 
-* `server`: its name (from this game's list of servers), its address, LMP's version (a game joins only a server of its own version), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
+* `server`: its name (from this game's list of servers), its address (from the next build, cs35, the name only), LMP's version (a game joins only a server of its own version), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
 * `players_online`: each player, the craft they fly and what they are doing; yours is marked.
 * `server_chat_waiting`: lines in the server's chat not yet given to the AI.
 
 `ksp_multiplayer` `status` gives the same.
 
+## Joining and leaving the server
+
+*In the next build (cs35), not yet in the games.* LMP's own window, where the player clicks Connect, is drawn in a way the AI cannot press. `ksp_multiplayer` does what its Connect and Disconnect buttons do, with the server the player saved in that window:
+
+| Action | What it does | Where |
+| --- | --- | --- |
+| `servers` | The servers saved in LMP's window, by name, the selected one marked, and LMP's own status line while not running | Anywhere |
+| `connect` | Joins one (`server`: its name; it may be left out only when one server is saved). The reply comes once the Space Center has loaded, up to about 3 minutes the first time after the game starts (a join longer than one call goes on in the game, and the tool follows it with `servers`), or gives LMP's reason (a wrong password, a name already in use, parts the server refuses) | The main menu only |
+| `disconnect` | Leaves, back to the main menu (at the main menu while still joining: a cancel, but not while LMP patches part modules, which a cancel does not stop) | The Space Center or the tracking station |
+| `rejoin` | Leaves and joins the same server again: what to do after a revert, so the game loads the server's copy of every craft | The Space Center or the tracking station |
+
+* **The player saves the server first**, in LMP's window: its name, address, port and password, and accepts LMP's disclaimer once. The AI never sees or sets any of them: replies name the server only, and `ksp_debug log` shows the game's log lines with any address taken out.
+* **Not from a flight or the VAB/SPH**: there LMP would leave the game running with no server. `ksp_goto` `space_center` first.
+* **Only when the player asks.** Joining puts the game among the other players; the AI joins, leaves or rejoins when the player asks, or rejoins after a revert in a flight the player approved.
+* Going to the main menu (`ksp_goto` `main_menu`) also leaves the server, as LMP does for a player.
+* While not connected, `status` gives `connection` (disconnected, connecting, syncing, running) and the saved servers' names.
+
 ## Time: each player has their own
 
-Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others. While you are behind a player, their craft and their changes reach you only when your clock gets there, so a rendezvous, a boarding or a docking with them needs the same time first. While you are ahead, another player's craft in a stable orbit (or escaping) is shown where it will be at your time, but one in the air or on a suborbital path stays where it was last seen: LMP cannot tell where it will be.
+Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others. While you are behind a player, their changes to craft (new parts, docks, undocks, resources) reach you only once your clock passes theirs, and waiting never does that: the gap stays until a sync, a time warp or rejoining the server. Removals and positions reach you at once, so a craft they docked can vanish while the craft it docked to still looks as before. **Never fly, switch to, dock to or transfer on a craft another player changed while you are behind**: taking control drops the changes held back for it and sends your old copy to the server, which then replaces theirs everywhere (read in LMP's code, not yet seen in a game). So a rendezvous, a boarding or a docking with them, and any work at a shared station, needs the same time first. While you are ahead, another player's craft in a stable orbit (or escaping) is shown where it will be at your time, but one in the air or on a suborbital path stays where it was last seen: LMP cannot tell where it will be.
 
 `ksp_multiplayer`:
 
@@ -24,7 +41,7 @@ Each player lives in a subspace, a time of their own: a time warp takes a player
 * `sync`: your clock jumps ahead to a player's time (`player`; the one furthest ahead when left out), as LMP's Sync button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first. Refused while spectating, in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or while an autopilot program or flight plan runs.
 * `chat`, `say`: the server's chat (below, Talking to the other players); `parts`: the parts the server allows (below, Parts and mods).
 
-When this game falls more than a few seconds behind the server (a low frame rate), LMP sets its clock forward, with the craft off its physics for a moment. The AI is told as a flight event (the first jump, every jump of 30 s or more, then a summary at most once a minute), and so is the panel.
+When this game falls more than a few seconds behind the server (a low frame rate), LMP sets its clock forward, with the craft off its physics for a moment. This happens at the Space Center too, not only in flight: on 2026-12-05 a game idle there took two steps of about 3.7 s while the other game flew. The AI is told as a flight event (the first jump, every jump of 30 s or more, then a summary at most once a minute), and so is the panel.
 
 * **What a jump does to the craft.** A craft above the air (on a suborbital path or in orbit) is moved along its orbit to the new time and held on rails for about 10 frames, so a burn loses its thrust for a moment; one in the air or on the ground is not moved. LMP's own wiki says the throttle is reset at such a jump; LMP's code does not touch it (not yet checked in a flight).
 * **Fewer jumps.** They come when the game cannot keep its physics up with real time (LMP's clock shows yellow): a craft of many parts, a heavy graphics load, or a hard part of a flight such as re-entry. The game's Settings, General, "Max Physics Delta-Time per Frame" (up to 0.12) lets game time keep up longer; fewer parts and lighter graphics help most.
@@ -74,7 +91,7 @@ Answer when asked, or when it matters to the others (a sync, a dock, the station
 Fuel moves only within one craft, so the tanker or the visitor docks first; then the player who flies the joined craft moves it with `ksp_resources` (or the tanks' In/Out buttons). On a server:
 
 * **The crossfeed rule is the server's** (`ObeyCrossfeedRules`); this fork's test server has it off, so any two tanks of the joined craft can trade.
-* **The other games see the new amounts within about 2.5 s**: LMP sends the flown craft's resources that often. Undock a few seconds after the transfer ends, so the server has them.
+* **The other games at your time see the new amounts within a few seconds**: LMP sends the flown craft's resources every 2.5 s, and the server keeps at most one update per craft every 2.5 s, so stay docked about 6 s after the transfer ends. A game behind yours in time sees them only once its clock passes that moment (see [Multiplayer](Multiplayer.md#time-each-player-has-their-own)).
 * A transfer is refused while spectating.
 
 See [Refueling](Refueling.md) for the tool, the game's rules and a tanker's design.
@@ -93,6 +110,7 @@ A part's state reaches the other players only for the part modules LMP has a fil
 
 ## Not tried yet
 
+* Joining and leaving the server (`servers`, `connect`, `disconnect`, `rejoin`): coded for the next build, not yet in the games.
 * Refueling (`ksp_resources`): in the build, not yet used.
 * The server, players online, the chat and the parts check: in both games since 2026-12-04 (the part limit since 2026-12-05), not yet tried.
 * The Klaw: in the build, not yet used.

@@ -356,6 +356,7 @@ stay at nothing.
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | F40 coded (Chris: "put a higher priority on bugs that you created"): each flight-log line in `events.jsonl` with the time it happened (`FlightLog.ForEachSince`, a marker; `FlightRecorder.cs` 1.3.1); not installed. |
 | 2026-12-04 | `FlightRecorder.cs` 1.3.0: the air's columns, `aoa_deg` and `sideslip_deg` (Chris chose "Now, before the tries" for Player1's recommendation, for cs32's test 2), then `hold_deg` and `rho_kgm3` (Player2's request, on Chris's word); a file begun by an older build gets the full header once. Compiles; offline PASS 30. In both games since 7:03 PM (builds `20261204190321`, `20261204190322`), games closed; not yet in a flight. |
 | 2026-12-03 | `FlightRecorder.cs` 1.2.4: a recovered mission's last event by the craft's shown name, not a stock craft's `#autoLOC_` tag (Chris: "Also work on fixing the bugs and next items ion the list"). |
 | 2026-12-03 | Found by the test bench (cs18 sec. 5.1, batch 3, f4): at a save switch (`new_save` from the career) the recorder's last flush of the career ran after the game named the new save, and wrote the career's open mission ("Orbiter 2", Flight 14) and its list into the test save's folder (`saves/aibridge-test/AIBridge/flights/0012 Orbiter 2/`), so the test save's totals count it; the career's own folder intact. `FlightRecorder.cs` 1.2.3 keeps the folder of the game whose missions it holds. Compiled; for the next swap. |

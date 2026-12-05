@@ -29,6 +29,40 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-05 -- cs35 joining the LMP server from the bridge, designed and coded
+
+**Status:** `IN PROGRESS`, uncommitted, on branch `cs/35-multiplayer-connect` (from `cs/34-resource-transfer`); coded, not installed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "The Player1 and Player2 do not have access to connect into the LMP server. Can we write that up as a cs
+  feature." Both games joined the server at 2:57 and 2:58 AM only because he clicked LMP's Connect: its window is
+  IMGUI, so `ksp_ui` cannot press it, and the bridge has no connect.
+- [cs35](change-sets/cs35-multiplayer-connect.md), from Player1's and Player2's recommendation and LMP's client code
+  (`NetworkConnection.ConnectToServer` and `Disconnect`, the Connect button, `ClientState`): `ksp_multiplayer`
+  `servers`, `connect`, `disconnect`, `rejoin`; refusals; the address and the password never in a reply; tries;
+  the wiki; four questions for Chris.
+- Chris: "I will go with all the recommendations suggested": code now; refuse disconnect and rejoin in a flight or
+  an editor; join only when the player asks; the address out of cs33's `status`. Coded: `MultiplayerConnect.cs`
+  1.0.0 (new), `Multiplayer.cs` 1.7.0, `MultiplayerServer.cs` 1.2.0, `ksp_mcp.py` (1 marker), `bridge_check.py`
+  1.31.0 (the password read only on the connect call's line). Both variants compile; offline PASS 34, WARN 1.
+- The wiki for the next build: `Multiplayer.md` (Joining and leaving the server), `Tools-and-autopilots.md`,
+  `AI-Guides/bridge-tools.md`; `CHANGELOG-wiki.md`. The install waits for Chris's own yes (Player1's reading,
+  agreed), then both playing sessions' "clear".
+- An independent review of the cs35 and cs34 code before the install: cs34 clean; cs35 had eleven findings
+  (cs35 sec. 8), all fixed, first in line by Chris's rule ("put a higher priority on bugs that you created during
+  this code change and on documenting them"). The main ones: a join longer than one MCP call lost its outcome (now
+  watched to the end, and `ksp_mcp.py`'s `join_or_leave` follows it with `servers`); `ksp_debug log` could show
+  LMP's line with the server's address (cs04's `game_log` now scrubs it); a cancel during LMP's part patching did
+  not cancel (refused); with several servers saved, the selected row was picked silently (the name is now needed).
+  `MultiplayerConnect.cs` 1.0.1, `Multiplayer.cs` 1.7.2, `MultiplayerServer.cs` 1.2.1, `DiagnosticsApi.cs` 1.0.1,
+  `RealtimeAi.cs` 1.8.1, `ksp_mcp.py` (2 markers), `bridge_check.py` 1.32.0. Compiles; offline PASS 35, WARN 1.
+- In play under LMP (both games, this morning): cs34's transfer passed on the station (Player1, `leave` "580") and
+  between craft with the undock (Player2's Dynawing, `leave` "50%"), each confirmed at the server tank by tank. One
+  bug of ours found there, "transfer done" printed twice in the panel (the flight log's line and a panel note); the
+  same double in cs27's clock-jump and sync lines and cs35's join and leave lines. Fixed: `ResourceApi.cs` 1.0.2,
+  `Multiplayer.cs` 1.7.3, `MultiplayerConnect.cs` 1.0.2. Not installed.
+
+---
+
 ## 2026-12-05 -- cs34 refueling coded and in both games
 
 **Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed (Chris: "When you get a chance check in the code"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).

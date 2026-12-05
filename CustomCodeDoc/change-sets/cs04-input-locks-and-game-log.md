@@ -94,5 +94,6 @@ and the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | `game_log`'s lines, from the listener and from Player.log, have every saved LunaMultiplayer server's host and anything shaped like an IP address taken out (`DiagnosticsApi.cs` 1.0.1, `Multiplayer.ScrubAll`): LMP logs the address it connects to, and these lines reach the AI's transcript ([cs35](cs35-multiplayer-connect.md) sec. 8, R2). Not installed yet. |
 | 2026-12-03 | The line in the server's instructions moved into the tool's own description, and its marker gone (F20, cs23 part 1, form `Mac-1203-bdb1`, answer 1): Claude Code shows only the first 4,096 characters of the instructions, and our lines pushed upstream's past the cut. The instructions keep one bullet of ours, cs23's. |
 | 2026-12-02 | Written, with the code (Chris, form `Mac-1202-c94e`, question 3). The game's lock manager and Unity's log hooks read from their code first. |
