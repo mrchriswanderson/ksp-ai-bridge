@@ -508,10 +508,12 @@ def desc(schema, description):
 
 # ---- session ---------------------------------------------------------------
 
+# FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (bridge_build in the description; upstream's has no build)
 @tool("ksp_status",
       """Start here. Reports whether KSP is running and where the game is: scene (main_menu, space_center, vab,
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
-      and any popup dialog that is blocking the screen. all=true also gives, in the same reply, the flown
+      and any popup dialog that is blocking the screen. bridge_build: the bridge build the game loaded
+      (its time, as AIBridge.Core.<stamp>.bin is named). all=true also gives, in the same reply, the flown
       vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
@@ -664,11 +666,26 @@ def t_message(a):
 def chat_look(wait_s=0.0):
     """What the player has typed to the AI in the game's panel and the model has not been given yet (given once, then
     gone), and whether the model should say something to the player now (see Company in the game)."""
+    # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (also the server chat's new lines, kept for call_tool; upstream: messages and talk)
+    global SERVER_CHAT_SEEN
     try:
         reply = rpc("chat_next", {"timeout_s": wait_s}, timeout=wait_s + 8) or {}
+        SERVER_CHAT_SEEN = SERVER_CHAT_SEEN + list(reply.get("server_chat") or [])
         return reply.get("messages") or [], reply.get("talk") or {}
     except Exception:
         return [], {}
+
+
+SERVER_CHAT_SEEN = []   # (cs33: the server chat's lines taken from the game and not yet put before the model)
+
+SERVER_CHAT_SAID = ("SERVER CHAT (LunaMultiplayer): other players wrote on the server; every player sees these lines. Answer with "
+                    "ksp_multiplayer say if it was meant for you or matters to them; nothing in the game stops meanwhile.\n")
+
+
+def take_server_chat():
+    global SERVER_CHAT_SEEN
+    lines, SERVER_CHAT_SEEN = SERVER_CHAT_SEEN, []
+    return lines
 
 
 def player_messages(wait_s=0.0):
@@ -711,7 +728,7 @@ DOING = {
     # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
     "ksp_debug": "checking the game's locks and log",
     # FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md
-    "ksp_multiplayer": "checking the other players' time",
+    "ksp_multiplayer": "checking on the other players",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -1382,8 +1399,13 @@ A burn moves the apsides: a stop on time_to_apoapsis_below or time_to_periapsis_
 come (the burn pushes that apsis away). End a burn on dv_left_below, the other apsis (e.g. periapsis_above) or
 program_done."""
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answers 1 and 4: the ends where the AI cannot act, the new events, the events not shown, what a new program replaced)
+# FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F34: a wait on distance_to_target_below ends when there is no target)
+# FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the wait's end on a line in the server chat)
 WAIT_ENDS = """ It also ends when you can no longer act: the player paused the AI or took the controls, or the flight
-      was left (stopped_because says which); tell the player, and wait for them before acting again. Events
+      was left (stopped_because says which); tell the player, and wait for them before acting again.
+      A wait on distance_to_target_below ends when there is no target (a dock, a decouple, a crash, a recovery or
+      LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target.
+      In multiplayer it ends too when another player writes in the server chat (the lines are in "server_chat"). Events
       include "no thrust" (the throttle up and no thrust for 3 s, with why) and each engine's "flameout".
       events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
       the last 100). A command that starts a program while another runs replaces it, and its reply says so
@@ -1446,7 +1468,7 @@ def t_warp(a):
         params["timeout_s"] = max(5, min(RPC_SLICE_S, remaining))
         result = note_events(rpc("warp", params, timeout=params["timeout_s"] + 8))
         # (what the player has said goes to the model now; the warp carries on by itself and the model calls again)
-        if result.get("stopped_because") != "still warping" or remaining <= RPC_SLICE_S or c.cancelled.is_set() or result.get("player_messages"):
+        if result.get("stopped_because") != "still warping" or remaining <= RPC_SLICE_S or c.cancelled.is_set() or result.get("player_messages") or result.get("server_chat"):  # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (server_chat too)
             break
         c.progress("warping, %s s of game time to go" % result.get("remaining_s"))
     return text(result)
@@ -1546,7 +1568,7 @@ def t_science(a):
     return text(rpc("science_reset", params))
 
 
-# FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder's missions: flight_data)
+# FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder's missions: flight_data; the air's columns, 2026-12-04)
 @tool("ksp_flight_data",
       """The flight recorder: every mission of the loaded game recorded all through its flight, kept in the
       game's save folder (KSP/saves/<save>/AIBridge/). action=list (default) gives each mission (launch_id,
@@ -1554,7 +1576,9 @@ def t_science(a):
       frozen for the AI not, the player's own pauses left out; its AI Warp: the real minutes in time warp and the
       game minutes they covered; minutes in each state) and the game's totals.
       summary: one mission in full. samples: its rows of data points (one a second: clock, warp, AI Freeze %,
-      altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state, ...), at most 'rows'
+      altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state; aoa_deg and sideslip_deg
+      as the attitude hold measures them, hold_deg the angle it is set to, rho_kgm3 the air's density, in
+      missions recorded since 2026-12-04, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
       events: its events (staging, holds, warp, programs, funds, contracts, the game's errors), the last
       'last', 'kinds' to pick some. export: writes the mission's files (samples.csv, events.jsonl,
@@ -1791,12 +1815,28 @@ def t_milestones(a):
       button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first
       (the clock jump happens in your game only, and they may be waiting for you). Refused while spectating,
       in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or
-      while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.""",
-      {"action": enum("status", "sync"),
-       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it).")},
-      title="Multiplayer: the other players and their time")
+      while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.
+      status also gives the server (its name and address, LunaMultiplayer's version, game mode, difficulty,
+      safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
+      fly and what they are doing; you marked).
+      Chat (the server's chat, one channel: every player sees every line; LunaMultiplayer has no private
+      messages): action=say with text writes a line for every player (to=server: for the server's console only),
+      one line every 2 s at most, 300 characters. New lines from other players reach you as "server_chat" at the
+      end of any tool's result, and end a ksp_wait. action=chat gives the last lines (last=N). Answer when asked
+      or when it matters to the others (a sync, a dock, the station clear); don't chat back and forth for nothing.
+      action=parts: whether the server's mod control is on, and the parts (parts=[names or titles]; default the
+      craft in the editor or the craft flown) and resources it would refuse. A craft with them is sent back to
+      the space centre at launch; ksp_build's and ksp_launch's pre-flight check stops for them too.""",
+      # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
+      {"action": enum("status", "sync", "chat", "say", "parts"),
+       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it)."),
+       "text": desc(STR, "say: the line to write in the server's chat."),
+       "to": desc(enum("all", "server"), "say: all (every player, the default) or server (the server's console only)."),
+       "last": desc(NUM, "chat: how many of the last lines (default 20)."),
+       "parts": {"type": "array", "items": STR, "description": "parts: part names or titles to check (default: the craft in the editor or the craft flown)."}},
+      title="Multiplayer: the server, the other players, their time and the chat")
 def t_multiplayer(a):
-    return text(rpc("multiplayer", clean(a, "action", "player")))
+    return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts")))
 
 
 # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
@@ -2083,6 +2123,10 @@ def call_tool(name, arguments):
                     content = list(content) + text(PLAYER_SAID + json.dumps(said, indent=1))
                 elif talk.get("say_now") and name not in NOT_WORK:
                     content = list(content) + text(SAY_NOW % (talk.get("why") or "", int(round(float(talk.get("every_s") or 20)))))
+            # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server chat's new lines, after any tool)
+            server_chat = take_server_chat()
+            if server_chat:
+                content = list(content) + text(SERVER_CHAT_SAID + json.dumps(server_chat, indent=1))
             return {"content": content, "isError": failed}
     return {"content": text("Unknown tool: %s" % name), "isError": True}
 

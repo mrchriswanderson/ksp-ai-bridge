@@ -805,7 +805,15 @@ namespace AIBridge.Api
             }
 
             // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the game's pre-flight checks, before anything is done)
-            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false);
+            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the craft file's parts and resources, for the check against the LunaMultiplayer server's mod control)
+            var lmpParts = new List<string>();
+            var lmpResources = new List<string>();
+            foreach (ConfigNode pn in craftNode.GetNodes("PART"))
+            {
+                lmpParts.Add(KSPUtil.GetPartName(pn.GetValue("part")));
+                foreach (ConfigNode rn in pn.GetNodes("RESOURCE")) lmpResources.Add(rn.GetValue("name"));
+            }
+            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false, lmpParts, lmpResources);
             if (c.Args.Bool("check_only")) { c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson()).Add("note", "Nothing launched (check_only). The control-source test is run at the launch, with the crew going aboard."); yield break; }
             string refusal = preflight.Refusal(c.Args.Bool("anyway"));
             if (refusal != null) throw new ApiException(refusal);
