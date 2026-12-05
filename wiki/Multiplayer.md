@@ -71,11 +71,13 @@ Answer when asked, or when it matters to the others (a sync, a dock, the station
 
 ## Refueling at a station
 
-* **Fuel moves only within one craft**, so the tanker docks first (or is held by a Klaw) and is then part of the station.
-* **Any two tanks of the joined craft can trade** on a server that ignores the crossfeed rules for transfers (LMP sets the game's "obeys crossfeed rules" from the server's `ObeyCrossfeedRules`; this fork's test server has it off).
-* **The player who flies the joined craft moves the fuel**: `ksp_resources` `list` names the craft each part came from, and `ksp_resources` `transfer` with `from_craft` and `to_craft` moves it at the game's own rate (a full tank in 20 game seconds), keeping a reserve in the givers with `leave` (for example "50%"). A flight event says when it is done. By hand, the tanks' In/Out buttons in their right-click windows do the same.
-* **The other games see the new amounts within about 2.5 s**: LMP sends the flown craft's resources that often. Undock a few seconds after the transfer ends, so the server has the amounts.
-* Solid fuel and ablator never move. A transfer is refused while spectating, and a time warp on rails stops it.
+Fuel moves only within one craft, so the tanker or the visitor docks first; then the player who flies the joined craft moves it with `ksp_resources` (or the tanks' In/Out buttons). On a server:
+
+* **The crossfeed rule is the server's** (`ObeyCrossfeedRules`); this fork's test server has it off, so any two tanks of the joined craft can trade.
+* **The other games see the new amounts within about 2.5 s**: LMP sends the flown craft's resources that often. Undock a few seconds after the transfer ends, so the server has them.
+* A transfer is refused while spectating.
+
+See [Refueling](Refueling.md) for the tool, the game's rules and a tanker's design.
 
 ## Parts and mods
 
