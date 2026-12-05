@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.25.0
-# Changed: 2026-12-03 07:58:10 PM PST
+# Version: 1.27.0
+# Changed: 2026-12-04 01:34:23 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -53,7 +53,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.25.0"
+VERSION = "1.27.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -69,15 +69,15 @@ MARKERS = {
     "cs08": (4, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs09": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs10": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
-    "cs11": (8, ["src/AIBridge/Api/EditorApi.cs", "mcp/ksp_mcp.py"]),
+    "cs11": (9, ["src/AIBridge/Api/EditorApi.cs", "mcp/ksp_mcp.py"]),
     "cs12": (6, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/CameraApi.cs", "src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs13": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
-    "cs14": (18, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
+    "cs14": (19, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
     "cs15": (8, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs", "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py"]),
     "cs16": (2, ["src/AIBridge/Core/BridgeHost.cs"]),
     "cs17": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs22": (3, ["src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
-    "cs18": (51, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/SequenceApi.cs", "mcp/ksp_mcp.py",
+    "cs18": (56, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/SequenceApi.cs", "mcp/ksp_mcp.py",
                   "src/AIBridge/Api/FlightApi.cs", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/Autopilot.cs",
                   "src/AIBridge/Core/BridgeHost.cs"]),
     "cs24": (4, ["build.sh"]),
@@ -87,6 +87,9 @@ MARKERS = {
                   "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/PartApi.cs"]),
     "cs29": (4, ["src/AIBridge/Api/DockApi.cs", "mcp/ksp_mcp.py"]),
     "cs30": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs32": (30, ["src/AIBridge/Pilot/Autopilot.cs", "src/AIBridge/Pilot/Guidance.cs", "src/AIBridge/Api/FlightApi.cs",
+                  "src/AIBridge/Pilot/AircraftHold.cs", "src/AIBridge/Pilot/AircraftPrograms.cs", "src/AIBridge/Api/SurfaceApi.cs",
+                  "mcp/ksp_mcp.py"]),
 }
 
 # F20 (cs23): Claude Code shows an AI only the first 4,096 characters of the server's instructions. Our one bullet
@@ -752,4 +755,12 @@ if __name__ == "__main__":
 # 2026-12-03 - 1.25.0: cs27 15 markers (PartApi.cs 1: a part button press relayed under
 #                      LunaMultiplayer as a click is); cs30 2 markers (Registry.cs 1, ksp_mcp.py 1:
 #                      rename_vessel, ksp_vessels rename).
+# 2026-12-03 - 1.26.0: cs14 19 markers (NavApi.cs 14: F24, an ended warp answers once its rate is
+#                      1x); cs18 56 markers (SequenceApi.cs 22: F25, the craft a plan flies; F26,
+#                      timeout_s from 0.1 s and a short pause as given); cs11 9 markers
+#                      (EditorApi.cs: F27, the craft on the launch site by its shown name).
+# 2026-12-04 - 1.27.0: cs32 30 markers (Autopilot.cs 10, Guidance.cs 1, FlightApi.cs 3,
+#                      AircraftHold.cs 1, AircraftPrograms.cs 11, SurfaceApi.cs 2, ksp_mcp.py 2):
+#                      the re-entry hold (ksp_attitude angle_of_attack), F37 trim in the air,
+#                      F32, F36 and F31 in ksp_fly land.
 #-------------------------------------------------------------------------------------/

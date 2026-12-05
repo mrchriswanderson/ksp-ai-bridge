@@ -132,7 +132,8 @@ This applies to documents, notes, code comments and commit messages.
 includes shell scripts, Dockerfiles, compose and other YAML files, `Environment-*.txt`,
 `.conf`, `.toml`, Python files, lists that allow comments, **and `.env` files and their
 templates** (git-ignored or secret, they are still ours). Add them when you create a
-file. Convert an old file the next time you edit it.
+file. Convert an old file the next time you edit it. Upstream's files in a fork are not
+ours: one we change gets no header, only a footer of change notes (sec. 7).
 
 **Scripted edits count** (`sed -i`, a script rewrite, `printf >>`): bump `Version:` and
 `Changed:` and append a footer entry, as for a hand edit. Never append to the end of the
@@ -336,7 +337,15 @@ Follow this section when the project carries changes on top of someone else's co
     - a CHANGELOG entry;
     - **`FORK:` markers** in the code: `// FORK: change set NN -- CustomCodeDoc/change-sets/csNN-<slug>.md`;
     - **guards** in a verify script: a pattern and an expected count per marked spot,
-      so that a merge that silently drops the change fails the check.
+      so that a merge that silently drops the change fails the check;
+    - **change notes in the file's footer** (2026-12-04): an upstream file we change
+      gets no header, but a footer at its very end, in its comment form and with the
+      standard rule lines, holding an entry per change: what was seen, why, what
+      changed, how it was tested and what is still to test, what upstream has of it,
+      and who made it (an agent names its model). The comment at each change stays one
+      or two lines, the marker pointing to the footer, so the code does not grow. A
+      fork with no change-set documents keeps its whole record there. Nothing private
+      goes in it: a fork is usually public.
   - **Numbering:** take the next number from the register. **Numbers are permanent and
     never reused.**
   - **Its document** starts with a summary table: Change set, Work item, Status,
@@ -851,6 +860,7 @@ echo "=== END ref <id>.<N>  rc=$? ==="
 
 | When | What |
 | --- | --- |
+| 2026-12-04 | Sec. 3 and sec. 7: an upstream file we change in a fork gets a footer of change notes and no header; the comment at the change stays one or two lines (Chris: "going forward I think it make sense to add change notes in the foot for forked code also, just the footer as we do not need to create a header at this time"). |
 | 2026-12-01 | Two examples that named Chris's other project made generic (the placeholder table's `<Project>`, sec. 12's session name), for this public repository (Chris: take out the references to his other project that are not needed). |
 | 2026-12-01 | Copied into ksp-ai-bridge from Chris's other projects (the 2026-11-17 version), unchanged but for the placeholder table: a column with this project's values, and a note that [`style-guide.md`](style-guide.md) wins where they differ (Chris: "follow the methodology for interactions and for programming and style"). |
 | 2026-11-17 | sec. 15 brought up to date with the project guide's sec. 17 (<operator>: "It's good to keep those in sync"): instructions go above the form, which only asks "Did you run <id>.<N>?" (new 15.3 item 2); the commit message outside the form (15.3 item 8); the command list's BEGIN/END lines, `( set -ex ... )` with `: '...'` step notes, one `{ ... }` group, input by `read`, a plain `>>> STOP:` line, refs named in full and a dry run (15.4 items 2-6, 10, 11); the template (new 15.4a). |

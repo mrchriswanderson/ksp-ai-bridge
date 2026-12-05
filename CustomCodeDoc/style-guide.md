@@ -47,7 +47,7 @@ generic guide's.
 | sec. 0 item 3, sec. 8.1: Node.js + TypeScript first, Rust second | **Upstream's languages:** C# in the plugin, Python (standard library only) for the MCP server and tools, bash for build scripts. Our own scripts: bash for glue, Python 3.8+ standard library when bash is not enough. | Following upstream is the aim. The project already needs Python and has no Node, so adding Node would add a runtime for our sake (generic sec. 8.1 "Others" allows this when the project requires it). |
 | sec. 1: working with the operator | Applies, with two additions (sec. 1 items 3 and 4 here: the game and the build install). RULE 0 is eased: the agent checks in when Chris asks in that turn (above). | Building into the game and flying it take over Chris's machine and his KSP install. Chris, 2026-12-01: "The Rule for this project is you can check in the code for me." |
 | sec. 2: writing style | Applies to **our** text. Upstream's text keeps upstream's voice (sec. 3 here). | Changes we may offer upstream must read as theirs. |
-| sec. 3: header and footer | Applies to **every file we create**, in its language's comment form: the `#` form as written, and the same header in `//` for C#, which the generic guide does not cover (sec. 8.1 here). Never to upstream's files, nor to a file written to go upstream. | Chris, 2026-12-01: "following the same rules for anything that we create". Upstream's files are not ours to restructure; a header would conflict at every merge. |
+| sec. 3: header and footer | Applies to **every file we create**, in its language's comment form: the `#` form as written, and the same header in `//` for C#, which the generic guide does not cover (sec. 8.1 here). Upstream's files we change get no header, only a footer of fork change notes (sec. 8.4); a file written to go upstream gets neither. | Chris, 2026-12-01: "following the same rules for anything that we create". Upstream's files are not ours to restructure; a header would conflict at every merge. Chris, 2026-12-04: change notes in the footer of forked code too, "just the footer as we do not need to create a header at this time". |
 | sec. 4: Markdown documents | Applies to everything in `CustomCodeDoc/`. | -- |
 | sec. 5: repository layout | Applies. `CustomCodeDoc/` and `CustomCodeBuildScripts/`; `wiki/`, our wiki, and `wiki-orig/`, upstream's for comparing (sec. 6, sec. 8.2); add a `CustomCode*` folder when it is needed. | "Create only the folders that the project needs." |
 | sec. 6: change log and status words | Applies. `LIVE-VERIFIED` means flown or seen in the game (sec. 5.3 here). No work items yet (sec. 9 here). | There is no test suite upstream; the game is the test. |
@@ -347,7 +347,15 @@ The generic guide's sec. 7 applies. Here:
   | Markdown | `<!-- FORK: cs01 -- CustomCodeDoc/change-sets/cs01-<slug>.md -->` (an HTML comment: the page does not show it) |
 
   A marker sits on the line above the changed lines and always starts `FORK: csNN`. Numbers are `csNN`, two digits,
-  never reused.
+  never reused, counted per repository. **The LMP fork's are `lmp-csNN`** (Chris, 2026-12-04: "let call the change
+  request lmp-cs01 as we know it is a LMP change request"), with their write-ups in its own
+  `CustomCodeDoc/change-sets/lmp-csNN-<slug>.md`. There the marker says what changed in a few words, and a second line
+  points to the file's footer (sec. 8.4); `(4)` is the point in the footer's entry:
+
+  ```csharp
+  // FORK: lmp-cs01 (4) -- null when the couple wasn't done here: the crash of issue #380
+  //   (see the Fork Change Notes at the end of this file)
+  ```
 - **Markers never go upstream.** A branch offered upstream is made from `upstream/main` with the change alone (sec. 7).
 - **Upstream's Markdown.** `README.md` is upstream's file, carried with change set
   [`cs01`](change-sets/cs01-readme-formatting.md): its lines joined by `md_join.py`, "Works on" as a list, and the
@@ -403,7 +411,8 @@ and test." The ledger and the procedure are in [`upstream-tracking.md`](upstream
 
 **Every file we create carries our header and footer, whatever its language** (Chris, 2026-12-01: "following the same
 rules for anything that we create"). The only files without them are files that cannot hold a comment, upstream's
-files, and files written to go upstream.
+files (which get a footer of change notes, and no header, when we change them: sec. 8.4), and files written to go
+upstream.
 
 ### 8.1 Headers and footers, by kind of file
 
@@ -416,7 +425,9 @@ files, and files written to go upstream.
 | Config that takes `#` (`.toml`, `.yml`, `.conf`, a list) | The `#` form |
 | Markdown | Front matter and a `## History` table instead (generic sec. 4) |
 | JSON (`.mcp.json` and the like) | None: JSON has no comments |
-| Upstream's files, including those we change | None. A change carries a `FORK:` marker (sec. 6) |
+| Upstream's files we change (C#, Python, bash) | No header. A footer of fork change notes (sec. 8.4), and at each change a `FORK:` marker of one or two lines (sec. 6) |
+| Upstream's Markdown we change (`README.md`) | The `FORK:` marker only (sec. 6) |
+| Upstream's files we don't change | None |
 | A file on an `upstream-pr/` branch | None: it is written in upstream's style (sec. 7), with our header and footer taken off |
 
 **The `#` form** is the generic guide's (generic sec. 3), with this project's names. Each rule line is `#` and 85
@@ -560,6 +571,71 @@ matter, a History table), as in `CustomCodeDoc/`. Create a folder only when its 
   (`ExampleApi.cs`), as upstream's are.
 - **Comments are ASCII** (sec. 3.1).
 
+### 8.4 Upstream's files we change: the fork change notes footer
+
+Chris, 2026-12-04: "going forward I think it make sense to add change notes in the foot for forked code also, just
+the footer as we do not need to create a header at this time." The aim: give back to the projects we fork in a way
+that helps them, and keep a full record of each change (an agent made it, for a reason, and tested it a certain
+way) where it does not push the code down: "Trying to keep the comments around the code to one or two lines and then
+reference the footer".
+
+- **No header.** Upstream's file starts as upstream wrote it.
+- **At each change, one or two lines:** the `FORK:` marker (sec. 6) and, in the LMP fork, the line "(see the Fork
+  Change Notes at the end of this file)". The explanation goes in the footer and the change set's write-up. Upstream's own `/// <summary>` comments stay upstream's form for a new
+  method (sec. 8.3), kept to a line or two.
+- **The footer** is the last thing in the file, after upstream's last line, in the file's comment form, with our rule
+  lines (sec. 8.1). Its top names the fork, the upstream commit it was made from, and where the write-ups are.
+  Entries are oldest first, appended above the closing line, each starting `YYYY-MM-DD - csNN:` (`lmp-csNN:` in the
+  LMP fork) and a title that names upstream's issue in full where there is one (`LunaMultiplayer/LunaMultiplayer#380`).
+  Then, as they apply:
+  - `Write-up:` the change set's document;
+  - `Seen:` what happened, in the log's words;
+  - `Why:` the cause, read in the code;
+  - `Changes:` what changed, as numbered points matching the markers' `(n)` (`Change:` when there is one);
+  - `Not taken:` what was looked at and left out, and why (another pull request's approach, for example);
+  - `Tested:` the build, the reviews, the game tests done, and the tests still to do (brought up to date as they are
+    done);
+  - `Upstream:` "not offered yet", or the issue or pull request in full (`owner/repo#N`);
+  - `By:` who made the change; an agent names its model.
+
+  When one change spans several files, one file holds the full entry and the others give their own points and say
+  where the full entry is.
+- **The fork is public:** nothing private in a footer (sec. 2 item 6). No local paths, addresses, or players' or
+  people's names beyond what a public issue already says ("player A", "a station's port").
+- **ASCII, lines up to 88 characters** (the rule line's length).
+- **Never upstream.** A pull request's branch carries neither markers nor footers (sec. 7); its description is written
+  from the footer.
+- **Merges.** A footer conflicts only when upstream changes the file's last lines; keep both.
+- **Where it applies.** The LMP fork from 2026-12-04: `lmp-cs01` to `lmp-cs03` in the code, each with a write-up in
+  its `CustomCodeDoc/change-sets/`, and `lmp-cs04`, the wiki copy, a write-up only (it changes no upstream file). In
+  this repository and the Telemachus fork the change sets have documents already, so an entry there is short and names
+  its document; footers on the files changed before 2026-12-04 wait for Chris's word.
+
+```csharp
+                // FORK: lmp-cs01 (4) -- null when the couple wasn't done here: the crash of issue #380
+                //   (see the Fork Change Notes at the end of this file)
+                if (_dominantVessel)
+...
+}
+//=====================================================================================\
+// Fork Change Notes (oldest first; add new entries at the end)
+//   Fork: mrchriswanderson/LunaMultiplayer, from LunaMultiplayer/LunaMultiplayer
+//   master 8550d29a. Each change is marked in the code with a "FORK: lmp-csNN (n)"
+//   comment; what it does, why, and how it was tested are here. Each change set's
+//   full write-up is in CustomCodeDoc/change-sets/lmp-csNN-<slug>.md.
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-04 - lmp-cs01: LunaMultiplayer/LunaMultiplayer#380, "Docking with other
+//              player leads to one player getting kicked".
+//   Write-up: CustomCodeDoc/change-sets/lmp-cs01-coupling-disconnect.md
+//   Seen:    ...
+//   Why:     ...
+//   Changes: (1) ... (4) A null check on _dominantVessel before MakeActive.
+//   Tested:  client built: 0 errors. In-game tests still to do: ...
+//   Upstream: not offered yet (no pull request).
+//   By:      Claude Opus 5.5 (AI agent), for the fork's owner.
+//-------------------------------------------------------------------------------------/
+```
+
 ## 9. References and numbers
 
 - **Sections**: `sec. 4.2`; another document's: `upstream-tracking sec. 2` (the file name without `.md`). A sentence
@@ -615,6 +691,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-04 | Sec. 8.4 (new), and sec. 0, sec. 6, sec. 8 and sec. 8.1 to match: upstream's files we change get a footer of fork change notes and no header, and the comment at each change stays one or two lines and points to the footer (Chris: "going forward I think it make sense to add change notes in the foot for forked code also, just the footer"). First applied to the LMP fork's four changed files. Then the LMP fork's change sets named `lmp-csNN`, with write-ups in its own `CustomCodeDoc/change-sets/` and a second marker line, "(see the Fork Change Notes at the end of this file)" (Chris: "let call the change request lmp-cs01 as we know it is a LMP change request"; "keep the "(see the Fork Change Notes at the end of this file)" as that helps"). |
 | 2026-12-03 | Sec. 2 item 6: anything that needs to be private goes to the sessions repository, not only licensing (Chris: "Anything we need to be private let us place in the other repo"). |
 | 2026-12-03 | Sec. 1 item 8: the playing session's recommendations come to the development session, which puts them in Chris's forms as the recommended answers with its notes (Chris, form `Mac-1203-9393`, answer 6). |
 | 2026-12-03 | Sec. 2 item 4: the fork's version also in `ksp_status`, with the build ID, from cs20's code (Chris, form `Mac-1203-9393`, answer 5). |

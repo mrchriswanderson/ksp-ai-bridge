@@ -15,8 +15,8 @@ accepted (read in its code), what the bridge does, and how it was tried.
 | | |
 | --- | --- |
 | **Change set** | `cs30` |
-| **Status** | `IN PROGRESS` (2026-12-03): coded; both variants compile; `bridge_check.py --offline` 1.25.0 passes (PASS 29, WARN 1). **In both games** since 7:58 PM, both stopped (build `20261203195841` in each; Chris, form `Mac-1203-7a3b`, answer 1 "A"); not yet tried there |
-| **Touches** | `src/AIBridge/Api/VesselNameApi.cs` 1.0.0 (new, ours); `src/AIBridge/Api/Registry.cs` (upstream's: 1 marker); `mcp/ksp_mcp.py` (upstream's: 1 marker; `ksp_vessels` `rename`, `new_name`, `type`); `src/AIBridge/Api/Multiplayer.cs` 1.4.0 (ours: refused while spectating); `CustomCodeBuildScripts/bridge_check.py` 1.25.0 (ours) |
+| **Status** | `IN PROGRESS` (2026-12-03): coded; both variants compile; `bridge_check.py --offline` 1.25.0 passes (PASS 29, WARN 1). **In both games** since 7:58 PM, both stopped (build `20261203195841` in each; Chris, form `Mac-1203-7a3b`, answer 1 "A"). **First use PASS** (9:35 PM, the main game under LunaMultiplayer, sec. 4) |
+| **Touches** | `src/AIBridge/Api/VesselNameApi.cs` 1.0.1 (new, ours); `src/AIBridge/Api/Registry.cs` (upstream's: 1 marker); `mcp/ksp_mcp.py` (upstream's: 1 marker; `ksp_vessels` `rename`, `new_name`, `type`); `src/AIBridge/Api/Multiplayer.cs` 1.4.0 (ours: refused while spectating); `CustomCodeBuildScripts/bridge_check.py` 1.25.0 (ours) |
 | **Upstream** | Could be offered: upstream has no way to name a craft or set its type |
 | **Related** | [cs27](cs27-multiplayer-lmp.md) (a dock under LunaMultiplayer keeps the dominant craft; LMP sends the flown craft's name and type), [cs29](cs29-klaw.md) |
 
@@ -44,7 +44,15 @@ sends its name and type to the other players every 1.5 s, `VesselUpdateSystem`),
 
 ## 4. How it was tried
 
-Without the game: both variants compile; offline checks PASS 29, WARN 1, FAIL 0, cs30's 2 markers. Not yet in the game.
+Without the game: both variants compile; offline checks PASS 29, WARN 1, FAIL 0, cs30's 2 markers.
+
+In the game, 2026-12-03 about 9:30 PM (the playing session, the main game connected to the LMP server): the station's core
+in a 100.1 x 98.5 km orbit, flown; `ksp_vessels rename type=station` answered "type station, type_was probe", and
+`ksp_vessels list` showed type "station". **PASS.** The server had it too: the universe copy taken at 9:35 PM
+(`lmp-server/backups/universe-20261203-2135-core-in-orbit-before-crew-dock`) holds "Station Core", `type = Station`.
+The dock it is for, first try (about 10:00 PM, one game): the crew pod ("Station Crew Pod", Jeb, Bill and Bob)
+docked to the core by `ksp_dock` from 481 m in 128 s, and the joined craft kept "Station Core", type Station (26
+parts, crew 3). **PASS.** The other game's dock (its module, a lower type) is still to come.
 To try: on a craft in orbit, `ksp_vessels rename type=station`; `ksp_vessels list` shows the type; under LMP the other
 game's `ksp_vessels list` shows it within seconds.
 
@@ -52,4 +60,7 @@ game's `ksp_vessels list` shows it within seconds.
 
 | Date | Change |
 | --- | --- |
+| 2026-12-03 | The first dock to the Station core kept the core (the crew pod docked, about 10:00 PM): PASS (sec. 4). |
+| 2026-12-03 | First use PASS in the main game under LMP (the playing session, 9:30 PM); the server's universe has the type (sec. 4). |
+| 2026-12-03 | `VesselNameApi.cs` 1.0.1: the reply's `renamed` and `was`, and the note, give the names as shown, not a stock craft's `#autoLOC_` tag (the name kept is still the game's own) (Chris: "Also work on fixing the bugs and next items ion the list"). |
 | 2026-12-03 | Written and coded (Chris, form `Mac-1203-7a3b`, answer 1 "A"). |

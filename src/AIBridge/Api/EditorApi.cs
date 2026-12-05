@@ -818,13 +818,14 @@ namespace AIBridge.Api
             else GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
 
             List<ProtoVessel> blocking = ShipConstruction.FindVesselsLandedAt(HighLogic.CurrentGame.flightState, site);
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below)
             if (blocking != null && blocking.Count > 0)
             {
                 if (!c.Args.Bool("clear_site", true))
-                    throw new ApiException(site + " is occupied by '" + blocking[0].vesselName + "'. Pass clear_site=true to recover it first.");
+                    throw new ApiException(site + " is occupied by '" + blocking[0].GetDisplayName() + "'. Pass clear_site=true to recover it first.");
                 foreach (ProtoVessel pv in blocking)
                 {
-                    host.Note("recovered '" + pv.vesselName + "' to clear the " + site);
+                    host.Note("recovered '" + pv.GetDisplayName() + "' to clear the " + site);
                     ShipConstruction.RecoverVesselFromFlight(pv, HighLogic.CurrentGame.flightState, true);
                 }
             }

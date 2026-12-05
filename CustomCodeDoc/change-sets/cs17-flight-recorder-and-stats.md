@@ -24,7 +24,7 @@ runs, this change set records what happened.
 | --- | --- |
 | **Change set** | `cs17` |
 | **Status** | `IN PROGRESS` (compiled; not yet in the game) |
-| **Touches** | `src/AIBridge/Api/FlightRecorder.cs` 1.0.1 (new, ours: the missions, the samples, the events, the clock's states, the files); `src/AIBridge/Api/FlightDataApi.cs` 1.0.0 (new, ours: `flight_data`); `src/AIBridge/Core/SaveData.cs` 1.0.0 (new, ours, shared with cs15: the save's `AIBridge/` folder); `src/AIBridge/Core/PanelStatus.cs` 1.1.1 (ours, cs07's: the AI Freeze line); `src/AIBridge/Core/TakeControls.cs` 1.1.0 (ours, cs16's: `Asked`, `Taken`); `src/AIBridge/Api/RealtimeAi.cs` 1.1.0 (ours, cs15's: `Recorded`); `src/AIBridge/Api/Registry.cs` (upstream's: 1 marker); `mcp/ksp_mcp.py` (1: `ksp_flight_data`); `CustomCodeBuildScripts/bridge_check.py` 1.15.0 |
+| **Touches** | `src/AIBridge/Api/FlightRecorder.cs` 1.2.4 (new, ours: the missions, the samples, the events, the clock's states, the files); `src/AIBridge/Api/FlightDataApi.cs` 1.0.0 (new, ours: `flight_data`); `src/AIBridge/Core/SaveData.cs` 1.0.0 (new, ours, shared with cs15: the save's `AIBridge/` folder); `src/AIBridge/Core/PanelStatus.cs` 1.1.1 (ours, cs07's: the AI Freeze line); `src/AIBridge/Core/TakeControls.cs` 1.1.0 (ours, cs16's: `Asked`, `Taken`); `src/AIBridge/Api/RealtimeAi.cs` 1.1.0 (ours, cs15's: `Recorded`); `src/AIBridge/Api/Registry.cs` (upstream's: 1 marker); `mcp/ksp_mcp.py` (1: `ksp_flight_data`); `CustomCodeBuildScripts/bridge_check.py` 1.15.0 |
 | **Upstream** | Ours to start with; could be offered with cs15 |
 | **Related** | [cs15](cs15-realtime-ai.md) (Realtime AI and AI Freeze: its freezes are what AI Freeze % measures), [cs16](cs16-take-controls-confirm.md) (Take controls, counted), [cs07](cs07-ai-status-colors.md) (the ship's block on the panel), [cs14](cs14-autopilot-fixes.md) (the warp's modes, the delta-v read), [cs04](cs04-input-locks-and-game-log.md) (the game's log) |
 
@@ -351,6 +351,7 @@ stay at nothing.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | `FlightRecorder.cs` 1.2.4: a recovered mission's last event by the craft's shown name, not a stock craft's `#autoLOC_` tag (Chris: "Also work on fixing the bugs and next items ion the list"). |
 | 2026-12-03 | Found by the test bench (cs18 sec. 5.1, batch 3, f4): at a save switch (`new_save` from the career) the recorder's last flush of the career ran after the game named the new save, and wrote the career's open mission ("Orbiter 2", Flight 14) and its list into the test save's folder (`saves/aibridge-test/AIBridge/flights/0012 Orbiter 2/`), so the test save's totals count it; the career's own folder intact. `FlightRecorder.cs` 1.2.3 keeps the folder of the game whose missions it holds. Compiled; for the next swap. |
 | 2026-12-03 | The AI's own pause (cs15's `ksp_time`) counted as frozen for the AI (`paused_ai`), not as the player's pause (`FlightRecorder.cs` 1.2.2). Compiled; not yet in the game. |
 | 2026-12-02 | From Flight 14-2 (step 3's last row): funds, science and reputation measured from the values read again once a flight is ready (`FlightRecorder.cs` 1.2.1); `flying_by` `player` explained; the game's error traced to cs14's warp (F17); "Flight 15" renamed Flight 14-2, Chris's name. Compiled; not yet in the game. |

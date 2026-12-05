@@ -25,9 +25,27 @@ rewrites `wiki-orig/`; its diff (`git diff wiki-orig/`) is what upstream changed
 add a row naming upstream's wiki commit ([upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6).
 
 **Base:** upstream's wiki `be03b39` (2026-11-11, written for 0.10.0); upstream's code `v0.11.0`; the build in the
-game `20261203133032` (since 2026-12-03 13:30; before it `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
+game `20261203195841` (in both games since 2026-12-03 19:58; before it `20261203133032`, `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
 
 ---
+
+## 2026-12-03 -- build `20261203195841` in both games (the main game and the second, on LunaMultiplayer)
+
+Chris: "make sure they have what they need to Connect to ksp and create a space station" and "Also work on fixing the
+bugs and next items ion the list". The build in both games since 19:58 (forms `Mac-1203-76a8` "A", `Mac-1203-7a3b`):
+cs27 (LunaMultiplayer), cs29 (the Klaw), cs30 (rename), cs23. The two sessions building the station read these pages
+from this folder (cs20's serving over MCP is still a design). The fixes coded since (F24 to F27) are not in the games: they join the wiki with
+the build that carries them.
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Multiplayer.md`, `AI-Guides/bridge-tools.md` | Nobody flies the target craft while another player docks to it: the player flying it is disconnected (LMP's issue #380, pull request #660); leave it first, rejoin from the main menu | The first dock between the two games, 10:28 PM (cs27 History) |
+| `Home.md` | The build it describes: 2026-12-03 19:58 (`20261203195841`); the new Multiplayer page linked | The build in both games |
+| `_Sidebar.md` | Multiplayer linked | The new page |
+| `Multiplayer.md` (new) | With LunaMultiplayer: what the AI is told, each player's time and `ksp_multiplayer` (status, sync), the clock jumps, what is refused and what differs (Realtime AI on by itself, AI Freeze never holds, spectating, a rebuilt craft), meeting another player's craft (the dock keeps the higher type then the heavier; `rename` type station; the Klaw; boarding; the part button relay), parts every game needs, what is not tried yet | cs27, cs29, cs30 |
+| `Tools-and-autopilots.md` | `ksp_vessels` `rename`; a Multiplayer row (`ksp_multiplayer`); `ksp_dock` with a Klaw | cs30, cs27, cs29 |
+| `Realtime-AI-and-AI-Freeze.md` | Under LunaMultiplayer the switch goes on by itself and cannot be switched off while connected | cs27 |
+| `AI-Guides/bridge-tools.md` | The build; `rename`; Docking and Multiplayer rows; four traps of this build: a staging step after a warp (F24), another craft taken under a plan (F25), a short `timeout_s` (F26), a dock under LunaMultiplayer | The build in both games; the station flights |
 
 ## 2026-12-03 -- build `20261203133032` in the game (Chris's restart at 13:30)
 

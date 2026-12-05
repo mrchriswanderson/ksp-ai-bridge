@@ -25,7 +25,7 @@ namespace AIBridge.Api
             }).AlwaysAllowed = true;
             Rpc.Sync("vessel", "Telemetry for the active vessel. params: {full}", a => VesselSummary(Active(), a.Bool("full", false))).AlwaysAllowed = true;
             Rpc.Sync("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z, wheel_steer, wheel_throttle, seconds}", Control);
-            Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, max_turn_rate}", Attitude);
+            Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, aoa, max_turn_rate}", Attitude);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (aoa)
             Rpc.Sync("autostage", "Automatic staging when engines burn out. params: {on, stop_at_stage}", AutoStage);
             Rpc.Sync("events", "Flight events since an id (staging, explosions, SOI changes...). params: {since}", Events).AlwaysAllowed = true;
             Rpc.Sync("pilot_status", "What the autopilot is doing right now.", a => Autopilot.I.Status()).AlwaysAllowed = true;
@@ -358,6 +358,12 @@ namespace AIBridge.Api
                 Guidance.Attitude(v, out double curPitch, out double curHeading, out double _);
                 ap.SetPitchHeading(a.Num("pitch", curPitch), a.Num("heading", curHeading));
             }
+            else if (mode == AttitudeMode.AngleOfAttack)
+            {
+                // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold: aoa above the airflow, wings level unless a bank is given as roll)
+                if (!a.Has("roll")) ap.RollTarget = 0;
+                ap.SetAngleOfAttack(a.Num("aoa", Aero.AngleOfAttack(v)));
+            }
             else
             {
                 if ((mode == AttitudeMode.Target || mode == AttitudeMode.AntiTarget || mode == AttitudeMode.TargetPrograde || mode == AttitudeMode.TargetRetrograde) && v.targetObject == null)
@@ -366,6 +372,7 @@ namespace AIBridge.Api
                     throw new ApiException("There is no maneuver node to point at.");
                 ap.SetAttitude(mode);
             }
+            ap.TrimInAir = mode == AttitudeMode.PitchHeading || mode == AttitudeMode.AngleOfAttack;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37: trim while in the air)
             host.Note("attitude: " + Autopilot.ModeName(ap.Mode));
             return ap.Status();
         }

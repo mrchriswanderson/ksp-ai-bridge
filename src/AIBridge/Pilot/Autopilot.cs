@@ -8,7 +8,9 @@ namespace AIBridge.Pilot
     {
         Off, Prograde, Retrograde, Normal, AntiNormal, RadialOut, RadialIn,
         SurfacePrograde, SurfaceRetrograde, Up, Target, AntiTarget,
-        TargetPrograde, TargetRetrograde, Maneuver, PitchHeading, Fixed
+        TargetPrograde, TargetRetrograde, Maneuver, PitchHeading, Fixed,
+        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold: an angle of attack about the airflow)
+        AngleOfAttack
     }
 
     /// <summary>
@@ -39,6 +41,9 @@ namespace AIBridge.Pilot
         // --- attitude target ---
         public AttitudeMode Mode = AttitudeMode.Off;
         public double Pitch, Heading;
+        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold's angle of attack; F37: trim for pitch_heading and the re-entry hold while in the air, set by the attitude command)
+        public double Aoa;
+        public bool TrimInAir;
         public Vector3d FixedDirection;
         public double? RollTarget;
         /// <summary>
@@ -219,6 +224,13 @@ namespace AIBridge.Pilot
             SetAttitude(AttitudeMode.PitchHeading);
         }
 
+        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold)
+        public void SetAngleOfAttack(double aoa)
+        {
+            Aoa = Math.Max(-30, Math.Min(80, aoa));
+            SetAttitude(AttitudeMode.AngleOfAttack);
+        }
+
         public void SetThrottle(double? value)
         {
             RequireVessel();
@@ -254,6 +266,7 @@ namespace AIBridge.Pilot
                 EndProgram();
             }
             Program = program;
+            TrimInAir = false;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37: the attitude command's trim is not carried into a program)
             program.StartedUT = Planetarium.GetUniversalTime();
             Log.Add("program started: " + program.Name);
             Narrator.OnProgramStart(program);
@@ -301,6 +314,7 @@ namespace AIBridge.Pilot
             Stager.Enabled = false;
             Plane.Disengage();
             UseTrim = false;
+            TrimInAir = false;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37)
             RollTarget = null;
             RollFrom = RollToward = null;
             WheelThrottle = WheelSteer = YawOverride = null;
@@ -432,7 +446,8 @@ namespace AIBridge.Pilot
             cmd.x = AxisCommand(err.x, w.x, torque.x, moi.x, dt);
             cmd.y = AxisCommand(rollError, w.y, torque.y, moi.y, dt);
             cmd.z = AxisCommand(err.z, w.z, torque.z, moi.z, dt);
-            if (UseTrim)
+            // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37: without trim a steady aerodynamic moment leaves a standing error that grows with the dynamic pressure)
+            if (UseTrim || (TrimInAir && Vessel.dynamicPressurekPa > 0.5))
             {
                 // Aircraft carry steady loads (the wing's pitching moment, the weight on the nose wheel at
                 // rotation) that a controller reacting only to error never quite overcomes, so remember
@@ -532,7 +547,8 @@ namespace AIBridge.Pilot
                 if (detail != null && detail.Count > 0) o.Add("detail", detail);
             }
             else if (LastProgramSummary != null) o.Add("last_program", LastProgramSummary);
-            o.Add("attitude", ModeName(Mode) + (Mode == AttitudeMode.PitchHeading ? " (pitch " + Math.Round(Pitch, 1) + ", heading " + Math.Round(Heading, 1) + ")" : ""));
+            o.Add("attitude", ModeName(Mode) + (Mode == AttitudeMode.PitchHeading ? " (pitch " + Math.Round(Pitch, 1) + ", heading " + Math.Round(Heading, 1) + ")" : "")
+                + (Mode == AttitudeMode.AngleOfAttack ? " (" + Math.Round(Aoa, 1) + " deg above the airflow, bank " + Math.Round(RollTarget ?? 0, 1) + ")" : ""));  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
             if (Mode != AttitudeMode.Off && !double.IsNaN(AngleError)) o.Add("pointing_error_deg", Math.Round(AngleError, 1));
             if (Throttle.HasValue) o.Add("throttle_hold", Math.Round(Throttle.Value, 3));
             if (Stager.Enabled) o.Add("autostage", "on, stops before stage " + Stager.StopAtStage);
@@ -554,6 +570,7 @@ namespace AIBridge.Pilot
                 case AttitudeMode.TargetPrograde: return "target_prograde";
                 case AttitudeMode.TargetRetrograde: return "target_retrograde";
                 case AttitudeMode.PitchHeading: return "pitch_heading";
+                case AttitudeMode.AngleOfAttack: return "angle_of_attack";  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
                 default: return m.ToString().ToLowerInvariant();
             }
         }
@@ -572,8 +589,9 @@ namespace AIBridge.Pilot
                 case "srf_prograde": return AttitudeMode.SurfacePrograde;
                 case "srf_retrograde": return AttitudeMode.SurfaceRetrograde;
                 case "none": case "release": return AttitudeMode.Off;
+                case "aoa": case "reentry": case "re_entry": return AttitudeMode.AngleOfAttack;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
             }
-            throw new ApiException("Unknown attitude mode '" + name + "'. Use one of: off, prograde, retrograde, normal, anti_normal, radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target, target_prograde, target_retrograde, maneuver, pitch_heading.");
+            throw new ApiException("Unknown attitude mode '" + name + "'. Use one of: off, prograde, retrograde, normal, anti_normal, radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target, target_prograde, target_retrograde, maneuver, pitch_heading, angle_of_attack.");  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
         }
     }
 

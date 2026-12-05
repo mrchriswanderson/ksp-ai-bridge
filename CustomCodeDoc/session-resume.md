@@ -347,21 +347,81 @@ turn.
       mod control off); a spaceplane: `ksp_fly` takes off, cruises and lands, no program for the climb to orbit or
       re-entry (form `Mac-1203-0ea5`); the station tutorial he named is cut short in the sessions repo's copy (the live
       page refused the fetch: bot protection), the fuller ones passed to the playing session. The station plan (the playing session's form `Mac-1203-5a1d`): the core made a Station
-      before the first dock (the game keeps the higher vessel type, then the heavier). Asked: form `Mac-1203-7a3b`. Found, to fix next (Chris's rule), first the three
-      that touch safety: a plan's `warp` step says "arrived" while the warp still slows, and its next `stage` fails
-      and ends the plan before the safety steps (8c); a plan goes on after the active craft changes to another (Bill's
-      EVA during re-entry, Chris's own click in the game's window while he synced, "I clicked the window. SO it was
-      me.": not a bug itself; the bridge's side is: the hold let go, the plan went on, and its later steps would have
-      acted on Bill); a step's `timeout_s` under about 5 s
-      runs about 5 s (8c). Then: the world first `CelestialBodyTransfer` shown raw (it is the crew transfer;
-      `MilestoneApi.cs`); raw `#autoLOC_` craft names in four places (`CrewApi.cs`, `FlightRecorder.cs`, `EditorApi.cs`).
-      LMP's own, for its tracker: the unloaded-update locks not taken back after a boarding, and a lock race at an
+      before the first dock (the game keeps the higher vessel type, then the heavier). Asked: form `Mac-1203-7a3b`. **Coded, 9:20 PM, uncommitted, not in
+      the games** (Chris: "Also work on fixing the bugs and next items ion the list"; upstream-tracking F24 to F27):
+      F24 a plan's `warp` "arrived" while still slowing (cs14: the warp answers at 1x, at most 5 s; cs18: a staging
+      step waits out a slowing warp); F25 a plan going on after another craft is taken (cs18 `PlanCraft`: the plan
+      follows its own changes, any other ends it at once, the warp to 1x only); F26 `timeout_s` at least 5 s (cs18:
+      from 0.1 s); F27 raw `#autoLOC_` craft names in the launch (cs11), and the same in our `CrewApi.cs`,
+      `FlightRecorder.cs`, `VesselNameApi.cs`; `CelestialBodyTransfer` shown as `CrewTransfer` (cs03). Both variants
+      compile; `bridge_check.py --offline` 1.26.0 PASS 29, WARN 1. Into the games only after both peers' "clear"
+      (`ksp_mcp.py` changed too: `/mcp` after). The wiki brought to the build in both games (`20261203195841`):
+      `wiki/Multiplayer.md` new, four traps in `AI-Guides/bridge-tools.md` (`CHANGELOG-wiki.md`); refs `.44` and `.45`
+      told both peers, with the workarounds until the swap. LMP's own, for its tracker: the unloaded-update locks not taken back after a boarding, and a lock race at an
       EVA's start (the log review). It takes up (a) of the
       backlog item below, and answers form `Mac-1203-7d31` question 2
+- [ ] **LMP #380, the station step 3 disconnect** (Chris, form `Mac-1203-db49`: 2 "A, and let us get ready to deploy
+      to fix the issue", 3 "Yes, write up and we will find the fix for this issue. and Test the code"; 1 left open):
+      [`reference/lmp-coupling-disconnect.md`](reference/lmp-coupling-disconnect.md). Two bugs (the crash, and the joined craft never
+      sent); fixed keeping LMP's rule (PR #660's forced locks left out after an independent review); **uncommitted** in
+      `~/Projects/SourceCode-Personal/LunaMultiplayer`; built 2026-12-04 in the scratchpad copy (0 errors; only
+      `LmpClient.dll` changes, `7ed28e23...`); two independent reviews, their points taken in. Problem 4 added
+      2026-12-04 (the Shielded port's flip, `DockingPortUtil.cs`), then problem 5 (an undocked craft docked again at
+      the next clock step): build `4d328d00...` in `scratchpad/lmp/fix380c/`, not reviewed; tests T4, T5. **Installed in both games 2026-12-04 10:35-10:37** on Chris's "shutdown everything and
+      deploy the current code" (old DLL in each game's `_aside/lmp-8550d29/`), with the bridge dev builds 20261204103512
+      (KSP-LMP2) and 20261204103701 (KSP); KSP-LMP2 `settings.cfg` PHYSICS_FRAME_DT_LIMIT 0.04 -> 0.1 (old file in
+      `_aside/settings-20261204/`), the main game's too on Chris's word (same backup place); server restarted 10:37 after the copy
+      `backups/universe-20261204-1037-before-fix380c-restart`. Next: both connect, check one Station Core (40 parts,
+      crew 3) and the ghost gone. Earlier: the main game (player1) was closed by Chris, offline since the dock,
+      not to reconnect on the old client; 8c (player2), on Chris's word, undocked its module (station back to 26 parts,
+      3 crew), is landing it and builds the station alone meanwhile; universe copy
+      `lmp-server/backups/universe-20261204-0626-before-module-undock`. Next: the install (sec. 6) with both games
+      closed and Chris's word, then the tests T1 to T3 (sec. 5.2), each flight on his word; then the LMP fork commit
+      and the #380 comment (sec. 7), each on its own yes. Since then (07:04): 8c docked the Power Module alone (40
+      parts, crew 3); the server saved its ports "Acquire" (problem 3) until a manoeuvre node added and removed made
+      LMP resend the station. The crew pod pair's station port is "Docked (same vessel)": undock the pod only with
+      `port=224309340` (F29; 8c's rule 9). Form `Mac-1204-2608` (Q2 F28, Q3 the rule, Q4 the install) unanswered
+- [ ] **For the next form to Chris** (the playing session's shuttle talk, its form `Mac-1204-6f38`; my answer .63): a
+      re-entry hold for winged craft, proposed, nothing coded: hold an angle of attack about surface prograde, wings
+      level, heading along the ground track (`ksp_attitude` `pitch_heading` holds pitch above the horizon, so the
+      angle of attack climbs as the descent steepens); `ksp_land`'s spot aim (`EntryPredictor`) assumes a craft falling
+      tail-first with no lift. Ask too whether F29 goes with F28's change. The playing session's shuttle plan (to
+      Chris; .64 agreed): no shuttle mod; in aibridge-test a stock Dynawing to orbit and back, then the re-entry hold,
+      then our own Mk3-bay cargo shuttle docking by the payload's port, then a delivery on the server; no arm (a single
+      hinge can be set with `ksp_part_action set`, nothing moves an arm to a point). The stock Dynawing has a Mk3 bay
+      after all (8c); its notes ask for a heads-down ascent, the ET to 75 x 0 km, action group 6, then the OMS (.66):
+      `ksp_ascent` has no roll and can't stop before circularising; proposal C: `roll` and a stop at cut-off in
+      `AscentProgram` (upstream's file), with the re-entry hold. Player2 then flew the Dynawing from the KSC pad to
+      the station on Chris's word (universe copy `before-dynawing-dock`, 09:33): F30 (burns aim the control point, not
+      the thrust: 8° off). Two observations, not findings yet: rendezvous predictions made before a long on-rails warp
+      missed by 8 to 9 km under LMP (at 1x within 100 m; cause not known); `ksp_build`'s fold estimate (1.28) was
+      cautious against the flight (worst joint 9.2 %, bend 0.7°). Its return (10:20 or so): splashed 40 km NE of KSC,
+      Valentina safe, not recovered (waits for Chris); F31 (`ksp_fly land`'s circle sized from Mach 2.6) and F32 (its
+      speed hold burns rocket and RCS fuel). Player2's measured entry, for the re-entry hold: L/D about 0.23 at AoA 43
+      (Mach 7, 53 km), 0.73 at 28, 0.77 at 33, 0.53 at 38; from 52 km, L/D 0.25 fell 200 km short and 0.8 went 50 km
+      long; `pitch_heading` 44 sagged to 28 below 35 km (Mach 4.5); its advice: hand over at about 15 km, 40 km short.
+      Player1's three from station flight 006 (Power Module B): F33 `ksp_ascent` doesn't notice a flip, F34 a wait on
+      `distance_to_target_below` never ends when the target goes (LMP rebuilt the station), F35 no tool closes the game
+      (upstream's `quit` is only in `ksp_raw`, and not refused in flight): which to fix, and whether he wants a quit at all.
+      Player2's entry model (from flight 005's recorder samples, its Rust tool `dynawing-entry`): Kerbin density from
+      2q/v^2, 1.51e-4 kg/m^3 at 52.5 km, 1.02e-3 at 40, 5.8e-3 at 30, 3.9e-2 at 20; the Dynawing's L/D about 0.9 at AoA 29, 0.3
+      at 44; its replay within 400 m over 335 s. F36: `ksp_fly land`'s minimum speed, set once from the air at the start,
+      kept the nose at -15 from 19 km down. LMP clock steps came back in that entry despite 0.10 (lmp doc sec. 2).
+      Player2 holds its direct-`/rpc` program: its folder's CLAUDE.md forbids reading `bridge.json`'s token; Chris's call.
+      My review of `dynawing-entry` on Chris's ask (.94; Player2 confirmed): it advises a pitch, it doesn't fly. One
+      bug: `replay`'s frozen step (an LMP jump) leaves out Kerbin's turn, so the craft slides west 0.6 km a jump;
+      fixed (`th += WROT * dt`), flight 005's replay goes from 4.6 km behind to 5.2 km ahead (the "within 4.7 km" was
+      the bug cancelling the model's error). Smaller: comment on jumps, jump lengths short at game speed 0.82, g from
+      one row, a start below the gate, live density scale. Player2's fixes wait for Chris's word (its own form)
 - [ ] Backlog (Chris: "Let us create a cs and backlog about this and what we think could be a web dashboard and the tech
       that works best."): cs28, our own web dashboard: the bridge's data, once a second, to a read-only page (Flight
       Dynamics, Ascent, Rendezvous, the AI, Multiplayer) pushed by Server-Sent Events from a watch-only listener; MQTT
       later as a second feed. Takes the place of Telemachus and of (c) below
+- [ ] Backlog (Chris, 2026-12-04: "Can a special port for data flow make more sense for AI Program written. We want to
+      make the Machine Learn a possiblility, maybe a change request."): cs31, a realtime stream for AI programs: a
+      second local port, the state at every physics step, control back with a watchdog, the runway frame and the
+      craft's measurements (the `approach` reading); first a fast recorder for training. Its sec. 7 questions go on the
+      next form with F33 to F36
 - [ ] Backlog, nothing coded (form `Mac-1203-e9a7`, answer 4: "Yes"; Chris's remote-viewing question, the playing
       session's research in its `kspmod/notable-mods.md` Part 2): (a) under Luna Multiplayer, AI Freeze, `ksp_time` and
       the bridge's quickload said unavailable (LMP blocks every pause and shares one game); (b) a wiki caution on
@@ -406,3 +466,11 @@ turn.
 - [x] Call-home review of `v0.11.0` (`reference/call-home-review.md`); repeated at each merge
 - [ ] Switch work items to GitHub issues on our fork when the first upstream fix begins (style-guide sec. 10,
       question 2)
+- [ ] **The LMP server now runs under lmp-runner** (2026-12-04, 6:06 PM; Chris: "bring up the rust runner version in
+      ubuntu as the server we use for the testing"): container `lmp-server`, image `lmp-runner:ubuntu` (Ubuntu 26.04
+      LTS, the LMP fork's `lmp-cs07`), the same `lmp-server/` folder and universe, UDP 8800 on `127.0.0.1` only (both
+      games use it). `lmp-trial` stopped after its closing save and kept; copies first in
+      `lmp-server/backups/*-1806-before-runner-switch`. Run from the LMP fork's worktree
+      `../LunaMultiplayer-worktrees/lmp-cs07-runner-ubuntu/LmpRustRunner/docker` (`.env` there, not committed):
+      `docker compose ps|logs|stop`; console `docker exec lmp-server lmp-runner status|send <command>`. Back:
+      `docker compose stop`, `docker start lmp-trial`. Next: Chris tests both games' clients on it

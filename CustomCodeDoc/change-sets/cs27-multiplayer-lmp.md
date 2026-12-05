@@ -225,6 +225,11 @@ same image, port and four folders, and loaded the same universe:
 - named `aibridge-trial`, at most 4 players;
 - a sandbox game, warp mode Subspace, cheats as LMP's default (on).
 
+**Since 2026-12-04, 6:06 PM** the same folder, settings and universe are served by the container `lmp-server`:
+LMP 0.30.0 behind `lmp-runner`, on Ubuntu 26.04 LTS, from the LMP fork's `LmpRustRunner/` (change set `lmp-cs07`), its
+port on `127.0.0.1` only, as both games are set. `lmp-trial` was stopped after its closing save and kept
+([two-games-one-mac](../reference/two-games-one-mac.md)).
+
 At its start the server checks the home network's NAT. That contacts a service outside the home, which learns its
 public address; nothing is listed or opened. The address it logs is never copied anywhere.
 
@@ -294,6 +299,11 @@ to read them by reflection. Any licence notes go in the private sessions reposit
 
 | Date | Change |
 | --- | --- |
+| 2026-12-04 | Sec. 6: the server now runs under `lmp-runner` (container `lmp-server`, the LMP fork's `lmp-cs07`); `lmp-trial` stopped and kept. |
+| 2026-12-04 | LMP #380, the station step 3 disconnect: the crash was in the static `VesselCouple.ProcessCouple(VesselCoupleMsgData)`, which PR #660 leaves unguarded; and a second bug behind it: the docking game never sends the joined craft. Our fix in Chris's LMP fork keeps LMP's rule (whoever flies the craft docked to keeps it, the docker watches), guards both entry points and sends the joined craft from `CoupleComplete`; PR #660's forced locks left out; uncommitted, built (0 errors, only `LmpClient.dll` changes), not yet in the games: [`reference/lmp-coupling-disconnect.md`](../reference/lmp-coupling-disconnect.md) (Chris, form `Mac-1203-db49`, answers 2 and 3). The other game undocked its module and is landing it, building the station alone meanwhile (Chris, through 8c); universe copy `lmp-server/backups/universe-20261204-0626-before-module-undock` (43 parts, crew 4). |
+| 2026-12-03 | Station step 3, the first dock between the two games (about 10:28 PM): the other game's module docked to the core, and the server joined them (Station Core, 43 parts, crew Jeb, Bill, Bob, Valentina; copy `lmp-server/backups/universe-20261203-2230-joined-station-43-parts`). **The main game was disconnected:** it flew the core (the dominant craft, its Control lock), and LMP's `VesselCouple.ProcessCoupleInternal` calls `DoVesselChecks`, which refuses a craft the player controls, before it sets `_dominantVessel`; `AfterCouplingEvent` then called `_dominantVessel.MakeActive()` on null (`NullReferenceException`), and LMP disconnects on a message's error. The other game got the station's locks (not spectating). LMP's own bug: issue #380 (open since 2020), open pull request #660 fixes it. Not the bridge's. |
+| 2026-12-03 | Station step 2 (the playing session, about 10:00 PM): the crew pod docked to the core under LMP (`ksp_dock` from 481 m, 128 s), the core kept as the dominant craft; world firsts Rendezvous, Docking, StationConstruction; no exception seen. Universe copy before the other game's dock: `lmp-server/backups/universe-20261203-2202-crew-docked-before-module` (Station Core 26 parts; the spent stage deorbited; subspace 11 the furthest ahead). |
+| 2026-12-03 | Station flight (the playing session, about 9:30 PM, build `20261203195841`): on the pad, `quicksave` and `pause` refused with their reasons, PASS; cs30's `rename` sent through LMP (the server's universe has the core as `type = Station`). Universe copy before the first dock: `lmp-server/backups/universe-20261203-2135-core-in-orbit-before-crew-dock`. |
 | 2026-12-03 | `Multiplayer.cs` 1.4.0: the bridge's part button presses relayed as LMP's click hook relays them (Chris, form `Mac-1203-7a3b`, answer 2); `rename_vessel` (cs30) refused while spectating; 15 markers. |
 | 2026-12-03 | Sec. 2: LMP's mod support reviewed (Chris): the same parts in every game, what is synced and how, the bridge's part buttons relayed only through fields. |
 | 2026-12-03 | Sec. 2: what a dock does under LMP (the dominant craft kept, the other removed, the docking player left watching; the second game's session) and LMP's one roster of kerbals, locked to the launching player (before the space station). |

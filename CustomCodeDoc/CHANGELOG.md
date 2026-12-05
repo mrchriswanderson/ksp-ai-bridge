@@ -29,6 +29,45 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-04 -- LMP #380: a dock disconnects the player flying the craft docked to; the fix in Chris's LMP fork
+
+**Status:** `IN PROGRESS`: the LMP fork's fix committed there (`6acd346d`, change sets `lmp-cs01` to `lmp-cs03`), built
+and installed in both games; the in-game tests to do, on the server now run by the fork's `lmp-runner` (2026-12-04,
+`lmp-cs07`); the write-up and the draft for LMP's issue in
+[`reference/lmp-coupling-disconnect.md`](reference/lmp-coupling-disconnect.md).
+**Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- **Chris**, form `Mac-1203-db49`: 2 "A, and let us get ready to deploy to fix the issue"; 3 "Yes, write up and we will
+  find the fix for this issue. and Test the code."; 1 (the main game's recovery) left open; then "Note the Luna
+  Multiplayer is offline for player1. What do you want me to do?": close that game, no reconnect on the old client.
+- The crash (2026-12-03, 10:28 PM, station step 3) read in both games' logs: the static
+  `VesselCouple.ProcessCouple(VesselCoupleMsgData)` -> `AfterCouplingEvent` -> `_dominantVessel.MakeActive()` on null,
+  because `ProcessCoupleInternal`'s `DoVesselChecks` refuses the player's own craft before setting it.
+- PR #660 (`3dd685fc`) read: it guards only the queued `ProcessCouple()`. First version: the PR fitted to `master`
+  `8550d29` with three gaps closed. The independent review (seven findings) and the probe (KSP fires the last-added
+  handler first) showed a second bug: the docking game never sends the joined craft (`CoupleComplete` releases its
+  locks before `PartCoupled` checks them), and the PR's forced locks and `forceReload` cause trouble of their own.
+- **Reworked:** LMP's own rule kept (whoever flies the craft docked to keeps the joined craft, the docker watches);
+  both entry points guarded, the statics cleared before each couple; `CoupleComplete` sends the joined proto before
+  any lock is released; `PartCoupled` skips replayed couples; the replay in `try`/`finally`. The second review (five
+  of seven resolved; four new points) and the probe: a proto taken at the couple has the docking ports undocked (the
+  server's step 2 copy: `Acquire`), so both sends are delayed 0.5 s; a replay counts as done only when the parts are
+  in one craft. Built (`7ed28e23...`), 0 errors.
+- **Problem 4** (the Dynawing's dock, 09:45): LMP's port fixer (`DockingPortUtil.FixDockingPortFsmStates`, at every
+  unpack) cleared the Dynawing's Clamp-O-Tron Shielded as a ghost and recovered it at the next, every 10 to 15 s: that
+  part has no `referenceAttachNode`, so its own lookup never finds its partner. Fixed: a docked port's partner is also
+  taken from `dockedPartUId` or `otherNode` when that port's lookup finds this one. Built (`444944eb...`), 0 errors;
+  not reviewed; test T4.
+- **Problem 5** (the Dynawing's undock, 09:52): at the next clock step the same fixer forced both disengaging ports
+  to Ready while the craft still touched, and they docked again. Fixed: a port in "Disengage" with a known old partner
+  is left to KSP. Built (`4d328d00...`), 0 errors; not reviewed; test T5. The steps come from LMP's `TimeSyncSystem`
+  (above 3.5 s of error) when KSP's physics step limit (0.04 s) holds game time back at low frame rates.
+- Built in the copy that made the installed client: only `LmpClient.dll` changes. Universe copy before 8c's undock:
+  `lmp-server/backups/universe-20261204-0626-before-module-undock`. Logs kept: `lmp-server/backups/client-logs-20261203-2228-dock/`.
+- Next: the independent review's findings; the install with both games closed (Chris's word); tests T1 to T3.
+
+---
+
 ## 2026-12-02 -- cs13, the science archive; cs14, autopilot fixes (F11, F12, F14, F17, F04); cs15 Realtime AI and AI Freeze; cs16 Take controls asks first; cs17 the flight recorder and its stats
 
 **Status:** `COMMITTED` 2026-12-03, not pushed (Chris: "Comitt your changes and move forward with the new coding"). In

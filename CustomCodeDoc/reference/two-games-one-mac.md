@@ -23,7 +23,7 @@ password are in cs27 sec. 6 and the server's own folder (`lmp-server/`, not a re
 | --- | --- |
 | **The two games** | The main game, `~/Projects/SourceCode-Personal/KSP` (the AI flies here); the second game, `~/Projects/SourceCode-Personal/KSP-LMP2`, a full copy made 2026-12-03 |
 | **Now** (2026-12-03, 5:00 PM) | Both games have LMP and the AI Bridge, the same code: build `20261203165927` in the main game, `20261203165932` in the second (Chris, form `Mac-1203-f9f9`, "A": everything coded, cs27 with `Multiplayer.cs` 1.3.0 and `RealtimeAi.cs` 1.7.0, and cs23's F23). **Telemachus is out of both games** (Chris: "I don't see any need for the Telemachus"), moved to `<game>/_aside/Telemachus`, not deleted; sec. 4 is kept as a record. The second game's AI is a second Claude session in `~/Projects/SourceCode-Personal/ksp-lmp2-pilot/` (its own `.mcp.json`, `KSP_DIR` the second game; a `CLAUDE.md` saying which game it flies and the multiplayer rules). No port entry in the panel: the port stays automatic (form `Mac-1203-a5ac`, answer 3). |
-| **The server** | `127.0.0.1:8800` (UDP), the Docker container `lmp-trial`, its folder `lmp-server/` beside the repositories since 2026-12-03 (cs27 sec. 6) |
+| **The server** | `127.0.0.1:8800` (UDP), its folder `lmp-server/` beside the repositories since 2026-12-03 (cs27 sec. 6). **Since 2026-12-04, 6:06 PM** the Docker container `lmp-server`: LMP 0.30.0 behind `lmp-runner`, on Ubuntu 26.04 LTS, from the LMP fork's `LmpRustRunner/` (change set `lmp-cs07`), its port on `127.0.0.1` only. Its console: `docker exec lmp-server lmp-runner status` or `... send /countclients`; `docker stop lmp-server` lets it save. Before: the container `lmp-trial` (upstream's image), stopped and kept |
 
 ## 1. What each game keeps apart
 
@@ -90,8 +90,8 @@ more tools), and the operating notes say `ksp_*` without saying which game, so a
 
 Either way:
 
-- name the sessions so that each says which game it flies (for example "KSP AI Bridge Session" for the main game and
-  a second name for the copy);
+- name the sessions so that each says which game it flies (for example "KSP MCP connection Player1" for the main
+  game and "KSP MCP connection Player2" for the copy);
 - each session reads only its own game's `bridge.json`; neither needs the other's port or token;
 - the game's panel answers only the AI connected to that game.
 
@@ -151,6 +151,7 @@ watch the AI's craft live, its camera on that craft, from LMP's wiki (`How-to-pl
 
 | Date | Change |
 | --- | --- |
+| 2026-12-04 | The server row: the LMP server now runs under `lmp-runner` in the container `lmp-server` (the LMP fork's `lmp-cs07`, Ubuntu 26.04 LTS); `lmp-trial` stopped and kept (Chris: "bring up the rust runner version in ubuntu as the server we use for the testing"). |
 | 2026-12-03 | The server's folder is `lmp-server/` (form `Mac-1203-b0f7`), no longer the scratch folder. |
 | 2026-12-03 | Form `Mac-1203-f9f9` ("A"): both games got the bridge builds `20261203165927` and `20261203165932` (the same code), with the games stopped; Telemachus moved out of both to `_aside/Telemachus`; sec. 1's Telemachus row and sec. 4 marked retired. |
 | 2026-12-03 | Sec. 5 new, watching the main game's ship from the second game (form `Mac-1203-0d9f`); the terrain quality row in sec. 1; "Not known yet" is now sec. 6, with the second game's crashes at startup (2:48 and 2:52 PM, in LMP, before our code ran; the third start worked) and the first memory numbers. |

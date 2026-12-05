@@ -1104,16 +1104,22 @@ def t_control(a):
     return text(rpc("control", a))
 
 
+# FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (angle_of_attack, the re-entry hold, and aoa; upstream's description ends "pitch_heading (give pitch above the horizon and compass heading; 90 is east), or off.")
 @tool("ksp_attitude",
       """Point the vessel and keep it there using the bridge's own attitude controller (works on any
       controllable vessel, whatever its SAS level). mode: prograde, retrograde, normal, anti_normal,
       radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target,
       target_prograde, target_retrograde (use this to cancel speed relative to the target), maneuver,
-      pitch_heading (give pitch above the horizon and compass heading; 90 is east), or off.""",
-      {"mode": STR, "pitch": NUM, "heading": NUM, "roll": NUM},
+      pitch_heading (give pitch above the horizon and compass heading; 90 is east),
+      angle_of_attack (the re-entry hold for winged craft: give aoa, degrees of nose above the airflow;
+      wings level unless roll gives a bank, positive with the right wing down; the nose follows the
+      flight path as it steepens, which a fixed pitch does not; lower aoa flies further, higher shorter),
+      or off. In the air, pitch_heading and angle_of_attack trim out steady loads, so a high nose holds.""",
+      {"mode": STR, "pitch": NUM, "heading": NUM, "roll": NUM,
+       "aoa": desc(NUM, "For angle_of_attack: degrees above the airflow (default the present angle).")},
       ["mode"], title="Hold attitude")
 def t_attitude(a):
-    return text(rpc("attitude", clean(a, "mode", "pitch", "heading", "roll")))
+    return text(rpc("attitude", clean(a, "mode", "pitch", "heading", "roll", "aoa")))
 
 
 @tool("ksp_autopilot",
@@ -1259,6 +1265,7 @@ def t_drive(a):
     return text(rpc("drive", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "speed", "stop_distance_m")))
 
 
+# FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (land: throttle, the too-fast refusal, no monopropellant in the speed hold; upstream's land text ends "final_km (default 8).")
 @tool("ksp_fly",
       """Aircraft autopilot (winged craft in an atmosphere). mode:
       takeoff - from a runway or flat ground: holds the centreline, rotates, climbs to altitude_m (above sea
@@ -1274,7 +1281,10 @@ def t_drive(a):
         ksc_27, island, island_09, island_27, or your own strip {"lat","lon","heading","altitude_m","length_m"}
         on any flat ground. It flies to a point on the extended centreline, follows the glide slope,
         flares, touches down and brakes to a stop; it goes around by itself if badly lined up.
-        Optional approach_speed, glideslope (degrees, default 4), final_km (default 8).
+        Optional approach_speed, glideslope (degrees, default 4), final_km (default 8), throttle (0 to 1:
+        held instead of a speed; 0 glides, and a glide does not go around). It refuses a hand-off far
+        faster than its approach (above 3.5 times the approach speed, at least 400 m/s): slow down first
+        with goto and throttle 0. No speed hold ever burns monopropellant engines (the RCS's fuel).
       off - hand the controls back. No mode: report what is being held.
       Programs return at once; ksp_wait until={"program_done": true}. Speeds are airspeeds (in a weather
       mod's wind they differ from the speed over the ground; the nose crabs into a crosswind), picked from
@@ -1816,7 +1826,7 @@ def t_debug(a):
     return text(rpc("game_log", clean(a, "level", "contains", "lines", "since", "file")))
 
 
-# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07: what a plan does)
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07, F24, F25, F26: what a plan does)
 FLIGHT_PLAN_GUARDS = """Checks, done by the game in the frame a value crosses its mark, at any warp, while you
 think (conditions as in ksp_wait, the watched values included): "require": {...} on a step is checked once
 before it runs, and every condition in it must hold, or the step fails saying what was read (e.g.
@@ -1829,8 +1839,12 @@ abort_if) and check the fuel with require: then it stops on time even while you 
 [{"do":"attitude","mode":"retrograde"},{"do":"control","throttle":0.3,"require":{"dv_left_above":400},
  "until":{"periapsis_below":30000},"abort_if":{"stage_dv_left_below":20}},{"do":"control","throttle":0}]
 A "wait" step whose until is not met within its timeout_s (real seconds) fails, and so ends the plan unless
-it is optional. A staging step waits out the game's staging cool-down (up to 5 s). A quickload or a revert
-ends a running plan and its autopilot program; start a new one for the loaded flight."""
+it is optional. timeout_s may be as short as 0.1 s; for a small burn stop on a measured value (until) rather
+than a time. A staging step waits out the game's staging cool-down and a warp still slowing (up to 5 s); a
+warp step ends once the warp is back to 1x. A quickload or a revert ends a running plan and its autopilot
+program; start a new one for the loaded flight. A plan flies the craft it started with (through staging, a
+dock, and steps that switch, such as eva or switch_vessel): if another craft is taken some other way (a
+click in the game, a kerbal's EVA), the plan ends before its next step; only the warp is stopped."""
 
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: FLIGHT_PLAN_GUARDS joined in after the steps' keys; F07)
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs

@@ -16,7 +16,7 @@ own paths it follows, how it was tried, how to keep it through an upstream merge
 | --- | --- |
 | **Change set** | `cs09` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Api/CrewApi.cs` (new, ours; 1.0.1); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (2 markers: the tool, its activity words); `src/AIBridge/Core/PanelLook.cs` (cs05's: the roster's news among the career news); `CustomCodeBuildScripts/bridge_check.py` 1.7.0 |
+| **Touches** | `src/AIBridge/Api/CrewApi.cs` (new, ours; 1.0.2); `src/AIBridge/Api/Registry.cs` (1 marker, 1 line); `mcp/ksp_mcp.py` (2 markers: the tool, its activity words); `src/AIBridge/Core/PanelLook.cs` (cs05's: the roster's news among the career news); `CustomCodeBuildScripts/bridge_check.py` 1.7.0 |
 | **Upstream** | To offer as a pull request once tried, with cs02 and cs03 (career play for the AI) |
 | **Related** | [cs02](cs02-contracts.md), [cs03](cs03-research-and-milestones.md) (the same pattern: a read, an action on the player's word, news in the event log); [game sources](../reference/game-sources.md) |
 
@@ -105,5 +105,6 @@ register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | `CrewApi.cs` 1.0.2: where each kerbal is, by the craft's shown name (`ProtoVessel.GetDisplayName()`), not a stock craft's `#autoLOC_` tag (Chris: "Also work on fixing the bugs and next items ion the list"). |
 | 2026-12-02 | `CrewApi.cs` 1.0.1, found writing cs10: away from the space centre the game's count of a building's levels is -1 (its buildings are not loaded), so the Astronaut Complex's level is now taken with the stock count, 2 upgrades, there. |
 | 2026-12-02 | Written, with the code (Chris: "Does the MOD allow for Crew member review and hire in the Astronaut complex?", then "Let us design and code the cs09"). |
