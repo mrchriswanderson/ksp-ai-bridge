@@ -16,7 +16,7 @@ measurements behind them are the second game's flight 005 (the Dynawing, 2026-12
 | | |
 | --- | --- |
 | **Change set** | `cs32` |
-| **Status** | `AWAITING REVIEW` (2026-12-04): coded; both variants compile; `bridge_check.py --offline` 1.27.0 passes (PASS 30, WARN 1), 30 markers. **Not in either game. Not tried in flight** (sec. 5) |
+| **Status** | `AWAITING REVIEW` (2026-12-04): coded; both variants compile; `bridge_check.py --offline` 1.27.0 passes (PASS 30, WARN 1), 30 markers. **In both games since 2026-12-04 6:22 PM** (Chris: "Can we make the changes for cs32 and update the wiki"): dev builds `20261204182222` (main game) and `20261204182223` (second game), both games closed at the install. **Not tried in flight** (sec. 5) |
 | **Touches** | `src/AIBridge/Pilot/WingedFlight.cs` 1.0.0 (new, ours); upstream's: `src/AIBridge/Pilot/Autopilot.cs` (10 markers), `src/AIBridge/Pilot/Guidance.cs` (1), `src/AIBridge/Api/FlightApi.cs` (3), `src/AIBridge/Pilot/AircraftHold.cs` (1), `src/AIBridge/Pilot/AircraftPrograms.cs` (11), `src/AIBridge/Api/SurfaceApi.cs` (2), `mcp/ksp_mcp.py` (2); ours: `CustomCodeBuildScripts/bridge_check.py` 1.27.0 |
 | **Depends on** | Nothing new. The tool that sets the hold's angle is the playing sessions' (`dynawing-entry`, in the station project's shared folder) |
 | **Upstream** | F31, F32, F36 and F37 are upstream's code, the same at `v0.11.0`: could be offered as one pull request with the re-entry hold, once flown |
@@ -98,8 +98,14 @@ In a single-player save first (Chris's word; the main game has `aibridge-test`),
 1. **F37**: a winged craft in the air, `ksp_attitude pitch_heading` with a high pitch (30 to 40°) while descending:
    the pitch held within a degree or two as the air thickens (before: the Dynawing sagged from 44 to 28°).
    `ksp_autopilot status` and the trace (`c_pitch`) show the stick not saturated.
-2. **The re-entry hold**: `ksp_attitude mode=angle_of_attack aoa=40` from about 70 km: `ksp_vessel`'s angle of attack
-   stays near 40 while the pitch falls with the path; `roll=20` banks right with no sideslip.
+2. **The re-entry hold**: `ksp_attitude mode=angle_of_attack aoa=40` from about 70 km: the angle of attack stays near
+   40 while the pitch falls with the path; `roll=20` banks right with no sideslip. **Record, for the playing sessions'
+   entry tool** (Player2, 2026-12-04): how well the hold keeps its angle across the range of dynamic pressure, from
+   the thin air to the thick (about 0.5 to 15 kPa). Since build `20261204190321` the flight recorder writes it every
+   second: afterwards, `ksp_flight_data samples` with `columns` `ut_s`, `alt_m`, `q_kpa`, `rho_kgm3`, `aoa_deg`,
+   `hold_deg`, `pitch_deg`, `sideslip_deg` and `roll_deg` (cs17). Nothing need be read by hand in flight. Also check
+   the sign once: in wings-level flight with no sideslip, `aoa_deg` is about `pitch_deg` less the flight path's angle
+   (Player2).
 3. **F32**: `ksp_fly land throttle=0` from about 5 km: no throttle, no go-around. With a monopropellant engine lit and
    no throttle given: the throttle stays at 0 and the flight log says why once.
 4. **F36**: `ksp_fly land` from 15 km or more: the nose not pinned at -15° as the air thickens; the reply's
@@ -107,7 +113,8 @@ In a single-player save first (Chris's word; the main game has `aibridge-test`),
 5. **F31**: handed over high and close: the circle stays within a few km of the fix. Above the limit (for example
    Mach 1.5 near the field): refused with the message.
 
-Then into the second game for the Dynawing's next return, only on Chris's word.
+Then into the second game for the Dynawing's next return, only on Chris's word. (Chris then had it installed in both games
+before these tries, 2026-12-04: the tries above still come first, in a single-player save.)
 
 ## 6. Licences
 
@@ -118,3 +125,6 @@ All ours, in this fork's own code; nothing taken from another project.
 | When | What |
 | --- | --- |
 | 2026-12-04 | Written and coded on Chris's decision (build all of F37, F32 and F36, F31 and the re-entry hold; test in a single-player save; install on his word), from the playing session's recommendations reviewed against the code. |
+| 2026-12-04 | Committed (`cdb7804`). Installed in both games, 6:22 PM, games closed (builds `20261204182222`, `20261204182223`); the wiki for that build (`Home.md`, `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md`); the playing sessions told. Not yet flown. |
+| 2026-12-04 | Sec. 5 test 2: the readings the entry tool needs (Player2: the angle of attack held against the one set, through the range of dynamic pressure, and the pitch). |
+| 2026-12-04 | Sec. 5 test 2 reads the flight recorder's new columns (`aoa_deg`, `hold_deg`, `rho_kgm3`, cs17), in both games since 7:03 PM (builds `20261204190321`, `20261204190322`; Chris chose "Now, before the tries" for Player1's recommendation, then the players' other items). |

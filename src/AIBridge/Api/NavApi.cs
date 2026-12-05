@@ -473,6 +473,9 @@ namespace AIBridge.Api
             return Watcher.Value(v, name, pitch, heading, roll);
         }
 
+        // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F34: a wait that needs a target, on its own or in an "all" group)
+        static bool WantsTarget(Args u) => u != null && (u.Has("distance_to_target_below") || (u.Obj("all") != null && u.Obj("all").Has("distance_to_target_below")));
+
         public static string Met(Args u, Vessel v)
         {
             if (u == null) return null;
@@ -541,8 +544,13 @@ namespace AIBridge.Api
                 if (reason == null && TakeControls.Taken != takenAtStart) reason = "the player took the controls (Take controls): the autopilot let go";
                 if (reason == null && inFlightAtStart && HighLogic.LoadedScene != GameScenes.FLIGHT) reason = "the flight scene was left (another scene, a quickload or a revert; now " + GameApi.SceneName(HighLogic.LoadedScene) + ")";
                 if (reason == null && stopOnEvent && Autopilot.I.Log.LastId > firstEvent) reason = "flight event";
+                // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F34: with no target, distance_to_target_below can never hold, so the wait ends and says so; upstream: it ran to its timeout. Here only, not in Met: a flight plan's step would take it as met)
+                if (reason == null && v != null && WantsTarget(until) && (v.targetObject == null || v.targetObject.GetTransform() == null))
+                    reason = "the target is gone (no target is set now: a dock, a decouple, a crash, a recovery or LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target";
                 // (the player has said something to the AI: this is where it hears it, with everything left running as it is)
                 if (reason == null && ChatApi.Waiting > 0) reason = "the player said something";
+                // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (a line from another player in the server's chat, LunaMultiplayer)
+                if (reason == null && Multiplayer.ChatWaiting > 0) reason = "a player wrote in the server chat";
                 if (reason == null && Time.realtimeSinceStartup - started >= timeout) reason = "timeout";
                 if (reason == null && c.Abandoned) yield break;
                 if (reason == null) yield return null;
@@ -574,6 +582,8 @@ namespace AIBridge.Api
                 o.Add("watched", watcher.Result());
             }
             if (ChatApi.Waiting > 0) o.Add("player_messages", ChatApi.Take());
+            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server chat's new lines)
+            if (Multiplayer.ChatWaiting > 0) o.Add("server_chat", Multiplayer.TakeChat());
             c.Result = o;
         }
 
@@ -1008,6 +1018,8 @@ namespace AIBridge.Api
             if (physicsFallback) o.Add("note", FlightFixes.WhyPhysics(FlightGlobals.ActiveVessel, railsAgain, Planetarium.GetUniversalTime() - startedUT, Time.realtimeSinceStartup - started));
             else if (railsAgain > 0) o.Add("note", FlightFixes.RailsAfterAll);
             if (ChatApi.Waiting > 0) o.Add("player_messages", ChatApi.Take());
+            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server chat's new lines)
+            if (Multiplayer.ChatWaiting > 0) o.Add("server_chat", Multiplayer.TakeChat());
             List<object> events = Autopilot.I.Log.Since(firstEvent, 20);
             if (events.Count > 0) o.Add("events", events);
             // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: the events of the warp not given here, as in wait)

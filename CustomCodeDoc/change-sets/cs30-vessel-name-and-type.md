@@ -54,12 +54,17 @@ The dock it is for, first try (about 10:00 PM, one game): the crew pod ("Station
 docked to the core by `ksp_dock` from 481 m in 128 s, and the joined craft kept "Station Core", type Station (26
 parts, crew 3). **PASS.** The other game's dock (its module, a lower type) is still to come.
 To try: on a craft in orbit, `ksp_vessels rename type=station`; `ksp_vessels list` shows the type; under LMP the other
-game's `ksp_vessels list` shows it within seconds.
+game's `ksp_vessels list` shows it within seconds. Also under LMP (raised by the second game's playing session,
+2026-12-04, for the LMP fork's `lmp-cs09` debris limit): switch to a debris piece (KSP lets a game focus debris it
+cannot control) and `rename` it with a type other than debris. If LMP allows it, a payload waiting for a tug leaves
+Debris and no sweep touches it; if not, such a payload needs a docking port or a charged part (`lmp-cs09`'s
+exemptions), or the operator's `/dekessler keep <id>`.
 
 ## History
 
 | Date | Change |
 | --- | --- |
+| 2026-12-04 | A try added to sec. 4: renaming a debris piece under LMP, for `lmp-cs09`'s debris limit. |
 | 2026-12-03 | The first dock to the Station core kept the core (the crew pod docked, about 10:00 PM): PASS (sec. 4). |
 | 2026-12-03 | First use PASS in the main game under LMP (the playing session, 9:30 PM); the server's universe has the type (sec. 4). |
 | 2026-12-03 | `VesselNameApi.cs` 1.0.1: the reply's `renamed` and `was`, and the note, give the names as shown, not a stock craft's `#autoLOC_` tag (the name kept is still the game's own) (Chris: "Also work on fixing the bugs and next items ion the list"). |

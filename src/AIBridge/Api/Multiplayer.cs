@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.4.0
-// Changed: 2026-12-03 07:57:36 PM PST
+// Version: 1.5.0
+// Changed: 2026-12-04 07:24:51 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; Chris: "Let us document the CS
@@ -42,7 +42,7 @@ using UnityEngine;
 namespace AIBridge.Api
 {
     /// <summary>cs27: LunaMultiplayer seen, and the bridge's commands it does not support refused.</summary>
-    public static class Multiplayer
+    public static partial class Multiplayer
     {
         const BindingFlags StaticPublic = BindingFlags.Public | BindingFlags.Static;
         const int ClientConnected = 2;       // (LmpCommon.Enums.ClientState.Connected; Running is 36)
@@ -101,8 +101,8 @@ namespace AIBridge.Api
         public static void Tick()
         {
             if (!Loaded) return;
-            bool now = Connected;
-            if (now != wasConnected)
+            bool now = Connected, changed = now != wasConnected;
+            if (changed)
             {
                 wasConnected = now;
                 lastUT = double.NaN;
@@ -113,6 +113,7 @@ namespace AIBridge.Api
             }
             if (!now) return;
             WatchClock();
+            WatchChat(changed);   // (cs33: the server's chat, MultiplayerServer.cs)
             // (spectating can begin with a program or hold running: the player's kerbal boards another player's craft, or
             // another player takes this craft's control. The refusals stop new commands only; the hook would go on steering.)
             if (Autopilot.Engaged && Spectating())
@@ -464,12 +465,16 @@ namespace AIBridge.Api
         /// <summary>The multiplayer command (ksp_multiplayer).</summary>
         public static void Register(BridgeHost h)
         {
-            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\", player: a player's name (sync: whose time to come to; the player furthest ahead when left out)}. status: each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs.", a =>
+            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\" | \"chat\" | \"say\" | \"parts\", player: a player's name (sync: whose time to come to; the player furthest ahead when left out), text and to (say: all, the default, or server), last (chat: how many lines, default 20), parts (parts: names or titles; default the craft in the editor or the craft flown)}. status: the server (name, address, LunaMultiplayer's version, game mode, mod control), the players online with their craft, each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs. chat: the server chat's last lines. say: a line in the server chat for every player (or for the server's console only), one every 2 s at most. parts: whether the server's mod control is on, and the parts it would refuse.", a =>
             {
                 if (!Loaded) throw new ApiException("LunaMultiplayer is not installed in this game.");
                 string action = a.Str("action", "status");
                 if (action == "sync") return Sync(a);
-                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status or sync.");
+                // (cs33: the server's chat and parts, MultiplayerServer.cs)
+                if (action == "chat") return ChatRead(a);
+                if (action == "say") return Say(a);
+                if (action == "parts") return Parts(a);
+                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status, sync, chat, say or parts.");
                 return Status() ?? new JObj();
             });
         }
@@ -482,6 +487,14 @@ namespace AIBridge.Api
             if (!Loaded) return null;
             var o = new JObj().Add("mod", "LunaMultiplayer").Add("connected", Connected).Add("state", state);
             if (!Connected) return o;
+            // (cs33: which server, LunaMultiplayer's version, who is online, and a line saying it plainly, MultiplayerServer.cs)
+            JObj server = null;
+            List<object> online = null;
+            try { server = ServerInfo(); online = PlayersOnline(); } catch (Exception ex) { BridgeHost.LogWarn("multiplayer server: " + ex.Message); }
+            if (server != null && online != null) o.Add("note", Note(server, online));
+            if (server != null) o.Add("server", server);
+            if (online != null) o.Add("players_online", online);
+            if (ChatWaiting > 0) o.Add("server_chat_waiting", ChatWaiting);
             object spectating = null;
             try { spectating = StaticValue(lmp.GetType("LmpClient.VesselUtilities.VesselCommon"), "IsSpectating"); } catch (Exception) { }
             o.Add("time_warp", WarpMode() == 0 ? "none (the server allows no time warp)" : "subspace (a warp takes you ahead of the other players until they catch up)")
@@ -527,4 +540,7 @@ namespace AIBridge.Api
 // 2026-12-03 - 1.4.0: The bridge's part button presses relayed to the other players as LMP's own
 //                     click hook relays them (PartButton; Chris, form Mac-1203-7a3b, answer 2);
 //                     rename_vessel (cs30) refused while spectating.
+// 2026-12-04 - 1.5.0: cs33 (MultiplayerServer.cs, a partial of this class): status's note,
+//                     server and players_online; the multiplayer command's chat, say and
+//                     parts; the server's chat watched from Tick.
 //-------------------------------------------------------------------------------------/

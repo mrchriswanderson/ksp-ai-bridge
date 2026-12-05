@@ -29,6 +29,80 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-04 -- LunaMultiplayer's wiki reviewed: the Multiplayer page, AIB-1 on the server, cs33, the stale station
+
+**Status:** `COMMITTED` 2026-12-04, not pushed (Chris: "Please check everything in and we will test"); cs33 coded, not installed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Seeing we run on LMP take a review of the wiki they have and see if we need any other changes that could
+  help with the LMP MOD". The gameplay pages read against LMP's code (the clock step does not reset the throttle, as
+  its Troubleshooting page says; it holds a craft above the air on rails for 10 frames; the update lock goes to the
+  first game to load a craft; other craft are drawn 0.25 s late on one computer). The playing session's own review
+  folded in. Chris chose all four items, then the server and version in status, then the parts check, the runner's
+  `allow-part` and a write-up of a web admin page.
+- `wiki/Multiplayer.md`: warp positions, what a clock jump does and how to make them rarer, the revert's stale copy,
+  deployed ground experiments, a career on a server, the safety bubble, one game at a time near a craft nobody flies,
+  the drawing delay, `/vessel info` before a dock, the server's allowed parts and fairings; "Not tried yet" brought up
+  to date.
+- The LMP server: `aiBridgeComputer` (AIB-1) added to `Config/LMPModControl.xml`'s allowed parts (the old file kept in
+  `backups/`), the server restarted through `lmp-runner restart` with no player online and both games closed (its
+  save, the universe copied, up in 1 s).
+- [cs33](change-sets/cs33-multiplayer-server-chat-and-parts.md) coded: `ksp_status`'s multiplayer note, server (name,
+  address, LunaMultiplayer's version, game mode, mod control) and players online with their craft;
+  `ksp_multiplayer` `chat`, `say` (every player or the server's console, one line every 2 s), `parts`; new lines from
+  other players as `server_chat` after any tool and a wait's end; the pre-flight stop `multiplayer_parts`. Compiles;
+  `bridge_check.py --offline` 1.29.0 PASS 31, WARN 1. Not installed (on Chris's word).
+- [reference/lmp-stale-copy-after-revert.md](reference/lmp-stale-copy-after-revert.md): the station's old copy after a
+  revert to the VAB: LMP wrote the station into the editor's saved state, the launch saved it, the revert brought it
+  back, and LMP's resync compares craft ids only. The fix proposed for the LMP fork (one saved copy per craft id, a
+  full resync after any revert), not coded.
+- [cs28](change-sets/cs28-web-dashboard.md): the Server tab; the parts editor as an operator's page in `lmp-runner`,
+  since the dashboard stays read-only. The LMP fork's `lmp-cs08` (`lmp-runner allow-part`) is being built there.
+
+---
+
+## 2026-12-04 -- The build after cs32: the air in the flight recorder, bridge_build, F34
+
+**Status:** `COMMITTED` 2026-12-04, not pushed (with the entry above); in both games, not yet flown. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Player1 recommended that the flight recorder write the angle of attack, for cs32's test 2. Chris chose "Now,
+  before the tries", then asked the players if they wanted anything else. Of their four answers, Chris chose all
+  four.
+- [cs17](change-sets/cs17-flight-recorder-and-stats.md), `FlightRecorder.cs` 1.3.0: `aoa_deg`, `sideslip_deg` (as
+  the attitude hold measures them), `hold_deg` (the angle the hold is set to) and `rho_kgm3` (the air's density, 4
+  significant figures). They come after `event`; a mission's file begun by an older build gets the full header once.
+- [cs06](change-sets/cs06-version-in-the-panel.md), `BuildInfo.cs` 1.3.0: `ksp_status` gives `bridge_build`, the
+  build the game loaded (Player1).
+- [cs23](change-sets/cs23-upstream-bugs-fixed-here.md), F34: `ksp_wait` on `distance_to_target_below` ends, saying
+  "the target is gone", when there is no target (Player1). The check is in the wait's loop, not in `Met`, which flight
+  plans share.
+- Compiles; `bridge_check.py --offline` 1.28.0 PASS 30, WARN 1 (`cs06` 3 markers, `cs23` 9). Installed 7:03 PM with
+  both games closed: dev builds `20261204190321` (main game) and `20261204190322` (second game). `ksp_mcp.py` changed
+  (descriptions only), so each playing session reconnects (`/mcp`).
+- The wiki for that build: `Home.md`, `AI-Guides/bridge-tools.md`, `The-flight-recorder.md` (the air's columns).
+  cs32's test 2 now reads its record from the recorder; F34 in [upstream-tracking](upstream-tracking.md).
+- Next: confirm the sign of `aoa_deg` in the tries (about pitch less the flight path's angle, wings level).
+
+---
+
+## 2026-12-04 -- cs32, winged re-entry and landing: in both games
+
+**Status:** `COMMITTED` (`cdb7804`); in both games, not yet flown. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- From the second game's Dynawing (flight 005, short of the runway): the playing session's five recommendations,
+  reviewed against the code; Chris: build all five, test in a single-player save, install on his word.
+- Coded ([cs32](change-sets/cs32-winged-reentry-and-landing.md)): `ksp_attitude` `angle_of_attack` (the re-entry
+  hold); F37, `pitch_heading` trims in the air; F32, `ksp_fly land` takes `throttle` and no speed hold burns
+  monopropellant; F36, its speeds for the air the craft is in and the runway's; F31, its circle sized for its circling
+  speed and a far-too-fast hand-off refused. 30 markers; both variants compile; `bridge_check.py --offline` 1.27.0
+  PASS 30, WARN 1.
+- Chris, 6:18 PM: "Can we make the changes for cs32 and update the wiki and let the Player1 and Player2 know about
+  these changes." Installed 6:22 PM with both games closed: dev builds `20261204182222` (main game) and
+  `20261204182223` (second game); `ksp_mcp.py` changed, so each playing session reconnects its `ksp` server (`/mcp`).
+  The wiki for that build: `Home.md`, `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md` (also F24, F25 and F26
+  out of its traps: fixed since the morning's builds). F31, F32, F36, F37 in
+  [upstream-tracking](upstream-tracking.md) marked coded and installed. Both playing sessions told.
+- Next: the tries of cs32 sec. 5 in a single-player save, then the Dynawing's next return.
+
 ## 2026-12-04 -- LMP #380: a dock disconnects the player flying the craft docked to; the fix in Chris's LMP fork
 
 **Status:** `IN PROGRESS`: the LMP fork's fix committed there (`6acd346d`, change sets `lmp-cs01` to `lmp-cs03`), built

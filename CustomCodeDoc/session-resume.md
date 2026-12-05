@@ -474,3 +474,39 @@ turn.
       `../LunaMultiplayer-worktrees/lmp-cs07-runner-ubuntu/LmpRustRunner/docker` (`.env` there, not committed):
       `docker compose ps|logs|stop`; console `docker exec lmp-server lmp-runner status|send <command>`. Back:
       `docker compose stop`, `docker start lmp-trial`. Next: Chris tests both games' clients on it
+- [ ] **cs32 in both games** (2026-12-04, 6:22 PM, games closed; Chris: "Can we make the changes for cs32 and update
+      the wiki"): builds `20261204182222` (KSP) and `20261204182223` (KSP-LMP2); the wiki for that build; both
+      playing sessions told (`/mcp` for the new `ksp_mcp.py`). Next: cs32 sec. 5's tries in a single-player save
+- [ ] **The build after cs32 in both games** (2026-12-04, 7:03 PM, games closed; committed, not pushed): builds
+      `20261204190321` (KSP) and `20261204190322` (KSP-LMP2). The flight recorder's `aoa_deg`, `sideslip_deg`,
+      `hold_deg`, `rho_kgm3` (cs17, Chris: "Now, before the tries"); `ksp_status` `bridge_build` (cs06); F34, a wait
+      on a target that is gone ends (cs23); the last three are the players' items, all chosen by Chris. The wiki and
+      cs32 test 2 updated; players told. Next: the sign of `aoa_deg` checked in the tries
+- [ ] **LMP's wiki reviewed** (2026-12-04, evening; committed, not pushed): `wiki/Multiplayer.md` updated; AIB-1
+      (`aiBridgeComputer`) allowed on the LMP server (restarted, nobody online); **cs33** coded (the server, players
+      online, `ksp_multiplayer chat`/`say`/`parts`, server chat in results, the pre-flight stop), compiles, offline
+      PASS 31, **not installed** (Chris's word, games closed); `reference/lmp-stale-copy-after-revert.md` (the
+      cause and a fix for the LMP fork, not coded); cs28 design: the Server tab and an operator's parts page in
+      lmp-runner. The LMP fork's `lmp-cs08` (`lmp-runner allow-part`) built in the worktree
+      `../LunaMultiplayer-worktrees/lmp-cs08-allow-part`, committed on its branch, not pushed, not deployed
+- [ ] **LMP fork: lmp-cs08 done, lmp-cs09 and lmp-cs10 coded** (2026-12-04, late evening; committed, not pushed;
+      nothing deployed). `lmp-cs08` (`lmp-runner allow-part <name>`: adds a part to the server's allowed list with a
+      copy first, restarts only with nobody online; lmp-runner 0.2.0, 24 tests) in
+      `../LunaMultiplayer-worktrees/lmp-cs08-allow-part`; it also fixes the live runner 0.1.0 reading a failure mark
+      anywhere in a line (a chat line with those words could stop the server): deploy before that branch is pushed.
+      `lmp-cs09` (Chris: "Build lmp-cs09"; his idea, passed on by the playing session): the server setting
+      `DekesslerMode` `All` (default, as now) or `SurfaceOnly` (the sweep keeps debris not landed or splashed),
+      `/dekessler list` (id, name, situation, body, Pe/Ap, what comes next), `/dekessler <id>`; then `MaxDebris` (200 for
+      us: coming down first, fewest parts, oldest; never kept, loaded, or with a port, charge or Vessel Naming) and
+      `/dekessler keep|unkeep <id>` (Chris: "Cap + keep list + auto", after both players' views); then the near
+      rule, `DebrisNearKm` (25 for us; Chris: "We could also add a near rule ...", orbit-based, both players asked):
+      over `MaxDebris`, debris far from every Station-type craft goes first (the costliest for a tug first), near
+      debris (gap at most 25 km and at most 10 deg) last, so a broken panel by the station stays; the list shows each
+      piece's gap and m/s. `lmp-cs10`: the web page's AutoNuke (`lmp-F08`); `lmp-F09` (`/nukeksc`'s `&&`/`||`)
+      proposed. In `../LunaMultiplayer-worktrees/lmp-cs09-dekessler-surface`; ServerTest 39 passed. Deploying
+      either: rebuild `lmp-runner:ubuntu` from a branch with them, restart with nobody playing; then
+      `/changesettings GeneralSettings DekesslerMode SurfaceOnly`, `... MaxDebris 200`, `... DebrisNearKm 25` and a
+      restart. Bridge side, later: debris's
+      situation and apsides in `ksp_vessels list` (Player1's item 3); Player1's `ksp_resources` sketch (transfer
+      within the flown craft) and Player2's debris ideas (B1 a minimum age, B2 keep debris with a port, charge or a
+      name, B3 a log line per craft) and upstream items (PR #725, #715) are for Chris

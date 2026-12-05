@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.27.0
-# Changed: 2026-12-04 01:34:23 PM PST
+# Version: 1.29.0
+# Changed: 2026-12-04 07:25:37 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -53,7 +53,7 @@ import sys
 import urllib.error
 import urllib.request
 
-VERSION = "1.27.0"
+VERSION = "1.29.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KSP_DIR = os.environ.get("KSP_DIR") or os.path.expanduser(
     "~/Library/Application Support/Steam/steamapps/common/Kerbal Space Program")
@@ -64,7 +64,7 @@ MARKERS = {
     "cs03": (5, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "mcp/ksp_local.py"]),
     "cs04": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs05": (18, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs"]),
-    "cs06": (1, ["src/AIBridge/Core/BridgeHost.cs"]),
+    "cs06": (3, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py"]),
     "cs07": (12, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs"]),
     "cs08": (4, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
     "cs09": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
@@ -81,7 +81,7 @@ MARKERS = {
                   "src/AIBridge/Api/FlightApi.cs", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/Autopilot.cs",
                   "src/AIBridge/Core/BridgeHost.cs"]),
     "cs24": (4, ["build.sh"]),
-    "cs23": (6, ["mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/EvaControl.cs"]),
+    "cs23": (9, ["mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/EvaControl.cs", "src/AIBridge/Api/NavApi.cs"]),
     "cs27": (15, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/SequenceApi.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py",
                   "src/AIBridge/Pilot/Autopilot.cs", "src/AIBridge/Pilot/DockProgram.cs", "src/AIBridge/Pilot/EvaControl.cs",
                   "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/PartApi.cs"]),
@@ -90,6 +90,7 @@ MARKERS = {
     "cs32": (30, ["src/AIBridge/Pilot/Autopilot.cs", "src/AIBridge/Pilot/Guidance.cs", "src/AIBridge/Api/FlightApi.cs",
                   "src/AIBridge/Pilot/AircraftHold.cs", "src/AIBridge/Pilot/AircraftPrograms.cs", "src/AIBridge/Api/SurfaceApi.cs",
                   "mcp/ksp_mcp.py"]),
+    "cs33": (10, ["mcp/ksp_mcp.py", "src/AIBridge/Api/ChatApi.cs", "src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/EditorApi.cs"]),
 }
 
 # F20 (cs23): Claude Code shows an AI only the first 4,096 characters of the server's instructions. Our one bullet
@@ -763,4 +764,10 @@ if __name__ == "__main__":
 #                      AircraftHold.cs 1, AircraftPrograms.cs 11, SurfaceApi.cs 2, ksp_mcp.py 2):
 #                      the re-entry hold (ksp_attitude angle_of_attack), F37 trim in the air,
 #                      F32, F36 and F31 in ksp_fly land.
+# 2026-12-04 - 1.28.0: cs06 3 markers (GameApi.cs 1, ksp_mcp.py 1: ksp_status's bridge_build);
+#                      cs23 9 (NavApi.cs 2, ksp_mcp.py 1 more: F34, a wait on the distance to a
+#                      target that is gone).
+# 2026-12-04 - 1.29.0: cs33 10 markers (ksp_mcp.py 5, ChatApi.cs 1, NavApi.cs 3, EditorApi.cs 1):
+#                      the LunaMultiplayer server, the players online, the server's chat, the
+#                      parts check.
 #-------------------------------------------------------------------------------------/
