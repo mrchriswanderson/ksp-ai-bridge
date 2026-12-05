@@ -7,7 +7,7 @@ metadata:
   written: 2026-12-02
 ---
 
-# cs14 -- Autopilot fixes (F11, F12, F14, F17, F04)
+# cs14 -- Autopilot fixes (F11, F12, F14, F17, F04, F24)
 
 **What this is.** The record of five fixes to upstream's flight commands, each found in our flights and written
 down in [`upstream-tracking.md`](../upstream-tracking.md):
@@ -25,7 +25,7 @@ upstream merge, and what retires it. F08 (an attitude hold drifting off its head
 | --- | --- |
 | **Change set** | `cs14` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Api/FlightFixes.cs` 1.2.0 (new, ours); `src/AIBridge/Api/NavApi.cs` (upstream's: 13 markers: the warp 10, `dv_left` 3); `src/AIBridge/Api/FlightApi.cs` (3: the control reply's throttle, the vessel's delta-v, each stage's); `mcp/ksp_mcp.py` (2: `wait_in_game`); `CustomCodeBuildScripts/bridge_check.py` 1.15.3 |
+| **Touches** | `src/AIBridge/Api/FlightFixes.cs` 1.5.0 (new, ours); `src/AIBridge/Api/NavApi.cs` (upstream's: 14 markers: the warp 11, `dv_left` 3); `src/AIBridge/Api/FlightApi.cs` (3: the control reply's throttle, the vessel's delta-v, each stage's); `mcp/ksp_mcp.py` (2: `wait_in_game`); `CustomCodeBuildScripts/bridge_check.py` 1.26.0 |
 | **Upstream** | F11, F12, F14, F17 and F04 are upstream's bugs: to offer as issues or one pull request once tried in a flight |
 | **Related** | [cs13](cs13-science-archive.md) (offered with it: Chris, "Let us go with 1 and 2") |
 
@@ -97,7 +97,15 @@ and 2."
 
 ### 2.4 Upstream's files
 
-- **`NavApi.cs`** (13 markers): in `WarpCmd`, the warp by rate's stop and rails mode (F17, F14), its physics warp and
+- **F24** (8c's flight LMP-001, 2026-12-03): a flight plan's `warp` step said "arrived" while the warp still slowed,
+  and the staging step after it was refused ("Cannot stage during on-rails time warp", `FlightApi.cs`: refused while
+  `TimeWarp.CurrentRate` is above 1x on rails), which ended the plan before the re-entry steps. The game eases its
+  rate down after the target time (`TimeWarp.FixedUpdate` lerps `curr_rate`, which `CurrentRate` reads; read with
+  the probe), and where the game had already set the rate's index to 0 the warp left it easing. Now an ended warp
+  answers once the rate is 1x and the craft is off rails (`FlightFixes.WaitWarpDown`, at most 5 s, so a `ksp_wait`
+  slice stays inside its timeout); a warp left running on rails answers at once as before. A plan's staging step
+  also waits out a warp still slowing (cs18's `PlanGuards.StagingLocked`).
+- **`NavApi.cs`** (14 markers): in `WarpCmd`, the ended warp's wait for 1x (F24), the warp by rate's stop and rails mode (F17, F14), its physics warp and
   note (F14), the settle before the warp, the start's stop and no `WarpTo` while burning (F17), `railsAgain` and the
   start's game time, physics warp from the start while burning (F14), the landed retry's stop (F17), the fallback's
   physics mode (F14), the rails asked for again (and its stop, F17), the note; `DvAvailable`, the `dv_left`
@@ -151,6 +159,7 @@ flight to tell the hold from the craft. As offered: last, if at all.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | F24 coded (Chris: "Also work on fixing the bugs and next items ion the list"): `FlightFixes.cs` 1.5.0 (`WarpEasing`, `WaitWarpDown`), `NavApi.cs` 14 markers; both variants compile; `bridge_check.py --offline` 1.26.0 (cs14 19 of 19). Not yet in the game. |
 | 2026-12-03 | From the test bench's T1 and T1b ([cs18](cs18-alerts-and-guards.md) sec. 5.1; Chris: "Yes let us fix and review the warp bug and code"): **F14's fix had a hole.** A warp by rate under thrust above the air was set in the game's rails mode first; the game put the craft on rails before the thrust counted against it, and `Burning` (which reads a craft on rails as not burning) was read after, so no physics warp, and the burn stopped. Now `Burning` is read before the warp and a burn goes to physics warp at once (`NavApi.cs`, inside cs14's markers; `FlightFixes.cs` 1.3.0); the reply gives the rate set, not the game's rate still easing to it (`RateSet`). The "warp to" path already read it before. For the next swap. |
 | 2026-12-02 | From Flight 14-2: tests 3 and 4 PASS; F17 (two "warp to" routines at once, the game's `NullReferenceException`) found in the game's log and code, and fixed (`StopAutoWarp`); the warp by rate's rails mode and its note whenever physics warp, and a throttle just cut no longer taken for a burn (2.2c; Chris: "Yes fix the cs14 warp mode"). `FlightFixes.cs` 1.2.0, `NavApi.cs` 13 markers, `bridge_check.py` 1.15.3. Compiled; not yet in the game. |
 | 2026-12-02 | Flight 14-1's re-test (the playing session's report): physics warp under thrust and F04 PASS; the rate's note missing when the game was already in physics mode, and a later rate then kept in physics warp (proposed fix, not yet changed); the plan's warp note right at 2x. |

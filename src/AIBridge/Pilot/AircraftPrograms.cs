@@ -240,6 +240,10 @@ namespace AIBridge.Pilot
         public Runway Strip;
         public double Glideslope = 4.0, FinalDistance = 8000;
         public double? ApproachSpeed;
+        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32: a throttle held instead of the speed hold; 0 glides, and a glide does not go around. F36: the minimum speed's last update)
+        public double? FixedThrottle;
+        double minSpeedUT = -1e9;
+        bool Gliding => FixedThrottle.HasValue && FixedThrottle.Value <= 0;
 
         enum State { Intercept, Final, Flare, Rollout, GoAround }
         State state = State.Intercept;
@@ -267,14 +271,20 @@ namespace AIBridge.Pilot
             {
                 started = true;
                 startAltitude = v.altitude;
-                double lift = Aero.LiftSpeed(v, 8);
-                approachSpeed = ApproachSpeed ?? (double.IsNaN(lift) ? 65 : OrbitMath.Clamp(1.2 * lift, 30, 140));
+                // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F36: the approach speed for the runway's air, the minimum speed for the air the craft is in, not both from where the landing started)
+                approachSpeed = ApproachSpeed ?? WingedFlight.ApproachSpeed(v, Strip.Altitude);
                 hold.Engage(v);
-                hold.MinSpeed = double.IsNaN(lift) ? 0 : 0.85 * lift;
+                hold.MinSpeed = WingedFlight.MinSpeedNow(v);
+                minSpeedUT = ut;
                 if (v.LandedOrSplashed) { Fail("the aircraft is already on the ground"); return; }
             }
             if (!v.IsControllable) { Fail("lost control of the aircraft"); return; }
             Locate(v);
+            if ((state == State.Intercept || state == State.Final || state == State.GoAround) && ut - minSpeedUT > 1.0)
+            {
+                hold.MinSpeed = WingedFlight.MinSpeedNow(v);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F36: again every second on the way down)
+                minSpeedUT = ut;
+            }
             double tanGs = Math.Tan(Glideslope * Aero.Deg2Rad);
             if (ut - gearAge > 2.0 && gearDown) { gearOffset = LandProgram.LowestPointBelowCoM(v); gearAge = ut; }
             double height = v.altitude - Strip.Altitude - gearOffset;
@@ -306,7 +316,8 @@ namespace AIBridge.Pilot
                     if (circling)
                     {
                         // (the fix kept on the left at a radius the aircraft can turn at a 25-degree bank, turning in or out by how far off it is)
-                        double radius = Math.Max(2500, v.srfSpeed * v.srfSpeed / (9.81 * Math.Tan(25 * Aero.Deg2Rad)));
+                        double circling = approachSpeed * 1.4;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F31: the circle sized from the speed it is flown at, not the speed on arrival: 140 km across at Mach 2.6)
+                        double radius = Math.Max(2500, circling * circling / (9.81 * Math.Tan(25 * Aero.Deg2Rad)));
                         double off = OrbitMath.Clamp((toFix - radius) / radius, -1, 1);
                         hold.WingsLevel = false;
                         hold.PitchFloor = null;
@@ -314,7 +325,7 @@ namespace AIBridge.Pilot
                         hold.MaxSink = 40;
                         hold.Heading = Api.SurfaceApi.Bearing(v.latitude, v.longitude, fix.Lat, fix.Lon) + 90 - 60 * off;
                         hold.VerticalSpeed = -OrbitMath.Clamp((v.altitude - interceptAltitude) / 25, 8, 40);
-                        hold.Speed = approachSpeed * 1.4;
+                        SetSpeed(hold, approachSpeed * 1.4);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32)
                         Phase = "losing height round the approach fix, " + Math.Round(v.altitude) + " m, down to " + Math.Round(interceptAltitude + 300) + " m";
                         break;
                     }
@@ -323,7 +334,7 @@ namespace AIBridge.Pilot
                     hold.PitchFloor = null;
                     hold.Altitude = Math.Max(interceptAltitude, Math.Min(startAltitude, interceptAltitude + Math.Max(0, toFix - 3000) * 0.10));
                     hold.Heading = Api.SurfaceApi.Bearing(v.latitude, v.longitude, fix.Lat, fix.Lon);
-                    hold.Speed = approachSpeed * 1.4;
+                    SetSpeed(hold, approachSpeed * 1.4);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32)
                     Phase = "flying to the approach fix, " + Math.Round(toFix / 1000.0, 1) + " km away";
                     bool inCone = x < -2500 && x > -FinalDistance * 1.5 && Math.Abs(y) < 0.35 * Math.Abs(x) && Math.Abs(Aero.Wrap(hold.Track - Strip.Heading)) < 50;
                     if (toFix < Math.Max(1200, 10 * v.srfSpeed) || inCone)
@@ -339,7 +350,7 @@ namespace AIBridge.Pilot
                     if (!gearDown && x > -6000) { Gear.Set(v, true); gearDown = true; gearAge = ut - 1.0; v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false); }
                     double lookAhead = OrbitMath.Clamp(0.35 * Math.Abs(x), 350, 2500);
                     hold.Heading = Strip.Heading - Math.Atan2(y, lookAhead) * Aero.Rad2Deg;
-                    hold.Speed = approachSpeed;
+                    SetSpeed(hold, approachSpeed);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32)
                     hold.WingsLevel = false;
                     hold.BankLimit = height < 60 ? 12 : 30;
                     double wanted = Math.Max(0, AimPoint - x) * tanGs;
@@ -350,11 +361,11 @@ namespace AIBridge.Pilot
                     if (wheelHeight < 7.0 + 0.5 * Math.Max(0, -v.verticalSpeed) && x > -900)
                     {
                         bool wide = Math.Abs(y) > Strip.Width * 0.5 + 5;
-                        if (wide && attempts < 3) { BeginGoAround(ap, v, "lined up " + Math.Round(Math.Abs(y)) + " m off the centreline"); break; }
+                        if (wide && attempts < 3 && CanGoAround(ap, "lined up wide")) { BeginGoAround(ap, v, "lined up " + Math.Round(Math.Abs(y)) + " m off the centreline"); break; }  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32)
                         state = State.Flare;
                         flareStartUT = ut;
                     }
-                    else if (x > Strip.Length * 0.5 && height > 15 && attempts < 3) BeginGoAround(ap, v, "too high over the runway");
+                    else if (x > Strip.Length * 0.5 && height > 15 && attempts < 3 && CanGoAround(ap, "too high over the runway")) BeginGoAround(ap, v, "too high over the runway");  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32)
                     else if (x > 400 && height < 3 && wheelHeight > 20) { Fail("the ground here is far below the runway height given (" + Math.Round(Strip.Altitude) + " m)"); return; }
                     break;
                 }
@@ -378,7 +389,7 @@ namespace AIBridge.Pilot
                         hold.Disengage();
                     }
                     else if (v.Splashed) { Fail("came down in the water"); return; }
-                    else if (ut - flareStartUT > 45) { BeginGoAround(ap, v, "floated for 45 s without touching down"); }
+                    else if (ut - flareStartUT > 45 && CanGoAround(ap, "floated for 45 s")) { BeginGoAround(ap, v, "floated for 45 s without touching down"); }  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32)
                     break;
 
                 case State.Rollout:
@@ -441,6 +452,22 @@ namespace AIBridge.Pilot
                     }
                     break;
             }
+        }
+
+        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32: the speed hold, or the throttle given instead; a glide cannot climb away, so it lands where it can)
+        void SetSpeed(AircraftHold hold, double speed)
+        {
+            if (FixedThrottle.HasValue) { hold.Speed = null; hold.ThrottleSetting = FixedThrottle.Value; }
+            else hold.Speed = speed;
+        }
+
+        bool goAroundRefusedLogged;
+        bool CanGoAround(Autopilot ap, string why)
+        {
+            if (!Gliding) return true;
+            if (!goAroundRefusedLogged) ap.Log.Add("would go around (" + why + ") but it is gliding (throttle 0): carrying on to land");
+            goAroundRefusedLogged = true;
+            return false;
         }
 
         void BeginGoAround(Autopilot ap, Vessel v, string why)

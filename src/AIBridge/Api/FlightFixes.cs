@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightFixes.cs
-// Version: 1.4.0
-// Changed: 2026-12-03 11:08:38 AM PST
+// Version: 1.5.0
+// Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Fixes to the autopilot's commands found in flight (upstream-tracking F11, F12), kept so
@@ -42,6 +42,13 @@
 //   second routine beside the first. The first to end cleared the warp's screen message and
 //   the other failed on it (NullReferenceException in ScreenMessages.PostScreenMessage, from
 //   TimeWarp.autoWarpTo). Now the last "warp to" is withdrawn and ended first (StopAutoWarp).
+//   F24 (8c's flight LMP-001): a flight plan's warp step said "arrived" while the warp still
+//   slowed, and the staging step after it was refused ("Cannot stage during on-rails time
+//   warp") and ended the plan before the re-entry steps. The game eases its rate down after
+//   the target time (TimeWarp.FixedUpdate lerps curr_rate toward the target rate; CurrentRate
+//   reads curr_rate), and the bridge refuses staging while it is above 1x on rails. Now the
+//   warp's reply waits until the rate is 1x and the craft is off rails (WaitWarpDown, at most
+//   5 s), and a plan's staging step waits out a warp that still slows (PlanGuards).
 //   FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md
 //-------------------------------------------------------------------------------------/
 using System;
@@ -271,6 +278,25 @@ namespace AIBridge.Api
             float step = Time.fixedTime, until = Time.realtimeSinceStartup + 2f;
             while (Time.fixedTime <= step && Time.realtimeSinceStartup < until) yield return null;
         }
+
+        /// <summary>F24: the game's warp rate still above 1x: a warp that has ended is easing down (TimeWarp.FixedUpdate lerps curr_rate).</summary>
+        public static bool WarpEasing => TimeWarp.fetch != null && TimeWarp.CurrentRate > 1.01f;
+
+        /// <summary>
+        /// F24: after a warp has ended, until the game's rate is back to 1x and the craft flown is off rails, at most
+        /// maxS real seconds. Staging is refused while the rate is above 1x on rails (FlightApi), and a craft on rails
+        /// does not fly.
+        /// </summary>
+        public static IEnumerator WaitWarpDown(float maxS = 5f)
+        {
+            float until = Time.realtimeSinceStartup + maxS;
+            while (Time.realtimeSinceStartup < until)
+            {
+                Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
+                if (!WarpEasing && (v == null || !v.packed)) yield break;
+                yield return null;
+            }
+        }
     }
 }
 //=====================================================================================\
@@ -297,4 +323,7 @@ namespace AIBridge.Api
 //                     the wait's snapshot, the watched value and the vessel's summary (on rails
 //                     the craft's control state reads 0 although the AI holds 10%; after a plan's
 //                     last step it read the frame before's 100%).
+// 2026-12-03 - 1.5.0: F24 (8c's flight LMP-001; Chris: "Also work on fixing the bugs and next
+//                     items ion the list"): WarpEasing and WaitWarpDown, so a warp's reply waits
+//                     for the game's rate to ease to 1x and the craft to come off rails.
 //-------------------------------------------------------------------------------------/

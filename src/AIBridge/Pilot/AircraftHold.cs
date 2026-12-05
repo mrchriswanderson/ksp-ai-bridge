@@ -113,7 +113,13 @@ namespace AIBridge.Pilot
             ap.RollTarget = BankCommand;
             ap.SetAttitude(AttitudeMode.Fixed);
 
-            if (Speed.HasValue)
+            if (Speed.HasValue && WingedFlight.MonopropEngineLit(ap, v))
+            {
+                // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32: the speed hold never burns the RCS's fuel; a throttle given instead of a speed is still obeyed)
+                lastSpeed = speed;
+                ap.SetThrottle(0);
+            }
+            else if (Speed.HasValue)
             {
                 if (!double.IsNaN(lastSpeed)) accelFiltered += ((speed - lastSpeed) / dt - accelFiltered) * Math.Min(1.0, dt / 0.6);
                 lastSpeed = speed;

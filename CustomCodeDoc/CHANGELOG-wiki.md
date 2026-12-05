@@ -25,9 +25,74 @@ rewrites `wiki-orig/`; its diff (`git diff wiki-orig/`) is what upstream changed
 add a row naming upstream's wiki commit ([upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6).
 
 **Base:** upstream's wiki `be03b39` (2026-11-11, written for 0.10.0); upstream's code `v0.11.0`; the build in the
-game `20261203133032` (since 2026-12-03 13:30; before it `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
+game `20261205024355` (in both games since 2026-12-05 02:43; before it `20261205022021`, `20261204213412`, `20261204190321`, `20261204182222`, `20261203195841`, `20261203133032`, `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
 
 ---
+
+## 2026-12-05 -- build `20261205024355` in both games (cs34, refueling)
+
+Chris: "Yes to both question 1 and 2. Please code now and deploy." cs34's `ksp_resources` in both games since 02:43,
+the wiki with it (the rule: a feature is not installed until the wiki has it).
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Refueling.md` (new) | Refueling: what can move (one craft only, the game's rules, a tank switched off), `ksp_resources` `list` and `transfer` (its parameters, the game's rate, the reply, what ends it), an example, a tanker or a depot, on a LunaMultiplayer server, by hand, not tried yet. Pictures asked of the playing sessions | cs34; Chris: "Make sure to have a wiki page for refueling. I think it will be a new page?" |
+| `Multiplayer.md` | A section, Refueling at a station: dock first; the crossfeed rule from the server (ours off); the other games see the amounts within about 2.5 s, so undock a few seconds after; refused while spectating; the rest on the Refueling page. Not tried yet: refueling | cs34; Player1's proposal |
+| `Home.md`, `_Sidebar.md` | The Refueling page linked | The new page |
+| `Tools-and-autopilots.md` | A Refueling row: `ksp_resources`, linking the Refueling page | cs34 |
+| `AI-Guides/bridge-tools.md` | A row for refueling and moving resources; a History row for this build | cs34 |
+| `Home.md` | The build it describes: 2026-12-05 02:43 (`20261205024355`) | The build in both games |
+
+---
+
+## 2026-12-05 -- build `20261205022021` in both games (cs33 and its part limit)
+
+Chris: "Yes to both" (the part limit into the games), then "Also note when we add features we need to update the
+wiki". cs33 has been in both games since 2026-12-04 21:34 (builds `20261204213412`, `20261204213418`), but only its
+part limit reached the wiki then; the rest comes in now. The build in both games since 02:20 (`20261205022021`, the
+second game `20261205022022`).
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Multiplayer.md` | What the AI is told: `ksp_status`'s `note` line, `server` (name, address, LMP's version, game mode, difficulty, safety bubble, most parts per craft, mod control), `players_online`, `server_chat_waiting`. A new section, Talking to the other players: `ksp_multiplayer` `chat` and `say`, `server_chat` in any tool's result, a `ksp_wait` ended by a line, the operator's `/say`. Parts and mods: `ksp_multiplayer` `parts` and the pre-flight's stop for refused parts; the part limit at launch (`MaxVesselParts`, 200; docking not checked) and its stop. Not tried yet: all of cs33 | cs33, cs33 1.1.0 |
+| `Tools-and-autopilots.md` | The Multiplayer row: the server, the players online, the chat, the parts | cs33 |
+| `AI-Guides/bridge-tools.md` | The Multiplayer row: `chat`, `say`, `parts`; a History row for this build | cs33 |
+| `Home.md` | The build it describes: 2026-12-05 02:20 (`20261205022021`); the Multiplayer link names the chat and part limits | The build in both games |
+
+---
+
+## 2026-12-04 -- builds `20261204182222` (cs32) and `20261204190321`; LMP's wiki reviewed
+
+Written in commit `91faec6` without its rows here; the rows were added on 2026-12-05, when the gap was found. The builds
+in both games since 18:22 (cs32) and 19:03 (the build after it).
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Home.md`, `AI-Guides/bridge-tools.md` | The build they describe: `20261204190321` (`20261204190322` the same code); `ksp_status` `bridge_build` to compare with it | cs06's `bridge_build` |
+| `AI-Guides/bridge-tools.md` | `ksp_attitude` `angle_of_attack`; rows for a winged craft's re-entry and `ksp_fly` `land` with `throttle`; the traps of F24, F25 and F26 taken out (fixed); a wait on a target that is gone ends; History rows | cs32; F24 to F26; F34 |
+| `Tools-and-autopilots.md` | `ksp_attitude`'s `angle_of_attack`; `ksp_fly` | cs32 |
+| `The-flight-recorder.md` | The air's columns: `aoa_deg`, `sideslip_deg`, `hold_deg`, `rho_kgm3` | cs17 |
+| `Multiplayer.md` | What a clock jump does to the craft, and fewer jumps; a revert under LMP and the old copy it can leave; ground experiments; a career's contracts; the safety bubble; one game at a time near a craft nobody flies; another player's craft drawn late; `/vessel info` before a dock; mod control and `aiBridgeComputer`; part modules kept in step, and fairings; Not tried yet split by feature | LMP's wiki reviewed (Chris, 2026-12-04); the stale station ([lmp-stale-copy-after-revert](reference/lmp-stale-copy-after-revert.md)) |
+
+---
+
+## 2026-12-03 -- build `20261203195841` in both games (the main game and the second, on LunaMultiplayer)
+
+Chris: "make sure they have what they need to Connect to ksp and create a space station" and "Also work on fixing the
+bugs and next items ion the list". The build in both games since 19:58 (forms `Mac-1203-76a8` "A", `Mac-1203-7a3b`):
+cs27 (LunaMultiplayer), cs29 (the Klaw), cs30 (rename), cs23. The two sessions building the station read these pages
+from this folder (cs20's serving over MCP is still a design). The fixes coded since (F24 to F27) are not in the games: they join the wiki with
+the build that carries them.
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Multiplayer.md`, `AI-Guides/bridge-tools.md` | Nobody flies the target craft while another player docks to it: the player flying it is disconnected (LMP's issue #380, pull request #660); leave it first, rejoin from the main menu | The first dock between the two games, 10:28 PM (cs27 History) |
+| `Home.md` | The build it describes: 2026-12-03 19:58 (`20261203195841`); the new Multiplayer page linked | The build in both games |
+| `_Sidebar.md` | Multiplayer linked | The new page |
+| `Multiplayer.md` (new) | With LunaMultiplayer: what the AI is told, each player's time and `ksp_multiplayer` (status, sync), the clock jumps, what is refused and what differs (Realtime AI on by itself, AI Freeze never holds, spectating, a rebuilt craft), meeting another player's craft (the dock keeps the higher type then the heavier; `rename` type station; the Klaw; boarding; the part button relay), parts every game needs, what is not tried yet | cs27, cs29, cs30 |
+| `Tools-and-autopilots.md` | `ksp_vessels` `rename`; a Multiplayer row (`ksp_multiplayer`); `ksp_dock` with a Klaw | cs30, cs27, cs29 |
+| `Realtime-AI-and-AI-Freeze.md` | Under LunaMultiplayer the switch goes on by itself and cannot be switched off while connected | cs27 |
+| `AI-Guides/bridge-tools.md` | The build; `rename`; Docking and Multiplayer rows; four traps of this build: a staging step after a warp (F24), another craft taken under a plan (F25), a short `timeout_s` (F26), a dock under LunaMultiplayer | The build in both games; the station flights |
 
 ## 2026-12-03 -- build `20261203133032` in the game (Chris's restart at 13:30)
 

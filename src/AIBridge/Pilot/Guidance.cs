@@ -54,6 +54,7 @@ namespace AIBridge.Pilot
                 case AttitudeMode.SurfacePrograde: return v.srfSpeed > 0.5 ? v.srf_velocity.normalized : Up(v);
                 case AttitudeMode.SurfaceRetrograde: return v.srfSpeed > 0.5 ? -v.srf_velocity.normalized : Up(v);
                 case AttitudeMode.PitchHeading: return FromPitchHeading(v, ap.Pitch, ap.Heading);
+                case AttitudeMode.AngleOfAttack: return WingedFlight.FromAngleOfAttack(v, ap.Aoa, ap.RollTarget ?? 0);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold)
                 case AttitudeMode.Fixed: return ap.FixedDirection;
                 case AttitudeMode.Target:
                 case AttitudeMode.AntiTarget:

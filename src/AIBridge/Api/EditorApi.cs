@@ -805,7 +805,15 @@ namespace AIBridge.Api
             }
 
             // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the game's pre-flight checks, before anything is done)
-            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false);
+            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the craft file's parts and resources, for the check against the LunaMultiplayer server's mod control)
+            var lmpParts = new List<string>();
+            var lmpResources = new List<string>();
+            foreach (ConfigNode pn in craftNode.GetNodes("PART"))
+            {
+                lmpParts.Add(KSPUtil.GetPartName(pn.GetValue("part")));
+                foreach (ConfigNode rn in pn.GetNodes("RESOURCE")) lmpResources.Add(rn.GetValue("name"));
+            }
+            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false, lmpParts, lmpResources);
             if (c.Args.Bool("check_only")) { c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson()).Add("note", "Nothing launched (check_only). The control-source test is run at the launch, with the crew going aboard."); yield break; }
             string refusal = preflight.Refusal(c.Args.Bool("anyway"));
             if (refusal != null) throw new ApiException(refusal);
@@ -818,13 +826,14 @@ namespace AIBridge.Api
             else GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
 
             List<ProtoVessel> blocking = ShipConstruction.FindVesselsLandedAt(HighLogic.CurrentGame.flightState, site);
+            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below)
             if (blocking != null && blocking.Count > 0)
             {
                 if (!c.Args.Bool("clear_site", true))
-                    throw new ApiException(site + " is occupied by '" + blocking[0].vesselName + "'. Pass clear_site=true to recover it first.");
+                    throw new ApiException(site + " is occupied by '" + blocking[0].GetDisplayName() + "'. Pass clear_site=true to recover it first.");
                 foreach (ProtoVessel pv in blocking)
                 {
-                    host.Note("recovered '" + pv.vesselName + "' to clear the " + site);
+                    host.Note("recovered '" + pv.GetDisplayName() + "' to clear the " + site);
                     ShipConstruction.RecoverVesselFromFlight(pv, HighLogic.CurrentGame.flightState, true);
                 }
             }
