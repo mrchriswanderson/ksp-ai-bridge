@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.1.0
-// Changed: 2026-12-04 10:20:09 PM PST
+// Version: 1.2.1
+// Changed: 2026-12-05 04:04:39 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
@@ -13,7 +13,7 @@
 //   and maybe version of multiplayer"; "Bridge: check allowed parts"). What an AI needs to
 //   know of the LunaMultiplayer server it shares, read from LMP's client by reflection as
 //   cs27's Multiplayer.cs reads it (the bridge does not depend on LMP to build or run):
-//     Server   the server (the name this game keeps for it, its address), LunaMultiplayer's
+//     Server   the server (the name this game keeps for it; never its address: cs35), LunaMultiplayer's
 //              version (LMP lets a game join only a server of its own version), the
 //              server's game mode, difficulty, safety bubble, most parts a craft may have,
 //              and whether its mod control is on.
@@ -67,14 +67,21 @@ namespace AIBridge.Api
             catch (Exception) { return null; }
         }
 
-        /// <summary>The server's address as the connection has it ("127.0.0.1:8800"), or null.</summary>
+        /// <summary>The server's address as the connection has it ("127.0.0.1:8800", or "::1:8800" for IPv6: no brackets,
+        /// an IPv4-mapped address as plain IPv4), or null. Only compared with the saved entries, never shown.</summary>
         static string ServerAddress()
         {
             try
             {
                 object client = StaticValue(lmp.GetType("LmpClient.Network.NetworkMain"), "ClientConnection");
                 object ep = Prop(Prop(client, "ServerConnection"), "RemoteEndPoint");
-                return ep != null ? ep.ToString().Replace("[::ffff:", "").Replace("]:", ":") : null;
+                if (ep is System.Net.IPEndPoint ipe)
+                {
+                    System.Net.IPAddress a = ipe.Address;
+                    if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+                    return a.ToString() + ":" + ipe.Port.ToString(CultureInfo.InvariantCulture);
+                }
+                return ep != null ? ep.ToString().Replace("[::ffff:", "").Replace("[", "").Replace("]:", ":") : null;
             }
             catch (Exception) { return null; }
         }
@@ -93,7 +100,9 @@ namespace AIBridge.Api
                     int port = Prop(s, "Port") is int p ? p : -1;
                     if (string.IsNullOrEmpty(host) || port <= 0 || !address.EndsWith(":" + port.ToString(CultureInfo.InvariantCulture))) continue;
                     string ip = address.Substring(0, address.Length - (port.ToString(CultureInfo.InvariantCulture).Length + 1));
-                    if (ip == host || (host == "localhost" && ip == "127.0.0.1")) return name;
+                    string saved = host.Trim('[', ']');
+                    if (string.Equals(ip, saved, StringComparison.OrdinalIgnoreCase)
+                        || (string.Equals(saved, "localhost", StringComparison.OrdinalIgnoreCase) && (ip == "127.0.0.1" || ip == "::1"))) return name;
                 }
             }
             catch (Exception) { }
@@ -104,7 +113,8 @@ namespace AIBridge.Api
         static JObj ServerInfo()
         {
             string address = ServerAddress();
-            var o = new JObj().Add("name", ServerName(address) ?? "(not in this game's list of servers)").Add("address", address)
+            // (cs35, the owner's yes to a test player's point: the name only, so no address reaches a journal or the wiki by copy and paste)
+            var o = new JObj().Add("name", ServerName(address) ?? "(not in this game's list of servers)")
                 .Add("lunamultiplayer", LmpVersion());
             object mode = ServerSetting("GameMode");
             if (mode != null) o.Add("game_mode", mode.ToString().ToLowerInvariant());
@@ -163,7 +173,7 @@ namespace AIBridge.Api
                 else if (j["doing"] is string doing) line += " (" + doing + ")";
                 others.Add(line);
             }
-            string where = (server["name"] as string) + (server["address"] is string a ? " at " + a : "");
+            string where = server["name"] as string;
             return "MULTIPLAYER: this game is connected to the LunaMultiplayer server " + where + " (LunaMultiplayer " + (server["lunamultiplayer"] ?? "?")
                 + ") and shares one universe with " + (others.Count == 0 ? "no other player online now" : others.Count + " other player" + (others.Count == 1 ? "" : "s") + " online: " + string.Join(", ", others.ToArray()))
                 + ". Some commands are refused here (not_supported); time is per player (time). Talk to every player with ksp_multiplayer say; their lines reach you as server_chat.";
@@ -423,4 +433,10 @@ namespace AIBridge.Api
 //                     and the parts action's max_parts_per_craft, craft_parts and
 //                     craft_within_part_limit (a test player's note; the owner: "Yes please add
 //                     200-part from cs33").
+// 2026-12-05 - 1.2.0: cs35 (the owner: "I will go with all the recommendations suggested";
+//                     a test player's point): the server's address out of status's server and
+//                     note; its name only.
+// 2026-12-05 - 1.2.1: cs35 review: ServerAddress from the IPEndPoint itself (an IPv4-mapped
+//                     address as IPv4, IPv6 without brackets), and a saved "localhost" matched
+//                     to ::1 as well as 127.0.0.1, so the server's name is found over IPv6 too.
 //-------------------------------------------------------------------------------------/

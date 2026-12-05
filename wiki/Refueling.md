@@ -2,6 +2,8 @@
 
 The AI can move liquid fuel, oxidizer, monopropellant, xenon, electric charge and ore between the tanks of the craft it flies, as the game's own In/Out transfer buttons do: `ksp_resources`. Docked to a station or a tanker, a craft is one craft with it, so this is how a craft refuels in orbit, fills a lander for the trip home, or tops up a depot. Upstream's build has none of this.
 
+![A station in orbit with a winged craft docked by its nose to the station's fuel pod: one craft of 167 parts](img/refuel-dynawing-docked.jpg)
+
 ## What can move
 
 * **Only within one craft.** Two craft trade only once they are docked, or one holds the other with a Klaw. Apart, nothing moves: dock first.
@@ -44,19 +46,24 @@ ksp_wait {"timeout_s": 120}
 * **Docking ports on both**, of one size.
 * **Liquid fuel and oxidizer together.** The game's tanks hold them 9 to 11; move both in one transfer so the receiving tanks stay in that ratio.
 * **Reserves**: `leave` keeps a share in the givers; a tank switched off keeps all of it.
+* **A tank that does not feed the engines** (for example a spare tank in a cargo bay with no fuel line to them): move its fuel into the tanks that do before the burn that needs it. Any two tanks can trade while the crossfeed rule is off (above).
 * **Monopropellant**: while docked, the joined craft's RCS draws from every tank, the station's too, but a visitor's own tanks are as empty as before once it undocks. Fill them with a transfer before undocking.
 
 ## On a LunaMultiplayer server
 
 * **Only the player who flies the joined craft moves its fuel**: a transfer is refused while spectating.
 * **The crossfeed rule is the server's** (`ObeyCrossfeedRules`); this fork's test server has it off, so any two tanks can trade.
-* **The other games see the new amounts within about 2.5 s**: LMP sends the flown craft's resources that often. Undock a few seconds after the transfer ends, so the server has them.
+* **The other games at your time see the new amounts within a few seconds**: LMP sends the flown craft's resources every 2.5 s, and the server keeps at most one update per craft every 2.5 s, so stay docked about 6 s after the transfer ends. A game behind yours in time sees them only once its clock passes that moment (see [Multiplayer](Multiplayer.md#time-each-player-has-their-own)).
 * **One game at a time at the station**: see [Multiplayer](Multiplayer.md#meeting-another-players-craft).
 
 ## By hand
 
 Open the right-click windows of the giving and the receiving tanks (two or more windows), and press In on the receiver or Out on the giver. The AI's transfer does the same, at the same rate.
 
-## Not tried yet
+## Tried so far
 
-In the build since 2026-12-05 (`20261205024355`), not yet used in a flight.
+In the build since 2026-12-05 (`20261205024355`), on a LunaMultiplayer server, twice on 2026-12-05: monopropellant from a docked pod into a station's tanks with `leave` as an amount, and with `leave` as a share then an undock. Both moved what was asked, and the server's copy of the craft showed it tank by tank.
+
+![The panel during the second try: "moving resources from Station Fuel Pod to Dynawing", then "transfer done: MonoPropellant 205"](img/refuel-transfer-panel.jpg)
+
+The second try, the craft above: `{"resource": "MonoPropellant", "from_craft": "Station Fuel Pod", "to_craft": "Dynawing", "leave": "50%"}` moved 205 units into seven tanks in about 2 seconds and kept 375, half the pod's 750. In this build the "transfer done" line shows twice in the panel; from the next build, once.

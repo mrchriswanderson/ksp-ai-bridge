@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ResourceApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-05 02:41:48 AM PST
+// Version: 1.0.2
+// Changed: 2026-12-05 05:03:40 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs34 (CustomCodeDoc/change-sets/cs34-resource-transfer.md; the owner: "So can we create a
@@ -28,6 +28,12 @@
 //   Under LunaMultiplayer the game flying the craft sends its resources every 2.5 s
 //   (VesselResourceSystem); resource_transfer is refused while spectating (Multiplayer's
 //   FliesTheShip).
+// 2026-12-05 - 1.0.1: The LunaMultiplayer note corrected (lmp-time-and-subspaces.md, read in LMP's
+//                     code): the server keeps at most one resource update per craft every 2.5 s, so
+//                     stay docked about 6 s; a player behind in time sees the amounts only later.
+// 2026-12-05 - 1.0.2: The "transfer done" line printed once in the panel, not twice (a test player,
+//                     flight 008): the flight log's line is shown there already; the note kept
+//                     in the bridge's activity record only.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -403,7 +409,7 @@ namespace AIBridge.Api
             var o = new JObj().Add("started", true).Add("from", j.FromName).Add("to", j.ToName).Add("resources", plans);
             if (notes.Count > 0) o.Add("notes", notes);
             o.Add("note", "It runs in the game by itself, at the game's own rate (each receiving tank takes at most a twentieth of its capacity per game second; about_s is game seconds, at 1x). A flight event says when it is done, which ends a ksp_wait; ksp_resources stop ends it early. A time warp on rails or switching craft stops it." +
-                          (Multiplayer.Connected ? " The other players see the new amounts within about 2.5 s (LunaMultiplayer sends the flown craft's resources that often); undock a few seconds after the transfer ends." : ""));
+                          (Multiplayer.Connected ? " The other players at your time (or ahead of it) see the new amounts within a few seconds (LunaMultiplayer sends the flown craft's resources every 2.5 s, and the server keeps at most one every 2.5 s): stay docked about 6 s after the transfer ends. A player behind you in time sees them only once their clock passes this moment." : ""));
             return o;
         }
 
@@ -501,9 +507,11 @@ namespace AIBridge.Api
             var bits = new List<string>();
             foreach (Flow f in j.Flows) bits.Add(f.Def.name + " " + R(f.Moved).ToString("0.#", CultureInfo.InvariantCulture) + (f.Ended != null && f.Ended != "stopped" ? " (" + f.Ended + ")" : ""));
             string text = (why == null ? "transfer done: " : "transfer " + why + ": ") + string.Join(", ", bits.ToArray()) + " from " + j.FromName + " to " + j.ToName;
-            if (Multiplayer.Connected) text += "; the other players see the new amounts within about 2.5 s";
+            if (Multiplayer.Connected) text += "; the other players at your time see the new amounts within a few seconds: stay docked about 6 s";
+            // (the flight log's line is the panel's: it shows every flight-log line as the game's news, so a panel note too
+            // printed it twice, a test player's flight 008. Kept in the bridge's activity record only.)
             try { Autopilot.I.Log.Add(text); } catch (Exception) { }
-            BridgeHost.Instance?.Note(text);
+            BridgeHost.Instance?.Note(text, false);
         }
     }
 }
