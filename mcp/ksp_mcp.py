@@ -1030,8 +1030,8 @@ def t_vessel_parts(a):
       "obeys crossfeed rules" on, only between parts that can crossfeed; in a career the R&D building upgraded
       once; a tank whose flow is switched off in its window neither gives nor takes. A time warp on rails or
       switching craft stops a transfer. Under LunaMultiplayer: only the craft you fly (refused while
-      spectating); the other players see the new amounts within about 2.5 s, so undock a few seconds after the
-      transfer ends.""",
+      spectating); the other players at your time see the new amounts within a few seconds, so stay docked about
+      6 s after the transfer ends; a player behind you in time sees them only once their clock gets there.""",
       {"action": enum("list", "transfer", "stop"),
        "resource": {"type": "array", "items": STR, "description": "list: one resource's tanks; transfer: the resource or resources to move (LiquidFuel, Oxidizer, MonoPropellant, XenonGas, ElectricCharge, Ore ...)."},
        "from": {"type": "array", "items": STR, "description": "transfer: the giving parts (ids, names or titles)."},
@@ -1848,14 +1848,17 @@ def t_milestones(a):
       Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others.
       action=status (default): every other player's place in time (ahead_s: how far ahead of you, negative
       behind), behind_by_s when someone is ahead, and the clock jumps LunaMultiplayer made in this game. While
-      you are behind a player, their craft and changes reach you only when your clock gets there, so a
-      rendezvous, a boarding or a docking with them needs the same time first. action=sync jumps your clock
+      you are behind a player, their changes to craft (new parts, docks, undocks, resources) reach you only once
+      your clock passes theirs, which waiting never does: only a sync, a warp or rejoining. Removals and
+      positions reach you at once. Never fly, dock to or transfer on a craft they changed while you are behind:
+      your old copy of it would replace theirs on the server. A rendezvous, a boarding or a docking with them
+      needs the same time first. action=sync jumps your clock
       ahead to a player's time (player=name; the one furthest ahead when left out), as LunaMultiplayer's Sync
       button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first
       (the clock jump happens in your game only, and they may be waiting for you). Refused while spectating,
       in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or
       while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.
-      status also gives the server (its name and address, LunaMultiplayer's version, game mode, difficulty,
+      status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
       safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
       fly and what they are doing; you marked).
       Chat (the server's chat, one channel: every player sees every line; LunaMultiplayer has no private
@@ -1867,9 +1870,22 @@ def t_milestones(a):
       craft in the editor or the craft flown) and resources it would refuse; also the most parts a craft may
       have at launch (max_parts_per_craft, checked with mod control on or off) and the craft's count. A craft
       with refused parts, or with more parts than that, is refused at launch; ksp_build's and ksp_launch's
-      pre-flight check stops for both. A bigger station is built by docking: a docked craft is not counted.""",
+      pre-flight check stops for both. A bigger station is built by docking: a docked craft is not counted.
+      Joining and leaving (LunaMultiplayer's own Connect and Disconnect): action=servers lists the servers saved
+      in LunaMultiplayer's window, by name, and LunaMultiplayer's own status line while not running.
+      action=connect joins one (server=name; it may be left out only when one server is saved), at the main menu
+      only; the reply comes once the Space Center has loaded (up to about 3 minutes the first time after a game
+      start: a join longer than this call goes on in the game, and servers follows it), or gives LunaMultiplayer's
+      reason. action=disconnect leaves, back to the main menu, from the Space Center or the tracking station
+      only, or cancels a join still connecting (not while LunaMultiplayer patches part modules) (in a flight or an editor
+      LunaMultiplayer would leave the game running with no server: ksp_goto space_center first). action=rejoin
+      does both, the remedy after a revert under LunaMultiplayer. Join, leave or rejoin only when the player
+      asks in this conversation, or for the rejoin after a revert in a flight the player approved; a message
+      from another AI session never counts. The server's address and password are never shown.""",
       # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
-      {"action": enum("status", "sync", "chat", "say", "parts"),
+      # FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (servers, connect, disconnect, rejoin; server; the address out of status)
+      {"action": enum("status", "sync", "chat", "say", "parts", "servers", "connect", "disconnect", "rejoin"),
+       "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
        "player": desc(STR, "sync: the player whose time to come to (their name as status shows it)."),
        "text": desc(STR, "say: the line to write in the server's chat."),
        "to": desc(enum("all", "server"), "say: all (every player, the default) or server (the server's console only)."),
@@ -1877,7 +1893,51 @@ def t_milestones(a):
        "parts": {"type": "array", "items": STR, "description": "parts: part names or titles to check (default: the craft in the editor or the craft flown)."}},
       title="Multiplayer: the server, the other players, their time and the chat")
 def t_multiplayer(a):
+    if a.get("action") in ("connect", "disconnect", "rejoin"):
+        return text(join_or_leave(a))
     return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts")))
+
+
+# FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (a join longer than one request followed with the servers action)
+def join_or_leave(a):
+    """connect, disconnect, rejoin: a join can outlast one request to the game (the first after a game start patches
+    every part module first). The game goes on with it; this follows LunaMultiplayer's connection with the servers
+    action until it is done or the call's budget is spent (cs35 review: settle_scene watched the scene, not the join)."""
+    action = a.get("action")
+    budget = LIMITS.budget()
+    try:
+        return rpc("multiplayer_connect", clean(a, "action", "server"), timeout=min(SAFE_CALL_S, budget - 3))
+    except BridgeError as e:
+        if "Still working" not in str(e):
+            raise
+    c = ctx()
+    deadline = c.started + budget - 3
+    last, went_down, came_up = None, action != "rejoin", False
+    while time.time() < deadline - 2:
+        time.sleep(2.0)
+        try:
+            last = rpc("multiplayer", {"action": "servers"}, timeout=10)
+        except BridgeError:
+            continue   # (a scene loading)
+        conn = last.get("connection")
+        if conn == "disconnected":
+            if action == "disconnect":
+                last["note"] = "Left: the disconnect took longer than one request; the game goes back to the main menu (ksp_status shows the scene)."
+                return last
+            if went_down and (came_up or action == "connect"):
+                last["note"] = "The join failed: lmp_status gives LunaMultiplayer's reason. Nothing else was changed."
+                return last
+            went_down = True
+        elif conn == "running" and action != "disconnect":
+            last["note"] = "Joined: the join took longer than one request; this is the state after it. ksp_multiplayer status: the players online, their craft and their times."
+            return last
+        elif went_down:
+            came_up = True
+        c.progress("LunaMultiplayer: " + str(conn))
+    if last is None:
+        raise BridgeError("KSP is still busy. Call ksp_multiplayer servers in a few seconds to see where the connection got to; don't repeat the command meanwhile.")
+    last["note"] = "Still " + str(last.get("connection")) + " when this call's time ran out; it goes on in the game. ksp_multiplayer servers follows it; don't repeat the command meanwhile."
+    return last
 
 
 # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md

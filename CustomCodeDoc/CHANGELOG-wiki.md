@@ -29,6 +29,28 @@ game `20261205024355` (in both games since 2026-12-05 02:43; before it `20261205
 
 ---
 
+## 2026-12-05 -- from play: a hold's end, and refueling's tries (pages only; nothing new in the build)
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `AI-Guides/bridge-tools.md` | A trap row: a hold left to the AI to end runs on while it is busy; put the hold and its end in a `ksp_flight_plan` (an `attitude` step, a `wait` with `until`, the next step). The re-entry row points to it | Player1's recommendation from Player2's flight 008 (the re-entry hold ran 150 s too long; the Dynawing came down short of the runway); F55 |
+| `Refueling.md` | A tank that does not feed the engines: move its fuel before the burn. "Not tried yet" becomes "Tried so far": both tries on the server passed | Player1's recommendation (the Dynawing's bay tank feeds no engine); cs34's tries in play |
+| `Refueling.md`, `img/refuel-dynawing-docked.jpg`, `img/refuel-transfer-panel.jpg` | Two pictures of our own from the second try: the station with the Dynawing docked, and the panel during the transfer (with the command and what it moved). The caption says the doubled "transfer done" line is this build's, gone in the next | Player2's pictures from flight 008 (1280 x 720, no metadata), the first of our own in `wiki/img/` |
+
+## 2026-12-05 -- cs35 joining and leaving the server, for the next build (not yet installed)
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Multiplayer.md` | Joining and leaving, after cs35's review: `connect` needs the server's name when several are saved (no longer the row selected in LMP's window); a join longer than one call goes on and the tool follows it; `servers` gives LMP's status line; no cancel while LMP patches part modules; `ksp_debug log` with any address taken out | cs35 sec. 8, the independent review (Chris: "put a higher priority on bugs that you created during this code change and on documenting them") |
+| `Multiplayer.md` | A section, Joining and leaving the server (`servers`, `connect`, `disconnect`, `rejoin`; the player saves the server in LMP's window; not from a flight or an editor; only when the player asks), marked as the next build; `server`'s address noted as gone from the next build; Not tried yet | cs35; Chris: "Can we write that up as a cs feature."; "I will go with all the recommendations suggested" |
+| `Tools-and-autopilots.md` | The Multiplayer row: joining and leaving, from the next build | cs35 |
+| `AI-Guides/bridge-tools.md` | The Multiplayer row: the four actions, from the next build | cs35 |
+| `Multiplayer.md` | Time: LMP's clock steps come at the Space Center too, not only in flight | Player1, 2026-12-05 (two steps of 3.7 s while idle there, matching LMP's adjustments in KSP.log) |
+| `Multiplayer.md` | Time, corrected from LMP's code: changes held back while behind arrive only after a sync, a warp or a rejoin, never by waiting; removals and positions arrive at once; never fly, dock to or transfer on a craft another player changed while behind (your old copy replaces theirs). Refueling: the other games at your time see the amounts within a few seconds; stay docked about 6 s | [lmp-time-and-subspaces](reference/lmp-time-and-subspaces.md), Chris: "make sure we do not miss updates between Players" |
+| `Refueling.md` | On a LunaMultiplayer server: stay docked about 6 s after a transfer; a game behind in time sees the amounts later | The same |
+
+`Home.md`'s build line changes with the install.
+
 ## 2026-12-05 -- build `20261205024355` in both games (cs34, refueling)
 
 Chris: "Yes to both question 1 and 2. Please code now and deploy." cs34's `ksp_resources` in both games since 02:43,

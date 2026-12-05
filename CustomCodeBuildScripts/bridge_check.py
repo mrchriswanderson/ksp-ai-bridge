@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/bridge_check.py
-# Version: 1.30.0
-# Changed: 2026-12-05 02:42:39 AM PST
+# Version: 1.32.0
+# Changed: 2026-12-05 04:06:22 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   The read-only checks of our change sets (cs02 contracts, cs03 research and world firsts,
@@ -75,7 +75,7 @@ MARKERS = {
     "cs14": (19, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
     "cs15": (8, ["src/AIBridge/Core/BridgeHost.cs", "src/AIBridge/Api/Company.cs", "src/AIBridge/Api/Registry.cs", "src/AIBridge/Api/GameApi.cs", "mcp/ksp_mcp.py"]),
     "cs16": (2, ["src/AIBridge/Core/BridgeHost.cs"]),
-    "cs17": (2, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs17": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py", "src/AIBridge/Pilot/FlightLog.cs"]),
     "cs22": (3, ["src/AIBridge/Api/FlightApi.cs", "mcp/ksp_mcp.py"]),
     "cs18": (56, ["src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/SequenceApi.cs", "mcp/ksp_mcp.py",
                   "src/AIBridge/Api/FlightApi.cs", "src/AIBridge/Pilot/FlightLog.cs", "src/AIBridge/Pilot/Autopilot.cs",
@@ -92,6 +92,7 @@ MARKERS = {
                   "mcp/ksp_mcp.py"]),
     "cs33": (10, ["mcp/ksp_mcp.py", "src/AIBridge/Api/ChatApi.cs", "src/AIBridge/Api/NavApi.cs", "src/AIBridge/Api/EditorApi.cs"]),
     "cs34": (3, ["src/AIBridge/Api/Registry.cs", "mcp/ksp_mcp.py"]),
+    "cs35": (2, ["mcp/ksp_mcp.py"]),
 }
 
 # F20 (cs23): Claude Code shows an AI only the first 4,096 characters of the server's instructions. Our one bullet
@@ -143,6 +144,16 @@ def offline():
             if not l.lstrip().startswith("//")]
     used = [l.strip() for l in code if "GetExperimentSubject" in l]
     report("FAIL" if used else "PASS", "science archive never registers a subject", "; ".join(used)[:160] or "no GetExperimentSubject")
+    # (cs35: LMP's saved password is read in one place only, the call to its ConnectToServer, and never shown)
+    code = [l for l in open(os.path.join(ROOT, "src/AIBridge/Api/MultiplayerConnect.cs"), encoding="utf-8").read().split("\n")
+            if not l.lstrip().startswith("//")]
+    used = [l.strip() for l in code if "Password" in l]
+    one = len(used) == 1 and "connect.Invoke(" in used[0]
+    report("PASS" if one else "FAIL", "the LMP server's password read only for its connect", f"{len(used)} line(s)" if not one else "one line, the connect call")
+    # (cs35 review: game_log's two sources, the listener's lines and Player.log, both pass through ScrubAll)
+    diag = open(os.path.join(ROOT, "src/AIBridge/Api/DiagnosticsApi.cs"), encoding="utf-8").read()
+    scrubs = diag.count("Multiplayer.ScrubAll(")
+    report("PASS" if scrubs >= 2 else "FAIL", "game_log's lines have the server's address taken out", f"{scrubs} ScrubAll call(s)")
 
 
 def frontmatter():
@@ -773,4 +784,9 @@ if __name__ == "__main__":
 #                      parts check.
 # 2026-12-05 - 1.30.0: cs34 3 markers (Registry.cs 1, ksp_mcp.py 2): ksp_resources, refueling
 #                      between a craft's tanks.
+# 2026-12-05 - 1.31.0: cs35 1 marker (ksp_mcp.py: servers, connect, disconnect, rejoin); the
+#                      check that LMP's saved password is read only for its connect call; cs17 3
+#                      markers (FlightLog.cs 1: F40's ForEachSince).
+# 2026-12-05 - 1.32.0: cs35 2 markers (ksp_mcp.py: join_or_leave, a slow join followed with the
+#                      servers action); the check that game_log scrubs both its sources.
 #-------------------------------------------------------------------------------------/

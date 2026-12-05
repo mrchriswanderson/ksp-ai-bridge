@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/RealtimeAi.cs
-// Version: 1.8.0
-// Changed: 2026-12-05 02:42:02 AM PST
+// Version: 1.8.1
+// Changed: 2026-12-05 04:04:18 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
@@ -112,6 +112,7 @@ namespace AIBridge.Api
         static BridgeHost host;
         static bool wasBusy, holding, spent, tracking;
         static bool warpTold;                  // (cs18: the warp guard has acted in this gap)
+        static bool multiplayerTickWarned;     // (cs35 review: a throw in Multiplayer.Tick warned once)
         static string loadedFor = "";          // (the save whose switch is loaded: each game has its own)
         static float idleSince = -1f, heldAt;
         static string gapShip;                 // the ship as the gap began: name, situation, altitude
@@ -346,7 +347,9 @@ namespace AIBridge.Api
         public static void Tick()
         {
             if (host == null) return;
-            Multiplayer.Tick();
+            // (cs35 review: a throw in the multiplayer watch must not stop the transfer below or the rest of this frame)
+            try { Multiplayer.Tick(); }
+            catch (Exception ex) { if (!multiplayerTickWarned) { multiplayerTickWarned = true; BridgeHost.LogWarn("multiplayer tick: " + ex); } }
             try { ResourceApi.Tick(); }   // (cs34: a running resource transfer, ResourceApi.cs)
             catch (Exception) { }
             Load();
@@ -598,4 +601,6 @@ namespace AIBridge.Api
 //                     so the panel and the AI see what the game does; switching it off there is
 //                     refused (Multiplayer.Refusal, the panel).
 // 2026-12-05 - 1.8.0: cs34: a running resource transfer moved on each frame (ResourceApi.Tick).
+// 2026-12-05 - 1.8.1: cs35 review: Multiplayer.Tick in its own try, warned once, so a throw there
+//                     cannot stop the resource transfer or the rest of the frame.
 //-------------------------------------------------------------------------------------/
