@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PreflightApi.cs
-// Version: 1.1.0
-// Changed: 2026-12-04 07:24:51 PM PST
+// Version: 1.2.0
+// Changed: 2026-12-04 10:20:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The game's own pre-flight checks for the bridge's launch (F10), and the same checks
@@ -151,6 +151,8 @@ namespace AIBridge.Api
                 resourceNames = resources;
             }
             Multiplayer.CheckParts(outcome, partNames, resourceNames);
+            // (cs33: more parts than the server lets a craft have at launch, MaxVesselParts: a stop too)
+            Multiplayer.CheckPartCount(outcome, ship != null ? ship.parts.Count : template.partCount);
             return outcome;
         }
 
@@ -192,4 +194,8 @@ namespace AIBridge.Api
 //                     control refuses (multiplayer_parts), for a craft in the editor or, with
 //                     the names from its file, one launched (Chris: "Bridge: check allowed
 //                     parts").
+// 2026-12-04 - 1.2.0: cs33: a stop for a craft with more parts than the LunaMultiplayer
+//                     server lets a craft have at launch (multiplayer_part_count,
+//                     MaxVesselParts), with or without its mod control (Chris: "Yes please
+//                     add 200-part from cs33").
 //-------------------------------------------------------------------------------------/

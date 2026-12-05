@@ -29,7 +29,8 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | Crew | `ksp_crew` `list`, `hire` | the roster, the applicants, the next hire's cost |
 | Other vessels | `ksp_vessels` `list`, `target`, `switch`, `show`, `rename` | `show` opens the Tracking Station on a vessel: it changes the scene, so tell the player first. `rename` sets a craft's name and `type` (station, base, ship ...), as the game's Rename Vessel does |
 | Docking | `ksp_dock` `ports`, `dock`, `undock` | rendezvous first (within about 2 km, nearly at rest). A Klaw holds on to a craft with no port: `my_port` "klaw" (or by itself when no free pair of ports fits), `target_part` which part; `undock` `port` "klaw" lets go |
-| Multiplayer | `ksp_multiplayer` `status`, `sync` | with LunaMultiplayer: each player's time, and the Sync button (forward only; agree it with the other player first). The wiki's Multiplayer page has what is refused |
+| Refueling, moving resources | `ksp_resources` `list`, `transfer`, `stop` | only within one craft: dock the tanker first. `list` gives each resource by the craft each part came from (`from_craft`, `to_craft`); `transfer` moves at the game's own rate (a full tank in 20 game seconds) and ends with a flight event; `leave` keeps a reserve in the givers ("50%"). Solid fuel and ablator never move. Under LunaMultiplayer the other players see the amounts within about 2.5 s: undock a few seconds after |
+| Multiplayer | `ksp_multiplayer` `status`, `sync`, `chat`, `say`, `parts` | with LunaMultiplayer: each player's time, and the Sync button (forward only; agree it with the other player first); the server's chat, read (`chat`) and written to every player or the server's console (`say`: one line, one every 2 s at most; other players' lines also arrive in any tool's result as `server_chat`); the parts and the part count the server allows at launch (`parts`; the pre-flight stops a craft the server would refuse). The wiki's Multiplayer page has what is refused |
 | Bodies | `ksp_bodies` | radius, gravity, the atmosphere's top, the low orbit |
 | Parts | `ksp_parts`, `ksp_part_info` | part names cannot be guessed: look them up |
 | Design | `ksp_build`; `ksp_craft` | read the stage table, "structure" and "preflight" in the reply |
@@ -112,6 +113,8 @@ game). The wiki's home page names the build it describes; `ksp_status` gives the
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | For build `20261205024355` (cs34): `ksp_resources`, refueling between a craft's tanks. |
+| 2026-12-05 | For build `20261205022021` (cs33): `ksp_multiplayer` `chat`, `say` and `parts`, the server's chat in tool results, and the pre-flight's stops for parts the server refuses and for more parts than its `MaxVesselParts` (200). |
 | 2026-12-04 | For build `20261204190321`: `ksp_status` `bridge_build`; a wait on a target that is gone ends (F34); the recorder's `aoa_deg`, `sideslip_deg`, `hold_deg` and `rho_kgm3`. |
 | 2026-12-04 | For build `20261204182222` (cs32): `ksp_attitude` `angle_of_attack`, the re-entry hold, and the trim in the air; `ksp_fly` `land`'s `throttle`, its speeds for the right air, its circle and the too-fast hand-off refused, no monopropellant in a speed hold. The traps of F24, F25 and F26 taken out: fixed since builds `20261204103512` and `20261204103701` (a warp step ends at 1x; a plan ends when another craft is taken; `timeout_s` as given, down to 0.1 s). |
 | 2026-12-03 | From the first dock between two games: the player flying the craft docked to is disconnected (LMP's issue #380): leave the target craft first. |

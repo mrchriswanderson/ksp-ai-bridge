@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/RealtimeAi.cs
-// Version: 1.7.0
-// Changed: 2026-12-03 04:14:09 PM PST
+// Version: 1.8.0
+// Changed: 2026-12-05 02:42:02 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
@@ -347,6 +347,8 @@ namespace AIBridge.Api
         {
             if (host == null) return;
             Multiplayer.Tick();
+            try { ResourceApi.Tick(); }   // (cs34: a running resource transfer, ResourceApi.cs)
+            catch (Exception) { }
             Load();
             // (connected to a LunaMultiplayer server: the switch itself on, and kept for that game, Chris: "turn on the
             // real-time AI so that it is automatically turned on and there is no pausing")
@@ -595,4 +597,5 @@ namespace AIBridge.Api
 //                     LunaMultiplayer server, the switch itself is put on (and kept for that game),
 //                     so the panel and the AI see what the game does; switching it off there is
 //                     refused (Multiplayer.Refusal, the panel).
+// 2026-12-05 - 1.8.0: cs34: a running resource transfer moved on each frame (ResourceApi.Tick).
 //-------------------------------------------------------------------------------------/

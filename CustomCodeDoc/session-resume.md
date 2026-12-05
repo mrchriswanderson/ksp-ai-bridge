@@ -489,6 +489,31 @@ turn.
       cause and a fix for the LMP fork, not coded); cs28 design: the Server tab and an operator's parts page in
       lmp-runner. The LMP fork's `lmp-cs08` (`lmp-runner allow-part`) built in the worktree
       `../LunaMultiplayer-worktrees/lmp-cs08-allow-part`, committed on its branch, not pushed, not deployed
+- [ ] **Checked in and deployed for the test** (2026-12-04, 9:34 PM; Chris: "Please check everything in and we will
+      test", then "Server and both games"). Commits, none pushed: bridge `91faec6`; LMP fork `b5388870`
+      (`lmp-cs08`, branch `lmp-cs08-allow-part`), `1f2b119e` (`lmp-cs09` and `lmp-cs10`, branch
+      `lmp-cs09-dekessler-surface`). cs33 in both games (dev builds `20261204213412` main, `20261204213418` second),
+      both playing sessions' "clear" first and "done" after; they reconnect with `/mcp`. The LMP server's image
+      `lmp-runner:ubuntu` rebuilt from both branches without a merge commit (runner 0.2.0); the old one kept as
+      `lmp-runner:ubuntu-cs07`; settings `DekesslerMode SurfaceOnly`, `MaxDebris 200`, `DebrisNearKm 25`, restarted;
+      `/dekessler list` answered (0 debris, 1 station); the universe's 8 vessels kept. Next: the tries (cs33 sec. 4,
+      `lmp-cs09` sec. 6 "Not tested yet", `lmp-cs08`'s `allow-part` on the live runner), then the two LMP
+      branches merged (their doc tables conflict) before any push.
+- [ ] **cs33 1.1.0 in both games; cs28's operator page written in full** (2026-12-05, 2:20 AM; Chris: "Yes to both";
+      uncommitted). The part-count stop (`multiplayer_part_count`, over the server's `MaxVesselParts`, 200) in dev
+      builds `20261205022021` (main) and `20261205022022` (second), games closed, both playing sessions' "clear" first
+      and "done" after (`/mcp` to reconnect). cs28 sec. 3.1: the operator's page in `lmp-runner` shows and changes
+      every limit and setting (checked, a copy kept, `/changesettings`, the restart held while anyone is online),
+      never the passwords; players and their craft, `/say`, the debris with their parts and Remove, Keep, Unkeep.
+      Not built: it needs an LMP change set (the page, `send` answering with the server's lines, part names in
+      `/dekessler list`). Next: cs33 try 9 with the rest of sec. 4
+- [ ] **cs34 refueling in both games** (2026-12-05, 2:43 AM; Chris: "Yes to both question 1 and 2. Please code now
+      and deploy"): `ksp_resources` `list`, `transfer` (with `leave`), `stop`, build `20261205024355` in both games, both
+      playing sessions' "clear" first and "done" after; the wiki with it. Chris's plan: Player1 and Player2 test it
+      by building the station with tanks on the LMP server; both said they take that plan from Chris directly, and
+      Player1's form `Mac-1205-4b7e` Q3 recommends single-player first. Committed with the rest of the night's work
+      on branch `cs/34-resource-transfer` (Chris: "check in the code ... going forward maybe we should add PRs"),
+      not pushed; the push and a pull request into `main` wait for his yes. Next: cs34 sec. 5's tries
 - [ ] **LMP fork: lmp-cs08 done, lmp-cs09 and lmp-cs10 coded** (2026-12-04, late evening; committed, not pushed;
       nothing deployed). `lmp-cs08` (`lmp-runner allow-part <name>`: adds a part to the server's allowed list with a
       copy first, restarts only with nobody online; lmp-runner 0.2.0, 24 tests) in
@@ -508,5 +533,9 @@ turn.
       `/changesettings GeneralSettings DekesslerMode SurfaceOnly`, `... MaxDebris 200`, `... DebrisNearKm 25` and a
       restart. Bridge side, later: debris's
       situation and apsides in `ksp_vessels list` (Player1's item 3); Player1's `ksp_resources` sketch (transfer
-      within the flown craft) and Player2's debris ideas (B1 a minimum age, B2 keep debris with a port, charge or a
-      name, B3 a log line per craft) and upstream items (PR #725, #715) are for Chris
+      within the flown craft; now the design [cs34](change-sets/cs34-resource-transfer.md), Chris: "So can we create
+      a new cs for refueling in KSP AI Bridge?"; with it, Player1's 2026-12-05 note: a "Refueling at a station"
+      section in `wiki/Multiplayer.md`: dock first, crossfeed rules off on our server, one game near the craft,
+      undock after the sync, the stock In/Out buttons until then) and Player2's debris ideas (B1 a minimum age, B2
+      keep debris with a port, charge or a name, B3 a log line per craft) and upstream items (PR #725, #715) are for
+      Chris

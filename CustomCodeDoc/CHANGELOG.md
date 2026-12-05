@@ -29,6 +29,66 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-05 -- cs34 refueling coded and in both games
+
+**Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed (Chris: "When you get a chance check in the code"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Yes to both question 1 and 2. Please code now and deploy" (code now; the game's rate).
+- [cs34](change-sets/cs34-resource-transfer.md): `ResourceApi.cs` 1.0.0 (new): `resources` (totals, by the craft each
+  part came from before a dock, each tank), `resource_transfer` (the game's own rate and rules, `leave` a reserve in
+  the givers from Player1's note), `resource_stop`; moved each frame from `RealtimeAi.cs` 1.8.0; refused while
+  spectating (`Multiplayer.cs` 1.6.0); `ksp_resources` in `ksp_mcp.py`; `bridge_check.py` 1.30.0 (cs34 3 markers).
+  Both variants compile; offline PASS 32, WARN 1.
+- In both games at 2:43 AM (`20261205024355`), both closed, both playing sessions' "clear" first and "done" after.
+- The wiki with it: `Multiplayer.md` "Refueling at a station", `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md`,
+  `Home.md`; `CHANGELOG-wiki.md`.
+
+---
+
+## 2026-12-05 -- cs33's part-count stop in both games; cs28's operator page written in full
+
+**Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Yes to both" (install the part-count stop; write the full operator page into cs28).
+- [cs33](change-sets/cs33-multiplayer-server-chat-and-parts.md) 1.1.0 in both games, 2:20 AM, both closed, both
+  playing sessions' "clear" first: dev builds `20261205022021` (main) and `20261205022022` (second). Not tried yet
+  (sec. 4, try 9).
+- [cs28](change-sets/cs28-web-dashboard.md) sec. 3.1 in full, a design: the LMP server's operator page in
+  `lmp-runner` (on `127.0.0.1`, its own token), with every limit and setting shown and changed (the value checked
+  first, since LMP's `/changesettings` writes anything; a copy kept; the restart held while anyone is online),
+  passwords never shown, the players and their craft, a line to all (`/say`), and the debris with their part names
+  and Remove, Keep and Unkeep. Where its data comes from: LMP's own JSON page inside the container, the server's
+  lines after a command, the settings files. Steps and questions updated.
+- The wiki caught up with cs33 (missed at its first install): `wiki/Multiplayer.md` (the server and players in
+  `ksp_status`, Talking to the other players, the parts check and the part limit), `Tools-and-autopilots.md`,
+  `AI-Guides/bridge-tools.md`, `Home.md`'s build line; `CHANGELOG-wiki.md` given today's entry and the 2026-12-04 rows
+  it lacked. The rule in [style-guide](style-guide.md) (Chris: "Also note when we add features we need to update the
+  wiki"): a feature is not installed until the wiki has it.
+- [cs34](change-sets/cs34-resource-transfer.md), refueling, a design (Chris: "So can we create a new cs for refueling
+  in KSP AI Bridge?"): `ksp_resources` `list`, `transfer`, `stop`, as the game's tank buttons do (read in its code:
+  `UIPartActionResourceTransfer`, `Part.TransferResource`, a full tank in 20 game seconds, its rules), and what LMP
+  does with the amounts (sent by the flying game every 2.5 s; the crossfeed rule from the server). Player1's "Refueling
+  at a station" wiki section goes in with its install. The register has its row. Not coded.
+
+---
+
+## 2026-12-04 -- Checked in and tested in both games; cs33's part-count stop
+
+**Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed; the part-count stop in both games since 2026-12-05 (next entry). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Please check everything in and we will test", then "Server and both games": the bridge committed
+  (`91faec6`), and in the LMP fork `lmp-cs08` (`b5388870`) and `lmp-cs09`/`lmp-cs10` (`1f2b119e`), none pushed. cs33 in
+  both games (dev builds `20261204213412`, `20261204213418`); the LMP server's image rebuilt with the LMP change sets,
+  the debris settings set (`SurfaceOnly`, `MaxDebris 200`, `DebrisNearKm 25`).
+- [cs33](change-sets/cs33-multiplayer-server-chat-and-parts.md) 1.1.0 (Player2's note; Chris: "Yes please add 200-part
+  from cs33"): the pre-flight stop `multiplayer_part_count` for a craft with more parts than the server's
+  `MaxVesselParts` (200; LMP's client refuses such a launch, exactly 200 passes), with mod control on or off; the count
+  in `ksp_multiplayer parts`. Only launches are checked: a station can pass 200 by docking. Our server's `ModControl`
+  is off, so cs33's tries 1, 6 and 7 were corrected. Compiles; `bridge_check.py --offline` PASS 31, WARN 1.
+- `wiki/Multiplayer.md`: the part limit at launch.
+
+---
+
 ## 2026-12-04 -- LunaMultiplayer's wiki reviewed: the Multiplayer page, AIB-1 on the server, cs33, the stale station
 
 **Status:** `COMMITTED` 2026-12-04, not pushed (Chris: "Please check everything in and we will test"); cs33 coded, not installed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).

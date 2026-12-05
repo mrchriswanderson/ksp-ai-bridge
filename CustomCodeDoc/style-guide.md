@@ -372,6 +372,12 @@ The generic guide's sec. 7 applies. Here:
     comes into it with the hot-swap that brings it. Upstream's changes are carried in by hand from `wiki-orig/`.
   - **Every change to `wiki/` is a row in [`CHANGELOG-wiki.md`](CHANGELOG-wiki.md)**: the page, what changed, why
     (the change set or finding), newest first.
+  - **A feature is not installed until the wiki has it** (Chris, 2026-12-05: "Also note when we add features we need
+    to update the wiki"). Every install that brings a tool, an action, a field or a behaviour the AI sees updates, in
+    the same piece of work: the pages it touches (the change set's own Wiki section lists them), `Home.md`'s build
+    line, and the rows in `CHANGELOG-wiki.md`. The install's report names the pages changed, or says that none
+    needed it and why. (Found missing on 2026-12-05: cs33 went into the games on 2026-12-04 with most of its wiki
+    unwritten.)
   - A correction that is upstream's too is offered upstream (sec. 7), written against upstream's own page in
     `wiki-orig/`.
 - **Branches.**

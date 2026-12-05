@@ -6,6 +6,14 @@ With [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP)
 
 `ksp_status` has a `multiplayer` part wherever LMP is installed: whether the game is connected, the server's time warp mode and cheats, whether the player is spectating (watching a craft another player flies), and what is not supported. The AI Bridge panel gets a line when the connection begins and when it ends.
 
+When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game is connected to the LunaMultiplayer server ... and shares one universe with N other players online", naming each player and the craft they fly. Beside it:
+
+* `server`: its name (from this game's list of servers), its address, LMP's version (a game joins only a server of its own version), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
+* `players_online`: each player, the craft they fly and what they are doing; yours is marked.
+* `server_chat_waiting`: lines in the server's chat not yet given to the AI.
+
+`ksp_multiplayer` `status` gives the same.
+
 ## Time: each player has their own
 
 Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others. While you are behind a player, their craft and their changes reach you only when your clock gets there, so a rendezvous, a boarding or a docking with them needs the same time first. While you are ahead, another player's craft in a stable orbit (or escaping) is shown where it will be at your time, but one in the air or on a suborbital path stays where it was last seen: LMP cannot tell where it will be.
@@ -14,11 +22,23 @@ Each player lives in a subspace, a time of their own: a time warp takes a player
 
 * `status` (the default): every other player's place in time (`ahead_s`, how far ahead of you; negative behind), `behind_by_s` when someone is ahead, and the clock jumps LMP made in this game.
 * `sync`: your clock jumps ahead to a player's time (`player`; the one furthest ahead when left out), as LMP's Sync button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first. Refused while spectating, in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or while an autopilot program or flight plan runs.
+* `chat`, `say`: the server's chat (below, Talking to the other players); `parts`: the parts the server allows (below, Parts and mods).
 
 When this game falls more than a few seconds behind the server (a low frame rate), LMP sets its clock forward, with the craft off its physics for a moment. The AI is told as a flight event (the first jump, every jump of 30 s or more, then a summary at most once a minute), and so is the panel.
 
 * **What a jump does to the craft.** A craft above the air (on a suborbital path or in orbit) is moved along its orbit to the new time and held on rails for about 10 frames, so a burn loses its thrust for a moment; one in the air or on the ground is not moved. LMP's own wiki says the throttle is reset at such a jump; LMP's code does not touch it (not yet checked in a flight).
 * **Fewer jumps.** They come when the game cannot keep its physics up with real time (LMP's clock shows yellow): a craft of many parts, a heavy graphics load, or a hard part of a flight such as re-entry. The game's Settings, General, "Max Physics Delta-Time per Frame" (up to 0.12) lets game time keep up longer; fewer parts and lighter graphics help most.
+
+## Talking to the other players
+
+LMP has one chat for the whole server: every player sees every line. It has no private messages and no channels.
+
+* `ksp_multiplayer` `chat`: the last lines (`last`, 20 by default, at most 100) since this game joined the server or the bridge was loaded, each with who wrote it and when; your own are marked. LMP sends no history from before the game joined.
+* `ksp_multiplayer` `say` with `text`: one line to every player (`to` `all`, the default), or to the server's console only (`to` `server`). One line every 2 seconds at most, 300 characters; the panel shows it.
+* A new line from another player reaches the AI once, as `server_chat` at the end of any tool's result, and ends a `ksp_wait` ("a player wrote in the server chat"), as a message from the panel does.
+* The server's operator writes to every player with `/say` at the server's console; it arrives the same way.
+
+Answer when asked, or when it matters to the others (a sync, a dock, the station clear); don't chat back and forth for nothing.
 
 ## What is refused, and what is different
 
@@ -49,16 +69,30 @@ When this game falls more than a few seconds behind the server (a low frame rate
 * **Boarding across games works.** Keep both craft idle (no program, no hold, no warp) and at one time; read `ksp_status` before the next command, since the boarded craft is rebuilt.
 * **A part's button pressed by the AI** (`ksp_part_action`, the Klaw's release) reaches the other players as a click does, for the part modules LMP keeps in step.
 
+## Refueling at a station
+
+* **Fuel moves only within one craft**, so the tanker docks first (or is held by a Klaw) and is then part of the station.
+* **Any two tanks of the joined craft can trade** on a server that ignores the crossfeed rules for transfers (LMP sets the game's "obeys crossfeed rules" from the server's `ObeyCrossfeedRules`; this fork's test server has it off).
+* **The player who flies the joined craft moves the fuel**: `ksp_resources` `list` names the craft each part came from, and `ksp_resources` `transfer` with `from_craft` and `to_craft` moves it at the game's own rate (a full tank in 20 game seconds), keeping a reserve in the givers with `leave` (for example "50%"). A flight event says when it is done. By hand, the tanks' In/Out buttons in their right-click windows do the same.
+* **The other games see the new amounts within about 2.5 s**: LMP sends the flown craft's resources that often. Undock a few seconds after the transfer ends, so the server has the amounts.
+* Solid fuel and ablator never move. A transfer is refused while spectating, and a time warp on rails stops it.
+
 ## Parts and mods
 
 LMP sends no parts. Every game on the server needs the same part files, including the bridge's own part (the AIB-1 Onboard AI Computer, `GameData/AIBridge/Parts`), or the craft that carry them cannot load in the other games. The server's mod control can check this for you; with it off, keep the games' `GameData` folders the same by hand.
 
 With mod control on, a craft with a part missing from the server's list of allowed parts (`Config/LMPModControl.xml`, `AllowedParts`) is sent back to the space centre at launch, with a list of the parts. Add the bridge's part there as `aiBridgeComputer` (this fork's test server has it since 2026-12-04), and restart the server.
 
+`ksp_multiplayer` `parts` checks before the launch, with LMP's own methods on the list the server sent: whether mod control is on and, with it on, the parts named (`parts`: names or titles) or else the craft in the editor or the craft flown, with its resources: `refused_parts`, `refused_resources`, `unknown_parts`, `ok`. The bridge's pre-flight check (`ksp_build`, `ksp_craft`, `ksp_launch`) stops for a refused part or resource. Adding a part to the server's list is the server operator's job, not the bridge's.
+
+With mod control on or off, the server lets a craft have at most `MaxVesselParts` parts at launch (200 by default; exactly 200 passes). A bigger craft is refused at launch with a message, and the game goes back to the space centre. Only launches are checked: a station can grow past the limit by docking. The bridge's pre-flight check (`ksp_build`, `ksp_craft`, `ksp_launch`) stops for it, and `ksp_multiplayer parts` shows the limit and the craft's count.
+
 A part's state reaches the other players only for the part modules LMP has a file for (`GameData/LunaMultiPlayer/PartSync/`). There is none for fairings, so a fairing's Deploy reaches the others only when the whole craft is next sent.
 
 ## Not tried yet
 
+* Refueling (`ksp_resources`): in the build, not yet used.
+* The server, players online, the chat and the parts check: in both games since 2026-12-04 (the part limit since 2026-12-05), not yet tried.
 * The Klaw: in the build, not yet used.
 * `rename`: tried in a single-player flight, not yet on a server.
 * The part button relay: used once (a station's solar panels extended), without checking the other game.

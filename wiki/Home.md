@@ -2,7 +2,7 @@
 
 An AI designs, launches, flies and lands rockets in Kerbal Space Program 1 while you watch. The short version is on the repository's front page.
 
-This is the fork's wiki: upstream's pages, changed where this build differs, and pages of its own (*new* below). It describes the build of 2026-12-04 19:03 (`20261204190321`; a copy built a second later, `20261204190322`, is the same code), the one whose time the game's AI Bridge panel shows at its foot ("build 26-12-04 19:03") and `ksp_status` gives as `bridge_build`. Where a tool's description says more than these pages, it may describe a newer build than the game has.
+This is the fork's wiki: upstream's pages, changed where this build differs, and pages of its own (*new* below). It describes the build of 2026-12-05 02:43 (`20261205024355`, in both games), the one whose time the game's AI Bridge panel shows at its foot ("build 26-12-05 02:43") and `ksp_status` gives as `bridge_build`. Where a tool's description says more than these pages, it may describe a newer build than the game has.
 
 **Setting up**
 
@@ -20,7 +20,7 @@ This is the fork's wiki: upstream's pages, changed where this build differs, and
 * [Playing a career](Playing-a-career.md) (*new*): contracts, research, buildings, crew, the launch checks
 * [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md) (*new*): what the game does while the AI thinks, and the player's controls
 * [The flight recorder](The-flight-recorder.md) (*new*): every mission recorded
-* [Multiplayer](Multiplayer.md) (*new*): with LunaMultiplayer, each player's time, what is refused, and docking with another player's craft
+* [Multiplayer](Multiplayer.md) (*new*): with LunaMultiplayer, each player's time, what is refused, the server's chat and part limits, and docking with another player's craft
 
 **The craft in the air**
 
