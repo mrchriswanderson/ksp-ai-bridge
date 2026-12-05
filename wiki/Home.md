@@ -21,6 +21,7 @@ This is the fork's wiki: upstream's pages, changed where this build differs, and
 * [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md) (*new*): what the game does while the AI thinks, and the player's controls
 * [The flight recorder](The-flight-recorder.md) (*new*): every mission recorded
 * [Multiplayer](Multiplayer.md) (*new*): with LunaMultiplayer, each player's time, what is refused, the server's chat and part limits, and docking with another player's craft
+* [Refueling](Refueling.md) (*new*): moving fuel between a craft's tanks, a tanker or a visitor docked to a station (`ksp_resources`)
 
 **The craft in the air**
 

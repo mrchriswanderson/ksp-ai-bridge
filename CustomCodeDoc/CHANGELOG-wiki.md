@@ -36,8 +36,10 @@ the wiki with it (the rule: a feature is not installed until the wiki has it).
 
 | Page | Change | Why |
 | --- | --- | --- |
-| `Multiplayer.md` | A section, Refueling at a station: one craft only, so dock first; the crossfeed rule from the server (ours off); the player flying the joined craft moves the fuel with `ksp_resources` (`from_craft`, `to_craft`, `leave`) or the tanks' In/Out buttons; the other games see the amounts within about 2.5 s, so undock a few seconds after; solid fuel and ablator never move. Not tried yet: refueling | cs34; Player1's proposal |
-| `Tools-and-autopilots.md` | A Refueling row: `ksp_resources` | cs34 |
+| `Refueling.md` (new) | Refueling: what can move (one craft only, the game's rules, a tank switched off), `ksp_resources` `list` and `transfer` (its parameters, the game's rate, the reply, what ends it), an example, a tanker or a depot, on a LunaMultiplayer server, by hand, not tried yet. Pictures asked of the playing sessions | cs34; Chris: "Make sure to have a wiki page for refueling. I think it will be a new page?" |
+| `Multiplayer.md` | A section, Refueling at a station: dock first; the crossfeed rule from the server (ours off); the other games see the amounts within about 2.5 s, so undock a few seconds after; refused while spectating; the rest on the Refueling page. Not tried yet: refueling | cs34; Player1's proposal |
+| `Home.md`, `_Sidebar.md` | The Refueling page linked | The new page |
+| `Tools-and-autopilots.md` | A Refueling row: `ksp_resources`, linking the Refueling page | cs34 |
 | `AI-Guides/bridge-tools.md` | A row for refueling and moving resources; a History row for this build | cs34 |
 | `Home.md` | The build it describes: 2026-12-05 02:43 (`20261205024355`) | The build in both games |
 

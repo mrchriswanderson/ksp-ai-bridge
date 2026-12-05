@@ -121,6 +121,10 @@ game's own, a separate matter); a step of `ksp_flight_plan` (later, if asked).
 
 ## 6. Wiki (with the install)
 
+- `wiki/Refueling.md`, a page of its own (Chris: "Make sure to have a wiki page for refueling. I think it will be a
+  new page?"): what can move, `ksp_resources` `list` and `transfer`, an example, a tanker or a depot, on a server, by
+  hand. Pictures of the station and of the shuttle being refueled asked of both playing sessions (Chris: "Ask the
+  Player1 and Player2 to get a picture of the station and refueling the shuttle for the wiki page"), for `wiki/img/`.
 - `wiki/Multiplayer.md`: a section **Refueling at a station** (Player1's proposal, 2026-12-05): fuel moves only within
   one craft, so the tanker docks first; our server ignores the crossfeed rules (`ObeyCrossfeedRules` off), so any two
   tanks of the joined craft can trade; the player who flies the joined craft moves the fuel, and the other games see
@@ -149,3 +153,4 @@ game's own, a separate matter); a step of `ksp_flight_plan` (later, if asked).
 | 2026-12-05 | Written, a design (Chris: "So can we create a new cs for refueling in KSP AI Bridge?"), from Player1's and Player2's station ideas and the game's and LunaMultiplayer's code. |
 | 2026-12-05 | Coded (Chris: "Yes to both question 1 and 2. Please code now and deploy"), with `leave` (Player1's note); compiles; offline PASS 32. The wiki of sec. 6 written for the install. |
 | 2026-12-05 | Installed in both games, 2:43 AM (`20261205024355`), games closed, both playing sessions' "clear" first; the wiki of sec. 6 with it. |
+| 2026-12-05 | `wiki/Refueling.md`, a page of its own (Chris's word); the Multiplayer page's section shortened to link it; pictures asked of both playing sessions. |
