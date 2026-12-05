@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.5.0
-// Changed: 2026-12-04 07:24:51 PM PST
+// Version: 1.6.0
+// Changed: 2026-12-05 02:42:02 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -179,7 +179,7 @@ namespace AIBridge.Api
         {
             "control", "attitude", "autostage", "ascent", "execute_node", "land", "fly", "drive", "dock", "undock", "eva",
             "part_do", "part_set", "science_run", "science_reset", "science_transmit", "sequence_start", "recover", "warp",
-            "rename_vessel",
+            "rename_vessel", "resource_transfer",
         };
 
         /// <summary>Connected, and watching a craft another player flies (LMP's VesselCommon.IsSpectating); false where it cannot be read.</summary>
@@ -543,4 +543,5 @@ namespace AIBridge.Api
 // 2026-12-04 - 1.5.0: cs33 (MultiplayerServer.cs, a partial of this class): status's note,
 //                     server and players_online; the multiplayer command's chat, say and
 //                     parts; the server's chat watched from Tick.
+// 2026-12-05 - 1.6.0: resource_transfer (cs34) refused while spectating.
 //-------------------------------------------------------------------------------------/

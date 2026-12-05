@@ -729,6 +729,8 @@ DOING = {
     "ksp_debug": "checking the game's locks and log",
     # FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md
     "ksp_multiplayer": "checking on the other players",
+    # FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md
+    "ksp_resources": "seeing to the craft's fuel",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -1009,6 +1011,43 @@ def t_vessel(a):
       read_only=True, title="Vessel parts")
 def t_vessel_parts(a):
     return text(rpc("vessel_parts", clean(a, "search", "kind")))
+
+
+# FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md (refueling between a craft's tanks; upstream: no such tool)
+@tool("ksp_resources",
+      """The flown craft's resources, and moving them between its tanks: refueling. Resources move only within one
+      craft, so a tanker docks first (docked, or held by a Klaw, two craft are one). action=list (default): each
+      resource's total, room and whether it can be moved; the same by the craft each part came from before a
+      dock ("crafts": a visitor and the station told apart); with resource, each tank (its id, part, craft,
+      amount). action=transfer moves resource (one, or a list such as ["LiquidFuel", "Oxidizer"], each on its
+      own) from the parts in from or the craft from_craft to those in to or to_craft (part ids, names or titles,
+      as list or ksp_vessel_parts give them; a craft's name as list gives it), amount units (left out: as much
+      as fits), keeping leave in the givers (units, or a share of their capacity such as "50%": a reserve for
+      the trip home). It runs in the game by itself, as the game's own In/Out buttons do: each receiving tank
+      takes at most a twentieth of its capacity per game second (a full tank in 20 s), the givers in step. The
+      reply says what will move and about how long; a flight event says when it is done and ends a ksp_wait.
+      action=stop ends it early. The game's rules apply: solid fuel and ablator never move; with the save's
+      "obeys crossfeed rules" on, only between parts that can crossfeed; in a career the R&D building upgraded
+      once; a tank whose flow is switched off in its window neither gives nor takes. A time warp on rails or
+      switching craft stops a transfer. Under LunaMultiplayer: only the craft you fly (refused while
+      spectating); the other players see the new amounts within about 2.5 s, so undock a few seconds after the
+      transfer ends.""",
+      {"action": enum("list", "transfer", "stop"),
+       "resource": {"type": "array", "items": STR, "description": "list: one resource's tanks; transfer: the resource or resources to move (LiquidFuel, Oxidizer, MonoPropellant, XenonGas, ElectricCharge, Ore ...)."},
+       "from": {"type": "array", "items": STR, "description": "transfer: the giving parts (ids, names or titles)."},
+       "to": {"type": "array", "items": STR, "description": "transfer: the receiving parts (ids, names or titles)."},
+       "from_craft": desc(STR, "transfer: every part of the craft (as list names it, under crafts) that gives."),
+       "to_craft": desc(STR, "transfer: every part of the craft (as list names it, under crafts) that receives."),
+       "amount": desc(NUM, "transfer: units of each resource to move (default: as much as fits)."),
+       "leave": desc(STR, "transfer: kept in the givers: units (\"200\") or a share of their capacity (\"50%\").")},
+      title="Resources and refueling")
+def t_resources(a):
+    act = (a.get("action") or "list").lower()
+    if act == "transfer":
+        return text(rpc("resource_transfer", clean(a, "resource", "from", "to", "from_craft", "to_craft", "amount", "leave")))
+    if act == "stop":
+        return text(rpc("resource_stop", {}))
+    return text(rpc("resources", clean(a, "resource")))
 
 
 @tool("ksp_structure",
@@ -1825,8 +1864,10 @@ def t_milestones(a):
       end of any tool's result, and end a ksp_wait. action=chat gives the last lines (last=N). Answer when asked
       or when it matters to the others (a sync, a dock, the station clear); don't chat back and forth for nothing.
       action=parts: whether the server's mod control is on, and the parts (parts=[names or titles]; default the
-      craft in the editor or the craft flown) and resources it would refuse. A craft with them is sent back to
-      the space centre at launch; ksp_build's and ksp_launch's pre-flight check stops for them too.""",
+      craft in the editor or the craft flown) and resources it would refuse; also the most parts a craft may
+      have at launch (max_parts_per_craft, checked with mod control on or off) and the craft's count. A craft
+      with refused parts, or with more parts than that, is refused at launch; ksp_build's and ksp_launch's
+      pre-flight check stops for both. A bigger station is built by docking: a docked craft is not counted.""",
       # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
       {"action": enum("status", "sync", "chat", "say", "parts"),
        "player": desc(STR, "sync: the player whose time to come to (their name as status shows it)."),

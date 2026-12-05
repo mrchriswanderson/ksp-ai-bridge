@@ -8,9 +8,10 @@
 | Career | `ksp_contracts`, `ksp_research`, `ksp_milestones`, `ksp_space_center`, `ksp_crew`, `ksp_science` `archive` (see [Playing a career](Playing-a-career.md)) |
 | Telemetry | `ksp_vessel`, `ksp_vessel_parts`, `ksp_structure` (see [Structure and strain](Structure-and-strain.md)), `ksp_air` and `ksp_comms` (see [The air and the radio](The-air-and-the-radio.md)), `ksp_weather`, `ksp_events`, `ksp_bodies`, `ksp_vessels` (`show` opens the Tracking Station on a vessel: it changes the scene; `rename` sets a craft's name and type, as the game's Rename Vessel does), `ksp_terrain`, `ksp_science` |
 | Flying | `ksp_control`, `ksp_attitude` (its `angle_of_attack` mode is a winged craft's re-entry hold: the nose a set angle above the airflow), `ksp_part_action`, `ksp_autopilot` |
+| Refueling | `ksp_resources` (a craft's resources by the craft each part came from, and moving them between its tanks as the game's In/Out buttons do: a tanker docked to a station; see [Multiplayer](Multiplayer.md) for a station shared on a server) |
 | Autopilots | `ksp_ascent`, `ksp_plan`, `ksp_node`, `ksp_execute_node`, `ksp_land`, `ksp_dock`, `ksp_fly`, `ksp_drive`, `ksp_eva` |
 | Time and long jobs | `ksp_wait`, `ksp_warp`, `ksp_flight_plan`, `ksp_call_limit`, `ksp_flight_save` (quicksave, quickload, revert, recover), `ksp_time` (pause, slow motion), `ksp_auto_pause` (how AI Freeze holds the game while the AI thinks, for this flight); see also [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md) |
-| Multiplayer | `ksp_multiplayer` (with LunaMultiplayer: each player's time, and the Sync button; see [Multiplayer](Multiplayer.md)) |
+| Multiplayer | `ksp_multiplayer` (with LunaMultiplayer: the server and the players online, each player's time, the Sync button, the server's chat, and the parts the server allows; see [Multiplayer](Multiplayer.md)) |
 | Records | `ksp_flight_data` (every mission recorded all through its flight: see [The flight recorder](The-flight-recorder.md)) |
 | Voice edition | `ksp_voice` (narration on and off, say, listen, settings) |
 | Anything else | `ksp_raw` calls any plugin command; `{"method": "help"}` lists them |

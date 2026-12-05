@@ -37,6 +37,8 @@ namespace AIBridge.Api
             Multiplayer.Register(host);
             // FORK: cs30 -- CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md (rename_vessel: a craft's name and type)
             VesselNameApi.Register(host);
+            // FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md (resources, resource_transfer, resource_stop: refueling between a craft's tanks)
+            ResourceApi.Register(host);
             // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
             PanelLook.Register();
             // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md

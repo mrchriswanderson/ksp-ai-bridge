@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.0.0
-// Changed: 2026-12-04 07:24:51 PM PST
+// Version: 1.1.0
+// Changed: 2026-12-04 10:20:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
@@ -28,7 +28,9 @@
 //     Parts    the server's allowed parts and resources as the server sent them at the
 //              connection: parts named, or a craft, checked with LMP's own
 //              GetBannedPartsFromPartNames; the pre-flight check's stop for a craft the
-//              server would send back to the space centre at launch.
+//              server would send back to the space centre at launch. Also the most parts
+//              a craft may have at launch (MaxVesselParts, 200 by default; the server
+//              checks it whether or not mod control is on), with its own stop.
 //   FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md
 //-------------------------------------------------------------------------------------/
 using System;
@@ -325,12 +327,41 @@ namespace AIBridge.Api
                 .Add("description", "The server's mod control does not allow the " + what + ". LunaMultiplayer would send the craft back to the space centre at launch. Build without them, or ask the server's operator to allow them."));
         }
 
+        /// <summary>The most parts the server lets a craft have at launch (MaxVesselParts); 0 when not known or no limit.</summary>
+        public static int MaxPartsPerCraft() => Connected && ServerSetting("MaxVesselParts") is int most && most > 0 ? most : 0;
+
+        /// <summary>
+        /// The pre-flight check's stop for a craft with more parts than the server lets a craft have at launch
+        /// (MaxVesselParts). The server checks it with or without mod control; a craft grown past it by docking in orbit
+        /// is not checked.
+        /// </summary>
+        public static void CheckPartCount(PreflightApi.Outcome outcome, int parts)
+        {
+            int most = MaxPartsPerCraft();
+            if (outcome == null || most == 0) return;
+            outcome.Craft.Add("server_part_limit", most);
+            if (parts <= most) { outcome.Passed.Add("multiplayer_part_count"); return; }
+            outcome.Stops.Add(new JObj().Add("test", "multiplayer_part_count").Add("title", "Too many parts for the LunaMultiplayer server")
+                .Add("description", "The craft has " + parts + " parts and the server allows " + most + " in a craft at launch (its MaxVesselParts). "
+                    + "LunaMultiplayer would refuse it at launch. Take parts off, launch it in pieces and dock them in orbit (a craft grown by docking is not checked), "
+                    + "or ask the server's operator to raise MaxVesselParts."));
+        }
+
         /// <summary>The multiplayer command's parts: the server's mod control, and parts named (or the craft) checked against it.</summary>
         static JObj Parts(Args a)
         {
             if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
             bool? on = ModControl();
             var o = new JObj().Add("mod_control", on == null ? (object)"not known" : on.Value);
+            int most = MaxPartsPerCraft();
+            if (most > 0)
+            {
+                o.Add("max_parts_per_craft", most);
+                List<Part> shown = null;
+                if (HighLogic.LoadedSceneIsEditor && EditorLogic.fetch != null && EditorLogic.fetch.ship != null) shown = EditorLogic.fetch.ship.parts;
+                else if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel != null) shown = FlightGlobals.ActiveVessel.parts;
+                if (shown != null) o.Add("craft_parts", shown.Count).Add("craft_within_part_limit", shown.Count <= most);
+            }
             if (on != true)
             {
                 o.Add("note", on == false ? "The server does not check parts: any part may fly (every game still needs the part's files, or it cannot show the craft)." : "LunaMultiplayer's mod control could not be read.");
@@ -387,4 +418,9 @@ namespace AIBridge.Api
 //                     maybe version of multiplayer"; "Bridge: check allowed parts"): the server,
 //                     the players online, the server's chat (read, say), the parts check and
 //                     the pre-flight stop.
+// 2026-12-04 - 1.1.0: The most parts a craft may have at launch (MaxVesselParts): the
+//                     pre-flight stop multiplayer_part_count, with or without mod control,
+//                     and the parts action's max_parts_per_craft, craft_parts and
+//                     craft_within_part_limit (a test player's note; the owner: "Yes please add
+//                     200-part from cs33").
 //-------------------------------------------------------------------------------------/
