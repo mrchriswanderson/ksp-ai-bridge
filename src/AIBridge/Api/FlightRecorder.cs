@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.2.3
-// Changed: 2026-12-03 11:08:38 AM PST
+// Version: 1.2.4
+// Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -425,7 +425,7 @@ namespace AIBridge.Api
             int i = Mathf.Clamp(pv.rootIndex, 0, pv.protoPartSnapshots.Count - 1);
             Mission m = Find(pv.protoPartSnapshots[i].missionID);
             if (m == null) return;
-            End(m, "recovered", "recovered: " + pv.vesselName, pv.vesselRef != null && pv.vesselRef.loaded ? pv.vesselRef : null);
+            End(m, "recovered", "recovered: " + pv.GetDisplayName(), pv.vesselRef != null && pv.vesselRef.loaded ? pv.vesselRef : null);
         }
 
         void OnWillDestroy(Vessel v)
@@ -958,4 +958,7 @@ namespace AIBridge.Api
 //                     its last flush of the career ran after the game named the new save, and
 //                     wrote the career's open mission (Flight 14, "Orbiter 2") and its list into
 //                     the test save's folder.
+// 2026-12-03 - 1.2.4: A recovered mission's last event by the craft's shown name, not a stock
+//                     craft's "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next
+//                     items ion the list")).
 //-------------------------------------------------------------------------------------/

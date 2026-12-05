@@ -10,7 +10,7 @@ metadata:
 # Bridge tools -- which tool, and where it bites
 
 **What this is.** A map of the `ksp_*` tools by job, and the traps the flights have found, with what to do instead.
-It describes the bridge build in the game now (`20261203133032`). Each tool's own description, which every AI gets
+It describes the bridge build in the game now (`20261203195841`). Each tool's own description, which every AI gets
 when it connects, has the details; a finding (F..) is in the fork's `CustomCodeDoc/upstream-tracking.md`.
 
 **What this is not.** Rules for a particular career or save: those are the player's. Anything that spends (a contract,
@@ -27,7 +27,9 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | World firsts | `ksp_milestones` | the open ones pay when done |
 | Buildings, strategies | `ksp_space_center` `buildings`, `strategies`, `upgrade`, `activate`, `end` | each building's level, what it allows now and next, the upgrade's cost (read at the space centre); an upgrade is refused while a vessel stands on that building |
 | Crew | `ksp_crew` `list`, `hire` | the roster, the applicants, the next hire's cost |
-| Other vessels | `ksp_vessels` `list`, `target`, `switch`, `show` | `show` opens the Tracking Station on a vessel: it changes the scene, so tell the player first |
+| Other vessels | `ksp_vessels` `list`, `target`, `switch`, `show`, `rename` | `show` opens the Tracking Station on a vessel: it changes the scene, so tell the player first. `rename` sets a craft's name and `type` (station, base, ship ...), as the game's Rename Vessel does |
+| Docking | `ksp_dock` `ports`, `dock`, `undock` | rendezvous first (within about 2 km, nearly at rest). A Klaw holds on to a craft with no port: `my_port` "klaw" (or by itself when no free pair of ports fits), `target_part` which part; `undock` `port` "klaw" lets go |
+| Multiplayer | `ksp_multiplayer` `status`, `sync` | with LunaMultiplayer: each player's time, and the Sync button (forward only; agree it with the other player first). The wiki's Multiplayer page has what is refused |
 | Bodies | `ksp_bodies` | radius, gravity, the atmosphere's top, the low orbit |
 | Parts | `ksp_parts`, `ksp_part_info` | part names cannot be guessed: look them up |
 | Design | `ksp_build`; `ksp_craft` | read the stage table, "structure" and "preflight" in the reply |
@@ -66,6 +68,11 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | `ksp_screenshot`'s map distances | the description's distances do not match the game (5000 shows the whole of the Mun's orbit); a shot right after a big zoom change may catch the camera still moving | try a distance, look, adjust; wait a moment after a big change | F13 |
 | A screenshot with the AI's words on it | a `ksp_chat` reply shows as a caption for 4 to 16 s, and after 20 s of silence the bridge posts a line of its own | say the lines with `ksp_raw` `chat_reply` `{"text": ..., "on_screen": false}` and take the shot within 20 s | |
 | Checking a contract | a quicksave does not show it | the event in `ksp_wait`, or the funds in `ksp_status` | |
+| A staging step right after a `warp` step | the warp says "arrived" while it still slows, and the staging is refused ("Cannot stage during on-rails time warp"), which ends the plan before the steps after it | a short `optional` `wait` (a few seconds) between a warp and a staging step | F24 |
+| Another craft taken while a plan runs (a click in the game, a kerbal's EVA) | the autopilot lets go, but the plan goes on, and its next steps act on the craft now flown | abort the plan (`ksp_flight_plan` `abort`) and start again from the right craft | F25 |
+| A short `timeout_s` in a plan | anything under 5 s runs 5 s: a 1.46 s timed burn ran 4.9 s | stop a small burn on a measured value (`until`: `relative_speed_below`, an apsis) | F26 |
+| A dock with another player's craft (LunaMultiplayer) | the game keeps the craft of the higher type, then the heavier; the other is removed and its player left watching | make a station's core `type` station with `ksp_vessels` `rename`, flying it, before anything docks to it | |
+| Flying the craft another player docks to (LunaMultiplayer) | that game is disconnected from the server at the dock (LMP's own bug, its issue #380); the server still joins the craft | whoever is not docking leaves the target craft first (Space Center or tracking station); a disconnected game changes nothing and rejoins from the main menu | |
 
 ## 3. The AI's time while it thinks
 
@@ -106,6 +113,8 @@ foot (no tool gives it yet).
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | From the first dock between two games: the player flying the craft docked to is disconnected (LMP's issue #380): leave the target craft first. |
+| 2026-12-03 | For build `20261203195841`: `ksp_vessels` `rename`, `ksp_dock` with a Klaw, `ksp_multiplayer`; the traps of F24, F25 and F26 (fixed in the next build), and a dock under LunaMultiplayer. |
 | 2026-12-03 | For build `20261203133032`: "no thrust" also on rails under the AI's throttle hold; the watched and the snapshot's `throttle` the throttle as set. |
 | 2026-12-03 | From the test bench's batch 3: a hold is not a program (no `replaced` over it). |
 | 2026-12-03 | For build `20261203110240`: "no thrust" and "flameout" events; a wait's end when the player pauses the AI, takes the controls or the flight scene is left; `events_not_shown`; `replaced`. |

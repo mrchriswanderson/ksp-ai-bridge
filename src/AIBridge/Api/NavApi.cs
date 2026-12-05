@@ -998,6 +998,8 @@ namespace AIBridge.Api
                 TimeWarp.SetRate(0, true, false);
                 lastWarpTarget = double.NaN;
             }
+            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F24: an ended warp answers once the game's rate has eased to 1x and the craft is off rails, at most 5 s; it said "arrived" while the warp still slowed, and a staging step after it was refused)
+            if (!leaveRunning) yield return FlightFixes.WaitWarpDown();
             for (int n = 0; n < 5; n++) yield return null;
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
             if (stopped == "still warping")
