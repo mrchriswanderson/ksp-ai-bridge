@@ -1625,14 +1625,18 @@ def t_vessels(a):
       itself before and after a forced sync. action=delta: what changed between two snapshots (from, to: ids
       from history, or "last" and "now", the defaults): appeared, removed, docked, undocked, orbit_changed,
       situation_changed, renamed, owner_changed, parts_changed, and moved_only (objects that only moved along
-      their orbits, as every object does in a warp or a sync). action=history lists the snapshots.""",
-      {"action": enum("list", "snapshot", "delta", "history"), "kinds": {"type": "array", "items": STR},
+      their orbits, as every object does in a warp or a sync). action=history lists the snapshots.
+      action=parts: one craft's parts (craft: its name or guid) with each part's resources (amount, max, and flow
+      "on" or "locked"), from its live parts when it is loaded or its saved snapshot otherwise, never switching;
+      part narrows it (an id, or part of a name or title), resource to one or more resources.""",
+      {"action": enum("list", "snapshot", "delta", "history", "parts"), "kinds": {"type": "array", "items": STR},
+       "craft": STR, "part": STR, "resource": {"type": "array", "items": STR},
        "body": STR, "owner": STR, "near": STR, "within_m": NUM, "fields": enum("short", "full"),
        "resources": enum("amounts"), "format": enum("json", "table"), "limit": NUM, "label": STR,
        "from": STR, "to": STR},
       [], title="Everything in the game")
 def t_universe(a):
-    return text(rpc("universe", clean(a, "action", "kinds", "body", "owner", "near", "within_m", "fields", "resources", "format", "limit", "label", "from", "to")))
+    return text(rpc("universe", clean(a, "action", "craft", "part", "resource", "kinds", "body", "owner", "near", "within_m", "fields", "resources", "format", "limit", "label", "from", "to")))
 
 
 # FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md (archive: the career's science collected and left)

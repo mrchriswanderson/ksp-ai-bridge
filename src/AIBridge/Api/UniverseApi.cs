@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/UniverseApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-06 12:56:26 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-06 01:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs42 (CustomCodeDoc/change-sets/cs42-universe-inventory.md; the owner: "the AI can ask for
@@ -20,6 +20,9 @@
 //               orbit_changed, situation_changed, renamed, owner_changed, parts_changed,
 //               and moved_only, the count of objects that only moved along their orbits.
 //     history   the snapshots kept.
+//     parts     (1.1.0, r2, a test player's request) one craft's parts with each part's resources
+//               (amount, max, flow on or locked), live when loaded, else from its saved
+//               snapshot; never switches (T13's tank check, Lifeboat 2's charge, the master).
 //   Rows are keyed on the vessel's GUID (Vessel.id: the id LunaMultiplayer and the server's
 //   Universe/Vessels file use; the persistent id changes when a game reloads a craft under
 //   LMP: a test player's review, F44). Each row has "sum", a short hash of what should agree
@@ -43,7 +46,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Sync("universe", "Everything in the game, snapshots and what changed. params: {action: list|snapshot|delta|history, kinds, body, near, within_m, owner, fields: short|full, resources: amounts, limit, label, from, to, format: table}", Universe).AlwaysAllowed = true;
+            Rpc.Sync("universe", "Everything in the game, snapshots and what changed. params: {action: list|snapshot|delta|history|parts, craft, part, resource, kinds, body, near, within_m, owner, fields: short|full, resources: amounts, limit, label, from, to, format: table}", Universe).AlwaysAllowed = true;
         }
 
         static object Universe(Args a)
@@ -56,8 +59,68 @@ namespace AIBridge.Api
                 case "snapshot": return Snapshot(a.Str("label") ?? "asked", "agent");
                 case "delta": return Delta(a.Str("from"), a.Str("to"));
                 case "history": return History();
+                case "parts": return PartsOf(a);
             }
-            throw new ApiException("action must be one of: list, snapshot, delta, history.");
+            throw new ApiException("action must be one of: list, snapshot, delta, history, parts.");
+        }
+
+        // FORK: r2 (a test player's request) -- one craft's parts and their resources without switching to it: the live
+        // parts when the craft is loaded, otherwise its saved snapshot (protoPartSnapshots)
+        static object PartsOf(Args a)
+        {
+            string name = a.Str("craft");
+            if (string.IsNullOrEmpty(name)) throw new ApiException("Say which craft: craft (its name or guid, as action=list gives them).");
+            Vessel v = FindByGuid(name) ?? NavApi.FindVessel(name);
+            if (v == null) throw new ApiException("No craft named '" + name + "': see ksp_universe action=list.");
+            List<string> wanted = a.Strings("resource");
+            string part = a.Str("part");
+            var rows = new List<object>();
+            if (v.loaded)
+            {
+                foreach (Part p in v.parts)
+                {
+                    if (!PartMatches(part, p.flightID.ToString(), p.partInfo?.name, p.partInfo?.title)) continue;
+                    var res = new List<object>();
+                    foreach (PartResource r in p.Resources)
+                        if (Wanted(wanted, r.resourceName))
+                            res.Add(new JObj().Add("resource", r.resourceName).Add("amount", R(r.amount, 3)).Add("max", R(r.maxAmount, 3)).Add("flow", r.flowState ? "on" : "locked"));
+                    if (res.Count > 0 || wanted.Count == 0)
+                        rows.Add(new JObj().Add("id", p.flightID).Add("part", p.partInfo?.title).Add("resources", res));
+                }
+            }
+            else if (v.protoVessel != null)
+            {
+                foreach (ProtoPartSnapshot p in v.protoVessel.protoPartSnapshots)
+                {
+                    if (!PartMatches(part, p.flightID.ToString(), p.partName, p.partInfo?.title)) continue;
+                    var res = new List<object>();
+                    foreach (ProtoPartResourceSnapshot r in p.resources)
+                        if (Wanted(wanted, r.resourceName))
+                            res.Add(new JObj().Add("resource", r.resourceName).Add("amount", R(r.amount, 3)).Add("max", R(r.maxAmount, 3)).Add("flow", r.flowState ? "on" : "locked"));
+                    if (res.Count > 0 || wanted.Count == 0)
+                        rows.Add(new JObj().Add("id", p.flightID).Add("part", p.partInfo?.title ?? p.partName).Add("resources", res));
+                }
+            }
+            int limit = Math.Max(1, Math.Min(500, a.Int("limit", 200)));
+            int matched = rows.Count;
+            if (rows.Count > limit) rows.RemoveRange(limit, rows.Count - limit);
+            return new JObj().Add("craft", v.vesselName).Add("guid", v.id.ToString()).Add("from", v.loaded ? "live parts" : "the saved snapshot")
+                .Add("matched", matched).Add("parts", rows);
+        }
+
+        static bool PartMatches(string want, string id, string name, string title)
+        {
+            if (string.IsNullOrEmpty(want)) return true;
+            return want == id
+                || (name != null && name.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (title != null && title.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        static bool Wanted(List<string> wanted, string resource)
+        {
+            if (wanted == null || wanted.Count == 0) return true;
+            foreach (string w in wanted) if (string.Equals(w, resource, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         // ---------------------------------------------------------------- rows
