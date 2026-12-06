@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.7.3
-// Changed: 2026-12-05 05:03:40 AM PST
+// Version: 1.7.4
+// Changed: 2026-12-06 12:25:50 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -310,6 +310,23 @@ namespace AIBridge.Api
             return p != null ? p.GetValue(o, null) : null;
         }
 
+        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 5: no repair on a craft another player controls)
+        /// <summary>The player holding a craft's Control lock, when it is another player; null when not connected, when
+        /// nobody or this game holds it, or when LMP's locks cannot be read.</summary>
+        public static string ControlHeldByOther(Vessel v)
+        {
+            if (v == null || !Connected) return null;
+            try
+            {
+                object query = StaticValue(lmp.GetType("LmpClient.Systems.Lock.LockSystem"), "LockQuery");
+                MethodInfo owner = query != null ? query.GetType().GetMethod("GetControlLockOwner", new[] { typeof(Guid) }) : null;
+                string who = owner != null ? owner.Invoke(query, new object[] { v.id }) as string : null;
+                if (string.IsNullOrEmpty(who) || who == MyName()) return null;
+                return who;
+            }
+            catch (Exception) { return null; }
+        }
+
         /// <summary>This game's player name on the server, or null.</summary>
         static string MyName()
         {
@@ -572,4 +589,7 @@ namespace AIBridge.Api
 // 2026-12-05 - 1.7.3: The clock-jump and sync lines once in the panel, not twice: the panel
 //                     shows each flight-log line already (found with cs34's doubled "transfer
 //                     done", a test player's flight 008); their notes kept out of the panel.
+// 2026-12-06 - 1.7.4: cs40 (EVA repair): ControlHeldByOther, the player holding a craft's
+//                     Control lock when it is another player (LMP's LockQuery, by reflection),
+//                     for the repair's refusal.
 //-------------------------------------------------------------------------------------/
