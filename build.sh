@@ -49,7 +49,8 @@ case "$MODE" in
     rm -f "$GAMEDATA/AIBridge.dll"
     if [ ! -f "$GAMEDATA/AIBridgeDev.dll" ] || [ src/DevLoader/DevLoader.cs -nt "$GAMEDATA/AIBridgeDev.dll" ]; then
       compile "$TMP/AIBridgeDev.dll" "" src/DevLoader
-      cp "$TMP/AIBridgeDev.dll" "$GAMEDATA/AIBridgeDev.dll"
+      # FORK: cs47 -- a new file, renamed into place: a running game keeps the file it mapped (an overwrite in place crashed the master, 2026-12-06)
+      cp "$TMP/AIBridgeDev.dll" "$GAMEDATA/.AIBridgeDev.dll.incoming" && mv -f "$GAMEDATA/.AIBridgeDev.dll.incoming" "$GAMEDATA/AIBridgeDev.dll"
       echo "installed dev loader (restart KSP once to pick it up)"
     fi
     # Keep only the two most recent hot-reload builds, then publish the new one atomically.
@@ -68,7 +69,9 @@ case "$MODE" in
     if [ "$MODE" = dist ]; then echo "ok: built into GameData/AIBridge"; exit 0; fi
     mkdir -p "$GAMEDATA"
     rm -f "$GAMEDATA/AIBridgeDev.dll"; rm -rf "$GAMEDATA/PluginData/dev"
-    cp GameData/AIBridge/AIBridge.dll "$GAMEDATA/AIBridge.dll"
+    # FORK: cs47 -- a new file, renamed into place: Mono maps a loaded DLL, and an overwrite in place under a running game
+    # aborted it at its next reflection call (the master, 2026-12-06 3:16 PM: metadata.c "idx < t->rows")
+    cp GameData/AIBridge/AIBridge.dll "$GAMEDATA/.AIBridge.dll.incoming" && mv -f "$GAMEDATA/.AIBridge.dll.incoming" "$GAMEDATA/AIBridge.dll"
     copy_parts "$GAMEDATA"  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md
     copy_mcp "$GAMEDATA"  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
     echo "ok: release build installed to $GAMEDATA (restart KSP to load it)"
