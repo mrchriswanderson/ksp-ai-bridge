@@ -1620,7 +1620,7 @@ def t_vessels(a):
       row); sum, a short hash of parts, crew, orbit and resource amounts: two games' copies of a craft agree when
       their sums match. Filters: kinds (craft, station, base, debris, eva, asteroid, flag, all), body, owner,
       near (a craft) with within_m (default 2500). fields="full" adds orbital elements, the next SOI change,
-      biome, crew names. format="table" gives a Markdown table for logs and status files.
+      biome, crew names, and nodes (each maneuver node: ut, in_s, prograde, normal, radial, total delta-v). format="table" gives a Markdown table for logs and status files.
       action=snapshot keeps the inventory now in the save (label; the last 50 are kept); the bridge takes one by
       itself before and after a forced sync. action=delta: what changed between two snapshots (from, to: ids
       from history, or "last" and "now", the defaults): appeared, removed, docked, undocked, orbit_changed,

@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/UniverseApi.cs
-// Version: 1.1.0
+// Version: 1.2.0
 // Changed: 2026-12-06 01:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -23,6 +23,8 @@
 //     parts     (1.1.0, r2, a test player's request) one craft's parts with each part's resources
 //               (amount, max, flow on or locked), live when loaded, else from its saved
 //               snapshot; never switches (T13's tank check, Lifeboat 2's charge, the master).
+//   fields=full (1.2.0, r2, a test player's request for T4): nodes, each maneuver node's UT,
+//   seconds to go and delta-v (prograde, normal, radial, total), from the saved flight plan.
 //   Rows are keyed on the vessel's GUID (Vessel.id: the id LunaMultiplayer and the server's
 //   Universe/Vessels file use; the persistent id changes when a game reloads a craft under
 //   LMP: a test player's review, F44). Each row has "sum", a short hash of what should agree
@@ -114,6 +116,42 @@ namespace AIBridge.Api
             return want == id
                 || (name != null && name.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0)
                 || (title != null && title.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // FORK: r2 (a test player's request, T4) -- a craft's maneuver nodes without switching to it: from its patched-conic
+        // solver when it has one (the flown craft), else from its saved flight plan (which LMP keeps current: lmp-cs22).
+        // KSP's node delta-v is (radial, normal, prograde)
+        static List<object> Nodes(Vessel v)
+        {
+            var list = new List<object>();
+            try
+            {
+                if (v.patchedConicSolver != null && v.patchedConicSolver.maneuverNodes != null && v.patchedConicSolver.maneuverNodes.Count > 0)
+                {
+                    foreach (ManeuverNode n in v.patchedConicSolver.maneuverNodes) list.Add(NodeRow(n.UT, n.DeltaV));
+                    return list;
+                }
+                ConfigNode plan = v.protoVessel?.flightPlan;
+                if (plan == null) return list;
+                foreach (ConfigNode m in plan.GetNodes("MANEUVER"))
+                {
+                    if (!double.TryParse(m.GetValue("UT"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ut)) continue;
+                    string[] d = (m.GetValue("dV") ?? "").Split(',');
+                    if (d.Length != 3) continue;
+                    double.TryParse(d[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double x);
+                    double.TryParse(d[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y);
+                    double.TryParse(d[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double z);
+                    list.Add(NodeRow(ut, new Vector3d(x, y, z)));
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        static JObj NodeRow(double ut, Vector3d dv)
+        {
+            return new JObj().Add("ut", R(ut, 1)).Add("in_s", R(ut - Planetarium.GetUniversalTime(), 0))
+                .Add("prograde", R(dv.z, 1)).Add("normal", R(dv.y, 1)).Add("radial", R(dv.x, 1)).Add("total", R(dv.magnitude, 1));
         }
 
         static bool Wanted(List<string> wanted, string resource)
@@ -236,6 +274,8 @@ namespace AIBridge.Api
                 foreach (ProtoCrewMember k in v.GetVesselCrew()) if (k != null) crew.Add(k.name);
                 if (crew.Count > 0) o.Add("crew_names", crew);
                 if (v.situation == Vessel.Situations.PRELAUNCH) o.Add("flags", "not launched");
+                List<object> nodes = Nodes(v);
+                if (nodes.Count > 0) o.Add("nodes", nodes);
             }
             o.Add("sum", Sum(parts, v.GetCrewCount(), ap, pe, inc, v.LandedOrSplashed ? v.latitude : double.NaN, v.LandedOrSplashed ? v.longitude : double.NaN, res));
             return o;
