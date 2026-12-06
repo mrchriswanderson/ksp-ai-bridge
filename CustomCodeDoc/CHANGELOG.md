@@ -19,7 +19,7 @@ merge is what is most likely to undo a change of ours.
 
 | Status | Means |
 | --- | --- |
-| `IN PROGRESS` | Being worked on now; [`session-resume.md`](session-resume.md) points at it |
+| `IN PROGRESS` | Being worked on now; the working session's resume points at it (in the sessions repository, `ksp-ai-bridge-sessions/game-sessions/agents/<session>/session-resume.md`) |
 | `AWAITING REVIEW` | Done and compiled, **uncommitted**; Chris reviews and commits (RULE 0) |
 | `COMMITTED` | On our branch; not necessarily pushed |
 | `LIVE-VERIFIED` | Flown or seen in the game, with the record. **A clean compile does not earn it.** |
@@ -80,6 +80,11 @@ merge is what is most likely to undo a change of ours.
 - **Development moves to the Linux machine** (Chris: "He'll be doing all of the work going forward for the changes.
   You will only be used to compile the code, so you'll pull, compile, and then push out any changes to player 1 and
   player 2"): Developer2 designs and codes; the Mac session builds and installs into the two Mac games.
+- **Session resumes and memory leave this repository** (Chris: "As we don't need to store all this into the repo, we
+  need to keep it over here"): each session keeps them in the private sessions repository,
+  `game-sessions/agents/<session>/`. `CustomCodeDoc/session-resume.md` is removed (its last copy is in
+  `Devloper1/archive/` there); the README, the style guide, session-start-and-checkpoint and upstream-merge-and-review
+  point there instead.
 
 ---
 

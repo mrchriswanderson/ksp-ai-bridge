@@ -12,7 +12,8 @@ metadata:
 **What this is.** The steps at the start of every session, and at every checkpoint. Ask any agent: **"run
 session-start-and-checkpoint"**. Assume the session can be lost at any moment: what is not in the repository is gone.
 
-**What this is not.** Where the work stands is [`session-resume.md`](session-resume.md). How we work is
+**What this is not.** Where the work stands is each session's own resume, kept outside this repository since
+2026-12-05 (`ksp-ai-bridge-sessions/game-sessions/agents/<session>/session-resume.md`). How we work is
 [`style-guide.md`](style-guide.md). Upstream is checked by a script (step 5); the other steps are run by hand, and
 there is no start-up hook yet.
 
@@ -89,7 +90,7 @@ python3 CustomCodeBuildScripts/bridge_check.py --offline    # no FAIL
 
 1. **Say which model you are**, and at which effort, in the first reply.
 2. **Today's date** in Los Angeles: `TZ=America/Los_Angeles date +%F`.
-3. **Read [`session-resume.md`](session-resume.md)**, then compare it with git. If they disagree, git wins: say so and fix
+3. **Read your session's resume** (`ksp-ai-bridge-sessions/game-sessions/agents/<session>/session-resume.md`), then compare it with git. If they disagree, git wins: say so and fix
    the note.
 
    ```sh
@@ -160,7 +161,7 @@ python3 CustomCodeBuildScripts/bridge_check.py --offline    # no FAIL
 | The working tree | A closed session, but not a lost disk or a stray `git checkout` |
 | The session transcript, Claude's memory | Only this machine's Claude; the repository does not have it |
 
-1. **[`session-resume.md`](session-resume.md)**: the state, the decisions with their dates, the one next action, the
+1. **Your session's resume** (in the sessions repository, `ksp-ai-bridge-sessions/game-sessions/agents/<session>/session-resume.md`): the state, the decisions with their dates, the one next action, the
    to-do list. Kept current as the work moves, not only at the end.
 2. **[`CHANGELOG.md`](CHANGELOG.md)**: an entry for every change, amended as it moves.
 3. **Lessons go into the repository**, not only into memory: a rule in the style guide, a row in

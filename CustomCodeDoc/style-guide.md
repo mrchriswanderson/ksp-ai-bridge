@@ -114,8 +114,8 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    `.mcp.json` (session-start-and-checkpoint sec. 0, the development environment). Chris uninstalled the Steam copy on
    2026-12-02; Steam left behind what it had not installed, among it the `saves` folder with Chris's other saves
    ("Carters save", "Chris", "Sandbox", "Sandbox-2"): never delete that folder without his word.
-5. **Git wins.** If `session-resume.md` disagrees with `git status` or `git log`, the note is stale: say so and fix it.
-6. **Write findings down when you find them**: in [`session-resume.md`](session-resume.md), the
+5. **Git wins.** If a session's resume disagrees with `git status` or `git log`, the note is stale: say so and fix it.
+6. **Write findings down when you find them**: in your session's resume, the
    [CHANGELOG](CHANGELOG.md), or as a row in [`upstream-tracking.md`](upstream-tracking.md) when upstream should
    hear of it.
 7. **Anything Chris carries between windows is a paste unit** (generic sec. 15): an answer form at the end of the
@@ -132,9 +132,13 @@ The generic guide's sec. 1 and sec. 15 apply in full. In short, and with what is
    [`ksp-ai-bridge-sessions`](https://github.com/mrchriswanderson/ksp-ai-bridge-sessions) (on this Mac, `../ksp-ai-bridge-sessions/`; it was `CustomCodeGame/` here until
    2026-12-02). **The development session does not update it** (Chris: "you should not update the files in
    'CustomCodeGame' directory"). How the two work together (Chris, form `Mac-1202-584b`):
-   - **Each writes only its own repository.** `CustomCodeDoc/` (the CHANGELOG, `upstream-tracking.md`,
-     session-resume) is the development session's alone; the playing session sends what it finds for upstream by
+   - **Each writes only its own repository.** `CustomCodeDoc/` (the CHANGELOG, `upstream-tracking.md`)
+     is the development session's alone; the playing session sends what it finds for upstream by
      message, and the development session records it.
+   - **Each session's resume and memory live in the sessions repository, not here** (Chris, 2026-12-05: "we can keep
+     the ksb-ai-bridge clean and out of our repo"): `ksp-ai-bridge-sessions/game-sessions/agents/<session>/`, one
+     folder per session (`Devloper1`, `Devloper2`, `Palyer1`, `Palyer2`, his spelling). This repository holds no
+     session-resume or memory file; the last `CustomCodeDoc/session-resume.md` is kept in `Devloper1/archive/`.
    - **Each commits only in its own repository, when Chris asks** (to be looked at again with Chris after the
      2026-12-02 restart).
    - **No bridge calls from the development session while the playing session flies**, read-only ones included; the
@@ -720,6 +724,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-05 11:55 PM | Sec. 1 item 8: each session's resume and memory live in the sessions repository, `game-sessions/agents/<session>/`; `session-resume.md` leaves this repository (Chris: "As we don't need to store all this into the repo, we need to keep it over here"). |
 | 2026-12-05 | RULE 1 (new), no call home: nothing we write, build, install or run reaches beyond this computer and our network unless Chris asked for it by name; what new code, code we take in and a call home already in each need; what is seen beats what was read (Chris: 'Note the detal with "very start of an LMP server sends a network-address check to LMP's public master" is what we call a "call home" and we have a rule for that. Can you verify the code for anything else like that, like a crash or anything'; "That is a key style guide, and want to make sure always this does not happen"). |
 | 2026-12-04 | Sec. 8.4 (new), and sec. 0, sec. 6, sec. 8 and sec. 8.1 to match: upstream's files we change get a footer of fork change notes and no header, and the comment at each change stays one or two lines and points to the footer (Chris: "going forward I think it make sense to add change notes in the foot for forked code also, just the footer"). First applied to the LMP fork's four changed files. Then the LMP fork's change sets named `lmp-csNN`, with write-ups in its own `CustomCodeDoc/change-sets/` and a second marker line, "(see the Fork Change Notes at the end of this file)" (Chris: "let call the change request lmp-cs01 as we know it is a LMP change request"; "keep the "(see the Fork Change Notes at the end of this file)" as that helps"). |
 | 2026-12-03 | Sec. 2 item 6: anything that needs to be private goes to the sessions repository, not only licensing (Chris: "Anything we need to be private let us place in the other repo"). |
