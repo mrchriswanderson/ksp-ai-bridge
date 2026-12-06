@@ -51,6 +51,53 @@ CHECK_EVERY_S = 2.0      # look at the file at most this often
 SETTLE_S = 1.0           # a file written less than this long ago may still be being copied: wait
 
 
+def tool_list(module):
+    """The tools a loaded copy offers: name -> (description, argument names), or {} when it cannot say."""
+    try:
+        tools = {}
+        for t in getattr(module, "TOOLS", []):
+            props = ((t.get("inputSchema") or {}).get("properties") or {})
+            tools[t.get("name")] = (t.get("description") or "", props)
+        return tools
+    except Exception:
+        return {}
+
+
+def tool_changes(old_module, new_module):
+    """What changed between two copies' tools, written for the model: this client may keep showing the old
+    descriptions, so new tools and new arguments are spelled out here (FORK: cs47)."""
+    old, new = tool_list(old_module), tool_list(new_module)
+    if not new:
+        return " Read the tool list again if a tool is missing or new."
+    lines = []
+    for name in sorted(set(new) - set(old)):
+        lines.append("new tool %s (arguments: %s)" % (name, ", ".join(sorted(new[name][1])) or "none"))
+    for name in sorted(set(old) - set(new)):
+        lines.append("tool %s removed" % name)
+    for name in sorted(set(old) & set(new)):
+        (od, op), (nd, np) = old[name], new[name]
+        added = sorted(set(np) - set(op))
+        enums = []
+        for arg in sorted(set(np) & set(op)):
+            oe, ne = op[arg].get("enum"), np[arg].get("enum")
+            if ne and oe != ne:
+                more = [v for v in ne if v not in (oe or [])]
+                if more: enums.append("%s now also takes %s" % (arg, ", ".join(map(str, more))))
+        if added or enums:
+            parts = []
+            if added: parts.append("new arguments " + ", ".join(added))
+            parts += enums
+            lines.append("%s: %s" % (name, "; ".join(parts)))
+        elif od != nd:
+            lines.append("%s: its description changed" % name)
+    if not lines:
+        return " No tool or argument changed."
+    shown = lines[:12]
+    more = "" if len(lines) <= 12 else " (and %d more)" % (len(lines) - 12)
+    return (" Your tool list may still show the old descriptions; what changed: " + "; ".join(shown) + more +
+            ". Call them with these arguments even if the list does not show them (ksp_status gives mcp_hash).")
+
+
 def log(message):
     """One line for the client's MCP log (stderr); never fails."""
     try:
@@ -232,8 +279,10 @@ class Launcher:
             except Exception as e:
                 log("the old copy's shutdown failed: %s: %s" % (type(e).__name__, e))
             self.retired.append(cur.server)
-            self.add_note("NOTE (KSP MCP launcher): the KSP tools were reloaded with a new release, %s. The tool list may have "
-                          "changed; read it again if a tool is missing or new." % new.short())
+            # FORK: cs47 -- a running session's client keeps the tool descriptions it had (a developer, 2026-12-06:
+            # VS Code kept the old schema even after /mcp), so the note says what changed, arguments included
+            self.add_note("NOTE (KSP MCP launcher): the KSP tools were reloaded with a new release, %s.%s"
+                          % (new.short(), tool_changes(cur.module, new.module)))
         try:
             if carry is not None and hasattr(new.module, "resume"):
                 new.module.resume(carry)
