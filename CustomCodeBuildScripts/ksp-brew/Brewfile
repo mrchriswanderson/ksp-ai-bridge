@@ -1,0 +1,37 @@
+#=====================================================================================\
+# Project: KSP AI Bridge (fork)
+#    Repo: ksp-ai-bridge
+#    File: CustomCodeBuildScripts/ksp-brew/Brewfile
+# Version: 1.2.0
+# Changed: 2026-12-05 6:20:00 PM PST
+#+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+# Notes:
+#   The packages we want in the KSP Homebrew (/opt/ksp/brew). setup.sh copies it to
+#   /opt/ksp/brew/etc/Brewfile when none is there; keep the two the same.
+#     brew bundle                     install or bring up to date
+#     brew bundle check --verbose     list what is missing
+#   Pin a major version with a versioned formula (brew "python@3.12") and hold it
+#   with brew pin. Why each one: CustomCodeDoc/reference/linux-dev-machine.md sec. 5.
+#   dotnet (SDK 11) is the linked default; dotnet@10 is keg-only (ksp_dotnet10).
+#-------------------------------------------------------------------------------------/
+brew "gh"
+brew "unzip"
+brew "zip"
+brew "dotnet"
+brew "dotnet@10"
+brew "rustup"
+brew "shellcheck"
+brew "rsync"
+
+#=====================================================================================\
+# Change Log (oldest first; add new entries at the end)
+#+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+# 2026-12-05 - 1.0.0: First version, empty (Chris: "get our own installation of Brew
+#              for KSP ... I prefer only this user to have access to the files in the
+#              Brew directory ... does not pollute the rest of the environment").
+# 2026-12-05 - 1.1.0: gh, for Chris to sign GitHub in on this machine; unzip, to take
+#              the game out of GOG's installers for M0.
+# 2026-12-05 - 1.2.0: dotnet, dotnet@10, rustup, zip and shellcheck, to build both
+#              repositories here (Chris: "You should be able to compile everything
+#              here, can you verify?").
+#-------------------------------------------------------------------------------------/

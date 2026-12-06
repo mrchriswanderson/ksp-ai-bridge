@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/RealtimeAi.cs
-// Version: 1.7.0
-// Changed: 2026-12-03 04:14:09 PM PST
+// Version: 1.8.2
+// Changed: 2026-12-06 07:07:31 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
@@ -112,6 +112,7 @@ namespace AIBridge.Api
         static BridgeHost host;
         static bool wasBusy, holding, spent, tracking;
         static bool warpTold;                  // (cs18: the warp guard has acted in this gap)
+        static bool multiplayerTickWarned;     // (cs35 review: a throw in Multiplayer.Tick warned once)
         static string loadedFor = "";          // (the save whose switch is loaded: each game has its own)
         static float idleSince = -1f, heldAt;
         static string gapShip;                 // the ship as the gap began: name, situation, altitude
@@ -346,7 +347,14 @@ namespace AIBridge.Api
         public static void Tick()
         {
             if (host == null) return;
-            Multiplayer.Tick();
+            // (F68: at the game's first start, before the main menu, there is no game yet and nothing here to do; this ran
+            // every frame of loading and threw a null reference each time, 8,210 lines in Player1's Player.log)
+            if (HighLogic.LoadedScene == GameScenes.LOADING) return;
+            // (cs35 review: a throw in the multiplayer watch must not stop the transfer below or the rest of this frame)
+            try { Multiplayer.Tick(); }
+            catch (Exception ex) { if (!multiplayerTickWarned) { multiplayerTickWarned = true; BridgeHost.LogWarn("multiplayer tick: " + ex); } }
+            try { ResourceApi.Tick(); }   // (cs34: a running resource transfer, ResourceApi.cs)
+            catch (Exception) { }
             Load();
             // (connected to a LunaMultiplayer server: the switch itself on, and kept for that game, Chris: "turn on the
             // real-time AI so that it is automatically turned on and there is no pausing")
@@ -595,4 +603,10 @@ namespace AIBridge.Api
 //                     LunaMultiplayer server, the switch itself is put on (and kept for that game),
 //                     so the panel and the AI see what the game does; switching it off there is
 //                     refused (Multiplayer.Refusal, the panel).
+// 2026-12-05 - 1.8.0: cs34: a running resource transfer moved on each frame (ResourceApi.Tick).
+// 2026-12-05 - 1.8.1: cs35 review: Multiplayer.Tick in its own try, warned once, so a throw there
+//                     cannot stop the resource transfer or the rest of the frame.
+// 2026-12-06 - 1.8.2: F68: nothing done during the game's first loading (before the main
+//                     menu), where Tick threw a null reference every frame (Developer1,
+//                     Player1's log of 06:56).
 //-------------------------------------------------------------------------------------/

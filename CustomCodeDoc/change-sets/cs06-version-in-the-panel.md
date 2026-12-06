@@ -17,7 +17,7 @@ it through an upstream merge, and what retires it.
 | --- | --- |
 | **Change set** | `cs06` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Core/BuildInfo.cs` (new, ours); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 1 marker, the title bar) |
+| **Touches** | `src/AIBridge/Core/BuildInfo.cs` 1.3.0 (new, ours); `src/AIBridge/Core/BridgeHost.cs` (upstream's panel: 1 marker, the title bar); since 2026-12-04 `src/AIBridge/Api/GameApi.cs` (upstream's `status`: 1 marker, `bridge_build`) and `mcp/ksp_mcp.py` (1: `ksp_status`'s description) |
 | **Upstream** | Not offered as it is: the fork's own number is ours. The build's time in the footer might be offered |
 | **Related** | [cs05](cs05-panel-font-and-chat-box.md) (the same lines of the panel); style-guide sec. 2 item 4 (upstream's version numbers) |
 
@@ -81,6 +81,8 @@ markers go and `BuildInfo.cs` is deleted.
 
 | When | What |
 | --- | --- |
+| 2026-12-06 08:46 AM | The project's release beside the version: `BuildInfo.Release` ("r1"), the title bar reads "v0.11.1 r1", the start line `v0.11.0 (fork v0.11.1 r1) listening ...`, and `ksp_status` gives `bridge_release` (Chris, form `linuxai01-1206-d2c6` Q4). |
+| 2026-12-04 | 1.3.0: `ksp_status` gives `bridge_build`, the build's time as its file is named (`AIBridge.Core.<stamp>.bin`; a release build: its file's time), so a session can confirm the build in its first call (Player1's request, on Chris's word). `cs06 markers` 3; in both games since 7:03 PM (builds `20261204190321`, `20261204190322`). |
 | 2026-12-02 | `BuildInfo.Version` `0.11.1` (1.2.1): cs05 to cs07 tried in the game and checked in (Chris, form `Mac-1202-8eab` answer 11). |
 | 2026-12-02 | 1.2.0: the version at the left of the title bar, the build's time at its right in the same size, the footer upstream's again (Chris: "move the version to the left, and keep that size, and then move build up to the right in the same font size"). |
 | 2026-12-02 | 1.1.0: the version small at the right of the title bar, the title "AI Bridge" (Chris: "we want the font for v0.11.0 to be smaller on the menu. Maybe even to the right side"). |

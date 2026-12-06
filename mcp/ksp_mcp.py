@@ -508,10 +508,12 @@ def desc(schema, description):
 
 # ---- session ---------------------------------------------------------------
 
+# FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (bridge_build in the description; upstream's has no build)
 @tool("ksp_status",
       """Start here. Reports whether KSP is running and where the game is: scene (main_menu, space_center, vab,
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
-      and any popup dialog that is blocking the screen. all=true also gives, in the same reply, the flown
+      and any popup dialog that is blocking the screen. bridge_build: the bridge build the game loaded
+      (its time, as AIBridge.Core.<stamp>.bin is named). all=true also gives, in the same reply, the flown
       vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
@@ -541,7 +543,9 @@ def t_status(a):
 
 def launch_command(d):
     if sys.platform == "darwin":
-        return ["open", os.path.join(d, "KSP.app")]
+        # FORK: two copies on one Mac (KSP and KSP-LMP2) share a bundle id, so a plain `open` of one may only bring
+        # the other, already running, to the front: -n starts a new instance of this exact app (Player1, 2026-12-06)
+        return ["open", "-n", "-a", os.path.join(d, "KSP.app")]
     if os.name == "nt":
         return [os.path.join(d, "KSP_x64.exe")]
     return [os.path.join(d, "KSP.x86_64")]
@@ -664,11 +668,26 @@ def t_message(a):
 def chat_look(wait_s=0.0):
     """What the player has typed to the AI in the game's panel and the model has not been given yet (given once, then
     gone), and whether the model should say something to the player now (see Company in the game)."""
+    # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (also the server chat's new lines, kept for call_tool; upstream: messages and talk)
+    global SERVER_CHAT_SEEN
     try:
         reply = rpc("chat_next", {"timeout_s": wait_s}, timeout=wait_s + 8) or {}
+        SERVER_CHAT_SEEN = SERVER_CHAT_SEEN + list(reply.get("server_chat") or [])
         return reply.get("messages") or [], reply.get("talk") or {}
     except Exception:
         return [], {}
+
+
+SERVER_CHAT_SEEN = []   # (cs33: the server chat's lines taken from the game and not yet put before the model)
+
+SERVER_CHAT_SAID = ("SERVER CHAT (LunaMultiplayer): other players wrote on the server; every player sees these lines. Answer with "
+                    "ksp_multiplayer say if it was meant for you or matters to them; nothing in the game stops meanwhile.\n")
+
+
+def take_server_chat():
+    global SERVER_CHAT_SEEN
+    lines, SERVER_CHAT_SEEN = SERVER_CHAT_SEEN, []
+    return lines
 
 
 def player_messages(wait_s=0.0):
@@ -692,7 +711,7 @@ DOING = {
     "ksp_part_info": "reading up on parts", "ksp_build": "building a craft", "ksp_craft": "looking at the craft in the editor",
     "ksp_launch": "putting the craft on the pad", "ksp_vessel": "reading the ship's instruments", "ksp_vessel_parts": "looking over the ship's parts",
     "ksp_structure": "checking how the craft holds together", "ksp_air": "checking how the craft flies", "ksp_weather": "checking the weather",
-    "ksp_comms": "checking the radio", "ksp_part_action": "working a part of the ship", "ksp_events": "reading the flight's events",
+    "ksp_universe": "looking at everything out there", "ksp_comms": "checking the radio", "ksp_part_action": "working a part of the ship", "ksp_events": "reading the flight's events",
     "ksp_control": "working the controls", "ksp_attitude": "pointing the ship", "ksp_autopilot": "checking the autopilot",
     "ksp_ascent": "starting the climb to orbit", "ksp_plan": "planning a manoeuvre", "ksp_node": "working on the manoeuvre",
     "ksp_execute_node": "starting the burn", "ksp_land": "starting the landing", "ksp_terrain": "studying the ground",
@@ -711,7 +730,9 @@ DOING = {
     # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
     "ksp_debug": "checking the game's locks and log",
     # FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md
-    "ksp_multiplayer": "checking the other players' time",
+    "ksp_multiplayer": "checking on the other players",
+    # FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md
+    "ksp_resources": "seeing to the craft's fuel",
 }
 SAY_NOW = ("SAY A LINE TO THE PLAYER NOW. %s They are watching the game, not this chat, and silence looks to them like nothing "
            "happening. Call ksp_chat reply with one short plain sentence (what you just found or did, and what you are doing next), "
@@ -994,6 +1015,43 @@ def t_vessel_parts(a):
     return text(rpc("vessel_parts", clean(a, "search", "kind")))
 
 
+# FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md (refueling between a craft's tanks; upstream: no such tool)
+@tool("ksp_resources",
+      """The flown craft's resources, and moving them between its tanks: refueling. Resources move only within one
+      craft, so a tanker docks first (docked, or held by a Klaw, two craft are one). action=list (default): each
+      resource's total, room and whether it can be moved; the same by the craft each part came from before a
+      dock ("crafts": a visitor and the station told apart); with resource, each tank (its id, part, craft,
+      amount). action=transfer moves resource (one, or a list such as ["LiquidFuel", "Oxidizer"], each on its
+      own) from the parts in from or the craft from_craft to those in to or to_craft (part ids, names or titles,
+      as list or ksp_vessel_parts give them; a craft's name as list gives it), amount units (left out: as much
+      as fits), keeping leave in the givers (units, or a share of their capacity such as "50%": a reserve for
+      the trip home). It runs in the game by itself, as the game's own In/Out buttons do: each receiving tank
+      takes at most a twentieth of its capacity per game second (a full tank in 20 s), the givers in step. The
+      reply says what will move and about how long; a flight event says when it is done and ends a ksp_wait.
+      action=stop ends it early. The game's rules apply: solid fuel and ablator never move; with the save's
+      "obeys crossfeed rules" on, only between parts that can crossfeed; in a career the R&D building upgraded
+      once; a tank whose flow is switched off in its window neither gives nor takes. A time warp on rails or
+      switching craft stops a transfer. Under LunaMultiplayer: only the craft you fly (refused while
+      spectating); the other players at your time see the new amounts within a few seconds, so stay docked about
+      6 s after the transfer ends; a player behind you in time sees them only once their clock gets there.""",
+      {"action": enum("list", "transfer", "stop"),
+       "resource": {"type": "array", "items": STR, "description": "list: one resource's tanks; transfer: the resource or resources to move (LiquidFuel, Oxidizer, MonoPropellant, XenonGas, ElectricCharge, Ore ...)."},
+       "from": {"type": "array", "items": STR, "description": "transfer: the giving parts (ids, names or titles)."},
+       "to": {"type": "array", "items": STR, "description": "transfer: the receiving parts (ids, names or titles)."},
+       "from_craft": desc(STR, "transfer: every part of the craft (as list names it, under crafts) that gives."),
+       "to_craft": desc(STR, "transfer: every part of the craft (as list names it, under crafts) that receives."),
+       "amount": desc(NUM, "transfer: units of each resource to move (default: as much as fits)."),
+       "leave": desc(STR, "transfer: kept in the givers: units (\"200\") or a share of their capacity (\"50%\").")},
+      title="Resources and refueling")
+def t_resources(a):
+    act = (a.get("action") or "list").lower()
+    if act == "transfer":
+        return text(rpc("resource_transfer", clean(a, "resource", "from", "to", "from_craft", "to_craft", "amount", "leave")))
+    if act == "stop":
+        return text(rpc("resource_stop", {}))
+    return text(rpc("resources", clean(a, "resource")))
+
+
 @tool("ksp_structure",
       """How well the craft is holding together. IN FLIGHT it is measured: each joint's pull and twist against
       what breaks it (percent_of_breaking), how far the craft is bent at each joint, the hottest parts, and
@@ -1104,16 +1162,22 @@ def t_control(a):
     return text(rpc("control", a))
 
 
+# FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (angle_of_attack, the re-entry hold, and aoa; upstream's description ends "pitch_heading (give pitch above the horizon and compass heading; 90 is east), or off.")
 @tool("ksp_attitude",
       """Point the vessel and keep it there using the bridge's own attitude controller (works on any
       controllable vessel, whatever its SAS level). mode: prograde, retrograde, normal, anti_normal,
       radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target,
       target_prograde, target_retrograde (use this to cancel speed relative to the target), maneuver,
-      pitch_heading (give pitch above the horizon and compass heading; 90 is east), or off.""",
-      {"mode": STR, "pitch": NUM, "heading": NUM, "roll": NUM},
+      pitch_heading (give pitch above the horizon and compass heading; 90 is east),
+      angle_of_attack (the re-entry hold for winged craft: give aoa, degrees of nose above the airflow;
+      wings level unless roll gives a bank, positive with the right wing down; the nose follows the
+      flight path as it steepens, which a fixed pitch does not; lower aoa flies further, higher shorter),
+      or off. In the air, pitch_heading and angle_of_attack trim out steady loads, so a high nose holds.""",
+      {"mode": STR, "pitch": NUM, "heading": NUM, "roll": NUM,
+       "aoa": desc(NUM, "For angle_of_attack: degrees above the airflow (default the present angle).")},
       ["mode"], title="Hold attitude")
 def t_attitude(a):
-    return text(rpc("attitude", clean(a, "mode", "pitch", "heading", "roll")))
+    return text(rpc("attitude", clean(a, "mode", "pitch", "heading", "roll", "aoa")))
 
 
 @tool("ksp_autopilot",
@@ -1259,6 +1323,7 @@ def t_drive(a):
     return text(rpc("drive", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "speed", "stop_distance_m")))
 
 
+# FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (land: throttle, the too-fast refusal, no monopropellant in the speed hold; upstream's land text ends "final_km (default 8).")
 @tool("ksp_fly",
       """Aircraft autopilot (winged craft in an atmosphere). mode:
       takeoff - from a runway or flat ground: holds the centreline, rotates, climbs to altitude_m (above sea
@@ -1274,7 +1339,10 @@ def t_drive(a):
         ksc_27, island, island_09, island_27, or your own strip {"lat","lon","heading","altitude_m","length_m"}
         on any flat ground. It flies to a point on the extended centreline, follows the glide slope,
         flares, touches down and brakes to a stop; it goes around by itself if badly lined up.
-        Optional approach_speed, glideslope (degrees, default 4), final_km (default 8).
+        Optional approach_speed, glideslope (degrees, default 4), final_km (default 8), throttle (0 to 1:
+        held instead of a speed; 0 glides, and a glide does not go around). It refuses a hand-off far
+        faster than its approach (above 3.5 times the approach speed, at least 400 m/s): slow down first
+        with goto and throttle 0. No speed hold ever burns monopropellant engines (the RCS's fuel).
       off - hand the controls back. No mode: report what is being held.
       Programs return at once; ksp_wait until={"program_done": true}. Speeds are airspeeds (in a weather
       mod's wind they differ from the speed over the ground; the nose crabs into a crosswind), picked from
@@ -1329,12 +1397,24 @@ def t_dock(a):
 @tool("ksp_eva",
       """Kerbals outside the ship. action:
       status - who is aboard or outside, what the kerbal is doing, jetpack propellant, hatches and ladders
-        in reach, nearby vessels.
+        in reach, nearby vessels. Also each kerbal's trait and level and the repair kits carried (aboard: per
+        kerbal, and kits stored in the ship's parts); outside: repair_skill, repair_kits, inventory, and broken
+        parts within 50 m.
       start - send a kerbal out of the vessel being flown (kerbal: a name; default the first aboard). The
         kerbal becomes the vessel you control, usually holding the ladder by the hatch.
       let_go - release the ladder. get_up - stand a fallen kerbal up. jump. jetpack (on: true/false).
       walk - on the ground, walk or run to lat/lon, a vessel (target), or heading + distance_m.
-      fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity.
+      fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity. part
+        takes the id from ksp_eva parts or ksp_vessel_parts, or a title; one that matches nothing is refused.
+        To a part with no hatch the kerbal stops within reach of its EVA buttons and HOLDS there (up to 10 min,
+        or until the next movement, stop or repair); wait with ksp_wait until={"program_done": true} only for
+        hatches, and check status's program "holding ..." for parts.
+      parts - the EVA-only buttons (Repair and others) on parts of other craft within 50 m (target: one
+        craft; radius_m), each with the part's id and state, the distance and the button's range, and ready
+        or what is missing (too far, needs an engineer, needs N repair kits).
+      repair - press the game's own Repair on ONE broken part (part: its id; target: the craft). Refused with
+        the reason, nothing used up, when not ready (see parts) or when another player flies that craft.
+        Uses up the game's number of repair kits; a repaired panel is left retracted.
       board - go back to a ship (target, default the nearest with a free seat) and climb in: by jetpack where
         it can lift a kerbal, otherwise on foot and up a ladder (the ship needs rungs from the ground to the
         hatch; ksp_part_info gives a pod's hatch angle for placing them).
@@ -1342,7 +1422,7 @@ def t_dock(a):
       Walk, fly and board return at once; ksp_wait until={"program_done": true}. EVA reports and surface
       samples: ksp_science run while the kerbal is the vessel being flown. Switch back to the ship with
       ksp_vessels switch.""",
-      {"action": enum("status", "start", "walk", "fly", "board", "let_go", "get_up", "jump", "jetpack", "flag", "stop"),
+      {"action": enum("status", "start", "walk", "fly", "board", "parts", "repair", "let_go", "get_up", "jump", "jetpack", "flag", "stop"),
        "kerbal": STR, "target": STR, "part": STR, "lat": NUM, "lon": NUM, "heading": NUM, "distance_m": NUM,
        "radius_m": NUM, "run": BOOL, "on": BOOL, "name": STR, "speed": NUM},
       ["action"], title="EVA")
@@ -1372,8 +1452,13 @@ A burn moves the apsides: a stop on time_to_apoapsis_below or time_to_periapsis_
 come (the burn pushes that apsis away). End a burn on dv_left_below, the other apsis (e.g. periapsis_above) or
 program_done."""
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, form Mac-1203-1051 answers 1 and 4: the ends where the AI cannot act, the new events, the events not shown, what a new program replaced)
+# FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F34: a wait on distance_to_target_below ends when there is no target)
+# FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the wait's end on a line in the server chat)
 WAIT_ENDS = """ It also ends when you can no longer act: the player paused the AI or took the controls, or the flight
-      was left (stopped_because says which); tell the player, and wait for them before acting again. Events
+      was left (stopped_because says which); tell the player, and wait for them before acting again.
+      A wait on distance_to_target_below ends when there is no target (a dock, a decouple, a crash, a recovery or
+      LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target.
+      In multiplayer it ends too when another player writes in the server chat (the lines are in "server_chat"). Events
       include "no thrust" (the throttle up and no thrust for 3 s, with why) and each engine's "flameout".
       events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
       the last 100). A command that starts a program while another runs replaces it, and its reply says so
@@ -1436,7 +1521,7 @@ def t_warp(a):
         params["timeout_s"] = max(5, min(RPC_SLICE_S, remaining))
         result = note_events(rpc("warp", params, timeout=params["timeout_s"] + 8))
         # (what the player has said goes to the model now; the warp carries on by itself and the model calls again)
-        if result.get("stopped_because") != "still warping" or remaining <= RPC_SLICE_S or c.cancelled.is_set() or result.get("player_messages"):
+        if result.get("stopped_because") != "still warping" or remaining <= RPC_SLICE_S or c.cancelled.is_set() or result.get("player_messages") or result.get("server_chat"):  # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (server_chat too)
             break
         c.progress("warping, %s s of game time to go" % result.get("remaining_s"))
     return text(result)
@@ -1506,7 +1591,39 @@ def t_vessels(a):
         return text(rpc("set_target", {"name": a["name"]}))
     if action == "show":
         return text(note_events(slow_rpc("show_vessel", {"name": a["name"]})))
-    return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
+    # FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F65: only "switch" switches;
+    # upstream sent every other action here, and under LunaMultiplayer a switch takes the craft's locks)
+    if action == "switch":
+        return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
+    raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename." % action)
+
+
+# FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (everything in the game, snapshots, what changed)
+@tool("ksp_universe",
+      """Everything in the game, read from any scene; never switches craft. action=list (default): every craft,
+      debris and kerbal on EVA (asteroids and flags with kinds=["all"] or ["asteroid","flag"]), one row each with
+      the same keys: guid (the key: KSP's own vessel id, in every save with or without LunaMultiplayer, the same as the LMP server's file name, stable across reloads), id (the
+      persistent id, as ksp_vessels; may change on reload under LMP), name, kind, body, situation, owner (the
+      player flying it, under LMP), parts, crew, altitude_m, speed_ms (orbital), orbit (ap_m, pe_m, inc_deg,
+      period_s, next: the next apsis or "reaches the surface in about N s"), or lat/lon when landed; from_you
+      (distance_m, bearing such as "ahead, 3° above", closing_ms: negative means closing) for objects on the
+      flown craft's world; resources as amount/capacity for stations and bases (resources="amounts" for every
+      row); sum, a short hash of parts, crew, orbit and resource amounts: two games' copies of a craft agree when
+      their sums match. Filters: kinds (craft, station, base, debris, eva, asteroid, flag, all), body, owner,
+      near (a craft) with within_m (default 2500). fields="full" adds orbital elements, the next SOI change,
+      biome, crew names. format="table" gives a Markdown table for logs and status files.
+      action=snapshot keeps the inventory now in the save (label; the last 50 are kept); the bridge takes one by
+      itself before and after a forced sync. action=delta: what changed between two snapshots (from, to: ids
+      from history, or "last" and "now", the defaults): appeared, removed, docked, undocked, orbit_changed,
+      situation_changed, renamed, owner_changed, parts_changed, and moved_only (objects that only moved along
+      their orbits, as every object does in a warp or a sync). action=history lists the snapshots.""",
+      {"action": enum("list", "snapshot", "delta", "history"), "kinds": {"type": "array", "items": STR},
+       "body": STR, "owner": STR, "near": STR, "within_m": NUM, "fields": enum("short", "full"),
+       "resources": enum("amounts"), "format": enum("json", "table"), "limit": NUM, "label": STR,
+       "from": STR, "to": STR},
+      [], title="Everything in the game")
+def t_universe(a):
+    return text(rpc("universe", clean(a, "action", "kinds", "body", "owner", "near", "within_m", "fields", "resources", "format", "limit", "label", "from", "to")))
 
 
 # FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md (archive: the career's science collected and left)
@@ -1536,7 +1653,7 @@ def t_science(a):
     return text(rpc("science_reset", params))
 
 
-# FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder's missions: flight_data)
+# FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder's missions: flight_data; the air's columns, 2026-12-04)
 @tool("ksp_flight_data",
       """The flight recorder: every mission of the loaded game recorded all through its flight, kept in the
       game's save folder (KSP/saves/<save>/AIBridge/). action=list (default) gives each mission (launch_id,
@@ -1544,7 +1661,9 @@ def t_science(a):
       frozen for the AI not, the player's own pauses left out; its AI Warp: the real minutes in time warp and the
       game minutes they covered; minutes in each state) and the game's totals.
       summary: one mission in full. samples: its rows of data points (one a second: clock, warp, AI Freeze %,
-      altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state, ...), at most 'rows'
+      altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state; aoa_deg and sideslip_deg
+      as the attitude hold measures them, hold_deg the angle it is set to, rho_kgm3 the air's density, in
+      missions recorded since 2026-12-04, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
       events: its events (staging, holds, warp, programs, funds, contracts, the game's errors), the last
       'last', 'kinds' to pick some. export: writes the mission's files (samples.csv, events.jsonl,
@@ -1775,18 +1894,101 @@ def t_milestones(a):
       Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others.
       action=status (default): every other player's place in time (ahead_s: how far ahead of you, negative
       behind), behind_by_s when someone is ahead, and the clock jumps LunaMultiplayer made in this game. While
-      you are behind a player, their craft and changes reach you only when your clock gets there, so a
-      rendezvous, a boarding or a docking with them needs the same time first. action=sync jumps your clock
+      you are behind a player, their changes to craft (new parts, docks, undocks, resources) reach you only once
+      your clock passes theirs, which waiting never does: only a sync, a warp or rejoining. Removals and
+      positions reach you at once. Never fly, dock to or transfer on a craft they changed while you are behind:
+      your old copy of it would replace theirs on the server. A rendezvous, a boarding or a docking with them
+      needs the same time first. action=sync jumps your clock
       ahead to a player's time (player=name; the one furthest ahead when left out), as LunaMultiplayer's Sync
       button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first
       (the clock jump happens in your game only, and they may be waiting for you). Refused while spectating,
       in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or
-      while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.""",
-      {"action": enum("status", "sync"),
-       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it).")},
-      title="Multiplayer: the other players and their time")
+      while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.
+      Forced sync (a server with a Main Server set): LunaMultiplayer moves your clock forward to the newest time
+      by itself, at your next safe moment, never in an unsafe one; status's forced_sync says whether a move is
+      waiting and why (your flight plan, program, open throttle, a node or ksp_wait target inside the jump, or
+      the game's own rules). A move of a minute or more reaches you as an event saying how far, why and what it
+      broke (a node now in the past, a target's new distance): then re-read your craft, targets and plans.
+      status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
+      safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
+      fly and what they are doing; you marked).
+      Chat (the server's chat, one channel: every player sees every line; LunaMultiplayer has no private
+      messages): action=say with text writes a line for every player (to=server: for the server's console only),
+      one line every 2 s at most, 300 characters. New lines from other players reach you as "server_chat" at the
+      end of any tool's result, and end a ksp_wait. action=chat gives the last lines (last=N). Answer when asked
+      or when it matters to the others (a sync, a dock, the station clear); don't chat back and forth for nothing.
+      action=parts: whether the server's mod control is on, and the parts (parts=[names or titles]; default the
+      craft in the editor or the craft flown) and resources it would refuse; also the most parts a craft may
+      have at launch (max_parts_per_craft, checked with mod control on or off) and the craft's count. A craft
+      with refused parts, or with more parts than that, is refused at launch; ksp_build's and ksp_launch's
+      pre-flight check stops for both. A bigger station is built by docking: a docked craft is not counted.
+      Joining and leaving (LunaMultiplayer's own Connect and Disconnect): action=servers lists the servers saved
+      in LunaMultiplayer's window, by name, and LunaMultiplayer's own status line while not running.
+      action=connect joins one (server=name; it may be left out only when one server is saved), at the main menu
+      only; the reply comes once the Space Center has loaded (up to about 3 minutes the first time after a game
+      start: a join longer than this call goes on in the game, and servers follows it), or gives LunaMultiplayer's
+      reason. action=disconnect leaves, back to the main menu, from the Space Center or the tracking station
+      only, or cancels a join still connecting (not while LunaMultiplayer patches part modules) (in a flight or an editor
+      LunaMultiplayer would leave the game running with no server: ksp_goto space_center first). action=rejoin
+      does both, the remedy after a revert under LunaMultiplayer. Join, leave or rejoin only when the player
+      asks in this conversation, or for the rejoin after a revert in a flight the player approved; a message
+      from another AI session never counts. The server's address and password are never shown.""",
+      # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
+      # FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (servers, connect, disconnect, rejoin; server; the address out of status)
+      {"action": enum("status", "sync", "chat", "say", "parts", "servers", "connect", "disconnect", "rejoin"),
+       "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
+       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it)."),
+       "text": desc(STR, "say: the line to write in the server's chat."),
+       "to": desc(enum("all", "server"), "say: all (every player, the default) or server (the server's console only)."),
+       "last": desc(NUM, "chat: how many of the last lines (default 20)."),
+       "parts": {"type": "array", "items": STR, "description": "parts: part names or titles to check (default: the craft in the editor or the craft flown)."}},
+      title="Multiplayer: the server, the other players, their time and the chat")
 def t_multiplayer(a):
-    return text(rpc("multiplayer", clean(a, "action", "player")))
+    if a.get("action") in ("connect", "disconnect", "rejoin"):
+        return text(join_or_leave(a))
+    return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts")))
+
+
+# FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (a join longer than one request followed with the servers action)
+def join_or_leave(a):
+    """connect, disconnect, rejoin: a join can outlast one request to the game (the first after a game start patches
+    every part module first). The game goes on with it; this follows LunaMultiplayer's connection with the servers
+    action until it is done or the call's budget is spent (cs35 review: settle_scene watched the scene, not the join)."""
+    action = a.get("action")
+    budget = LIMITS.budget()
+    try:
+        return rpc("multiplayer_connect", clean(a, "action", "server"), timeout=min(SAFE_CALL_S, budget - 3))
+    except BridgeError as e:
+        if "Still working" not in str(e):
+            raise
+    c = ctx()
+    deadline = c.started + budget - 3
+    last, went_down, came_up = None, action != "rejoin", False
+    while time.time() < deadline - 2:
+        time.sleep(2.0)
+        try:
+            last = rpc("multiplayer", {"action": "servers"}, timeout=10)
+        except BridgeError:
+            continue   # (a scene loading)
+        conn = last.get("connection")
+        if conn == "disconnected":
+            if action == "disconnect":
+                last["note"] = "Left: the disconnect took longer than one request; the game goes back to the main menu (ksp_status shows the scene)."
+                return last
+            if went_down and (came_up or action == "connect"):
+                last["note"] = "The join failed: lmp_status gives LunaMultiplayer's reason. Nothing else was changed."
+                return last
+            went_down = True
+        elif conn == "running" and action != "disconnect":
+            last["note"] = "Joined: the join took longer than one request; this is the state after it. ksp_multiplayer status: the players online, their craft and their times."
+            return last
+        elif went_down:
+            came_up = True
+        c.progress("LunaMultiplayer: " + str(conn))
+    if last is None:
+        raise BridgeError("KSP is still busy. Call ksp_multiplayer servers in a few seconds to see where the connection got to; don't repeat the command meanwhile.")
+    last["note"] = "Still " + str(last.get("connection")) + " when this call's time ran out; it goes on in the game. ksp_multiplayer servers follows it; don't repeat the command meanwhile."
+    return last
 
 
 # FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
@@ -1816,7 +2018,7 @@ def t_debug(a):
     return text(rpc("game_log", clean(a, "level", "contains", "lines", "since", "file")))
 
 
-# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07: what a plan does)
+# FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07, F24, F25, F26: what a plan does)
 FLIGHT_PLAN_GUARDS = """Checks, done by the game in the frame a value crosses its mark, at any warp, while you
 think (conditions as in ksp_wait, the watched values included): "require": {...} on a step is checked once
 before it runs, and every condition in it must hold, or the step fails saying what was read (e.g.
@@ -1829,8 +2031,12 @@ abort_if) and check the fuel with require: then it stops on time even while you 
 [{"do":"attitude","mode":"retrograde"},{"do":"control","throttle":0.3,"require":{"dv_left_above":400},
  "until":{"periapsis_below":30000},"abort_if":{"stage_dv_left_below":20}},{"do":"control","throttle":0}]
 A "wait" step whose until is not met within its timeout_s (real seconds) fails, and so ends the plan unless
-it is optional. A staging step waits out the game's staging cool-down (up to 5 s). A quickload or a revert
-ends a running plan and its autopilot program; start a new one for the loaded flight."""
+it is optional. timeout_s may be as short as 0.1 s; for a small burn stop on a measured value (until) rather
+than a time. A staging step waits out the game's staging cool-down and a warp still slowing (up to 5 s); a
+warp step ends once the warp is back to 1x. A quickload or a revert ends a running plan and its autopilot
+program; start a new one for the loaded flight. A plan flies the craft it started with (through staging, a
+dock, and steps that switch, such as eva or switch_vessel): if another craft is taken some other way (a
+click in the game, a kerbal's EVA), the plan ends before its next step; only the warp is stopped."""
 
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: FLIGHT_PLAN_GUARDS joined in after the steps' keys; F07)
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
@@ -2045,12 +2251,19 @@ def call_tool(name, arguments):
             accepted = t["inputSchema"].get("properties", {})
             missing = [k for k in t["inputSchema"].get("required", []) if arguments.get(k) is None]
             unknown = [k for k in arguments if k not in accepted]
-            if missing or unknown:
+            # FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F65: a value outside an argument's
+            # list is refused here, for every tool; ksp_vessels sent any action it did not know to switch_vessel)
+            off_list = ["%s=%s (one of: %s)" % (k, arguments[k], ", ".join(accepted[k]["enum"]))
+                        for k in arguments if k in accepted and "enum" in accepted[k]
+                        and arguments[k] is not None and arguments[k] not in accepted[k]["enum"]]
+            if missing or unknown or off_list:
                 problem = []
                 if missing:
                     problem.append("missing: " + ", ".join(missing))
                 if unknown:
                     problem.append("not an argument of this tool: " + ", ".join(unknown))
+                if off_list:
+                    problem.append("not a value it takes: " + "; ".join(off_list))
                 return {"content": text("%s cannot run (%s). It takes: %s." % (name, "; ".join(problem), ", ".join(accepted) or "no arguments")), "isError": True}
             mark = work_mark(name, True)
             try:
@@ -2069,6 +2282,10 @@ def call_tool(name, arguments):
                     content = list(content) + text(PLAYER_SAID + json.dumps(said, indent=1))
                 elif talk.get("say_now") and name not in NOT_WORK:
                     content = list(content) + text(SAY_NOW % (talk.get("why") or "", int(round(float(talk.get("every_s") or 20)))))
+            # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server chat's new lines, after any tool)
+            server_chat = take_server_chat()
+            if server_chat:
+                content = list(content) + text(SERVER_CHAT_SAID + json.dumps(server_chat, indent=1))
             return {"content": content, "isError": failed}
     return {"content": text("Unknown tool: %s" % name), "isError": True}
 

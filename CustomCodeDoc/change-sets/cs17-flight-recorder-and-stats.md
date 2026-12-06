@@ -24,7 +24,7 @@ runs, this change set records what happened.
 | --- | --- |
 | **Change set** | `cs17` |
 | **Status** | `IN PROGRESS` (compiled; not yet in the game) |
-| **Touches** | `src/AIBridge/Api/FlightRecorder.cs` 1.0.1 (new, ours: the missions, the samples, the events, the clock's states, the files); `src/AIBridge/Api/FlightDataApi.cs` 1.0.0 (new, ours: `flight_data`); `src/AIBridge/Core/SaveData.cs` 1.0.0 (new, ours, shared with cs15: the save's `AIBridge/` folder); `src/AIBridge/Core/PanelStatus.cs` 1.1.1 (ours, cs07's: the AI Freeze line); `src/AIBridge/Core/TakeControls.cs` 1.1.0 (ours, cs16's: `Asked`, `Taken`); `src/AIBridge/Api/RealtimeAi.cs` 1.1.0 (ours, cs15's: `Recorded`); `src/AIBridge/Api/Registry.cs` (upstream's: 1 marker); `mcp/ksp_mcp.py` (1: `ksp_flight_data`); `CustomCodeBuildScripts/bridge_check.py` 1.15.0 |
+| **Touches** | `src/AIBridge/Api/FlightRecorder.cs` 1.3.0 (new, ours: the missions, the samples, the events, the clock's states, the files); `src/AIBridge/Api/FlightDataApi.cs` 1.0.0 (new, ours: `flight_data`); `src/AIBridge/Core/SaveData.cs` 1.0.0 (new, ours, shared with cs15: the save's `AIBridge/` folder); `src/AIBridge/Core/PanelStatus.cs` 1.1.1 (ours, cs07's: the AI Freeze line); `src/AIBridge/Core/TakeControls.cs` 1.1.0 (ours, cs16's: `Asked`, `Taken`); `src/AIBridge/Api/RealtimeAi.cs` 1.1.0 (ours, cs15's: `Recorded`); `src/AIBridge/Api/Registry.cs` (upstream's: 1 marker); `mcp/ksp_mcp.py` (1: `ksp_flight_data`, whose description names the air's columns since 2026-12-04); `CustomCodeBuildScripts/bridge_check.py` 1.15.0 |
 | **Upstream** | Ours to start with; could be offered with cs15 |
 | **Related** | [cs15](cs15-realtime-ai.md) (Realtime AI and AI Freeze: its freezes are what AI Freeze % measures), [cs16](cs16-take-controls-confirm.md) (Take controls, counted), [cs07](cs07-ai-status-colors.md) (the ship's block on the panel), [cs14](cs14-autopilot-fixes.md) (the warp's modes, the delta-v read), [cs04](cs04-input-locks-and-game-log.md) (the game's log) |
 
@@ -103,7 +103,7 @@ Also counted for each mission:
 
 **Samples.** One row a second of real time while the game runs (the interval a setting, 1 to 60 s: `flight_data`
 `settings`); while paused, one row as the pause starts and one as it ends; and a row at each event, marked with it. The
-65 columns:
+65 columns, and since 2026-12-04 four more at the end (**The air**, below), 69 in all:
 
 | Group | Columns (units in the names) |
 | --- | --- |
@@ -118,6 +118,11 @@ Also counted for each mission:
 | **Resources** (the craft's amount, and its most) | `lf`, `lf_max`; `ox`, `ox_max`; `mono`, `mono_max`; `solid`, `solid_max`; `xenon`, `xenon_max`; `ec`, `ec_max`; `ablator`, `ablator_max` |
 | **Crew and comms** | `crew` (on board); `control` (full, partial, none); `signal_pct` (CommNet) |
 | **Event** | `event` (the kind, when the row was made for one) |
+| **The air** (since 2026-12-04, `FlightRecorder.cs` 1.3.0; after `event`) | `aoa_deg`, `sideslip_deg` (as the attitude hold measures them, against the air with the wind taken off: the angle of attack positive with the nose above the airflow, as `ksp_attitude`'s `aoa`; the sideslip positive with the airflow from the right of the nose, as `ksp_air`; both empty below 12 m/s through the air); `hold_deg` (the angle the attitude hold is set to: the angle of attack under `angle_of_attack`, the pitch under `pitch_heading`, else empty); `rho_kgm3` (the air's density, 4 significant figures, `3.012E-05` near 70 km; 0 out of the air) |
+
+New columns only ever go at the end. A mission flown on through the build that adds them keeps its `samples.csv`: its
+header gets the full list once (when the recorder next writes to it, once a game session), and its older rows read as
+empty in the new columns. A reader goes by the header's names.
 
 One row a second for a 45-minute flight is about 2,700 rows, a few hundred KB.
 
@@ -351,6 +356,9 @@ stay at nothing.
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | F40 coded (Chris: "put a higher priority on bugs that you created"): each flight-log line in `events.jsonl` with the time it happened (`FlightLog.ForEachSince`, a marker; `FlightRecorder.cs` 1.3.1); not installed. |
+| 2026-12-04 | `FlightRecorder.cs` 1.3.0: the air's columns, `aoa_deg` and `sideslip_deg` (Chris chose "Now, before the tries" for Player1's recommendation, for cs32's test 2), then `hold_deg` and `rho_kgm3` (Player2's request, on Chris's word); a file begun by an older build gets the full header once. Compiles; offline PASS 30. In both games since 7:03 PM (builds `20261204190321`, `20261204190322`), games closed; not yet in a flight. |
+| 2026-12-03 | `FlightRecorder.cs` 1.2.4: a recovered mission's last event by the craft's shown name, not a stock craft's `#autoLOC_` tag (Chris: "Also work on fixing the bugs and next items ion the list"). |
 | 2026-12-03 | Found by the test bench (cs18 sec. 5.1, batch 3, f4): at a save switch (`new_save` from the career) the recorder's last flush of the career ran after the game named the new save, and wrote the career's open mission ("Orbiter 2", Flight 14) and its list into the test save's folder (`saves/aibridge-test/AIBridge/flights/0012 Orbiter 2/`), so the test save's totals count it; the career's own folder intact. `FlightRecorder.cs` 1.2.3 keeps the folder of the game whose missions it holds. Compiled; for the next swap. |
 | 2026-12-03 | The AI's own pause (cs15's `ksp_time`) counted as frozen for the AI (`paused_ai`), not as the player's pause (`FlightRecorder.cs` 1.2.2). Compiled; not yet in the game. |
 | 2026-12-02 | From Flight 14-2 (step 3's last row): funds, science and reputation measured from the values read again once a flight is ready (`FlightRecorder.cs` 1.2.1); `flying_by` `player` explained; the game's error traced to cs14's warp (F17); "Flight 15" renamed Flight 14-2, Chris's name. Compiled; not yet in the game. |

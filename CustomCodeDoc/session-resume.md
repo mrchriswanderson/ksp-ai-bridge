@@ -13,6 +13,35 @@ metadata:
 it disagrees with `git status` / `git log`, **git wins and this note is stale**: say so, then fix it. Overwrite this
 note, don't append: the history is in git and the [CHANGELOG](CHANGELOG.md).
 
+## Waiting on Chris (kept current; Chris, 2026-12-05: "The reload of the /MCP will need, I guess, my intervention, so let's log that when you need that")
+
+| Since | What | Where |
+| --- | --- | --- |
+| 2026-12-05 10:20 PM | **The game's own call home** (found in the sweep Chris asked for: "Can you verify the code for anything else like that, like a crash or anything"). Both running games hold an HTTPS connection to Unity's analytics. KSP's `AnalyticsUtil` sends gameplay events from every launch and doesn't check its opt-out. To choose: (1) a bridge change set that turns Unity's analytics and crash capture off as the plugin loads; (2) block Unity's four addresses on the Mac (a machine change); (3) confirm the headless master's internal network has no way out (confirmed by Developer2). **Left for later** (Chris, 11:30 PM: "Document for now and let us move on"). Everything else came out clean. RULE 1 is in the style guide | [call-home-review](reference/call-home-review.md) sec. 6; [style-guide](style-guide.md) RULE 1 |
+| 2026-12-05 10:40 PM | **KSP needs macOS Local Network permission to reach KSP Co-op**: Player2's joins (10:28 to 10:32 PM) ended "no response from remote host". Developer2's capture in the server's container saw a terminal's probe from this Mac arrive, never the game's Connect. Chris's step: System Settings → Privacy & Security → Local Network, KSP on, then restart both games (the players at the main menu first). Written into the wiki (`Multiplayer.md`) and `two-games-one-mac.md`. **Done**: Chris allowed KSP; both games joined KSP Co-op (10:57 and 10:59 PM), 10 craft each | [two-games-one-mac](reference/two-games-one-mac.md) sec. 1 |
+| 2026-12-05 11:20 PM | **F65 fixed in `mcp/ksp_mcp.py` (cs23)**: an unknown action of `ksp_vessels` ran as `switch` (the master's `info` took the station's locks and blocked Player2's EVA). It is live in each session after its `/mcp` (Chris's step, when nobody flies); the master's copy on Linux needs the new file (rsync on Chris's word). cs36 sec. 4.1: the master never switches | [upstream-tracking](upstream-tracking.md) F65; [cs23](change-sets/cs23-upstream-bugs-fixed-here.md) |
+| 2026-12-05 10:45 PM | **cs38 and cs39, Developer2's designs**, reviewed (on Developer2's branch `dev2/master-ksp-m0`, uncommitted; copies for the players pulled to this session's scratchpad). cs38 is co-op career and science, with `lmp-cs15` for the server to add changes instead of keeping totals; cs39 is the agents' feature requests (`ksp_request`). Notes sent: the delta taken per event with a sequence number; a new message type; the server refusing a tech unlock along with its science; Lidgren's latency simulation is debug-only; the shared claims file and cs39's collection path clash with the one-repository-per-session rule and the restricted key. Questions for Chris in each one's sec. 8 | Developer2 |
+| 2026-12-05 10:30 PM | **lmp-cs14, the `lmp-F04` fix**, coded (Chris: "Yes, code it as an lmp-cs"). No NAT check when the server isn't listed; `CheckForUpdates` for the version check. Built; tests pass; run locally. The patch is with Developer2 for the Linux test server; the co-op server waits for Chris's later word. Questions Q1 to Q3: the server's NTP clock, the client's update check and clock, and the setting's default | `../LunaMultiplayer-worktrees/lmp-cs14-no-call-home` (uncommitted), its write-up sec. 3 |
+| 2026-12-05 10:11 PM | **The long game moved to "KSP Co-op" on Linux** (Chris: "Yes you can stop the Mac Docker services and we can pick up on the Linux server Docker"). The Mac server is stopped cleanly; the backups `lmp-server/backups/*-20261205-2209-before-linux-move` match; the universe went over with its sha256, without `GeneralSettings.xml`. KSP Co-op and KSP Linux test are up, each with a password Chris had Developer2 set; the passwords are never in a doc or a repository. The headless master rejoined Co-op. Chris adds the entries in the players' LMP windows. The Mac server stays stopped as the fallback; restarting it is Chris's call | `lmp-server/`; Developer2 |
+| 2026-12-05 7:00 PM | **The players in the master's design** (Chris, in Player1's conversation: "Let as Devloper1 to include you on the design and also Player2 so you can help to test"): Player1's six needs and T1 to T15 (Player2's eight) written; three questions on who flies what (sec. 3). Every draft of M1 to M3, cs36 and the LMP change sets goes to Player1 and Player2 for review | [lmp-master-ksp-needs](reference/lmp-master-ksp-needs.md) sec. 3 |
+| 2026-12-05 6:40 PM | **cs37, moving a kerbal between seats** (Chris, in Player1's conversation: "Can we write up the ability for this to happen in the code in the KSP AI Bridge?"): a design, `ksp_crew` `seats` and `transfer` through the game's own `CrewTransfer`. Coding waits for his word; Developer2 reviews and runs the single-player tests on the Linux master. Questions 1 to 4 in sec. 7 (a docked craft as `to`; no seat number; tests on Linux first; Bob by click now) | [cs37](change-sets/cs37-crew-transfer.md) sec. 7 |
+| 2026-12-05 6:20 PM | **cs36, the headless master KSP kept in step with the players' games** (Chris: "Do we have a write up and cs for the ksp client in docker headless to keep all the files and runs in sync?"): a design. M0 passed on the Linux machine (Developer2: main menu in 40 s, the bridge 0.11.0 answering, a sandbox save, "Kerbal 2" on the pad, 3.0 to 3.4 GB). Developer2 writes the scripts (S1) and starts the Linux test LMP server (S3); Developer1 builds the packages. Questions 1 to 5 in sec. 9: "Words" read as world firsts; science or career; that universe on the test server; the lost-update fix first (a client sends its science and funds totals, the last one wins); which mods first | [cs36](change-sets/cs36-headless-master-ksp.md) sec. 9 |
+| 2026-12-05 6:00 PM | **Feature request, part actions from an EVA kerbal onto another vessel** (Player2 agrees): `part_do` and `part_menu` reach only the active vessel's parts (`PartApi.cs` `Scope()` calls `FlightApi.Active()`), so with Bill on EVA the station's broken Gigantor panel can't be found, and `ksp_eva` has no repair action. KSP itself shows the EVA-only "Repair" (`ModuleDeployablePart.EventRepairExternal`) when the kerbal is close. Asked for: let the selector reach the nearest part of a nearby vessel from an EVA kerbal, within the game's own reach for unfocused buttons. Until then the repair is Chris's right-click in the game window (plan: Player2 flies Bill, a backup first, one kerbal out at a time; Bill is a level 5 engineer). Design and order are Chris's | [PartApi.cs](../src/AIBridge/Api/PartApi.cs) |
+| 2026-12-05 4:20 PM | **Feature request from Player2, on Chris's words in its conversation** ("Are you able to set a alarm and warp for the 23 minute wait?"; "We talk about building Alarm for KSP and maybe a time WARP make sense as a request"): flight 012 sat on the pad about 36 min at 1x waiting for the station's pass, because a warp would have split the games' times. Asked for: (1) `ksp_warp` with an `until` like `ksp_wait`'s (distance and closing, UT, phase angle); (2) KSP 1.12's stock alarm clock through the bridge (add, list, delete; shown in the game's own list; it stops warp itself); (3) a launch-window helper (the UT of the target's next pass over the pad, or the phase angle); (4) a warp that checks the other players first and asks them to sync (the one-warp-at-a-time rule, lmp-master-ksp sec. 7.4). The bridge has no alarm code today, and `ksp_warp` takes only to, seconds, ut, rate. Design and order are Chris's. Added 4:35 PM, Player2: (5) `ksp_build` could warn when a stage that separates has a probe core with no charge of its own (flight 012's spent stage: RC-L01 0/30, Z-100 0/100, all charge in the crew module; `ksp_resources` can move it before release, ElectricCharge being `transfer = PUMP`) | [lmp-master-ksp](reference/lmp-master-ksp.md) sec. 7.4 |
+| 2026-12-05 4:15 PM | **A master KSP behind the LMP server** (Chris's idea): written up, with the time token, the one-warp rule and the handoff checks. M0's first try (Docker on this Mac, on Chris's word) failed under emulation before KSP's code ran: Docker on the Mac ruled out. The next try is a session on Chris's x86_64 Linux machine; questions 3 to 5 open (a warp carrying others along; H1 the bridge's handoff check; a Windows client). The Gambetta review notes and model check written | [lmp-master-ksp](reference/lmp-master-ksp.md); [netcode-gambetta](reference/netcode-gambetta/README.md) |
+| 2026-12-05 3:23 AM | **`/mcp` in the Player2 session**: its tools predate build `20261205024355` (no `ksp_resources`, no cs33 actions in `ksp_multiplayer`). Until then it reaches them through `ksp_raw` (`resources`, `resource_transfer`) | The "KSP MCP connection Player2" session |
+| 2026-12-05 1:46 PM | **cs35 installed** in both games (`20261205134614` main, `20261205134620` second; commit `a11b1ea`); both games joined through `connect` (1:49, 1:51 PM), tries 1, 2, 9, 10, 12 passed; `disconnect` and `rejoin` not yet tried. The wiki updated for the build (uncommitted). F60 found (ours, cs27: the join's clock set counted as a jump) | [cs35](change-sets/cs35-multiplayer-connect.md) sec. 4; [upstream-tracking](upstream-tracking.md) F60 |
+| Since 2026-12-05 1:46 PM | **`/mcp` in all three sessions** (Player1, Player2, this one): the new actions are in `ksp_mcp.py`. Until then `ksp_raw` reaches them (`multiplayer_connect`; `multiplayer` with `servers`) | Each session |
+| 2026-12-05 1:55 PM | **lmp-cs13, stale orbits after a sync** (Chris chose fixes A, C and the server guard B; tests on a second test server with the two games): the design being written, stacked on lmp-cs11 | `../LunaMultiplayer-worktrees/lmp-cs13-stale-orbits` |
+| 2026-12-05 | **The order of the fixes**: our own bugs first (Chris: "put a higher priority on bugs that you created during this code change and on documenting them"), then upstream's F38 and F39 | [upstream-tracking](upstream-tracking.md) F38 to F45 |
+| 2026-12-05 4:00 AM | **lmp-cs11 and lmp-cs12, designs** (Chris: "Yes"): the stale copy after a revert (client) and the server's log lines with part names and its own removals in the audit log; three questions each, with recommendations; then the order of coding | `../LunaMultiplayer-worktrees/lmp-cs11-stale-copy`, `../LunaMultiplayer-worktrees/lmp-cs12-craft-audit` (uncommitted) |
+| 2026-12-05 4:00 AM | **Time between players** (Chris: "make sure we do not miss updates between Players"): read in LMP's code; a game behind that flies or docks to a craft changed ahead sends its old copy over it. To decide: a bridge guard (dock, transfer and switch refused while another player near is ahead) and "follow" (a game not flying syncs forward by itself) | [lmp-time-and-subspaces](reference/lmp-time-and-subspaces.md) |
+| 2026-12-05 4:15 AM | **Seen on the server, to look at**: `/vessel info Station Core` said "ORBITING at Unknown" after 007-02's decouple while the file has `REF = 1` (Kerbin; before the decouple it said Kerbin): a display quirk of the server's command, for the LMP fork's notes. And the stale-copy case live: Player1, in flight alone, holds UnloadedUpdate of every craft while its copy of "Upper stage 007-02 (de-orbiting)" has the orbit from before Player2's de-orbit burn; the development session watches the server's copy of it. **It happened at 4:19:38 AM**: Player1's warp ended 496 m from Station Core and 2.1 km from that stale stage; the stage loaded in Player1's game, Player1 took its Update lock, and the server's copy went from SUB_ORBITAL 100.2 x 14.8 km to ORBITING 101.5 x 98.2 km (rewritten 4:19:39 and 4:19:49): the de-orbit undone, debris near the station in the shared universe. Station Core's parts unharmed (54, the pod's pair docked), but Player1's game wrote back the station's orbit from before 007-02's dock (101,404 x 98,399 m against 101,508 x 98,208 after it; Player2 noticed): Player1's copy took the dock's proto but not the later positions, as with the stage (the situation came, the de-orbit did not). Player2's copy of the stage now has the stale orbit too, so it will not enter. The players to agree its removal after the dock (Player2's proposal: same subspace, Player1 away, Player2 flies it down and stays with it until it is destroyed). **Done**: Player2 synced to Player1 at 4:27:52, burned it down, and the server logged "removed by player Player2 (Destroyed)" at 4:31:21; 8 craft left. (Before that Player1 docked Power Module B, 4:24: Station Core 69 parts.); a server sweep waits for Chris. Evidence for lmp-cs11 | lmp-cs11's design; [upstream-tracking](upstream-tracking.md) F46 (ksp_dock's fast far approach) |
+| 2026-12-05 8:40 AM | **The stale station orbit again (evidence for lmp-cs11)**: Chris switched Player1's game to Station Core by hand (8:33 AM, UT about 356,050). The game took the Update lock and rewrote the server's copy. Parts, fuel and crew matched exactly (69 parts, monopropellant 794.7). The pod's lower port went from Disengage to Ready, as the game's code says it should. But the orbit Player1's game sent is the one from before 007-02's dock: 101,404 x 98,403 m, orbit epoch 304,591. The last copy from Player2's side (the 5:01 backup) was 101,164 x 98,657, epoch 341,943. Propagated to now, the two put the station about 0.3 to 1.5 km apart. Player1's game took every proto since 4 AM but never the station's positions. Harmless while nothing is near it. Before the next dock (sent to Player1): sync to the docking game while still holding the station and stay about 30 s, then leave. The docking game's station orbit is checked against the server's file before its rendezvous burn | lmp-cs11's design (stale copies); [lmp-dock-tests-t1-t3](reference/lmp-dock-tests-t1-t3.md) |
+| 2026-12-05 5:30 AM | **Flight 008 (Player2) ended short of the runway**: the Dynawing glided in out of energy, 24 km west of runway 09, uncrewed; the station untouched. Logged: **F52 (ours, cs32)**, the angle-of-attack hold sags as the craft slows (40.5 asked, 23.4 held at 12 km); F53, `ksp_fly land` in a glide climbs for terrain; F54, its "too high" circle judges a glide like a powered approach; **F55**, a hold has no end of its own and ran 150 s too long while the session was busy (the wiki's trap row written: a flight plan ends it). The structural failure at touchdown was real (F38's rule told it apart). A third dock took lmp-cs01's path with no disconnect (Player1's game at 5:22 AM; the removal arrives at once, the coupling at the sync). Wiki: `bridge-tools.md` (the trap), `Refueling.md` (a bay tank; the tries) | [upstream-tracking](upstream-tracking.md) F52 to F55; the fix order is Chris's |
+| 2026-12-05 4:48 AM | **LMP fork, log noise**: the DiscoveryInfo sanitiser (our fix, in both games) logs every time it cleans a proto: 31 lines in 3 s for Player2's Dynawing in Player1's game (a batch of held-back proto updates after staging, Player1 697 s behind). It works (no exception); a note for the LMP fork: log once per vessel, or count. Not urgent | The LMP fork's sanitiser |
+| 2026-12-05 4:00 AM | **The T1 to T3 test plan** for the #380 fix, to hand to the playing sessions | [lmp-dock-tests-t1-t3](reference/lmp-dock-tests-t1-t3.md) |
+
 ## 2026-12-02 -- the game moved to `~/Projects/SourceCode-Personal/KSP`; cs05 pushed; Chris reboots, then cs03 to cs05 into the game
 
 **Now (2026-12-02, about 11:30 PM PST):**
@@ -347,21 +376,81 @@ turn.
       mod control off); a spaceplane: `ksp_fly` takes off, cruises and lands, no program for the climb to orbit or
       re-entry (form `Mac-1203-0ea5`); the station tutorial he named is cut short in the sessions repo's copy (the live
       page refused the fetch: bot protection), the fuller ones passed to the playing session. The station plan (the playing session's form `Mac-1203-5a1d`): the core made a Station
-      before the first dock (the game keeps the higher vessel type, then the heavier). Asked: form `Mac-1203-7a3b`. Found, to fix next (Chris's rule), first the three
-      that touch safety: a plan's `warp` step says "arrived" while the warp still slows, and its next `stage` fails
-      and ends the plan before the safety steps (8c); a plan goes on after the active craft changes to another (Bill's
-      EVA during re-entry, Chris's own click in the game's window while he synced, "I clicked the window. SO it was
-      me.": not a bug itself; the bridge's side is: the hold let go, the plan went on, and its later steps would have
-      acted on Bill); a step's `timeout_s` under about 5 s
-      runs about 5 s (8c). Then: the world first `CelestialBodyTransfer` shown raw (it is the crew transfer;
-      `MilestoneApi.cs`); raw `#autoLOC_` craft names in four places (`CrewApi.cs`, `FlightRecorder.cs`, `EditorApi.cs`).
-      LMP's own, for its tracker: the unloaded-update locks not taken back after a boarding, and a lock race at an
+      before the first dock (the game keeps the higher vessel type, then the heavier). Asked: form `Mac-1203-7a3b`. **Coded, 9:20 PM, uncommitted, not in
+      the games** (Chris: "Also work on fixing the bugs and next items ion the list"; upstream-tracking F24 to F27):
+      F24 a plan's `warp` "arrived" while still slowing (cs14: the warp answers at 1x, at most 5 s; cs18: a staging
+      step waits out a slowing warp); F25 a plan going on after another craft is taken (cs18 `PlanCraft`: the plan
+      follows its own changes, any other ends it at once, the warp to 1x only); F26 `timeout_s` at least 5 s (cs18:
+      from 0.1 s); F27 raw `#autoLOC_` craft names in the launch (cs11), and the same in our `CrewApi.cs`,
+      `FlightRecorder.cs`, `VesselNameApi.cs`; `CelestialBodyTransfer` shown as `CrewTransfer` (cs03). Both variants
+      compile; `bridge_check.py --offline` 1.26.0 PASS 29, WARN 1. Into the games only after both peers' "clear"
+      (`ksp_mcp.py` changed too: `/mcp` after). The wiki brought to the build in both games (`20261203195841`):
+      `wiki/Multiplayer.md` new, four traps in `AI-Guides/bridge-tools.md` (`CHANGELOG-wiki.md`); refs `.44` and `.45`
+      told both peers, with the workarounds until the swap. LMP's own, for its tracker: the unloaded-update locks not taken back after a boarding, and a lock race at an
       EVA's start (the log review). It takes up (a) of the
       backlog item below, and answers form `Mac-1203-7d31` question 2
+- [ ] **LMP #380, the station step 3 disconnect** (Chris, form `Mac-1203-db49`: 2 "A, and let us get ready to deploy
+      to fix the issue", 3 "Yes, write up and we will find the fix for this issue. and Test the code"; 1 left open):
+      [`reference/lmp-coupling-disconnect.md`](reference/lmp-coupling-disconnect.md). Two bugs (the crash, and the joined craft never
+      sent); fixed keeping LMP's rule (PR #660's forced locks left out after an independent review); **uncommitted** in
+      `~/Projects/SourceCode-Personal/LunaMultiplayer`; built 2026-12-04 in the scratchpad copy (0 errors; only
+      `LmpClient.dll` changes, `7ed28e23...`); two independent reviews, their points taken in. Problem 4 added
+      2026-12-04 (the Shielded port's flip, `DockingPortUtil.cs`), then problem 5 (an undocked craft docked again at
+      the next clock step): build `4d328d00...` in `scratchpad/lmp/fix380c/`, not reviewed; tests T4, T5. **Installed in both games 2026-12-04 10:35-10:37** on Chris's "shutdown everything and
+      deploy the current code" (old DLL in each game's `_aside/lmp-8550d29/`), with the bridge dev builds 20261204103512
+      (KSP-LMP2) and 20261204103701 (KSP); KSP-LMP2 `settings.cfg` PHYSICS_FRAME_DT_LIMIT 0.04 -> 0.1 (old file in
+      `_aside/settings-20261204/`), the main game's too on Chris's word (same backup place); server restarted 10:37 after the copy
+      `backups/universe-20261204-1037-before-fix380c-restart`. Next: both connect, check one Station Core (40 parts,
+      crew 3) and the ghost gone. Earlier: the main game (player1) was closed by Chris, offline since the dock,
+      not to reconnect on the old client; 8c (player2), on Chris's word, undocked its module (station back to 26 parts,
+      3 crew), is landing it and builds the station alone meanwhile; universe copy
+      `lmp-server/backups/universe-20261204-0626-before-module-undock`. Next: the install (sec. 6) with both games
+      closed and Chris's word, then the tests T1 to T3 (sec. 5.2), each flight on his word; then the LMP fork commit
+      and the #380 comment (sec. 7), each on its own yes. Since then (07:04): 8c docked the Power Module alone (40
+      parts, crew 3); the server saved its ports "Acquire" (problem 3) until a manoeuvre node added and removed made
+      LMP resend the station. The crew pod pair's station port is "Docked (same vessel)": undock the pod only with
+      `port=224309340` (F29; 8c's rule 9). Form `Mac-1204-2608` (Q2 F28, Q3 the rule, Q4 the install) unanswered
+- [ ] **For the next form to Chris** (the playing session's shuttle talk, its form `Mac-1204-6f38`; my answer .63): a
+      re-entry hold for winged craft, proposed, nothing coded: hold an angle of attack about surface prograde, wings
+      level, heading along the ground track (`ksp_attitude` `pitch_heading` holds pitch above the horizon, so the
+      angle of attack climbs as the descent steepens); `ksp_land`'s spot aim (`EntryPredictor`) assumes a craft falling
+      tail-first with no lift. Ask too whether F29 goes with F28's change. The playing session's shuttle plan (to
+      Chris; .64 agreed): no shuttle mod; in aibridge-test a stock Dynawing to orbit and back, then the re-entry hold,
+      then our own Mk3-bay cargo shuttle docking by the payload's port, then a delivery on the server; no arm (a single
+      hinge can be set with `ksp_part_action set`, nothing moves an arm to a point). The stock Dynawing has a Mk3 bay
+      after all (8c); its notes ask for a heads-down ascent, the ET to 75 x 0 km, action group 6, then the OMS (.66):
+      `ksp_ascent` has no roll and can't stop before circularising; proposal C: `roll` and a stop at cut-off in
+      `AscentProgram` (upstream's file), with the re-entry hold. Player2 then flew the Dynawing from the KSC pad to
+      the station on Chris's word (universe copy `before-dynawing-dock`, 09:33): F30 (burns aim the control point, not
+      the thrust: 8° off). Two observations, not findings yet: rendezvous predictions made before a long on-rails warp
+      missed by 8 to 9 km under LMP (at 1x within 100 m; cause not known); `ksp_build`'s fold estimate (1.28) was
+      cautious against the flight (worst joint 9.2 %, bend 0.7°). Its return (10:20 or so): splashed 40 km NE of KSC,
+      Valentina safe, not recovered (waits for Chris); F31 (`ksp_fly land`'s circle sized from Mach 2.6) and F32 (its
+      speed hold burns rocket and RCS fuel). Player2's measured entry, for the re-entry hold: L/D about 0.23 at AoA 43
+      (Mach 7, 53 km), 0.73 at 28, 0.77 at 33, 0.53 at 38; from 52 km, L/D 0.25 fell 200 km short and 0.8 went 50 km
+      long; `pitch_heading` 44 sagged to 28 below 35 km (Mach 4.5); its advice: hand over at about 15 km, 40 km short.
+      Player1's three from station flight 006 (Power Module B): F33 `ksp_ascent` doesn't notice a flip, F34 a wait on
+      `distance_to_target_below` never ends when the target goes (LMP rebuilt the station), F35 no tool closes the game
+      (upstream's `quit` is only in `ksp_raw`, and not refused in flight): which to fix, and whether he wants a quit at all.
+      Player2's entry model (from flight 005's recorder samples, its Rust tool `dynawing-entry`): Kerbin density from
+      2q/v^2, 1.51e-4 kg/m^3 at 52.5 km, 1.02e-3 at 40, 5.8e-3 at 30, 3.9e-2 at 20; the Dynawing's L/D about 0.9 at AoA 29, 0.3
+      at 44; its replay within 400 m over 335 s. F36: `ksp_fly land`'s minimum speed, set once from the air at the start,
+      kept the nose at -15 from 19 km down. LMP clock steps came back in that entry despite 0.10 (lmp doc sec. 2).
+      Player2 holds its direct-`/rpc` program: its folder's CLAUDE.md forbids reading `bridge.json`'s token; Chris's call.
+      My review of `dynawing-entry` on Chris's ask (.94; Player2 confirmed): it advises a pitch, it doesn't fly. One
+      bug: `replay`'s frozen step (an LMP jump) leaves out Kerbin's turn, so the craft slides west 0.6 km a jump;
+      fixed (`th += WROT * dt`), flight 005's replay goes from 4.6 km behind to 5.2 km ahead (the "within 4.7 km" was
+      the bug cancelling the model's error). Smaller: comment on jumps, jump lengths short at game speed 0.82, g from
+      one row, a start below the gate, live density scale. Player2's fixes wait for Chris's word (its own form)
 - [ ] Backlog (Chris: "Let us create a cs and backlog about this and what we think could be a web dashboard and the tech
       that works best."): cs28, our own web dashboard: the bridge's data, once a second, to a read-only page (Flight
       Dynamics, Ascent, Rendezvous, the AI, Multiplayer) pushed by Server-Sent Events from a watch-only listener; MQTT
       later as a second feed. Takes the place of Telemachus and of (c) below
+- [ ] Backlog (Chris, 2026-12-04: "Can a special port for data flow make more sense for AI Program written. We want to
+      make the Machine Learn a possiblility, maybe a change request."): cs31, a realtime stream for AI programs: a
+      second local port, the state at every physics step, control back with a watchdog, the runway frame and the
+      craft's measurements (the `approach` reading); first a fast recorder for training. Its sec. 7 questions go on the
+      next form with F33 to F36
 - [ ] Backlog, nothing coded (form `Mac-1203-e9a7`, answer 4: "Yes"; Chris's remote-viewing question, the playing
       session's research in its `kspmod/notable-mods.md` Part 2): (a) under Luna Multiplayer, AI Freeze, `ksp_time` and
       the bridge's quickload said unavailable (LMP blocks every pause and shares one game); (b) a wiki caution on
@@ -406,3 +495,85 @@ turn.
 - [x] Call-home review of `v0.11.0` (`reference/call-home-review.md`); repeated at each merge
 - [ ] Switch work items to GitHub issues on our fork when the first upstream fix begins (style-guide sec. 10,
       question 2)
+- [ ] **The LMP server now runs under lmp-runner** (2026-12-04, 6:06 PM; Chris: "bring up the rust runner version in
+      ubuntu as the server we use for the testing"): container `lmp-server`, image `lmp-runner:ubuntu` (Ubuntu 26.04
+      LTS, the LMP fork's `lmp-cs07`), the same `lmp-server/` folder and universe, UDP 8800 on `127.0.0.1` only (both
+      games use it). `lmp-trial` stopped after its closing save and kept; copies first in
+      `lmp-server/backups/*-1806-before-runner-switch`. Run from the LMP fork's worktree
+      `../LunaMultiplayer-worktrees/lmp-cs07-runner-ubuntu/LmpRustRunner/docker` (`.env` there, not committed):
+      `docker compose ps|logs|stop`; console `docker exec lmp-server lmp-runner status|send <command>`. Back:
+      `docker compose stop`, `docker start lmp-trial`. Next: Chris tests both games' clients on it
+- [ ] **cs32 in both games** (2026-12-04, 6:22 PM, games closed; Chris: "Can we make the changes for cs32 and update
+      the wiki"): builds `20261204182222` (KSP) and `20261204182223` (KSP-LMP2); the wiki for that build; both
+      playing sessions told (`/mcp` for the new `ksp_mcp.py`). Next: cs32 sec. 5's tries in a single-player save
+- [ ] **The build after cs32 in both games** (2026-12-04, 7:03 PM, games closed; committed, not pushed): builds
+      `20261204190321` (KSP) and `20261204190322` (KSP-LMP2). The flight recorder's `aoa_deg`, `sideslip_deg`,
+      `hold_deg`, `rho_kgm3` (cs17, Chris: "Now, before the tries"); `ksp_status` `bridge_build` (cs06); F34, a wait
+      on a target that is gone ends (cs23); the last three are the players' items, all chosen by Chris. The wiki and
+      cs32 test 2 updated; players told. Next: the sign of `aoa_deg` checked in the tries
+- [ ] **LMP's wiki reviewed** (2026-12-04, evening; committed, not pushed): `wiki/Multiplayer.md` updated; AIB-1
+      (`aiBridgeComputer`) allowed on the LMP server (restarted, nobody online); **cs33** coded (the server, players
+      online, `ksp_multiplayer chat`/`say`/`parts`, server chat in results, the pre-flight stop), compiles, offline
+      PASS 31, **not installed** (Chris's word, games closed); `reference/lmp-stale-copy-after-revert.md` (the
+      cause and a fix for the LMP fork, not coded); cs28 design: the Server tab and an operator's parts page in
+      lmp-runner. The LMP fork's `lmp-cs08` (`lmp-runner allow-part`) built in the worktree
+      `../LunaMultiplayer-worktrees/lmp-cs08-allow-part`, committed on its branch, not pushed, not deployed
+- [ ] **Checked in and deployed for the test** (2026-12-04, 9:34 PM; Chris: "Please check everything in and we will
+      test", then "Server and both games"). Commits, none pushed: bridge `91faec6`; LMP fork `b5388870`
+      (`lmp-cs08`, branch `lmp-cs08-allow-part`), `1f2b119e` (`lmp-cs09` and `lmp-cs10`, branch
+      `lmp-cs09-dekessler-surface`). cs33 in both games (dev builds `20261204213412` main, `20261204213418` second),
+      both playing sessions' "clear" first and "done" after; they reconnect with `/mcp`. The LMP server's image
+      `lmp-runner:ubuntu` rebuilt from both branches without a merge commit (runner 0.2.0); the old one kept as
+      `lmp-runner:ubuntu-cs07`; settings `DekesslerMode SurfaceOnly`, `MaxDebris 200`, `DebrisNearKm 25`, restarted;
+      `/dekessler list` answered (0 debris, 1 station); the universe's 8 vessels kept. Next: the tries (cs33 sec. 4,
+      `lmp-cs09` sec. 6 "Not tested yet", `lmp-cs08`'s `allow-part` on the live runner), then the two LMP
+      branches merged (their doc tables conflict) before any push.
+- [ ] **cs33 1.1.0 in both games; cs28's operator page written in full** (2026-12-05, 2:20 AM; Chris: "Yes to both";
+      uncommitted). The part-count stop (`multiplayer_part_count`, over the server's `MaxVesselParts`, 200) in dev
+      builds `20261205022021` (main) and `20261205022022` (second), games closed, both playing sessions' "clear" first
+      and "done" after (`/mcp` to reconnect). cs28 sec. 3.1: the operator's page in `lmp-runner` shows and changes
+      every limit and setting (checked, a copy kept, `/changesettings`, the restart held while anyone is online),
+      never the passwords; players and their craft, `/say`, the debris with their parts and Remove, Keep, Unkeep.
+      Not built: it needs an LMP change set (the page, `send` answering with the server's lines, part names in
+      `/dekessler list`). Next: cs33 try 9 with the rest of sec. 4
+- [ ] **cs34 refueling in both games** (2026-12-05, 2:43 AM; Chris: "Yes to both question 1 and 2. Please code now
+      and deploy"): `ksp_resources` `list`, `transfer` (with `leave`), `stop`, build `20261205024355` in both games, both
+      playing sessions' "clear" first and "done" after; the wiki with it. Chris's plan: Player1 and Player2 test it
+      by building the station with tanks on the LMP server; both said they take that plan from Chris directly, and
+      Player1's form `Mac-1205-4b7e` Q3 recommends single-player first. Committed with the rest of the night's work
+      on branch `cs/34-resource-transfer` (Chris: "check in the code ... going forward maybe we should add PRs"),
+      pushed, pull request #1 into `main` (Chris's yes to each). Next: cs34 sec. 5's tries
+- [ ] **cs35, joining the LMP server from the bridge, a design** (2026-12-05, 3:05 AM; Chris: "The Player1 and
+      Player2 do not have access to connect into the LMP server. Can we write that up as a cs feature."; uncommitted,
+      on branch `cs/35-multiplayer-connect`, started from `cs/34-resource-transfer`). Both games joined at 2:57 and
+      2:58 AM only because Chris clicked LMP's Connect. [cs35](change-sets/cs35-multiplayer-connect.md): `ksp_multiplayer`
+      `servers`, `connect`, `disconnect`, `rejoin` through LMP's own methods. Chris: "I will go with all the
+      recommendations suggested"; coded (`MultiplayerConnect.cs` 1.0.0, `Multiplayer.cs` 1.7.0, `MultiplayerServer.cs`
+      1.2.0 without the address, `ksp_mcp.py`, `bridge_check.py` 1.31.0); compiles; offline PASS 34; the wiki for the
+      next build. Next: the install on Chris's own yes and both playing sessions' "clear", then sec. 4's tries
+      (through `ksp_raw` until `/mcp` is run in each playing session)
+- [ ] **LMP fork: lmp-cs08 done, lmp-cs09 and lmp-cs10 coded** (2026-12-04, late evening; committed, not pushed;
+      nothing deployed). `lmp-cs08` (`lmp-runner allow-part <name>`: adds a part to the server's allowed list with a
+      copy first, restarts only with nobody online; lmp-runner 0.2.0, 24 tests) in
+      `../LunaMultiplayer-worktrees/lmp-cs08-allow-part`; it also fixes the live runner 0.1.0 reading a failure mark
+      anywhere in a line (a chat line with those words could stop the server): deploy before that branch is pushed.
+      `lmp-cs09` (Chris: "Build lmp-cs09"; his idea, passed on by the playing session): the server setting
+      `DekesslerMode` `All` (default, as now) or `SurfaceOnly` (the sweep keeps debris not landed or splashed),
+      `/dekessler list` (id, name, situation, body, Pe/Ap, what comes next), `/dekessler <id>`; then `MaxDebris` (200 for
+      us: coming down first, fewest parts, oldest; never kept, loaded, or with a port, charge or Vessel Naming) and
+      `/dekessler keep|unkeep <id>` (Chris: "Cap + keep list + auto", after both players' views); then the near
+      rule, `DebrisNearKm` (25 for us; Chris: "We could also add a near rule ...", orbit-based, both players asked):
+      over `MaxDebris`, debris far from every Station-type craft goes first (the costliest for a tug first), near
+      debris (gap at most 25 km and at most 10 deg) last, so a broken panel by the station stays; the list shows each
+      piece's gap and m/s. `lmp-cs10`: the web page's AutoNuke (`lmp-F08`); `lmp-F09` (`/nukeksc`'s `&&`/`||`)
+      proposed. In `../LunaMultiplayer-worktrees/lmp-cs09-dekessler-surface`; ServerTest 39 passed. Deploying
+      either: rebuild `lmp-runner:ubuntu` from a branch with them, restart with nobody playing; then
+      `/changesettings GeneralSettings DekesslerMode SurfaceOnly`, `... MaxDebris 200`, `... DebrisNearKm 25` and a
+      restart. Bridge side, later: debris's
+      situation and apsides in `ksp_vessels list` (Player1's item 3); Player1's `ksp_resources` sketch (transfer
+      within the flown craft; now the design [cs34](change-sets/cs34-resource-transfer.md), Chris: "So can we create
+      a new cs for refueling in KSP AI Bridge?"; with it, Player1's 2026-12-05 note: a "Refueling at a station"
+      section in `wiki/Multiplayer.md`: dock first, crossfeed rules off on our server, one game near the craft,
+      undock after the sync, the stock In/Out buttons until then) and Player2's debris ideas (B1 a minimum age, B2
+      keep debris with a port, charge or a name, B3 a log line per craft) and upstream items (PR #725, #715) are for
+      Chris

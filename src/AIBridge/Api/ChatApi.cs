@@ -118,6 +118,8 @@ namespace AIBridge.Api
             finally { listening--; }
             if (c.Abandoned) yield break;                      // (nothing is taken off the list for a caller that has gone)
             c.Result = new JObj().Add("messages", Take()).Add("talk", Company.Talk());
+            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server chat's new lines from other players, with what the player said; upstream: messages and talk only)
+            if (Multiplayer.ChatWaiting > 0) ((JObj)c.Result).Add("server_chat", Multiplayer.TakeChat());
         }
 
         static object Reply(Args a)

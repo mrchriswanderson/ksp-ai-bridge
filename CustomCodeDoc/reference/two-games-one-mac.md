@@ -23,7 +23,7 @@ password are in cs27 sec. 6 and the server's own folder (`lmp-server/`, not a re
 | --- | --- |
 | **The two games** | The main game, `~/Projects/SourceCode-Personal/KSP` (the AI flies here); the second game, `~/Projects/SourceCode-Personal/KSP-LMP2`, a full copy made 2026-12-03 |
 | **Now** (2026-12-03, 5:00 PM) | Both games have LMP and the AI Bridge, the same code: build `20261203165927` in the main game, `20261203165932` in the second (Chris, form `Mac-1203-f9f9`, "A": everything coded, cs27 with `Multiplayer.cs` 1.3.0 and `RealtimeAi.cs` 1.7.0, and cs23's F23). **Telemachus is out of both games** (Chris: "I don't see any need for the Telemachus"), moved to `<game>/_aside/Telemachus`, not deleted; sec. 4 is kept as a record. The second game's AI is a second Claude session in `~/Projects/SourceCode-Personal/ksp-lmp2-pilot/` (its own `.mcp.json`, `KSP_DIR` the second game; a `CLAUDE.md` saying which game it flies and the multiplayer rules). No port entry in the panel: the port stays automatic (form `Mac-1203-a5ac`, answer 3). |
-| **The server** | `127.0.0.1:8800` (UDP), the Docker container `lmp-trial`, its folder `lmp-server/` beside the repositories since 2026-12-03 (cs27 sec. 6) |
+| **The server** | `127.0.0.1:8800` (UDP), its folder `lmp-server/` beside the repositories since 2026-12-03 (cs27 sec. 6). **Since 2026-12-04, 6:06 PM** the Docker container `lmp-server`: LMP 0.30.0 behind `lmp-runner`, on Ubuntu 26.04 LTS, from the LMP fork's `LmpRustRunner/` (change set `lmp-cs07`), its port on `127.0.0.1` only. Its console: `docker exec lmp-server lmp-runner status` or `... send /countclients`; `docker stop lmp-server` lets it save. Before: the container `lmp-trial` (upstream's image), stopped and kept. **Since 2026-12-05, 10:11 PM** the long game is on "KSP Co-op" on our Linux machine (port 8800; "KSP Linux test" on 8801), each with a password Chris set, never written down here; the Mac's `lmp-server` is stopped as the fallback. Joining a server on another computer needs the games' Local Network permission (sec. 1) |
 
 ## 1. What each game keeps apart
 
@@ -34,7 +34,9 @@ password are in cs27 sec. 6 and the server's own folder (`lmp-server/`, not a re
 | **Its log** | `~/Library/Logs/Squad/KSP/Player.log` | `KSP-LMP2/Player.log` (`-logFile`) | Without `-logFile` both write the same `Player.log`. |
 | **Window and background** | A 1280x720 window, `SIMULATE_IN_BACKGROUND = True` in `settings.cfg` | The same | Both keep running when the other is in front. |
 | **LMP player name** | Its own | A different one | The server refuses a name that is already connected (`CheckPlayerIsAlreadyConnected`). Set in LMP's window, kept in `GameData/LunaMultiplayer/Data/settings.xml` (`PlayerName`, "Player" by default). |
-| **LMP server** | `127.0.0.1:8800` | `127.0.0.1:8800` | The same server; each game is a player. |
+| **LMP server** | `127.0.0.1:8800` until 2026-12-05; then KSP Co-op on the Linux machine, by its LAN address, port 8800 | The same | The same server; each game is a player. The address and password are saved in LMP's window by Chris, never in a document. |
+| **macOS Local Network permission** | KSP allowed in System Settings → Privacy & Security → Local Network | The same (each copy, if listed separately) | Needed for a server on another computer (macOS 15 and later); a server on `127.0.0.1` does not need it. Without it the game's packets are dropped without an error, and LMP says "no response from remote host" after about 9 s. Restart the game after turning it on. Found 2026-12-05 at the first joins to KSP Co-op: the server saw a terminal's probe from this Mac, never the game's Connect (capture by "KSP AI Bridge Developer2"). Confirmed at 10:57 PM: with KSP allowed and the game restarted, the second game connected to KSP Co-op in 0.1 s, and the main game at 10:59 PM in 3.6 s; both at the Space Center with the 10 craft. |
+| **LMP's unique ID** | The Mac's own (`SystemInfo.deviceUniqueIdentifier`, `MainSystem.UniqueIdentifier`) | **The same**: one ID per computer, whatever the folder | Not a setting. Seen in both servers' handshake lines (the Mac's, and KSP Co-op on 2026-12-05). What it changes, read in LMP's code: **a ban** (`/ban <name>`, `BanPlayerCommand`) stores the ID, so banning one game bans every game on this Mac at its next join; **the warp allotment** (`WarpAllotmentTracker`, `Universe/WarpAllotments.txt`) adds both games' warps on one line, under the last name seen. Not affected: locks, kicks, the already-connected check and chat, all by player name. The ID is never written in a document. |
 | **Terrain quality** | High | High | The server refuses a game whose terrain detail differs from its own (sec. 5). |
 | **AI Bridge port** | 5770 | 5771, by itself | The bridge takes the first free port from 5770 (ten tried) on `127.0.0.1`, and writes it with a fresh token to its own game's `GameData/AIBridge/PluginData/bridge.json`. Whichever game starts first gets 5770. Nothing to set by hand. |
 | **Bridge token** | In its own `bridge.json` | In its own `bridge.json` | New at every start. Never copied, printed or written anywhere else. |
@@ -90,8 +92,8 @@ more tools), and the operating notes say `ksp_*` without saying which game, so a
 
 Either way:
 
-- name the sessions so that each says which game it flies (for example "KSP AI Bridge Session" for the main game and
-  a second name for the copy);
+- name the sessions so that each says which game it flies (for example "KSP MCP connection Player1" for the main
+  game and "KSP MCP connection Player2" for the copy);
 - each session reads only its own game's `bridge.json`; neither needs the other's port or token;
 - the game's panel answers only the AI connected to that game.
 
@@ -151,6 +153,9 @@ watch the AI's craft live, its camera on that craft, from LMP's wiki (`How-to-pl
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | Sec. 1: LMP's unique ID is the same for both games (one per computer); a ban by name bans both, and the warp allotment adds both under one line; locks and kicks go by name (raised by "KSP AI Bridge Developer2" from KSP Co-op's log; read in LMP's `HandshakeSystem`, `BanPlayerCommand`, `WarpAllotmentTracker`). |
+| 2026-12-05 | The server row: the long game moved to "KSP Co-op" on our Linux machine (Chris: "Yes you can stop the Mac Docker services and we can pick up on the Linux server Docker"); sec. 1: the server row, and a row for macOS's Local Network permission, which the games need to reach a server on another computer (found at the first joins; "KSP AI Bridge Developer2": "Could you add this to the Mac notes for the multiplayer setup?"). |
+| 2026-12-04 | The server row: the LMP server now runs under `lmp-runner` in the container `lmp-server` (the LMP fork's `lmp-cs07`, Ubuntu 26.04 LTS); `lmp-trial` stopped and kept (Chris: "bring up the rust runner version in ubuntu as the server we use for the testing"). |
 | 2026-12-03 | The server's folder is `lmp-server/` (form `Mac-1203-b0f7`), no longer the scratch folder. |
 | 2026-12-03 | Form `Mac-1203-f9f9` ("A"): both games got the bridge builds `20261203165927` and `20261203165932` (the same code), with the games stopped; Telemachus moved out of both to `_aside/Telemachus`; sec. 1's Telemachus row and sec. 4 marked retired. |
 | 2026-12-03 | Sec. 5 new, watching the main game's ship from the second game (form `Mac-1203-0d9f`); the terrain quality row in sec. 1; "Not known yet" is now sec. 6, with the second game's crashes at startup (2:48 and 2:52 PM, in LMP, before our code ran; the third start worked) and the first memory numbers. |

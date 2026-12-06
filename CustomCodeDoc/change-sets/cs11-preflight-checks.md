@@ -18,7 +18,7 @@ upstream merge, and what retires it.
 | --- | --- |
 | **Change set** | `cs11` |
 | **Status** | `IN PROGRESS` |
-| **Touches** | `src/AIBridge/Api/PreflightApi.cs` (new, ours); `src/AIBridge/Api/EditorApi.cs` (upstream's: 5 markers, 16 lines: the launch's help, its two checks, `build_craft`'s and `craft_info`'s reports); `mcp/ksp_mcp.py` (3 markers: `ksp_build`'s description; `ksp_launch`'s description and its `check_only` and `anyway`; `ksp_craft`'s description, one sentence); `CustomCodeBuildScripts/bridge_check.py` 1.9.0 |
+| **Touches** | `src/AIBridge/Api/PreflightApi.cs` (new, ours); `src/AIBridge/Api/EditorApi.cs` (upstream's: 6 markers, 18 lines: the launch's help, its two checks, `build_craft`'s and `craft_info`'s reports; F27, the craft on the launch site by its shown name); `mcp/ksp_mcp.py` (3 markers: `ksp_build`'s description; `ksp_launch`'s description and its `check_only` and `anyway`; `ksp_craft`'s description, one sentence); `CustomCodeBuildScripts/bridge_check.py` 1.26.0 |
 | **Upstream** | F10 ([upstream-tracking](../upstream-tracking.md)): to offer as a pull request once tried |
 | **Related** | [cs10](cs10-space-center-buildings-and-strategies.md) (the buildings' limits, where F10 was seen) |
 
@@ -101,4 +101,5 @@ the register says `RETIRED`.
 
 | When | What |
 | --- | --- |
+| 2026-12-03 | F27 (upstream-tracking): the launch's "occupied by" refusal and its "recovered ... to clear the" note give the craft's shown name (`ProtoVessel.GetDisplayName()`), not a stock craft's `#autoLOC_` tag; 1 marker (Chris: "Also work on fixing the bugs and next items ion the list"). Both variants compile; offline checks pass (cs11 9 of 9). |
 | 2026-12-02 | Written, with the code (Chris: "Add fix for F10 as we should have a preflight check and also check wehn building"). |

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/CrewApi.cs
-// Version: 1.0.1
-// Changed: 2026-12-02 04:00:00 PM PST
+// Version: 1.0.2
+// Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The crew for the AI: the command crew (every kerbal on the roster with their role,
@@ -95,7 +95,7 @@ namespace AIBridge.Api
                 else if (HighLogic.CurrentGame.flightState != null)
                 {
                     foreach (ProtoVessel pv in HighLogic.CurrentGame.flightState.protoVessels)
-                        foreach (ProtoCrewMember k in pv.GetVesselCrew()) if (k != null) on[k.name] = pv.vesselName;
+                        foreach (ProtoCrewMember k in pv.GetVesselCrew()) if (k != null) on[k.name] = pv.GetDisplayName();
                 }
             }
             catch (Exception ex) { BridgeHost.LogWarn("crew: " + ex.Message); }
@@ -305,4 +305,7 @@ namespace AIBridge.Api
 // 2026-12-02 - 1.0.1: The Astronaut Complex's level right away from the space centre too: the
 //                     game's count of upgrades is -1 where the buildings are not loaded (read
 //                     for cs10); the stock count then.
+// 2026-12-03 - 1.0.2: Where each kerbal is, by the craft's shown name, not a stock craft's
+//                     "#autoLOC_" tag (Chris: "Also work on fixing the bugs and next
+//                     items ion the list")).
 //-------------------------------------------------------------------------------------/

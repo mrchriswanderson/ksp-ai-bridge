@@ -37,6 +37,12 @@ namespace AIBridge.Pilot
             return System.Math.Max(0, oldest - 1 - id) + kept - shown;
         }
 
+        // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (F40: the recorder stamps each line with the time it happened, not the time it read it)
+        public void ForEachSince(int id, Action<double, double, string> each)
+        {
+            foreach (Entry e in entries) if (e.Id > id) each(e.UT, e.MET, e.Text);
+        }
+
         public List<object> Since(int id, int max)
         {
             var list = new List<object>();

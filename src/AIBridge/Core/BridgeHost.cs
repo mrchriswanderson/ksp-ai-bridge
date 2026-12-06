@@ -106,7 +106,7 @@ namespace AIBridge
                 server = new HttpServer(this, token);
                 server.Start(DefaultPort, 10);
                 WriteInfoFile(token);
-                Log("v" + Version + " listening on 127.0.0.1:" + server.Port);
+                Log("v" + Version + " (fork " + BuildInfo.Label + ") listening on 127.0.0.1:" + server.Port);  // FORK: cs06 -- the fork's version and release (CustomCodeDoc/change-sets/cs06-version-in-the-panel.md)
             }
             catch (Exception ex)
             {

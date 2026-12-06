@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PreflightApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-02 04:17:28 PM PST
+// Version: 1.2.0
+// Changed: 2026-12-04 10:20:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The game's own pre-flight checks for the bridge's launch (F10), and the same checks
@@ -88,7 +88,8 @@ namespace AIBridge.Api
         /// launch site. The manifest serves the experimental-parts test of a template, and, with control, the control-source
         /// test (the crew going aboard: not known before the launch chooses it).
         /// </summary>
-        public static Outcome Check(object craft, EditorFacility facility, string site, VesselCrewManifest manifest, bool control)
+        public static Outcome Check(object craft, EditorFacility facility, string site, VesselCrewManifest manifest, bool control,
+            IEnumerable<string> partNames = null, IEnumerable<string> resourceNames = null)
         {
             ShipConstruct ship = craft as ShipConstruct;
             ShipTemplate template = craft as ShipTemplate;
@@ -134,6 +135,24 @@ namespace AIBridge.Api
             if (control && manifest != null) tests.Add(Test("control", new NoControlSources(manifest)));
 
             foreach (KeyValuePair<string, IPreFlightTest> t in tests) Run(outcome, t.Key, t.Value);
+            // (cs33: parts or resources the LunaMultiplayer server would refuse, a stop: it sends the craft back at launch. A
+            // template's names come from its craft file, given by the launch)
+            if (ship != null && partNames == null)
+            {
+                var parts = new List<string>();
+                var resources = new List<string>();
+                foreach (Part p in ship.parts)
+                {
+                    if (p == null || p.partInfo == null) continue;
+                    parts.Add(p.partInfo.name);
+                    foreach (PartResource r in p.Resources) if (r != null) resources.Add(r.resourceName);
+                }
+                partNames = parts;
+                resourceNames = resources;
+            }
+            Multiplayer.CheckParts(outcome, partNames, resourceNames);
+            // (cs33: more parts than the server lets a craft have at launch, MaxVesselParts: a stop too)
+            Multiplayer.CheckPartCount(outcome, ship != null ? ship.parts.Count : template.partCount);
             return outcome;
         }
 
@@ -171,4 +190,12 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-02 - 1.0.0: First version, change set cs11 (F10; Chris: "Add fix for F10 as we
 //                     should have a preflight check and also check wehn building").
+// 2026-12-04 - 1.1.0: cs33: a stop for parts or resources the LunaMultiplayer server's mod
+//                     control refuses (multiplayer_parts), for a craft in the editor or, with
+//                     the names from its file, one launched (Chris: "Bridge: check allowed
+//                     parts").
+// 2026-12-04 - 1.2.0: cs33: a stop for a craft with more parts than the LunaMultiplayer
+//                     server lets a craft have at launch (multiplayer_part_count,
+//                     MaxVesselParts), with or without its mod control (Chris: "Yes please
+//                     add 200-part from cs33").
 //-------------------------------------------------------------------------------------/

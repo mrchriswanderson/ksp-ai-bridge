@@ -29,6 +29,361 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-05 -- No call home made RULE 1; the game's own analytics found; the long game moved to Linux
+
+**Status:** `AWAITING REVIEW`, uncommitted docs on branch `cs/35-multiplayer-connect` (and in the LMP fork's
+`lmp-cs13-stale-orbits` worktree). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: 'Note the detal with "very start of an LMP server sends a network-address check to LMP's public master" is
+  what we call a "call home" and we have a rule for that. Can you verify the code for anything else like that, like
+  a crash or anything'; then "That is a key style guide, and want to make sure always this does not happen".
+  [`style-guide.md`](style-guide.md) RULE 1 (new): nothing we write, build, install or run reaches beyond this
+  computer and our network unless Chris asked for it by name, with what new code, code we take in and a call home
+  already in each need, and "what is seen beats what was read".
+- The sweep. Clean, by reading the code: our change sets since `v0.11.0` (cs02 to cs37); Lidgren (UPnP and discovery
+  only when asked, and LMP never asks for UPnP); our LMP branches `lmp-cs05` to `lmp-cs13`; the Rust runner (only
+  `ps` and the server); the server images (downloads at build time only); every mod DLL in both games; Telemachus.
+  No crash reporter, webhook or upload in LMP: a crash writes to the log.
+- **Found, by looking at what the running games held open** (`lsof`): each game keeps an HTTPS connection to Unity's
+  analytics service. The game's own `AnalyticsUtil` starts at every launch and sends gameplay events (game start,
+  saves, launches, docking, tech, contracts and more). Its opt-out is not checked before sending. Unity's crash
+  reports are in the game too, not seen in use.
+  [`reference/call-home-review.md`](reference/call-home-review.md) sec. 6 (new), with three ways to stop it for
+  Chris: a bridge change set that switches Unity's analytics off as it loads, blocking Unity's four addresses on the
+  Mac, and confirming that the headless master's internal network has no way out. The LMP fork's review sec. 4.1
+  (new) records the rest of the sweep.
+- The long game moved (Chris: "Yes you can stop the Mac Docker services and we can pick up on the Linux server
+  Docker"). Both players were parked at the Space Center. The steps:
+  1. `/backup`, and copies in `lmp-server/backups/*-20261205-2209-before-linux-move` that match;
+  2. a clean stop at 10:11 PM (exit 0, after a final save); Player1 left on Chris's word, Player2 was dropped;
+  3. the universe and the settings without `GeneralSettings.xml` packed with a checksum and sent to the Linux
+     machine, where Developer2 starts "KSP Co-op".
+
+  The Mac server stays stopped and unchanged as the fallback.
+- Developer2 takes cs38 (co-op career and science, a design) and `lmp-cs15` (the server adds changes instead of
+  keeping the last total). `lmp-cs14`, the `lmp-F04` fix (Chris: "Yes, code it as an lmp-cs"), is coded on the LMP
+  fork's branch `lmp-cs14-no-call-home`, uncommitted. It skips the NAT check when the server isn't listed, and a new
+  `CheckForUpdates` setting stops the GitHub version check. Built; ServerTest 37 passed; a local run showed both
+  skipped and no socket but its own. The patch went to Developer2 for the Linux test server, which comes first.
+- The first joins to KSP Co-op from this Mac failed silently: macOS's Local Network permission. Developer2's capture saw
+  a terminal's probe arrive but never the game's Connect. Chris allowed KSP, and both games joined (10:57 and 10:59 PM).
+  Written into `wiki/Multiplayer.md` and `reference/two-games-one-mac.md`, with LMP's per-computer player ID (a ban hits
+  both Mac games; the warp allotment adds them together).
+- **F65** (upstream's): `ksp_vessels` ran any action it does not have as `switch`, and the MCP server checked no value
+  against its list. The master's `info` on the station switched to it and took its locks under LMP, so Player2's EVA
+  was refused for a minute. Fixed under [cs23](change-sets/cs23-upstream-bugs-fixed-here.md) in `mcp/ksp_mcp.py`:
+  `call_tool` refuses an off-list value for every tool, and `ksp_vessels` switches only on `switch`. Tested offline;
+  live in a session after its `/mcp`. cs36 sec. 4.1 (new): the master never switches to a craft.
+
+---
+
+## 2026-12-05 -- cs37: moving a kerbal between seats of the flown craft (a design); files to the Linux machine
+
+**Status:** `IN PROGRESS`, uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris, in Player1's conversation (about 6:00 PM): "Can we write up the ability for this to happen in the code in the
+  KSP AI Bridge? And tell the DEvlopers (Developer1 and Devloper2)", after Bob's move to the lab needed his click.
+  [`cs37-crew-transfer.md`](change-sets/cs37-crew-transfer.md): `ksp_crew` `seats` and `transfer`, through the game's
+  own `CrewTransfer` path as read with `ksp-probe` (no stock path or hatch rule; the mods' hooks honoured; the events
+  LunaMultiplayer listens to; the IVA respawn); the multiplayer refusals and the stale-seats warning; tests on the
+  Linux master first (Developer2's offer). Coding waits for Chris's word.
+- SSH from this Mac to the Linux machine (Chris: "Let us make a ssh key and install on the Devlioper2 system so we can
+  move files around"): a key of its own, limited on that side to rsync into one transfer folder (Chris's choice, in
+  Developer2's conversation). The live server's setup (the 5:51 PM universe backup and its settings, no passwords)
+  and the players' LMP client (lmp-cs01 to lmp-cs03, without the player settings) sent with it, for the Linux test
+  server and cs36's step S2.
+- The players in the master's design (Chris, in Player1's conversation, about 6:10 PM: "Let as Devloper1 to include you
+  on the design and also Player2 so you can help to test"): [`reference/lmp-master-ksp-needs.md`](reference/lmp-master-ksp-needs.md),
+  Player1's six things the master must own with the cases from play, and T1 to T15, the tests Player1 and Player2
+  fly against the master on the Linux test server (Player2's eight from its flights). Bob's move is off for now
+  (Chris, in Player2's conversation: "Can we move forward without the move of Bob?"); the server's copy unchanged,
+  108 parts, the three in the pod.
+
+---
+
+## 2026-12-05 -- cs36: the headless master KSP, kept in step with the players' games (a design); M0 passed on Linux
+
+**Status:** `IN PROGRESS`, uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Do we have a write up and cs for the ksp client in docker headless to keep all the files and runs in sync?
+  Also want to do this so we can have a co-op play with Words and science path unlocks. Also think there are other
+  things we can do like other MODs that work better in this way." The write-up was `reference/lmp-master-ksp.md` and
+  `CustomCodeBuildScripts/ksp-headless/`; there was no change set. Now
+  [`cs36-headless-master-ksp.md`](change-sets/cs36-headless-master-ksp.md): a manifest of each game's installed files
+  with their SHA-256, a check that compares the master with the two playing games, a run script that keeps each
+  run's logs; co-op in science or career mode (sec. 6); mods that suit an always-on master (sec. 7); five questions.
+- M0 passed on the Linux machine (Developer2, 6:00 to 6:15 PM): the main menu in 40 s, the bridge 0.11.0 (the
+  `package.sh` zip from `4203ca0`, built here) answering `ksp_status`, a new sandbox save, "Kerbal 2" on the pad;
+  0.2 to 0.7 cores and 3.0 to 3.4 GB. Developer2 pushed `dev2/master-ksp-m0` and `dev2/linux-dev-machine` on Chris's
+  yes, and writes M0 into lmp-master-ksp sec. 5 on its branch.
+- Found while reading LMP's shared progress: the live server is a sandbox, so nothing of science or tech is shared
+  today; in science or career a client sends its new total (science, funds), not the change, and the last total in
+  wins, so two players earning and spending at once can lose one change (cs36 sec. 6). Not seen in play.
+
+---
+
+## 2026-12-05 -- Flight 013 docked: the lab, 108 parts
+
+**Status:** recorded, docs committed on branch `cs/35-multiplayer-connect` (`4203ca0`, pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Player1's flight 013 docked Station Lab's top port 3432839471 to B2's side port 2576272624 at 5:16:40 PM. The
+  server's copy: 108 parts, both ports `Docked`, 101,842 x 97,839 m, matching both games to the metre. Player2's game
+  took lmp-cs01's path, no disconnect: four docks today without one. A universe backup before it
+  (`universe-20261205-1653-before-flight-013-dock`).
+- Both games in one subspace from before the match burn through the dock (Player2 synced forward 4,076.9 s); the
+  station's copy in Player2's game, at the Space Center, fresh with no rejoin (a part-count change, so a full reload).
+- The spent stages: flight 012's de-orbited stage burned up in Player1's game (4:54 PM); flight 013's spent upper
+  stage ("Station Lab Probe", 12 parts), filled with charge before release as in flight 012, burned up in Player1's
+  game too (5:55 PM; "OnVesselWillDestroy - Destroyed", and the server removed it from Player1 with its
+  UnloadedUpdate lock). The station's copy on the server stayed at 108 parts.
+- F46 again (8 m/s at 130 m); F44 again (ids at the rollout); 36.4 fps at 108 parts; every clock step at a scene load.
+
+---
+
+## 2026-12-05 -- Flight 012 docked; cs35's rejoin and cs34's charge transfer used for real
+
+**Status:** `LIVE-VERIFIED` (cs35's `rejoin`; cs34's `ksp_resources` transfer of electric charge), docs committed on
+branch `cs/35-multiplayer-connect` (`4203ca0`, pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Player2's flight 012 docked the crew module to Station Core's port 3433547104 at 4:38:37 PM. The server's copy:
+  95 parts, both ports `Docked`, 3 crew, 101,573 x 98,108 m. Player1's game took lmp-cs01's path ("not done here"), no
+  disconnect. A universe backup before it (`universe-20261205-1608-before-flight-012-dock`).
+- cs34: the spent stage had no charge of its own (RC-L01 0/30, Z-100 0/100). `ksp_resources` moved 130 EC from the
+  crew module before release (ElectricCharge is `transfer = PUMP`), and the stage steered its own de-orbit burn
+  (99 x 14.7 km).
+- cs35: Player1's first `rejoin` after the dock (4:39:47 PM; the server's handshake 8 s later; in step with Player2 at
+  4:40:16), on Chris's standing yes. The station's copy unchanged by it (95 parts, 101,575 x 98,101 m). A rejoin puts
+  the server's craft ids back (F44).
+- Found or seen again: F63 (upstream's), a brake to rest against a target overshoots; F46 again (7 m/s from 355 m);
+  F60 again (the rejoin's clock set counted as a jump).
+- Player1's reading: with both games in one subspace through the dock, its Space Center copy took the new orbit and
+  the merge before any rejoin. The part count changed with the dock, so the copy was fully reloaded anyway. A
+  same-count change is still lmp-cs13's case.
+
+---
+
+## 2026-12-05 -- cs35 in both games; both joined the server through it
+
+**Status:** `LIVE-VERIFIED` (cs35's tries 1, 2, 9, 10 and 12), uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Installed at 1:46 PM from commit `a11b1ea` (Chris: "Yes, after the station check"): `20261205134614` in the main game,
+  `20261205134620` in the second (the same code; the stamps differ by the build's time). Both games closed first
+  (Player2's "clear"; Chris quit Player1's), `ps` showed no KSP.
+- Both games joined through `connect` (Player2 1:49 PM, 9.1 s; Player1 1:51 PM, 8.8 s), each on Chris's word in its own
+  conversation; `servers` gave the name "Local" only; the server's `/listclients`: Player1, Player2. No `[AIBridge]`
+  line in either KSP.log holds the server's address (counted, not printed).
+- Found: the join's clock set counted as a clock jump (F60, ours, cs27).
+- The wiki with it: `Home.md`, `Multiplayer.md`, `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md`; `CHANGELOG-wiki.md`.
+
+---
+
+## 2026-12-05 -- cs35 joining the LMP server from the bridge, designed and coded
+
+**Status:** `IN PROGRESS`, uncommitted, on branch `cs/35-multiplayer-connect` (from `cs/34-resource-transfer`); coded, not installed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "The Player1 and Player2 do not have access to connect into the LMP server. Can we write that up as a cs
+  feature." Both games joined the server at 2:57 and 2:58 AM only because he clicked LMP's Connect: its window is
+  IMGUI, so `ksp_ui` cannot press it, and the bridge has no connect.
+- [cs35](change-sets/cs35-multiplayer-connect.md), from Player1's and Player2's recommendation and LMP's client code
+  (`NetworkConnection.ConnectToServer` and `Disconnect`, the Connect button, `ClientState`): `ksp_multiplayer`
+  `servers`, `connect`, `disconnect`, `rejoin`; refusals; the address and the password never in a reply; tries;
+  the wiki; four questions for Chris.
+- Chris: "I will go with all the recommendations suggested": code now; refuse disconnect and rejoin in a flight or
+  an editor; join only when the player asks; the address out of cs33's `status`. Coded: `MultiplayerConnect.cs`
+  1.0.0 (new), `Multiplayer.cs` 1.7.0, `MultiplayerServer.cs` 1.2.0, `ksp_mcp.py` (1 marker), `bridge_check.py`
+  1.31.0 (the password read only on the connect call's line). Both variants compile; offline PASS 34, WARN 1.
+- The wiki for the next build: `Multiplayer.md` (Joining and leaving the server), `Tools-and-autopilots.md`,
+  `AI-Guides/bridge-tools.md`; `CHANGELOG-wiki.md`. The install waits for Chris's own yes (Player1's reading,
+  agreed), then both playing sessions' "clear".
+- An independent review of the cs35 and cs34 code before the install: cs34 clean; cs35 had eleven findings
+  (cs35 sec. 8), all fixed, first in line by Chris's rule ("put a higher priority on bugs that you created during
+  this code change and on documenting them"). The main ones: a join longer than one MCP call lost its outcome (now
+  watched to the end, and `ksp_mcp.py`'s `join_or_leave` follows it with `servers`); `ksp_debug log` could show
+  LMP's line with the server's address (cs04's `game_log` now scrubs it); a cancel during LMP's part patching did
+  not cancel (refused); with several servers saved, the selected row was picked silently (the name is now needed).
+  `MultiplayerConnect.cs` 1.0.1, `Multiplayer.cs` 1.7.2, `MultiplayerServer.cs` 1.2.1, `DiagnosticsApi.cs` 1.0.1,
+  `RealtimeAi.cs` 1.8.1, `ksp_mcp.py` (2 markers), `bridge_check.py` 1.32.0. Compiles; offline PASS 35, WARN 1.
+- In play under LMP (both games, this morning): cs34's transfer passed on the station (Player1, `leave` "580") and
+  between craft with the undock (Player2's Dynawing, `leave` "50%"), each confirmed at the server tank by tank. One
+  bug of ours found there, "transfer done" printed twice in the panel (the flight log's line and a panel note); the
+  same double in cs27's clock-jump and sync lines and cs35's join and leave lines. Fixed: `ResourceApi.cs` 1.0.2,
+  `Multiplayer.cs` 1.7.3, `MultiplayerConnect.cs` 1.0.2. Not installed.
+
+---
+
+## 2026-12-05 -- cs34 refueling coded and in both games
+
+**Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed (Chris: "When you get a chance check in the code"). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Yes to both question 1 and 2. Please code now and deploy" (code now; the game's rate).
+- [cs34](change-sets/cs34-resource-transfer.md): `ResourceApi.cs` 1.0.0 (new): `resources` (totals, by the craft each
+  part came from before a dock, each tank), `resource_transfer` (the game's own rate and rules, `leave` a reserve in
+  the givers from Player1's note), `resource_stop`; moved each frame from `RealtimeAi.cs` 1.8.0; refused while
+  spectating (`Multiplayer.cs` 1.6.0); `ksp_resources` in `ksp_mcp.py`; `bridge_check.py` 1.30.0 (cs34 3 markers).
+  Both variants compile; offline PASS 32, WARN 1.
+- In both games at 2:43 AM (`20261205024355`), both closed, both playing sessions' "clear" first and "done" after.
+- The wiki with it: `Multiplayer.md` "Refueling at a station", `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md`,
+  `Home.md`; `CHANGELOG-wiki.md`.
+
+---
+
+## 2026-12-05 -- cs33's part-count stop in both games; cs28's operator page written in full
+
+**Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Yes to both" (install the part-count stop; write the full operator page into cs28).
+- [cs33](change-sets/cs33-multiplayer-server-chat-and-parts.md) 1.1.0 in both games, 2:20 AM, both closed, both
+  playing sessions' "clear" first: dev builds `20261205022021` (main) and `20261205022022` (second). Not tried yet
+  (sec. 4, try 9).
+- [cs28](change-sets/cs28-web-dashboard.md) sec. 3.1 in full, a design: the LMP server's operator page in
+  `lmp-runner` (on `127.0.0.1`, its own token), with every limit and setting shown and changed (the value checked
+  first, since LMP's `/changesettings` writes anything; a copy kept; the restart held while anyone is online),
+  passwords never shown, the players and their craft, a line to all (`/say`), and the debris with their part names
+  and Remove, Keep and Unkeep. Where its data comes from: LMP's own JSON page inside the container, the server's
+  lines after a command, the settings files. Steps and questions updated.
+- The wiki caught up with cs33 (missed at its first install): `wiki/Multiplayer.md` (the server and players in
+  `ksp_status`, Talking to the other players, the parts check and the part limit), `Tools-and-autopilots.md`,
+  `AI-Guides/bridge-tools.md`, `Home.md`'s build line; `CHANGELOG-wiki.md` given today's entry and the 2026-12-04 rows
+  it lacked. The rule in [style-guide](style-guide.md) (Chris: "Also note when we add features we need to update the
+  wiki"): a feature is not installed until the wiki has it.
+- [cs34](change-sets/cs34-resource-transfer.md), refueling, a design (Chris: "So can we create a new cs for refueling
+  in KSP AI Bridge?"): `ksp_resources` `list`, `transfer`, `stop`, as the game's tank buttons do (read in its code:
+  `UIPartActionResourceTransfer`, `Part.TransferResource`, a full tank in 20 game seconds, its rules), and what LMP
+  does with the amounts (sent by the flying game every 2.5 s; the crossfeed rule from the server). Player1's "Refueling
+  at a station" wiki section goes in with its install. The register has its row. Not coded.
+
+---
+
+## 2026-12-04 -- Checked in and tested in both games; cs33's part-count stop
+
+**Status:** `COMMITTED` on branch `cs/34-resource-transfer`, not pushed; the part-count stop in both games since 2026-12-05 (next entry). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Please check everything in and we will test", then "Server and both games": the bridge committed
+  (`91faec6`), and in the LMP fork `lmp-cs08` (`b5388870`) and `lmp-cs09`/`lmp-cs10` (`1f2b119e`), none pushed. cs33 in
+  both games (dev builds `20261204213412`, `20261204213418`); the LMP server's image rebuilt with the LMP change sets,
+  the debris settings set (`SurfaceOnly`, `MaxDebris 200`, `DebrisNearKm 25`).
+- [cs33](change-sets/cs33-multiplayer-server-chat-and-parts.md) 1.1.0 (Player2's note; Chris: "Yes please add 200-part
+  from cs33"): the pre-flight stop `multiplayer_part_count` for a craft with more parts than the server's
+  `MaxVesselParts` (200; LMP's client refuses such a launch, exactly 200 passes), with mod control on or off; the count
+  in `ksp_multiplayer parts`. Only launches are checked: a station can pass 200 by docking. Our server's `ModControl`
+  is off, so cs33's tries 1, 6 and 7 were corrected. Compiles; `bridge_check.py --offline` PASS 31, WARN 1.
+- `wiki/Multiplayer.md`: the part limit at launch.
+
+---
+
+## 2026-12-04 -- LunaMultiplayer's wiki reviewed: the Multiplayer page, AIB-1 on the server, cs33, the stale station
+
+**Status:** `COMMITTED` 2026-12-04, not pushed (Chris: "Please check everything in and we will test"); cs33 coded, not installed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Seeing we run on LMP take a review of the wiki they have and see if we need any other changes that could
+  help with the LMP MOD". The gameplay pages read against LMP's code (the clock step does not reset the throttle, as
+  its Troubleshooting page says; it holds a craft above the air on rails for 10 frames; the update lock goes to the
+  first game to load a craft; other craft are drawn 0.25 s late on one computer). The playing session's own review
+  folded in. Chris chose all four items, then the server and version in status, then the parts check, the runner's
+  `allow-part` and a write-up of a web admin page.
+- `wiki/Multiplayer.md`: warp positions, what a clock jump does and how to make them rarer, the revert's stale copy,
+  deployed ground experiments, a career on a server, the safety bubble, one game at a time near a craft nobody flies,
+  the drawing delay, `/vessel info` before a dock, the server's allowed parts and fairings; "Not tried yet" brought up
+  to date.
+- The LMP server: `aiBridgeComputer` (AIB-1) added to `Config/LMPModControl.xml`'s allowed parts (the old file kept in
+  `backups/`), the server restarted through `lmp-runner restart` with no player online and both games closed (its
+  save, the universe copied, up in 1 s).
+- [cs33](change-sets/cs33-multiplayer-server-chat-and-parts.md) coded: `ksp_status`'s multiplayer note, server (name,
+  address, LunaMultiplayer's version, game mode, mod control) and players online with their craft;
+  `ksp_multiplayer` `chat`, `say` (every player or the server's console, one line every 2 s), `parts`; new lines from
+  other players as `server_chat` after any tool and a wait's end; the pre-flight stop `multiplayer_parts`. Compiles;
+  `bridge_check.py --offline` 1.29.0 PASS 31, WARN 1. Not installed (on Chris's word).
+- [reference/lmp-stale-copy-after-revert.md](reference/lmp-stale-copy-after-revert.md): the station's old copy after a
+  revert to the VAB: LMP wrote the station into the editor's saved state, the launch saved it, the revert brought it
+  back, and LMP's resync compares craft ids only. The fix proposed for the LMP fork (one saved copy per craft id, a
+  full resync after any revert), not coded.
+- [cs28](change-sets/cs28-web-dashboard.md): the Server tab; the parts editor as an operator's page in `lmp-runner`,
+  since the dashboard stays read-only. The LMP fork's `lmp-cs08` (`lmp-runner allow-part`) is being built there.
+
+---
+
+## 2026-12-04 -- The build after cs32: the air in the flight recorder, bridge_build, F34
+
+**Status:** `COMMITTED` 2026-12-04, not pushed (with the entry above); in both games, not yet flown. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Player1 recommended that the flight recorder write the angle of attack, for cs32's test 2. Chris chose "Now,
+  before the tries", then asked the players if they wanted anything else. Of their four answers, Chris chose all
+  four.
+- [cs17](change-sets/cs17-flight-recorder-and-stats.md), `FlightRecorder.cs` 1.3.0: `aoa_deg`, `sideslip_deg` (as
+  the attitude hold measures them), `hold_deg` (the angle the hold is set to) and `rho_kgm3` (the air's density, 4
+  significant figures). They come after `event`; a mission's file begun by an older build gets the full header once.
+- [cs06](change-sets/cs06-version-in-the-panel.md), `BuildInfo.cs` 1.3.0: `ksp_status` gives `bridge_build`, the
+  build the game loaded (Player1).
+- [cs23](change-sets/cs23-upstream-bugs-fixed-here.md), F34: `ksp_wait` on `distance_to_target_below` ends, saying
+  "the target is gone", when there is no target (Player1). The check is in the wait's loop, not in `Met`, which flight
+  plans share.
+- Compiles; `bridge_check.py --offline` 1.28.0 PASS 30, WARN 1 (`cs06` 3 markers, `cs23` 9). Installed 7:03 PM with
+  both games closed: dev builds `20261204190321` (main game) and `20261204190322` (second game). `ksp_mcp.py` changed
+  (descriptions only), so each playing session reconnects (`/mcp`).
+- The wiki for that build: `Home.md`, `AI-Guides/bridge-tools.md`, `The-flight-recorder.md` (the air's columns).
+  cs32's test 2 now reads its record from the recorder; F34 in [upstream-tracking](upstream-tracking.md).
+- Next: confirm the sign of `aoa_deg` in the tries (about pitch less the flight path's angle, wings level).
+
+---
+
+## 2026-12-04 -- cs32, winged re-entry and landing: in both games
+
+**Status:** `COMMITTED` (`cdb7804`); in both games, not yet flown. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- From the second game's Dynawing (flight 005, short of the runway): the playing session's five recommendations,
+  reviewed against the code; Chris: build all five, test in a single-player save, install on his word.
+- Coded ([cs32](change-sets/cs32-winged-reentry-and-landing.md)): `ksp_attitude` `angle_of_attack` (the re-entry
+  hold); F37, `pitch_heading` trims in the air; F32, `ksp_fly land` takes `throttle` and no speed hold burns
+  monopropellant; F36, its speeds for the air the craft is in and the runway's; F31, its circle sized for its circling
+  speed and a far-too-fast hand-off refused. 30 markers; both variants compile; `bridge_check.py --offline` 1.27.0
+  PASS 30, WARN 1.
+- Chris, 6:18 PM: "Can we make the changes for cs32 and update the wiki and let the Player1 and Player2 know about
+  these changes." Installed 6:22 PM with both games closed: dev builds `20261204182222` (main game) and
+  `20261204182223` (second game); `ksp_mcp.py` changed, so each playing session reconnects its `ksp` server (`/mcp`).
+  The wiki for that build: `Home.md`, `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md` (also F24, F25 and F26
+  out of its traps: fixed since the morning's builds). F31, F32, F36, F37 in
+  [upstream-tracking](upstream-tracking.md) marked coded and installed. Both playing sessions told.
+- Next: the tries of cs32 sec. 5 in a single-player save, then the Dynawing's next return.
+
+## 2026-12-04 -- LMP #380: a dock disconnects the player flying the craft docked to; the fix in Chris's LMP fork
+
+**Status:** `IN PROGRESS`: the LMP fork's fix committed there (`6acd346d`, change sets `lmp-cs01` to `lmp-cs03`), built
+and installed in both games; the in-game tests to do, on the server now run by the fork's `lmp-runner` (2026-12-04,
+`lmp-cs07`); the write-up and the draft for LMP's issue in
+[`reference/lmp-coupling-disconnect.md`](reference/lmp-coupling-disconnect.md).
+**Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- **Chris**, form `Mac-1203-db49`: 2 "A, and let us get ready to deploy to fix the issue"; 3 "Yes, write up and we will
+  find the fix for this issue. and Test the code."; 1 (the main game's recovery) left open; then "Note the Luna
+  Multiplayer is offline for player1. What do you want me to do?": close that game, no reconnect on the old client.
+- The crash (2026-12-03, 10:28 PM, station step 3) read in both games' logs: the static
+  `VesselCouple.ProcessCouple(VesselCoupleMsgData)` -> `AfterCouplingEvent` -> `_dominantVessel.MakeActive()` on null,
+  because `ProcessCoupleInternal`'s `DoVesselChecks` refuses the player's own craft before setting it.
+- PR #660 (`3dd685fc`) read: it guards only the queued `ProcessCouple()`. First version: the PR fitted to `master`
+  `8550d29` with three gaps closed. The independent review (seven findings) and the probe (KSP fires the last-added
+  handler first) showed a second bug: the docking game never sends the joined craft (`CoupleComplete` releases its
+  locks before `PartCoupled` checks them), and the PR's forced locks and `forceReload` cause trouble of their own.
+- **Reworked:** LMP's own rule kept (whoever flies the craft docked to keeps the joined craft, the docker watches);
+  both entry points guarded, the statics cleared before each couple; `CoupleComplete` sends the joined proto before
+  any lock is released; `PartCoupled` skips replayed couples; the replay in `try`/`finally`. The second review (five
+  of seven resolved; four new points) and the probe: a proto taken at the couple has the docking ports undocked (the
+  server's step 2 copy: `Acquire`), so both sends are delayed 0.5 s; a replay counts as done only when the parts are
+  in one craft. Built (`7ed28e23...`), 0 errors.
+- **Problem 4** (the Dynawing's dock, 09:45): LMP's port fixer (`DockingPortUtil.FixDockingPortFsmStates`, at every
+  unpack) cleared the Dynawing's Clamp-O-Tron Shielded as a ghost and recovered it at the next, every 10 to 15 s: that
+  part has no `referenceAttachNode`, so its own lookup never finds its partner. Fixed: a docked port's partner is also
+  taken from `dockedPartUId` or `otherNode` when that port's lookup finds this one. Built (`444944eb...`), 0 errors;
+  not reviewed; test T4.
+- **Problem 5** (the Dynawing's undock, 09:52): at the next clock step the same fixer forced both disengaging ports
+  to Ready while the craft still touched, and they docked again. Fixed: a port in "Disengage" with a known old partner
+  is left to KSP. Built (`4d328d00...`), 0 errors; not reviewed; test T5. The steps come from LMP's `TimeSyncSystem`
+  (above 3.5 s of error) when KSP's physics step limit (0.04 s) holds game time back at low frame rates.
+- Built in the copy that made the installed client: only `LmpClient.dll` changes. Universe copy before 8c's undock:
+  `lmp-server/backups/universe-20261204-0626-before-module-undock`. Logs kept: `lmp-server/backups/client-logs-20261203-2228-dock/`.
+- Next: the independent review's findings; the install with both games closed (Chris's word); tests T1 to T3.
+
+---
+
 ## 2026-12-02 -- cs13, the science archive; cs14, autopilot fixes (F11, F12, F14, F17, F04); cs15 Realtime AI and AI Freeze; cs16 Take controls asks first; cs17 the flight recorder and its stats
 
 **Status:** `COMMITTED` 2026-12-03, not pushed (Chris: "Comitt your changes and move forward with the new coding"). In
