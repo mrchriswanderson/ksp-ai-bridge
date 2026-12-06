@@ -46,6 +46,13 @@ judged by the docking game's physics, as now ([note 04](netcode-gambetta/04-lag-
 - **The cost that stays:** physics and the game's own code. Each of our two games uses about 1.75 of the Mac's 10
   cores and 7.5 to 8 GB of memory (measured 2026-12-05 with both running, on the station and at the Space Center).
   No graphics saves the drawing, not the rest.
+- **The station's own weight grows with it.** Player1's game with the station loaded, the other game at the Space
+  Center: at 84 parts 37.7 and 42.0 fps; at 95 parts (after flight 012, 2026-12-05) 35.1 and 37.1 fps over two 30 s
+  samples, a 99th percentile of 78 to 85 ms, the longest frame 412 ms, and LMP's clock stepped 3 times (3.6 s each)
+  while the station was loaded: KSP's physics limit per frame (0.1 s) being hit again. At 108 parts (the lab, flight
+  013) 36.4 fps, 99th percentile 65.4 ms, 3 frames over 100 ms, and no clock step in flight: that flight's steps all
+  came at scene loads. A master that keeps the station loaded carries that same physics cost, graphics or not; the Linux
+  machine's 24 cores and 87 GB give it room the Mac does not have.
 
 ## 3. Where it could run
 

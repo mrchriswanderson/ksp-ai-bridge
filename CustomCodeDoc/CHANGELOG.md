@@ -29,6 +29,46 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-05 -- Flight 013 docked: the lab, 108 parts
+
+**Status:** recorded, uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Player1's flight 013 docked Station Lab's top port 3432839471 to B2's side port 2576272624 at 5:16:40 PM. The
+  server's copy: 108 parts, both ports `Docked`, 101,842 x 97,839 m, matching both games to the metre. Player2's game
+  took lmp-cs01's path, no disconnect: four docks today without one. A universe backup before it
+  (`universe-20261205-1653-before-flight-013-dock`).
+- Both games in one subspace from before the match burn through the dock (Player2 synced forward 4,076.9 s); the
+  station's copy in Player2's game, at the Space Center, fresh with no rejoin (a part-count change, so a full reload).
+- The spent stages: flight 012's de-orbited stage burned up in Player1's game (4:54 PM); flight 013's spent upper
+  stage ("Station Lab Probe", 12 parts), filled with charge before release as in flight 012, burned up in Player1's
+  game too (5:55 PM; "OnVesselWillDestroy - Destroyed", and the server removed it from Player1 with its
+  UnloadedUpdate lock). The station's copy on the server stayed at 108 parts.
+- F46 again (8 m/s at 130 m); F44 again (ids at the rollout); 36.4 fps at 108 parts; every clock step at a scene load.
+
+---
+
+## 2026-12-05 -- Flight 012 docked; cs35's rejoin and cs34's charge transfer used for real
+
+**Status:** `LIVE-VERIFIED` (cs35's `rejoin`; cs34's `ksp_resources` transfer of electric charge), uncommitted docs on
+branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Player2's flight 012 docked the crew module to Station Core's port 3433547104 at 4:38:37 PM. The server's copy:
+  95 parts, both ports `Docked`, 3 crew, 101,573 x 98,108 m. Player1's game took lmp-cs01's path ("not done here"), no
+  disconnect. A universe backup before it (`universe-20261205-1608-before-flight-012-dock`).
+- cs34: the spent stage had no charge of its own (RC-L01 0/30, Z-100 0/100). `ksp_resources` moved 130 EC from the
+  crew module before release (ElectricCharge is `transfer = PUMP`), and the stage steered its own de-orbit burn
+  (99 x 14.7 km).
+- cs35: Player1's first `rejoin` after the dock (4:39:47 PM; the server's handshake 8 s later; in step with Player2 at
+  4:40:16), on Chris's standing yes. The station's copy unchanged by it (95 parts, 101,575 x 98,101 m). A rejoin puts
+  the server's craft ids back (F44).
+- Found or seen again: F63 (upstream's), a brake to rest against a target overshoots; F46 again (7 m/s from 355 m);
+  F60 again (the rejoin's clock set counted as a jump).
+- Player1's reading: with both games in one subspace through the dock, its Space Center copy took the new orbit and
+  the merge before any rejoin. The part count changed with the dock, so the copy was fully reloaded anyway. A
+  same-count change is still lmp-cs13's case.
+
+---
+
 ## 2026-12-05 -- cs35 in both games; both joined the server through it
 
 **Status:** `LIVE-VERIFIED` (cs35's tries 1, 2, 9, 10 and 12), uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).

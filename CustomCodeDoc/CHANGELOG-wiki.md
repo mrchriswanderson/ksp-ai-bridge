@@ -29,6 +29,15 @@ game `20261205134614` / `20261205134620` (main / second game, since 2026-12-05 1
 
 ---
 
+## 2026-12-05 -- the same build: leaving and rejoining used in play
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `AI-Guides/bridge-tools.md` | A trap row: `ksp_control` stick or RCS input with `seconds` runs on after the call or plan step returns; put a `wait` after it before a dock, a decouple or a pulse the other way (F64) | Player1, flight 013 (the lab's brake) |
+| `Multiplayer.md` | The first-use paragraph: `disconnect` used (the second game, 1:58 PM) and `rejoin` used (the main game, 4:39 PM, after flight 012's dock: about 25 s, the server's copy and ids back, one clock jump counted, F60); "Leaving and rejoining" out of "Not tried yet" | Player1's and the server's records of flight 012 |
+
+---
+
 ## 2026-12-05 -- build `20261205134614` / `20261205134620` in the two games (cs35, joining and leaving the server)
 
 | Page | Change | Why |
