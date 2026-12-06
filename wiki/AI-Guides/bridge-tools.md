@@ -65,6 +65,7 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | A burn in a warp, stopped by a later call | the game runs on at the warp's rate while the AI thinks: AI Freeze never pauses a warp (one flight: 6.9 s of thinking, 20.6 s more of burn, the apoapsis 194 to 254 km) | end it in the game: a plan step's `until` on the orbit, or its `abort_if` | F11 |
 | A burn's stop condition on the apsis it moves | never met: retrograde with `apoapsis_below` (the craft's own point becomes the apoapsis); prograde while falling with `periapsis_above`; the burn runs to its timeout or the tank's end | stop on the other apsis (`periapsis_below`, `apoapsis_above`); check the fuel first (`require` `dv_left_above`) and guard it (`abort_if` `dv_left_below` or `stage_dv_left_below`); `timeout_s` from the burn's time | |
 | A hold left to the AI to end (`ksp_attitude`, any mode) | it holds until the next call; if the AI is busy (a long call, a long think), it runs on: one re-entry hold ran 150 s too long and the winged craft fell short of the runway | a `ksp_flight_plan`: an `attitude` step, then a `wait` with `until` where the hold must end (`altitude_below`, `speed_below`, `mach_below`, `dynamic_pressure_below`) and a `timeout_s`, then the next step (another `attitude`, or `fly` with `mode` `land`); the game ends it on time | F55 |
+| `ksp_control` stick or RCS input with `seconds` | the input is held for that time after the reply: the call, or a plan's `control` step, returns at once, and the next step starts while the input is still held (flight 013: a 3.6 s RCS brake counted done at once, the plan ended at 2.83 m/s, the thrusters still firing) | in a plan, put a `wait` after the timed step (`seconds` a little longer than the hold, or an `until` on what the input changes), before a dock, a decouple or a pulse the other way | F64 |
 | `ksp_attitude` `pitch_heading` | drifts right during a climb: about 2 degrees, once 7.6 | aim about 2 degrees left, and watch the heading | F08 |
 | `ksp_land` for a hop on Kerbin | cannot aim a hop | a planned arc and a parachute | |
 | A low orbit around an airless world | the low orbits suggested can be below the mountains: the highest points are Bop 21.8 km, Ike 12.8 km, Tylo 11.3 km, the Mun 7.1 km | an orbit clear of the highest point, with a margin | F16 |
@@ -114,6 +115,7 @@ game). The wiki's home page names the build it describes; `ksp_status` gives the
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | From the playing sessions (flight 013, the lab's brake): a timed `ksp_control` input runs on after its step; wait it out in a plan (F64). |
 | 2026-12-05 | For build `20261205134614` (cs35): `ksp_multiplayer` `servers`, `connect`, `disconnect` and `rejoin`, joining and leaving the server by the name saved in LMP's window. |
 | 2026-12-05 | From the playing sessions (flight 008, the Dynawing's entry): a hold has no end of its own; put it and its end in a flight plan (F55). |
 | 2026-12-05 | For build `20261205024355` (cs34): `ksp_resources`, refueling between a craft's tanks. |

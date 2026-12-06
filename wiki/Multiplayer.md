@@ -31,7 +31,7 @@ When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game
 * Going to the main menu (`ksp_goto` `main_menu`) also leaves the server, as LMP does for a player.
 * While not connected, `status` gives `connection` (disconnected, connecting, syncing, running) and the saved servers' names.
 
-First used on 2026-12-05, right after the install: both games joined with `connect` in about 9 s each, by the name "Local", with no address or password in any reply. Just after a join, `status` counts one clock jump: that is LMP setting the clock to the server's time, not a jump in play (F60, to be left out of the count).
+First used on 2026-12-05, right after the install: both games joined with `connect` in about 9 s each, by the name "Local", with no address or password in any reply. Just after a join, `status` counts one clock jump: that is LMP setting the clock to the server's time, not a jump in play (F60, to be left out of the count). `disconnect` was first used the same afternoon (the second game left at 1:58 PM). `rejoin` was first used at 4:39 PM, by the main game after another player's dock at the station: about 25 s from leaving to being back in step, and the game then held the server's copy of every craft, with the server's craft ids (a rejoin counts as one clock jump too, F60).
 
 ## Time: each player has their own
 
@@ -112,7 +112,6 @@ A part's state reaches the other players only for the part modules LMP has a fil
 
 ## Not tried yet
 
-* Leaving and rejoining the server (`disconnect`, `rejoin`): in the build, not yet used (`servers` and `connect` were used on 2026-12-05).
 * The server, players online, the chat and the parts check: in both games since 2026-12-04 (the part limit since 2026-12-05), not yet tried.
 * The Klaw: in the build, not yet used.
 * `rename`: tried in a single-player flight, not yet on a server.
