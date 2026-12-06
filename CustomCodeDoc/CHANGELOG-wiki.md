@@ -25,9 +25,18 @@ rewrites `wiki-orig/`; its diff (`git diff wiki-orig/`) is what upstream changed
 add a row naming upstream's wiki commit ([upstream-merge-and-review](upstream-merge-and-review.md) sec. 3 item 6).
 
 **Base:** upstream's wiki `be03b39` (2026-11-11, written for 0.10.0); upstream's code `v0.11.0`; the build in the
-game `20261205024355` (in both games since 2026-12-05 02:43; before it `20261205022021`, `20261204213412`, `20261204190321`, `20261204182222`, `20261203195841`, `20261203133032`, `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
+game `20261205134614` / `20261205134620` (main / second game, since 2026-12-05 13:46; before it `20261205024355`, `20261205022021`, `20261204213412`, `20261204190321`, `20261204182222`, `20261203195841`, `20261203133032`, `20261203110240`, `20261203104601`, `20261203103007`, `20261203102115`, `20261203093915` and `20261202224112`).
 
 ---
+
+## 2026-12-05 -- build `20261205134614` / `20261205134620` in the two games (cs35, joining and leaving the server)
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Home.md` | The build line: 2026-12-05 13:46, `20261205134614` in the main game and `20261205134620` in the second (the same commit, built once for each game) | The install (Chris: "Yes, after the station check"), both games closed first |
+| `Multiplayer.md` | "In the next build (cs35)" becomes "Since build `20261205134614`"; the server's address in `status`: never (the name only); a paragraph on the first use (both games joined with `connect` in about 9 s, no address or password in any reply) and the join's clock set counted as one jump (F60); "Not tried yet": joining and refueling out, leaving and rejoining kept; the old copy that replaces another player's changes, "not yet seen in a game", is now seen twice (2026-12-05: a de-orbited stage, a station's orbit) | The install and the players' reports after their joins |
+| `Tools-and-autopilots.md` | Joining and leaving the server no longer "from the next build" | The install |
+| `AI-Guides/bridge-tools.md` | `servers`, `connect`, `disconnect` and `rejoin` in the Multiplayer row, since build `20261205134614`; a History row | The install |
 
 ## 2026-12-05 -- from play: a hold's end, and refueling's tries (pages only; nothing new in the build)
 

@@ -8,7 +8,7 @@ With [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP)
 
 When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game is connected to the LunaMultiplayer server ... and shares one universe with N other players online", naming each player and the craft they fly. Beside it:
 
-* `server`: its name (from this game's list of servers), its address (from the next build, cs35, the name only), LMP's version (a game joins only a server of its own version), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
+* `server`: its name (from this game's list of servers), never its address (since cs35, the name only), LMP's version (a game joins only a server of its own version), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
 * `players_online`: each player, the craft they fly and what they are doing; yours is marked.
 * `server_chat_waiting`: lines in the server's chat not yet given to the AI.
 
@@ -16,7 +16,7 @@ When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game
 
 ## Joining and leaving the server
 
-*In the next build (cs35), not yet in the games.* LMP's own window, where the player clicks Connect, is drawn in a way the AI cannot press. `ksp_multiplayer` does what its Connect and Disconnect buttons do, with the server the player saved in that window:
+*Since build `20261205134614` (cs35, 2026-12-05).* LMP's own window, where the player clicks Connect, is drawn in a way the AI cannot press. `ksp_multiplayer` does what its Connect and Disconnect buttons do, with the server the player saved in that window:
 
 | Action | What it does | Where |
 | --- | --- | --- |
@@ -31,9 +31,11 @@ When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game
 * Going to the main menu (`ksp_goto` `main_menu`) also leaves the server, as LMP does for a player.
 * While not connected, `status` gives `connection` (disconnected, connecting, syncing, running) and the saved servers' names.
 
+First used on 2026-12-05, right after the install: both games joined with `connect` in about 9 s each, by the name "Local", with no address or password in any reply. Just after a join, `status` counts one clock jump: that is LMP setting the clock to the server's time, not a jump in play (F60, to be left out of the count).
+
 ## Time: each player has their own
 
-Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others. While you are behind a player, their changes to craft (new parts, docks, undocks, resources) reach you only once your clock passes theirs, and waiting never does that: the gap stays until a sync, a time warp or rejoining the server. Removals and positions reach you at once, so a craft they docked can vanish while the craft it docked to still looks as before. **Never fly, switch to, dock to or transfer on a craft another player changed while you are behind**: taking control drops the changes held back for it and sends your old copy to the server, which then replaces theirs everywhere (read in LMP's code, not yet seen in a game). So a rendezvous, a boarding or a docking with them, and any work at a shared station, needs the same time first. While you are ahead, another player's craft in a stable orbit (or escaping) is shown where it will be at your time, but one in the air or on a suborbital path stays where it was last seen: LMP cannot tell where it will be.
+Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others. While you are behind a player, their changes to craft (new parts, docks, undocks, resources) reach you only once your clock passes theirs, and waiting never does that: the gap stays until a sync, a time warp or rejoining the server. Removals and positions reach you at once, so a craft they docked can vanish while the craft it docked to still looks as before. **Never fly, switch to, dock to or transfer on a craft another player changed while you are behind**: taking control drops the changes held back for it and sends your old copy to the server, which then replaces theirs everywhere (read in LMP's code, and seen twice on 2026-12-05: a de-orbited stage put back in orbit, and a station's orbit from before a dock). So a rendezvous, a boarding or a docking with them, and any work at a shared station, needs the same time first. While you are ahead, another player's craft in a stable orbit (or escaping) is shown where it will be at your time, but one in the air or on a suborbital path stays where it was last seen: LMP cannot tell where it will be.
 
 `ksp_multiplayer`:
 
@@ -110,8 +112,7 @@ A part's state reaches the other players only for the part modules LMP has a fil
 
 ## Not tried yet
 
-* Joining and leaving the server (`servers`, `connect`, `disconnect`, `rejoin`): coded for the next build, not yet in the games.
-* Refueling (`ksp_resources`): in the build, not yet used.
+* Leaving and rejoining the server (`disconnect`, `rejoin`): in the build, not yet used (`servers` and `connect` were used on 2026-12-05).
 * The server, players online, the chat and the parts check: in both games since 2026-12-04 (the part limit since 2026-12-05), not yet tried.
 * The Klaw: in the build, not yet used.
 * `rename`: tried in a single-player flight, not yet on a server.

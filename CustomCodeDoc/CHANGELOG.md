@@ -29,6 +29,21 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-05 -- cs35 in both games; both joined the server through it
+
+**Status:** `LIVE-VERIFIED` (cs35's tries 1, 2, 9, 10 and 12), uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Installed at 1:46 PM from commit `a11b1ea` (Chris: "Yes, after the station check"): `20261205134614` in the main game,
+  `20261205134620` in the second (the same code; the stamps differ by the build's time). Both games closed first
+  (Player2's "clear"; Chris quit Player1's), `ps` showed no KSP.
+- Both games joined through `connect` (Player2 1:49 PM, 9.1 s; Player1 1:51 PM, 8.8 s), each on Chris's word in its own
+  conversation; `servers` gave the name "Local" only; the server's `/listclients`: Player1, Player2. No `[AIBridge]`
+  line in either KSP.log holds the server's address (counted, not printed).
+- Found: the join's clock set counted as a clock jump (F60, ours, cs27).
+- The wiki with it: `Home.md`, `Multiplayer.md`, `Tools-and-autopilots.md`, `AI-Guides/bridge-tools.md`; `CHANGELOG-wiki.md`.
+
+---
+
 ## 2026-12-05 -- cs35 joining the LMP server from the bridge, designed and coded
 
 **Status:** `IN PROGRESS`, uncommitted, on branch `cs/35-multiplayer-connect` (from `cs/34-resource-transfer`); coded, not installed. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
