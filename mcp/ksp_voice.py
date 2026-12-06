@@ -196,6 +196,15 @@ class Worker:
         with self.lock:
             self._kill()
 
+    # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (ends the worker without waiting for a request in progress)
+    def halt(self):
+        proc = self.proc
+        if proc is not None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
     def _kill(self):
         if self.proc is not None:
             try:
@@ -799,6 +808,25 @@ def narration(on, log=None):
         current.stop()
         STATE["narration"] = None
     return STATE["narration"]
+
+
+# FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (ksp_mcp.shutdown() calls it before a newer copy is loaded)
+def shutdown():
+    """Stop the narration, the listener and both worker processes; returns {"narrating": ...} for the next copy."""
+    current = STATE["narration"]
+    carry = {"narrating": bool(current is not None and current.is_alive())}
+    for key in ("narration", "listener"):
+        one = STATE[key]
+        STATE[key] = None
+        if one is not None:
+            try:
+                one.stop()
+            except Exception:
+                pass
+    STATE["speaker"] = None
+    SPEAK.halt()
+    HEAR.halt()
+    return carry
 
 
 def game_voice():
