@@ -29,9 +29,102 @@ merge is what is most likely to undo a change of ours.
 
 ---
 
+## 2026-12-05 -- No call home made RULE 1; the game's own analytics found; the long game moved to Linux
+
+**Status:** `AWAITING REVIEW`, uncommitted docs on branch `cs/35-multiplayer-connect` (and in the LMP fork's
+`lmp-cs13-stale-orbits` worktree). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: 'Note the detal with "very start of an LMP server sends a network-address check to LMP's public master" is
+  what we call a "call home" and we have a rule for that. Can you verify the code for anything else like that, like
+  a crash or anything'; then "That is a key style guide, and want to make sure always this does not happen".
+  [`style-guide.md`](style-guide.md) RULE 1 (new): nothing we write, build, install or run reaches beyond this
+  computer and our network unless Chris asked for it by name, with what new code, code we take in and a call home
+  already in each need, and "what is seen beats what was read".
+- The sweep. Clean, by reading the code: our change sets since `v0.11.0` (cs02 to cs37); Lidgren (UPnP and discovery
+  only when asked, and LMP never asks for UPnP); our LMP branches `lmp-cs05` to `lmp-cs13`; the Rust runner (only
+  `ps` and the server); the server images (downloads at build time only); every mod DLL in both games; Telemachus.
+  No crash reporter, webhook or upload in LMP: a crash writes to the log.
+- **Found, by looking at what the running games held open** (`lsof`): each game keeps an HTTPS connection to Unity's
+  analytics service. The game's own `AnalyticsUtil` starts at every launch and sends gameplay events (game start,
+  saves, launches, docking, tech, contracts and more). Its opt-out is not checked before sending. Unity's crash
+  reports are in the game too, not seen in use.
+  [`reference/call-home-review.md`](reference/call-home-review.md) sec. 6 (new), with three ways to stop it for
+  Chris: a bridge change set that switches Unity's analytics off as it loads, blocking Unity's four addresses on the
+  Mac, and confirming that the headless master's internal network has no way out. The LMP fork's review sec. 4.1
+  (new) records the rest of the sweep.
+- The long game moved (Chris: "Yes you can stop the Mac Docker services and we can pick up on the Linux server
+  Docker"). Both players were parked at the Space Center. The steps:
+  1. `/backup`, and copies in `lmp-server/backups/*-20261205-2209-before-linux-move` that match;
+  2. a clean stop at 10:11 PM (exit 0, after a final save); Player1 left on Chris's word, Player2 was dropped;
+  3. the universe and the settings without `GeneralSettings.xml` packed with a checksum and sent to the Linux
+     machine, where Developer2 starts "KSP Co-op".
+
+  The Mac server stays stopped and unchanged as the fallback.
+- Developer2 takes cs38 (co-op career and science, a design) and `lmp-cs15` (the server adds changes instead of
+  keeping the last total). `lmp-cs14`, the `lmp-F04` fix (Chris: "Yes, code it as an lmp-cs"), is coded on the LMP
+  fork's branch `lmp-cs14-no-call-home`, uncommitted. It skips the NAT check when the server isn't listed, and a new
+  `CheckForUpdates` setting stops the GitHub version check. Built; ServerTest 37 passed; a local run showed both
+  skipped and no socket but its own. The patch went to Developer2 for the Linux test server, which comes first.
+- The first joins to KSP Co-op from this Mac failed silently: macOS's Local Network permission. Developer2's capture saw
+  a terminal's probe arrive but never the game's Connect. Chris allowed KSP, and both games joined (10:57 and 10:59 PM).
+  Written into `wiki/Multiplayer.md` and `reference/two-games-one-mac.md`, with LMP's per-computer player ID (a ban hits
+  both Mac games; the warp allotment adds them together).
+- **F65** (upstream's): `ksp_vessels` ran any action it does not have as `switch`, and the MCP server checked no value
+  against its list. The master's `info` on the station switched to it and took its locks under LMP, so Player2's EVA
+  was refused for a minute. Fixed under [cs23](change-sets/cs23-upstream-bugs-fixed-here.md) in `mcp/ksp_mcp.py`:
+  `call_tool` refuses an off-list value for every tool, and `ksp_vessels` switches only on `switch`. Tested offline;
+  live in a session after its `/mcp`. cs36 sec. 4.1 (new): the master never switches to a craft.
+
+---
+
+## 2026-12-05 -- cs37: moving a kerbal between seats of the flown craft (a design); files to the Linux machine
+
+**Status:** `IN PROGRESS`, uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris, in Player1's conversation (about 6:00 PM): "Can we write up the ability for this to happen in the code in the
+  KSP AI Bridge? And tell the DEvlopers (Developer1 and Devloper2)", after Bob's move to the lab needed his click.
+  [`cs37-crew-transfer.md`](change-sets/cs37-crew-transfer.md): `ksp_crew` `seats` and `transfer`, through the game's
+  own `CrewTransfer` path as read with `ksp-probe` (no stock path or hatch rule; the mods' hooks honoured; the events
+  LunaMultiplayer listens to; the IVA respawn); the multiplayer refusals and the stale-seats warning; tests on the
+  Linux master first (Developer2's offer). Coding waits for Chris's word.
+- SSH from this Mac to the Linux machine (Chris: "Let us make a ssh key and install on the Devlioper2 system so we can
+  move files around"): a key of its own, limited on that side to rsync into one transfer folder (Chris's choice, in
+  Developer2's conversation). The live server's setup (the 5:51 PM universe backup and its settings, no passwords)
+  and the players' LMP client (lmp-cs01 to lmp-cs03, without the player settings) sent with it, for the Linux test
+  server and cs36's step S2.
+- The players in the master's design (Chris, in Player1's conversation, about 6:10 PM: "Let as Devloper1 to include you
+  on the design and also Player2 so you can help to test"): [`reference/lmp-master-ksp-needs.md`](reference/lmp-master-ksp-needs.md),
+  Player1's six things the master must own with the cases from play, and T1 to T15, the tests Player1 and Player2
+  fly against the master on the Linux test server (Player2's eight from its flights). Bob's move is off for now
+  (Chris, in Player2's conversation: "Can we move forward without the move of Bob?"); the server's copy unchanged,
+  108 parts, the three in the pod.
+
+---
+
+## 2026-12-05 -- cs36: the headless master KSP, kept in step with the players' games (a design); M0 passed on Linux
+
+**Status:** `IN PROGRESS`, uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+
+- Chris: "Do we have a write up and cs for the ksp client in docker headless to keep all the files and runs in sync?
+  Also want to do this so we can have a co-op play with Words and science path unlocks. Also think there are other
+  things we can do like other MODs that work better in this way." The write-up was `reference/lmp-master-ksp.md` and
+  `CustomCodeBuildScripts/ksp-headless/`; there was no change set. Now
+  [`cs36-headless-master-ksp.md`](change-sets/cs36-headless-master-ksp.md): a manifest of each game's installed files
+  with their SHA-256, a check that compares the master with the two playing games, a run script that keeps each
+  run's logs; co-op in science or career mode (sec. 6); mods that suit an always-on master (sec. 7); five questions.
+- M0 passed on the Linux machine (Developer2, 6:00 to 6:15 PM): the main menu in 40 s, the bridge 0.11.0 (the
+  `package.sh` zip from `4203ca0`, built here) answering `ksp_status`, a new sandbox save, "Kerbal 2" on the pad;
+  0.2 to 0.7 cores and 3.0 to 3.4 GB. Developer2 pushed `dev2/master-ksp-m0` and `dev2/linux-dev-machine` on Chris's
+  yes, and writes M0 into lmp-master-ksp sec. 5 on its branch.
+- Found while reading LMP's shared progress: the live server is a sandbox, so nothing of science or tech is shared
+  today; in science or career a client sends its new total (science, funds), not the change, and the last total in
+  wins, so two players earning and spending at once can lose one change (cs36 sec. 6). Not seen in play.
+
+---
+
 ## 2026-12-05 -- Flight 013 docked: the lab, 108 parts
 
-**Status:** recorded, uncommitted docs on branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+**Status:** recorded, docs committed on branch `cs/35-multiplayer-connect` (`4203ca0`, pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
 
 - Player1's flight 013 docked Station Lab's top port 3432839471 to B2's side port 2576272624 at 5:16:40 PM. The
   server's copy: 108 parts, both ports `Docked`, 101,842 x 97,839 m, matching both games to the metre. Player2's game
@@ -49,8 +142,8 @@ merge is what is most likely to undo a change of ours.
 
 ## 2026-12-05 -- Flight 012 docked; cs35's rejoin and cs34's charge transfer used for real
 
-**Status:** `LIVE-VERIFIED` (cs35's `rejoin`; cs34's `ksp_resources` transfer of electric charge), uncommitted docs on
-branch `cs/35-multiplayer-connect`. **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
+**Status:** `LIVE-VERIFIED` (cs35's `rejoin`; cs34's `ksp_resources` transfer of electric charge), docs committed on
+branch `cs/35-multiplayer-connect` (`4203ca0`, pushed). **Model:** Claude Opus 5.5 (`claude-opus-5-5`).
 
 - Player2's flight 012 docked the crew module to Station Core's port 3433547104 at 4:38:37 PM. The server's copy:
   95 parts, both ports `Docked`, 3 crew, 101,573 x 98,108 m. Player1's game took lmp-cs01's path ("not done here"), no

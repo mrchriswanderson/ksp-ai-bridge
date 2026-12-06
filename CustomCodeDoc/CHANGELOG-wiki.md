@@ -29,6 +29,12 @@ game `20261205134614` / `20261205134620` (main / second game, since 2026-12-05 1
 
 ---
 
+## 2026-12-05 -- the same build: a Mac needs Local Network permission for a server on another computer
+
+| Page | Change | Why |
+| --- | --- | --- |
+| `Multiplayer.md` | "Joining and leaving the server": on a Mac, a server on another computer needs KSP allowed under Local Network (macOS 15 and later); without it `connect` ends with "no response from remote host" after about 9 s and no error, while a server on the same Mac works | Both games' first joins to the co-op server on our Linux machine (2026-12-05, 10:28 to 10:32 PM): "KSP AI Bridge Developer2"'s capture in the server's container saw a probe from a terminal on this Mac arrive, and never the game's Connect; with KSP allowed and the game restarted, both games connected (10:57 and 10:59 PM) |
+
 ## 2026-12-05 -- the same build: leaving and rejoining used in play
 
 | Page | Change | Why |

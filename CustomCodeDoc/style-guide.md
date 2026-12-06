@@ -34,6 +34,29 @@ index is [`README.md`](README.md).
 > anything filed upstream each need his yes. Until he asks, agents leave their work in the working tree, say what
 > they touched, and stop.
 
+> **RULE 1, no call home** (Chris, 2026-12-01: "Can you check the code for any call back to a site?"; 2026-12-05:
+> "That is a key style guide, and want to make sure always this does not happen"). **Nothing we write, build, install
+> or run connects to anything beyond this computer and our own network, or starts a program that does, unless Chris
+> has asked for that connection by name.** That covers update and version checks, time servers, public-address
+> lookups, master servers and NAT checks, crash and error reports, analytics and statistics, and the same done for us
+> by a library, the game engine or another mod. It holds in this repository, in the LMP fork (which follows this
+> guide), in the Telemachus fork, and on our servers. A multiplayer mod's traffic to our own server is its purpose,
+> not a call home.
+>
+> - **New code.** A change set that opens a connection or starts a program names the address, when it runs, what it
+>   sends, and the setting that turns it off; the call-home review gets its row in the same work.
+> - **Code we take in** (an upstream release, an LMP merge, a new library or mod, a new server image): the review's
+>   search runs on it before it goes into a game or onto a server. A new call home is a finding and a question for
+>   Chris before it runs.
+> - **A call home already in** (ours, upstream's or the game's): a finding in the review the day it is seen; a change
+>   set that turns it off (a setting, off in our installs) or a way to block it; upstream told (sec. 7). Until then
+>   the review's table says "on", and every install note says so.
+> - **What is seen beats what was read.** A log line, an open connection (`lsof -P -i -a -p <pid>`) or a packet the
+>   review does not list corrects the review the same day, as the LMP server's NAT check (`lmp-F04`) and the game's
+>   own analytics did on 2026-12-05.
+> - **The reviews:** [`reference/call-home-review.md`](reference/call-home-review.md) here, the game and our games'
+>   other mods in its sec. 6; the LMP fork's `CustomCodeDoc/reference/call-home-review.md`.
+
 ---
 
 ## 0. How this guide relates to the generic one
@@ -697,6 +720,7 @@ Each needs Chris's decision; the answer then moves into the section it belongs t
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | RULE 1 (new), no call home: nothing we write, build, install or run reaches beyond this computer and our network unless Chris asked for it by name; what new code, code we take in and a call home already in each need; what is seen beats what was read (Chris: 'Note the detal with "very start of an LMP server sends a network-address check to LMP's public master" is what we call a "call home" and we have a rule for that. Can you verify the code for anything else like that, like a crash or anything'; "That is a key style guide, and want to make sure always this does not happen"). |
 | 2026-12-04 | Sec. 8.4 (new), and sec. 0, sec. 6, sec. 8 and sec. 8.1 to match: upstream's files we change get a footer of fork change notes and no header, and the comment at each change stays one or two lines and points to the footer (Chris: "going forward I think it make sense to add change notes in the foot for forked code also, just the footer"). First applied to the LMP fork's four changed files. Then the LMP fork's change sets named `lmp-csNN`, with write-ups in its own `CustomCodeDoc/change-sets/` and a second marker line, "(see the Fork Change Notes at the end of this file)" (Chris: "let call the change request lmp-cs01 as we know it is a LMP change request"; "keep the "(see the Fork Change Notes at the end of this file)" as that helps"). |
 | 2026-12-03 | Sec. 2 item 6: anything that needs to be private goes to the sessions repository, not only licensing (Chris: "Anything we need to be private let us place in the other repo"). |
 | 2026-12-03 | Sec. 1 item 8: the playing session's recommendations come to the development session, which puts them in Chris's forms as the recommended answers with its notes (Chris, form `Mac-1203-9393`, answer 6). |

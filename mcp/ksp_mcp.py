@@ -1577,7 +1577,11 @@ def t_vessels(a):
         return text(rpc("set_target", {"name": a["name"]}))
     if action == "show":
         return text(note_events(slow_rpc("show_vessel", {"name": a["name"]})))
-    return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
+    # FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F65: only "switch" switches;
+    # upstream sent every other action here, and under LunaMultiplayer a switch takes the craft's locks)
+    if action == "switch":
+        return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
+    raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename." % action)
 
 
 # FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md (archive: the career's science collected and left)
@@ -2200,12 +2204,19 @@ def call_tool(name, arguments):
             accepted = t["inputSchema"].get("properties", {})
             missing = [k for k in t["inputSchema"].get("required", []) if arguments.get(k) is None]
             unknown = [k for k in arguments if k not in accepted]
-            if missing or unknown:
+            # FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F65: a value outside an argument's
+            # list is refused here, for every tool; ksp_vessels sent any action it did not know to switch_vessel)
+            off_list = ["%s=%s (one of: %s)" % (k, arguments[k], ", ".join(accepted[k]["enum"]))
+                        for k in arguments if k in accepted and "enum" in accepted[k]
+                        and arguments[k] is not None and arguments[k] not in accepted[k]["enum"]]
+            if missing or unknown or off_list:
                 problem = []
                 if missing:
                     problem.append("missing: " + ", ".join(missing))
                 if unknown:
                     problem.append("not an argument of this tool: " + ", ".join(unknown))
+                if off_list:
+                    problem.append("not a value it takes: " + "; ".join(off_list))
                 return {"content": text("%s cannot run (%s). It takes: %s." % (name, "; ".join(problem), ", ".join(accepted) or "no arguments")), "isError": True}
             mark = work_mark(name, True)
             try:
