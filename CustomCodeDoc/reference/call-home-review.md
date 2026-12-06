@@ -101,10 +101,11 @@ in the games or on the Mac is changed; the options stay here for when he picks o
 3. **The headless master KSP** (cs36) is on the internal Docker network `ksp-lmp-test`, which has no route out.
    **Confirmed 2026-12-05** by "KSP AI Bridge Developer2": no established connection; it listens only for the bridge
    on `127.0.0.1` and Docker's resolver; from its network, `cdp.cloud.unity3d.com` does not resolve and a public
-   address is unreachable. So the game's analytics cannot leave it. The two LMP servers there are also on Docker's
+   address is unreachable. So the game's analytics cannot leave it. The LMP servers there are also on Docker's
    default network (for their published ports), so they can reach out: KSP Co-op's start showed `lmp-F04`'s NAT check
-   until `lmp-cs14` is in; taking them off that network, keeping only the published port, is a further choice for
-   Chris.
+   until `lmp-cs14` is in (the test and career servers run it since 2026-12-05). Taking them off that network stays
+   for later (Chris, 2026-12-05: "No, we are OK for now. But let us document this and we will talk about firewalls
+   for the docker container later"); Developer2 keeps the servers' own notes in its `reference/linux-lmp-servers.md`.
 
 **The other mods in our games** (both games hold the same: `000_Harmony`, `AIBridge`, `LunaMultiplayer`, and the
 game's `Squad` and `SquadExpansion`):
@@ -120,6 +121,7 @@ game's `Squad` and `SquadExpansion`):
 
 | When | What |
 | --- | --- |
+| 2026-12-05 11:40 PM | Sec. 6 item 3: the Linux LMP servers keep their route out for now (Chris's words); lmp-cs14 on the test and career servers. |
 | 2026-12-05 11:30 PM | Sec. 6: the options for the game's analytics documented and left for later (Chris: "Document for now and let us move on"). |
 | 2026-12-05 | Checked again, with our change sets cs02 to cs37: the bridge still calls nothing; sec. 4 adds `bridge_check.py`, `ksp-probe` and `kspedia_export.py`. Sec. 6 (new): the game itself keeps a connection to Unity's analytics open and sends gameplay events whatever its opt-out says; Unity's crash reports are in the game, not seen in use; the other mods in our games. Three ways to stop the analytics, for Chris (Chris: "Can you verify the code for anything else like that, like a crash or anything"; the style guide's RULE 1, new the same day). |
 | 2026-12-01 | Written (Chris: "Can you check the code for any call back to a site?"), on upstream `v0.11.0`. |

@@ -74,6 +74,12 @@ merge is what is most likely to undo a change of ours.
   was refused for a minute. Fixed under [cs23](change-sets/cs23-upstream-bugs-fixed-here.md) in `mcp/ksp_mcp.py`:
   `call_tool` refuses an off-list value for every tool, and `ksp_vessels` switches only on `switch`. Tested offline;
   live in a session after its `/mcp`. cs36 sec. 4.1 (new): the master never switches to a craft.
+- F66 (upstream's, `ksp_ascent` ends off the plane asked for) and F67 (upstream's, `ksp_eva fly part=` says "holding"
+  and holds nothing) from play; F61 seen again. lmp-cs14 tested on the Linux test server by Developer2 and running on
+  the new career server "KSP Career".
+- **Development moves to the Linux machine** (Chris: "He'll be doing all of the work going forward for the changes.
+  You will only be used to compile the code, so you'll pull, compile, and then push out any changes to player 1 and
+  player 2"): Developer2 designs and codes; the Mac session builds and installs into the two Mac games.
 
 ---
 
