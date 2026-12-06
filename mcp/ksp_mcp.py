@@ -1870,17 +1870,20 @@ def t_research(a):
       scientist resets experiments and adds 5% science per level. Experience comes from flights to new
       places, counted when the kerbal is recovered. Check the crew before planning a crewed mission: who is
       free for the seats, and whether the mission needs a role. hire takes an applicant by name, or the best
-      of a role, at the space centre; in a career it costs funds. Hire only when the player asks or agrees:
+      of a role, at the space centre; in a career it costs funds. hire with new=true makes a new recruit (role,
+      default pilot; name optional) and hires it: the way to hire under LMP, whose games have no applicants;
+      LMP sends the new kerbal to the server and every game gets it. Hire only when the player asks or agrees:
       say who, why and the cost with ksp_chat reply first. Hires and promotions are reported in ksp_events.""",
       {"action": enum("list", "hire"),
-       "name": desc(STR, "hire: an applicant's name, from list."),
-       "role": desc(STR, "hire: pilot, engineer or scientist; the applicant of that role with the least stupidity, then the most courage."),
+       "name": desc(STR, "hire: an applicant's name, from list; with new=true, the new recruit's name (optional)."),
+       "role": desc(STR, "hire: pilot, engineer or scientist; the applicant of that role with the least stupidity, then the most courage. With new=true, the new recruit's role (default pilot)."),
+       "new": desc(BOOL, "hire: make a new recruit and hire it (under LMP there are no applicants); name gives it a name, else KSP picks one."),
        "all": desc(BOOL, "list: also the dead and the missing.")},
       ["action"], title="Crew")
 def t_crew(a):
     if a["action"] == "list":
         return text(rpc("crew", clean(a, "all")))
-    return text(rpc("crew_hire", clean(a, "name", "role")))
+    return text(rpc("crew_hire", clean(a, "name", "role", "new")))
 
 
 # FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md

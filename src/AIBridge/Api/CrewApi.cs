@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/CrewApi.cs
-// Version: 1.0.2
-// Changed: 2026-12-03 09:20:25 PM PST
+// Version: 1.1.0
+// Changed: 2026-12-06 02:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The crew for the AI: the command crew (every kerbal on the roster with their role,
@@ -13,6 +13,10 @@
 //   Funding answers by taking the cost, read from the game's code). The roster's news (a
 //   hire, a promotion, a dismissal, a missing kerbal back) goes into the flight's event log.
 //   FORK: cs09 -- CustomCodeDoc/change-sets/cs09-crew-roster-and-hiring.md
+//   1.1.0 (r2 A4, cs44 way c): crew_hire new=true makes a new applicant through KSP's roster
+//   (GetNewKerbal, with the role and name asked for) and hires it as the Astronaut Complex
+//   does; the Applicant-to-Crew change is what LMP sends to the server (KerbalEvents.TypeChange),
+//   so every game gets the new kerbal. An LMP game has no applicants, so this is how it hires.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -28,7 +32,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost host)
         {
             Rpc.Sync("crew", "The roster: every kerbal with role, level, experience (and what the flight they are on will add when they are home), courage, stupidity, status and the vessel they are on; the applicants; how many are active, the Astronaut Complex's limit, the next hire's cost and whether one can be hired now. params: {all: also the dead and the missing}", List).AlwaysAllowed = true;
-            Rpc.Sync("crew_hire", "Hire an applicant, as the Astronaut Complex does (at the space centre): it pays the hire cost from the funds in a career. params: {name} or {role: pilot|engineer|scientist (the applicant of that role with the least stupidity, then the most courage)}", Hire);
+            Rpc.Sync("crew_hire", "Hire an applicant, as the Astronaut Complex does (at the space centre): it pays the hire cost from the funds in a career. params: {name} or {role: pilot|engineer|scientist (the applicant of that role with the least stupidity, then the most courage)}; new: true makes a new recruit (role, default pilot; name optional) and hires it, the way to hire in an LMP game, which has no applicants", Hire);
             if (host.GetComponent<CrewWatch>() == null) host.gameObject.AddComponent<CrewWatch>();
         }
 
@@ -201,7 +205,26 @@ namespace AIBridge.Api
                 throw new ApiException("Kerbals are hired at the space centre (the Astronaut Complex), not in " + HighLogic.LoadedScene.ToString().ToLowerInvariant() + ": go there first.");
             string name = a.Str("name"), role = a.Str("role");
             ProtoCrewMember pick = null;
-            if (!string.IsNullOrEmpty(name))
+            if (a.Bool("new"))
+            {
+                // FORK: cs09 1.1.0 (r2 A4) -- a new recruit, then the usual hire (which LMP sends to the server)
+                string trait = string.IsNullOrEmpty(role) ? KerbalRoster.pilotTrait : role.Trim().ToLowerInvariant();
+                if (trait == "pilot") trait = KerbalRoster.pilotTrait;
+                else if (trait == "engineer") trait = KerbalRoster.engineerTrait;
+                else if (trait == "scientist") trait = KerbalRoster.scientistTrait;
+                else throw new ApiException("role is pilot, engineer or scientist, not '" + role + "'.");
+                string wanted = string.IsNullOrEmpty(name) ? null : name.Trim();
+                if (wanted != null && roster[wanted] != null)
+                    throw new ApiException(roster[wanted].name + " is already on the roster (" + roster[wanted].rosterStatus.ToString().ToLowerInvariant() + "): choose another name.");
+                int nowActive = roster.GetActiveCrewCount(), nowLimit = Limit();
+                string refuse = WhyNotHire(nowActive, nowLimit, HireCost(nowActive), 1);
+                if (refuse != null) throw new ApiException(refuse);
+                pick = roster.GetNewKerbal(ProtoCrewMember.KerbalType.Applicant);
+                if (pick == null) throw new ApiException("The game did not make a new recruit.");
+                KerbalRoster.SetExperienceTrait(pick, trait);
+                if (wanted != null) pick.ChangeName(wanted);
+            }
+            else if (!string.IsNullOrEmpty(name))
             {
                 foreach (ProtoCrewMember k in roster.Applicants)
                     if (string.Equals(k.name, name.Trim(), StringComparison.OrdinalIgnoreCase)) { pick = k; break; }
