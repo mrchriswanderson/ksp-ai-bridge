@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/UniverseApi.cs
-// Version: 1.3.0
+// Version: 1.4.0
 // Changed: 2026-12-06 01:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -27,6 +27,8 @@
 //   seconds to go and delta-v (prograde, normal, radial, total), from the saved flight plan.
 //   sum (1.3.0, r2, a test player's A1 finding): counts each resource's flow-locked tanks when
 //   there are any, so a lock that did not reach another game shows as a different sum.
+//   universe_server (1.4.0, r2 A19): the LMP server's own record (lmp-cs24), by
+//   MultiplayerUniverse.cs; ksp_universe source=server.
 //   Rows are keyed on the vessel's GUID (Vessel.id: the id LunaMultiplayer and the server's
 //   Universe/Vessels file use; the persistent id changes when a game reloads a craft under
 //   LMP: a test player's review, F44). Each row has "sum", a short hash of what should agree
@@ -51,6 +53,8 @@ namespace AIBridge.Api
         {
             host = h;
             Rpc.Sync("universe", "Everything in the game, snapshots and what changed. params: {action: list|snapshot|delta|history|parts, craft, part, resource, kinds, body, near, within_m, owner, fields: short|full, resources: amounts, limit, label, from, to, format: table}", Universe).AlwaysAllowed = true;
+            // FORK: r2 A19 -- the LMP server's record (lmp-cs24), whatever this game's time; waits up to timeout_s
+            Rpc.Async("universe_server", "The LunaMultiplayer server's own record of the universe (lmp-cs24): subspaces, players, vessels, kerbals, locks. params: {sections: comma list (default all), timeout_s (default 10)}", ServerRecord).AlwaysAllowed = true;
         }
 
         static object Universe(Args a)
@@ -161,6 +165,19 @@ namespace AIBridge.Api
             if (wanted == null || wanted.Count == 0) return true;
             foreach (string w in wanted) if (string.Equals(w, resource, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
+        }
+
+        // FORK: r2 A19 -- asks LMP's server for its record and waits for the reply (not on the game's frame: a coroutine)
+        static System.Collections.IEnumerator ServerRecord(Call c)
+        {
+            int id = Multiplayer.UniverseRequest(c.Args.Str("sections"), out string why);
+            if (id == 0) { c.Fail(why ?? "The server's record could not be asked for."); yield break; }
+            float until = UnityEngine.Time.realtimeSinceStartup + UnityEngine.Mathf.Clamp((float)c.Args.Num("timeout_s", 10), 1f, 60f);
+            string json = null;
+            while (!c.Abandoned && UnityEngine.Time.realtimeSinceStartup < until && !Multiplayer.UniverseTake(id, out json)) yield return null;
+            if (c.Abandoned) yield break;
+            if (json == null) { c.Fail("The server did not answer within the time given (timeout_s)."); yield break; }
+            c.Result = new RawJson(json);
         }
 
         // ---------------------------------------------------------------- rows

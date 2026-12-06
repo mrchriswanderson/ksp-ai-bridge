@@ -1628,16 +1628,25 @@ def t_vessels(a):
       from history, or "last" and "now", the defaults): appeared, removed, docked, undocked, orbit_changed,
       situation_changed, renamed, owner_changed, parts_changed, and moved_only (objects that only moved along
       their orbits, as every object does in a warp or a sync). action=history lists the snapshots.
+      source="server" (with action=list): the LunaMultiplayer server's own record instead of this game's copy, the
+      final word whatever time this game is at (needs the fork's lmp-cs24 in the game and the server): subspaces
+      with their times and players, players, vessels (guid, name, situation, body, control/update lock holders,
+      parts, crew, stored orbit, resource totals with locked tanks), kerbals (state from the server's files),
+      locks; sections narrows it (e.g. "vessels,kerbals").
       action=parts: one craft's parts (craft: its name or guid) with each part's resources (amount, max, and flow
       "on" or "locked"), from its live parts when it is loaded or its saved snapshot otherwise, never switching;
       part narrows it (an id, or part of a name or title), resource to one or more resources.""",
       {"action": enum("list", "snapshot", "delta", "history", "parts"), "kinds": {"type": "array", "items": STR},
        "craft": STR, "part": STR, "resource": {"type": "array", "items": STR},
+       "source": enum("game", "server"), "sections": STR,
        "body": STR, "owner": STR, "near": STR, "within_m": NUM, "fields": enum("short", "full"),
        "resources": enum("amounts"), "format": enum("json", "table"), "limit": NUM, "label": STR,
        "from": STR, "to": STR},
       [], title="Everything in the game")
 def t_universe(a):
+    # FORK: r2 A19 -- the LMP server's record (lmp-cs24)
+    if (a.get("source") or "game").lower() == "server":
+        return text(rpc("universe_server", clean(a, "sections"), timeout=30))
     return text(rpc("universe", clean(a, "action", "craft", "part", "resource", "kinds", "body", "owner", "near", "within_m", "fields", "resources", "format", "limit", "label", "from", "to")))
 
 
