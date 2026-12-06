@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/UniverseApi.cs
-// Version: 1.2.0
+// Version: 1.3.0
 // Changed: 2026-12-06 01:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -25,6 +25,8 @@
 //               snapshot; never switches (T13's tank check, Lifeboat 2's charge, the master).
 //   fields=full (1.2.0, r2, a test player's request for T4): nodes, each maneuver node's UT,
 //   seconds to go and delta-v (prograde, normal, radial, total), from the saved flight plan.
+//   sum (1.3.0, r2, a test player's A1 finding): counts each resource's flow-locked tanks when
+//   there are any, so a lock that did not reach another game shows as a different sum.
 //   Rows are keyed on the vessel's GUID (Vessel.id: the id LunaMultiplayer and the server's
 //   Universe/Vessels file use; the persistent id changes when a game reloads a craft under
 //   LMP: a test player's review, F44). Each row has "sum", a short hash of what should agree
@@ -192,16 +194,18 @@ namespace AIBridge.Api
         static SortedDictionary<string, double[]> Resources(Vessel v)
         {
             var r = new SortedDictionary<string, double[]>(StringComparer.Ordinal);
-            void Add(string name, double amount, double max)
+            // x[2]: tanks whose flow is switched off (FORK: r2, a test player's A1 finding; counted in the sum when not 0)
+            void Add(string name, double amount, double max, bool flow)
             {
                 if (max <= 0) return;
-                if (!r.TryGetValue(name, out double[] x)) r[name] = x = new double[2];
+                if (!r.TryGetValue(name, out double[] x)) r[name] = x = new double[3];
                 x[0] += amount; x[1] += max;
+                if (!flow) x[2] += 1;
             }
             if (v.loaded)
-                foreach (Part p in v.parts) foreach (PartResource res in p.Resources) Add(res.resourceName, res.amount, res.maxAmount);
+                foreach (Part p in v.parts) foreach (PartResource res in p.Resources) Add(res.resourceName, res.amount, res.maxAmount, res.flowState);
             else if (v.protoVessel != null)
-                foreach (ProtoPartSnapshot pp in v.protoVessel.protoPartSnapshots) foreach (ProtoPartResourceSnapshot res in pp.resources) Add(res.resourceName, res.amount, res.maxAmount);
+                foreach (ProtoPartSnapshot pp in v.protoVessel.protoPartSnapshots) foreach (ProtoPartResourceSnapshot res in pp.resources) Add(res.resourceName, res.amount, res.maxAmount, res.flowState);
             return r;
         }
 
@@ -337,7 +341,11 @@ namespace AIBridge.Api
             string F(double x, double unit) => double.IsNaN(x) ? "-" : Math.Round(x / unit).ToString(CultureInfo.InvariantCulture);
             sb.Append(parts).Append('|').Append(crew).Append('|').Append(F(ap, 1000)).Append('|').Append(F(pe, 1000)).Append('|').Append(F(inc, 0.1))
               .Append('|').Append(F(lat, 0.01)).Append('|').Append(F(lon, 0.01));
-            foreach (KeyValuePair<string, double[]> kv in res) sb.Append('|').Append(kv.Key).Append('=').Append(F(kv.Value[0], 1));
+            foreach (KeyValuePair<string, double[]> kv in res)
+            {
+                sb.Append('|').Append(kv.Key).Append('=').Append(F(kv.Value[0], 1));
+                if (kv.Value.Length > 2 && kv.Value[2] > 0) sb.Append('~').Append(kv.Value[2]);  // locked tanks: two copies differ if a lock did not sync
+            }
             uint h = 2166136261;
             foreach (char ch in sb.ToString()) { h ^= ch; h *= 16777619; }
             return (h & 0xFFFF).ToString("x4");

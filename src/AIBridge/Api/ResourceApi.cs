@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ResourceApi.cs
-// Version: 1.1.0
+// Version: 1.1.1
 // Changed: 2026-12-06 01:05:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -522,6 +522,23 @@ namespace AIBridge.Api
             List<Part> parts = a.Strings("parts").Count == 0 && string.IsNullOrEmpty(a.Str("craft"))
                 ? new List<Part>(v.parts) : Side(v, groups, a, "parts", "craft", crafts);
 
+            // FORK: r2 (a test player's A1 finding) -- locking every ElectricCharge tank leaves the probe cores and SAS without
+            // power (the craft not controllable, no signal); refuse it unless force=true
+            if (!on && !a.Bool("force", false))
+                foreach (string name in names)
+                {
+                    PartResourceDefinition d = Definition(name);
+                    if (d.name != "ElectricCharge") continue;
+                    bool left = false;
+                    foreach (Part p in v.parts)
+                    {
+                        PartResource r = p.Resources.Get(d.id);
+                        if (r != null && r.flowState && r.amount > 0.01 && !parts.Contains(p)) { left = true; break; }
+                    }
+                    if (!left)
+                        throw new ApiException("That would lock every charged ElectricCharge tank on " + v.vesselName + ": its probe cores, SAS and antennas would have no power (not controllable, no signal). Leave one battery unlocked (parts=...), or say force=true.");
+                }
+
             var tanks = new List<object>();
             int changed = 0;
             foreach (string name in names)
@@ -575,3 +592,5 @@ namespace AIBridge.Api
 // 2026-12-05 - 1.0.0: First version, change set cs34 (the owner: "Please code now and deploy";
 //                     leave from a test player's note for the station's reserve rules).
 // 2026-12-06 - 1.1.0: resource_flow, the flow lock (r2 plan A1, cs39 #13).
+// 2026-12-06 - 1.1.1: flow refuses to lock the last charged ElectricCharge tank without
+//                     force=true (a test player's A1 test: the depot lost control and signal).
