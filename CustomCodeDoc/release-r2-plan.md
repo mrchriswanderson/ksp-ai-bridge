@@ -27,7 +27,7 @@ Chris: "a spectator mode button on login. I think that would be very helpful for
 | R2 | **The spectator's game never changes the universe**: it never takes a craft's Control, Update or UnloadedUpdate lock, never sends a vessel or its resources, cannot warp on its own and follows the newest time (lmp-cs16); it can switch to any craft and watch it live, as LMP's spectating does today for one craft | LMP client | `lmp-cs20` |
 | R3 | **The server knows each player's role**: the status window's player list shows "spectator"; the server refuses a spectator's vessel, lock and warp messages if any arrive (so a modified client cannot get round it); a setting `AllowSpectators` (default on) | LMP server | `lmp-cs20` |
 | R4 | **The bridge knows its role**: `full` (today) or `spectator`. Under LMP it takes the role LMP joined with; without LMP, a setting. `ksp_status` and `ksp_multiplayer status` report it; `ksp_multiplayer connect` takes `role` | Bridge | `cs45` (new) |
-| R5 | **The bridge's spectator refuses every changing command** (flying, staging, throttle, nodes executed, warp, docking, EVA, crew moves, contracts, purchases, launches, recoveries) with one clear reason, and never switches to a craft nobody controls; reading, planning, the camera and switching to a flown craft still work | Bridge | `cs45` |
+| R5 | **The bridge's spectator refuses every changing command** (flying, staging, throttle, nodes executed, warp, docking, EVA, crew moves, contracts, purchases, launches, recoveries) with one clear reason; reading, planning, the camera and switching still work. Switching to a craft nobody flies is safe **when LMP joined as spectator** (R2: no lock is taken); when the bridge is set to spectator but LMP joined as a full player (or without LMP), the bridge also refuses switching to a craft nobody controls, since there the switch would take its locks | Bridge | `cs45` |
 
 A spectator still needs a player name of its own (the server refuses a second connection under a name already on).
 The master KSP could later join as a spectator too (cs44 question 7).
@@ -111,19 +111,26 @@ A step that is not ready waits for r3; r2 ships what passed its tests (Chris: a 
 
 ## 4. Tests for r2 (on 8801 first)
 
+**Kerbal safety.** Every test runs on KSP Linux test (8801) against a copy, never on KSP Co-op, whose station is
+crewed (Jeb, Bill, Bob) with the docked lifeboat. Before a spectator ever joins KSP Co-op: a universe backup and Chris's
+word.
+
+
 | # | Test | Pass |
 | --- | --- | --- |
-| T1 | A Mac joins as spectator | Its status window says spectator; the server's player list too; it watches Player2's craft live |
+| T1 | A Mac joins as spectator: Player2's game under a second name (e.g. `Player2-obs`, typed in the connect window) while Player1 flies; later the Linux master | Its status window says spectator; the server's player list too; it watches Player2's craft live |
 | T2 | The spectator switches to a craft nobody flies (the station) | It watches; it takes no lock (server log); the station is not sent from it |
-| T3 | The bridge in the spectator's game: a flying command, a contract accept, a warp | Each refused with the reason; reads and plans work |
+| T3 | The bridge in the spectator's game: a flying command, a contract accept, a warp; and the bridge set to spectator in a full player's game, switching to the station | Each refused with the reason (the switch too, in the second case); reads and plans work |
 | T4 | A node placed in one game | Shows with its delta-v in the other (U1) |
-| T5 | The flow lock on a docked tank | The tank keeps its charge through a night; the other game shows it locked |
+| T5 | The flow lock on a docked tank (8801's copy) | The tank keeps its charge through an orbital night (the craft in the planet's shadow, a few minutes of game time, warp allowed), not a real one; the other game shows it locked |
 | T6 | Two players earn science at once on KSP Career | The total is the sum, in both games and on the server (C1) |
 | T7 | Contracts accepted and completed in one game | The same state in the other and on the server (C2, C3) |
-| T8 | Every start and join | No new error or warning (lmp-F17's list) |
+| T8 | Every start and join | No new error or warning against Developer1's baseline of today's r1 lines (2 ADDON BINDER, lmp-F16's seat warnings, StrutConnector at launch, LMP's time adjustments at scene loads, the DiscoveryInfo sanitiser): any new line fails |
+| T9 | Both Macs start within 10 s of each other, 3 times (lmp-F14's crashes clustered there) | No crash; the Patched times noted |
 
 ## History
 
 | When | What |
 | --- | --- |
+| 2026-12-06 09:03 AM | Developer1's review folded in: who spectates in T1 (a second name, then the master); R5 made consistent with R2 (switching is safe under LMP's spectator role, refused otherwise); tests on 8801 only; T5's night is an orbital one; T8 against a baseline; T9, concurrent starts. |
 | 2026-12-06 09:01 AM | Written (Chris: "send me the details on what our plan is for r2 release ... a spectator mode button on login ... create the roles and the KSP AI bridge ... contracts ... career mode and the science mode ... lock in what we're going to do for R2 today"). |
