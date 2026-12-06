@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/BuildInfo.cs
-// Version: 1.3.0
-// Changed: 2026-12-04 07:02:00 PM PST
+// Version: 1.4.0
+// Changed: 2026-12-06 08:55:00 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The fork's version, shown small at the left of the panel's title bar ("v0.11.1"), and
@@ -32,6 +32,15 @@ namespace AIBridge
         /// item 4; the owner, 2026-12-02). Upstream's own number is BridgeHost.Version.
         /// </summary>
         public const string Version = "0.11.1";
+
+        /// <summary>
+        /// The project's release, "r1", "r2" ...: the same tag in this repository and the LunaMultiplayer fork, shown beside
+        /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release (the owner's choice Q4).
+        /// </summary>
+        public const string Release = "r1";
+
+        /// <summary>"v0.11.1 r1": the fork's version and the release.</summary>
+        public static string Label => "v" + Version + " " + Release;
 
         static bool looked;
         static string built, stamp;
@@ -80,7 +89,7 @@ namespace AIBridge
             }
             leftStyle.font = rightStyle.font = label.font;
             float bar = Mathf.Max(16f, GUI.skin.window.padding.top);
-            GUI.Label(new Rect(20f, 0f, 100f, bar), "<size=10><color=#a8a8a8>v" + Version + "</color></size>", leftStyle);
+            GUI.Label(new Rect(20f, 0f, 100f, bar), "<size=10><color=#a8a8a8>" + Label + "</color></size>", leftStyle);
             if (Built != null && panelWidth >= 320f)
                 GUI.Label(new Rect(panelWidth - 170f, 0f, 150f, bar), "<size=10><color=#a8a8a8>build " + Built + "</color></size>", rightStyle);
         }
@@ -102,4 +111,7 @@ namespace AIBridge
 //                     in (the owner's choice answer 11).
 // 2026-12-04 - 1.3.0: Stamp, the build's time as its file is named, for ksp_status's
 //                     bridge_build (a test player's request; the owner chose it for the build after cs32).
+// 2026-12-06 - 1.4.0: Release ("r1") and Label ("v0.11.1 r1"), in the title bar, the start
+//                     line and ksp_status (the owner's choice Q4: "making sure all
+//                     of the releases for this fork (as R1) are seen clearly").
 //-------------------------------------------------------------------------------------/
