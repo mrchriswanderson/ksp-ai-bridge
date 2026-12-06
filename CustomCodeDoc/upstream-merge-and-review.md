@@ -140,7 +140,7 @@ Record what was tried, on what, and what happened, with numbers (style-guide sec
 
 1. A CHANGELOG entry: `## <date> -- upstream-merge: KSP AI Bridge <new tag>`, with the answers from sec. 3, the
    checks from sec. 4 and sec. 5, and the status (`AWAITING REVIEW` until Chris commits).
-2. Update [`session-resume.md`](session-resume.md) and "Last checked" in [`upstream-tracking.md`](upstream-tracking.md).
+2. Update your session's resume (in the sessions repository) and "Last checked" in [`upstream-tracking.md`](upstream-tracking.md).
 3. Hand Chris the commit message (`upstream-merge: KSP AI Bridge <new tag>`). When he asks, the agent checks it in;
    merging the branch into `main` and pushing each wait for his yes.
 

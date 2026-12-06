@@ -64,7 +64,7 @@ Claude (or a local model) --MCP over stdio--> mcp/ksp_mcp.py --HTTP on 127.0.0.1
 | Know how we work here: the rules for agents, following upstream, writing, code, building and trying, change sets, helping upstream | [`style-guide.md`](style-guide.md) |
 | See the generic house style this project's guide builds on (shared with Chris's other projects) | [`style-guide-development.md`](style-guide-development.md) |
 | Start a session, or checkpoint one | [`session-start-and-checkpoint.md`](session-start-and-checkpoint.md) -- "run session-start-and-checkpoint" |
-| Pick up where the last session stopped | [`session-resume.md`](session-resume.md) |
+| Pick up where the last session stopped | Each session's own resume, kept outside this repository since 2026-12-05: `ksp-ai-bridge-sessions/game-sessions/agents/<session>/session-resume.md` |
 | See what changed and its status | [`CHANGELOG.md`](CHANGELOG.md) |
 | See what our wiki says that upstream's does not | [`CHANGELOG-wiki.md`](CHANGELOG-wiki.md); `diff -r wiki-orig wiki` |
 | Take an upstream release | [`upstream-merge-and-review.md`](upstream-merge-and-review.md) -- "run upstream-merge-and-review for `<tag>`" |
@@ -87,7 +87,6 @@ CustomCodeDoc/
   style-guide.md                    how we work in this fork (read first)
   style-guide-development.md        the generic house style, shared with Chris's other projects
   session-start-and-checkpoint.md   the start of every session, and every checkpoint
-  session-resume.md                 where the work stands now (one current section)
   CHANGELOG.md                      one entry per piece of work, newest first
   CHANGELOG-wiki.md                 every change to our wiki, wiki/, against upstream's in wiki-orig/
   upstream-merge-and-review.md      taking an upstream release
