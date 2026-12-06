@@ -185,6 +185,9 @@ falls short. A middle way for the LMP fork, which human players could use and up
 an LMP option, in `WarpMessageHandler.cs` 48-59 (on a new subspace from the followed player, `SyncToSubspace` when
 `SafeToSync` allows).
 
+**Taken further (2026-12-05):** warping in turns, with follow during another player's warp and station slots with no
+warp at all: [lmp-time-slots](lmp-time-slots.md), a proposal.
+
 ## 7. Open questions to test in the games
 
 Use two throwaway craft (a hub and a module) near the station, with a universe backup first; never the station itself.
@@ -220,4 +223,5 @@ tree, 2026-12-05). Where those differ from the code:
 
 | Date | Change |
 | --- | --- |
+| 2026-12-05 | Sec. 6 points to the time-slots proposal ([lmp-time-slots](lmp-time-slots.md)). |
 | 2026-12-05 | Written from a read-only reading of LMP's code and the bridge's notes, for the question on time warp and the station; sec. 6 (a warp linked between players) added the same day on a follow-up request. Nothing tried in a game. |
