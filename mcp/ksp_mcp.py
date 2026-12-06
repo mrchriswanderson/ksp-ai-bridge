@@ -13,6 +13,7 @@ Standard library only, so it needs nothing installed beyond Python 3.8+.
 Set KSP_DIR if the game is not in the default Steam location.
 """
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -29,6 +30,21 @@ sys.modules.setdefault("ksp_mcp", sys.modules[__name__])
 SERVER_NAME = "ksp-ai-bridge"
 SERVER_VERSION = "0.11.0"
 PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+# FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (this script's release, as BuildInfo.Release; what is loaded)
+MCP_RELEASE = "r2-pre"
+
+
+def _loaded_info():
+    try:
+        with open(os.path.abspath(__file__), "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()[:12]
+    except OSError:
+        digest = None
+    return {"mcp_release": MCP_RELEASE, "mcp_hash": digest, "mcp_loaded": time.strftime("%Y-%m-%d %H:%M:%S %z"),
+            "mcp_from": "run directly: " + os.path.abspath(__file__)}
+
+
+MCP_LOADED = _loaded_info()   # (ksp_mcp_launcher.py puts in its own hash and source after loading this file)
 
 # --------------------------------------------------------------------------- locating the game
 
@@ -514,15 +530,19 @@ def desc(schema, description):
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
       and any popup dialog that is blocking the screen. bridge_build: the bridge build the game loaded
       (its time, as AIBridge.Core.<stamp>.bin is named). all=true also gives, in the same reply, the flown
-      vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.""",
+      vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.
+      mcp_release, mcp_hash, mcp_loaded, mcp_from: the MCP tool script this session runs.""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
     if not game_running():
         d = ksp_dir()
         if not d:
             raise BridgeError("Kerbal Space Program was not found. Set KSP_DIR for this MCP server.")
-        return text({"ksp_running": False, "ksp_dir": d, "next": "Call ksp_start_game to launch KSP (takes one to two minutes)."})
+        # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the MCP script's release beside the game's)
+        return text(dict({"ksp_running": False, "ksp_dir": d, "next": "Call ksp_start_game to launch KSP (takes one to two minutes)."}, **MCP_LOADED))
     status = note_events(rpc("status"))
+    if isinstance(status, dict):
+        status = dict(status, **MCP_LOADED)  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
     if not a.get("all"):
         return text(status)
     # (everything at once: the craft's telemetry in flight, the weather in flight and at the space centre)
@@ -758,18 +778,19 @@ def work_mark(name, begins, mark=None):
 
 # FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md
 STILL_HERE_S = 60
+STILL_HERE_STOP = threading.Event()  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (set by shutdown())
 
 
 def start_still_here():
     """While this server runs (its AI's session is open), tell the game about once a minute that an AI is still here,
     so that the panel can tell a quiet AI from none. Never fails and never prints; the game does not count it."""
     def beat():
-        while True:
+        while not STILL_HERE_STOP.is_set():
             try:
                 rpc("chat_here", {}, timeout=5)
             except Exception:
                 pass
-            time.sleep(STILL_HERE_S)
+            STILL_HERE_STOP.wait(STILL_HERE_S)
     threading.Thread(target=beat, name="still-here", daemon=True).start()
 
 
@@ -778,7 +799,7 @@ def speak_reply(words):
     if not VOICE_EDITION:
         return False
     try:
-        import ksp_voice
+        ksp_voice = voice_module()  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
         if not ksp_voice.in_use():
             return False
         ksp_voice.speaker().say(words, caption=False, by="ai")
@@ -2130,6 +2151,18 @@ def t_call_limit(a):
 VOICE_EDITION = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ksp_voice.py"))
 
 
+# FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the voice module this copy loaded, so shutdown() stops its own)
+_VOICE = {"module": None}
+
+
+def voice_module():
+    """The ship's voice module, imported on first use and remembered."""
+    if _VOICE["module"] is None:
+        import ksp_voice
+        _VOICE["module"] = ksp_voice
+    return _VOICE["module"]
+
+
 def voice_tool(*args, **kwargs):
     """Register the tool only in the voice edition (the standard download has no speech code)."""
     return tool(*args, **kwargs) if VOICE_EDITION else (lambda fn: fn)
@@ -2155,7 +2188,7 @@ def voice_tool(*args, **kwargs):
        "engine": enum("auto", "kokoro", "system")},
       ["action"], title="Ship's voice")
 def t_voice(a):
-    import ksp_voice
+    ksp_voice = voice_module()  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
     c = ctx()
     return text(ksp_voice.tool(a, budget_s=LIMITS.budget(explore=a.get("action") == "listen") - c.elapsed() - 4))
 
@@ -2352,6 +2385,7 @@ class Server:
         self.out_lock = threading.Lock()
         self.inflight = {}
         self.inflight_lock = threading.Lock()
+        self.decorate = None  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the launcher's note on a tool result)
 
     def send(self, message):
         data = json.dumps(message, ensure_ascii=False) + "\n"
@@ -2423,7 +2457,28 @@ class Server:
             return  # nobody is listening for this answer any more
         if not result.get("isError") and c.elapsed() > SAFE_CALL_S:
             LIMITS.record_ok(c.elapsed())
+        if self.decorate is not None:
+            result = self.decorate(result)
         self.send({"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+    # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (one parsed message; serve() and ksp_mcp_launcher.py call it)
+    def handle_message(self, message):
+        if "id" not in message:
+            self.notification(message)
+            return
+        if "method" not in message:
+            return  # a response to something we never asked
+        if message.get("method") == "tools/call":
+            self.note_overlap()
+            threading.Thread(target=self.run_tool, args=(message,), daemon=True).start()
+            return
+        try:
+            reply = {"jsonrpc": "2.0", "id": message["id"], "result": self.handle_simple(message)}
+        except LookupError:
+            reply = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not found: %s" % message.get("method")}}
+        except Exception as e:
+            reply = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32603, "message": "%s: %s" % (type(e).__name__, e)}}
+        self.send(reply)
 
     def serve(self):
         for line in self.stdin:
@@ -2437,22 +2492,7 @@ class Server:
                 continue
             if not isinstance(message, dict):
                 continue
-            if "id" not in message:
-                self.notification(message)
-                continue
-            if "method" not in message:
-                continue  # a response to something we never asked
-            if message.get("method") == "tools/call":
-                self.note_overlap()
-                threading.Thread(target=self.run_tool, args=(message,), daemon=True).start()
-                continue
-            try:
-                reply = {"jsonrpc": "2.0", "id": message["id"], "result": self.handle_simple(message)}
-            except LookupError:
-                reply = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not found: %s" % message.get("method")}}
-            except Exception as e:
-                reply = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32603, "message": "%s: %s" % (type(e).__name__, e)}}
-            self.send(reply)
+            self.handle_message(message)
         # stdin closed: let calls that are still running answer (matters when requests are piped in), then leave
         deadline = time.time() + LIMITS.budget() + 10
         while time.time() < deadline:
@@ -2460,6 +2500,30 @@ class Server:
                 if not self.inflight:
                     break
             time.sleep(0.05)
+
+
+# FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (what ksp_mcp_launcher.py calls around a reload)
+def shutdown():
+    """Stop what this copy started (the still-here beat, the ship's voice and its worker processes), before a newer
+    copy takes over or the server ends. Returns what the next copy should take up again."""
+    STILL_HERE_STOP.set()
+    carry = {}
+    voice = _VOICE["module"]
+    if voice is not None and hasattr(voice, "shutdown"):
+        try:
+            carry["voice"] = voice.shutdown()
+        except Exception:
+            pass
+    return carry
+
+
+def resume(carry):
+    """Take up what the copy before this one had running (the ship's narration), after a reload."""
+    try:
+        if VOICE_EDITION and ((carry or {}).get("voice") or {}).get("narrating"):
+            voice_module().narration(True)
+    except Exception:
+        pass
 
 
 def cli_wait(argv):
