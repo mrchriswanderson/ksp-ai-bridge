@@ -543,7 +543,9 @@ def t_status(a):
 
 def launch_command(d):
     if sys.platform == "darwin":
-        return ["open", os.path.join(d, "KSP.app")]
+        # FORK: two copies on one Mac (KSP and KSP-LMP2) share a bundle id, so a plain `open` of one may only bring
+        # the other, already running, to the front: -n starts a new instance of this exact app (a test player, 2026-12-06)
+        return ["open", "-n", "-a", os.path.join(d, "KSP.app")]
     if os.name == "nt":
         return [os.path.join(d, "KSP_x64.exe")]
     return [os.path.join(d, "KSP.x86_64")]
@@ -709,7 +711,7 @@ DOING = {
     "ksp_part_info": "reading up on parts", "ksp_build": "building a craft", "ksp_craft": "looking at the craft in the editor",
     "ksp_launch": "putting the craft on the pad", "ksp_vessel": "reading the ship's instruments", "ksp_vessel_parts": "looking over the ship's parts",
     "ksp_structure": "checking how the craft holds together", "ksp_air": "checking how the craft flies", "ksp_weather": "checking the weather",
-    "ksp_comms": "checking the radio", "ksp_part_action": "working a part of the ship", "ksp_events": "reading the flight's events",
+    "ksp_universe": "looking at everything out there", "ksp_comms": "checking the radio", "ksp_part_action": "working a part of the ship", "ksp_events": "reading the flight's events",
     "ksp_control": "working the controls", "ksp_attitude": "pointing the ship", "ksp_autopilot": "checking the autopilot",
     "ksp_ascent": "starting the climb to orbit", "ksp_plan": "planning a manoeuvre", "ksp_node": "working on the manoeuvre",
     "ksp_execute_node": "starting the burn", "ksp_land": "starting the landing", "ksp_terrain": "studying the ground",
@@ -1596,6 +1598,34 @@ def t_vessels(a):
     raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename." % action)
 
 
+# FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (everything in the game, snapshots, what changed)
+@tool("ksp_universe",
+      """Everything in the game, read from any scene; never switches craft. action=list (default): every craft,
+      debris and kerbal on EVA (asteroids and flags with kinds=["all"] or ["asteroid","flag"]), one row each with
+      the same keys: guid (the key: KSP's own vessel id, in every save with or without LunaMultiplayer, the same as the LMP server's file name, stable across reloads), id (the
+      persistent id, as ksp_vessels; may change on reload under LMP), name, kind, body, situation, owner (the
+      player flying it, under LMP), parts, crew, altitude_m, speed_ms (orbital), orbit (ap_m, pe_m, inc_deg,
+      period_s, next: the next apsis or "reaches the surface in about N s"), or lat/lon when landed; from_you
+      (distance_m, bearing such as "ahead, 3° above", closing_ms: negative means closing) for objects on the
+      flown craft's world; resources as amount/capacity for stations and bases (resources="amounts" for every
+      row); sum, a short hash of parts, crew, orbit and resource amounts: two games' copies of a craft agree when
+      their sums match. Filters: kinds (craft, station, base, debris, eva, asteroid, flag, all), body, owner,
+      near (a craft) with within_m (default 2500). fields="full" adds orbital elements, the next SOI change,
+      biome, crew names. format="table" gives a Markdown table for logs and status files.
+      action=snapshot keeps the inventory now in the save (label; the last 50 are kept); the bridge takes one by
+      itself before and after a forced sync. action=delta: what changed between two snapshots (from, to: ids
+      from history, or "last" and "now", the defaults): appeared, removed, docked, undocked, orbit_changed,
+      situation_changed, renamed, owner_changed, parts_changed, and moved_only (objects that only moved along
+      their orbits, as every object does in a warp or a sync). action=history lists the snapshots.""",
+      {"action": enum("list", "snapshot", "delta", "history"), "kinds": {"type": "array", "items": STR},
+       "body": STR, "owner": STR, "near": STR, "within_m": NUM, "fields": enum("short", "full"),
+       "resources": enum("amounts"), "format": enum("json", "table"), "limit": NUM, "label": STR,
+       "from": STR, "to": STR},
+      [], title="Everything in the game")
+def t_universe(a):
+    return text(rpc("universe", clean(a, "action", "kinds", "body", "owner", "near", "within_m", "fields", "resources", "format", "limit", "label", "from", "to")))
+
+
 # FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md (archive: the career's science collected and left)
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
@@ -1874,6 +1904,11 @@ def t_milestones(a):
       (the clock jump happens in your game only, and they may be waiting for you). Refused while spectating,
       in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or
       while an autopilot program or flight plan runs: end those first. After a sync, ksp_status again.
+      Forced sync (a server with a Main Server set): LunaMultiplayer moves your clock forward to the newest time
+      by itself, at your next safe moment, never in an unsafe one; status's forced_sync says whether a move is
+      waiting and why (your flight plan, program, open throttle, a node or ksp_wait target inside the jump, or
+      the game's own rules). A move of a minute or more reaches you as an event saying how far, why and what it
+      broke (a node now in the past, a target's new distance): then re-read your craft, targets and plans.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
       safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
       fly and what they are doing; you marked).

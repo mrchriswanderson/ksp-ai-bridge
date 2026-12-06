@@ -35,6 +35,8 @@ namespace AIBridge.Api
             FlightRecorder.Register(host);
             // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (ksp_multiplayer: each player's time, LunaMultiplayer's Sync)
             Multiplayer.Register(host);
+            // FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (ksp_universe: everything in the game, snapshots, the delta)
+            UniverseApi.Register(host);
             // FORK: cs30 -- CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md (rename_vessel: a craft's name and type)
             VesselNameApi.Register(host);
             // FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md (resources, resource_transfer, resource_stop: refueling between a craft's tanks)
