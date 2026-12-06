@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/TrackingApi.cs
-// Version: 1.0.1
-// Changed: 2026-12-02 06:29:22 PM PST
+// Version: 1.0.2
+// Changed: 2026-12-06 03:35:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The tracking station and the map for the player and the AI. A Map / Ship button on the
@@ -112,7 +112,8 @@ namespace AIBridge.Api
 
         // ------------------------------------------------------------------ show_vessel
 
-        static IEnumerator Show(Call c)
+        // FORK: cs48 -- internal: vessel_terminate and vessel_recover open the station on the craft this way
+        internal static IEnumerator Show(Call c)
         {
             string name = c.Args.Str("name");
             if (string.IsNullOrEmpty(name)) throw new ApiException("Which vessel? Give its name or its id from vessels.");
@@ -213,7 +214,7 @@ namespace AIBridge.Api
             var o = new JObj().Add("shown", v.GetDisplayName()).Add("id", v.persistentId).Add("what", what);
             o.Add("type", v.vesselType.ToString().ToLowerInvariant()).Add("situation", v.situation.ToString()).Add("body", Places.Name(v.mainBody));
             Launch(o, v);
-            o.Add("note", "In the tracking station the player can Fly, Recover or Delete it with the game's own buttons. Back to a flight: switch_vessel (vessels' switch).");
+            o.Add("note", "In the tracking station the player can Fly, Recover or Delete it with the game's own buttons; the AI recovers or terminates it with vessels' recover and terminate. Back to a flight: switch_vessel (vessels' switch).");
             return o;
         }
     }
@@ -227,4 +228,6 @@ namespace AIBridge.Api
 //                     there (it reads the active vessel, none at the space centre); now the
 //                     game saved, the station loaded, the vessel selected. From a flight as
 //                     before; a vessel not selected in 15 s is an error, not a quiet reply.
+// 2026-12-06 - 1.0.2: cs48: Show internal, for vessel_terminate and vessel_recover; the
+//                     reply's note names them.
 //-------------------------------------------------------------------------------------/

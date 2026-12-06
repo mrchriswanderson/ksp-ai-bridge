@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.0.0
-// Changed: 2026-12-06 03:05:00 PM PST
+// Version: 1.0.1
+// Changed: 2026-12-06 03:35:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -38,6 +38,7 @@ namespace AIBridge.Api
         {
             "goto", "load_save", "new_save", "quickload", "quicksave", "revert", "quit",
             "launch", "recover", "crew_hire", "eva", "warp", "set_time", "switch_vessel",
+            "vessel_terminate", "vessel_recover",
             "multiplayer_connect", "building_upgrade",
             "dev_destroy", "dev_explode", "dev_set_orbit", "dev_set_position", "dev_timescale",
         };

@@ -1595,6 +1595,7 @@ def t_bodies(a):
 
 # FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (the list's launches; show, the tracking station on a vessel)
 # FORK: cs30 -- CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md (action=rename with new_name and type; upstream's description ends "when several share a name, its id from the list.")
+# FORK: cs48 -- CustomCodeDoc/change-sets/cs48-terminate-and-recover.md (action=terminate and recover, crew_ok)
 @tool("ksp_vessels",
       """Other vessels. action=list shows every vessel in the save with an id, and for each launch its date
       (launched, launched_ut), mission_time and crew ("not launched" while it stands on its pad or runway);
@@ -1606,8 +1607,15 @@ def t_bodies(a):
       rename sets a craft's name (new_name) and type (type), as the game's Rename Vessel does; name says which
       craft (default the one flown). At a dock the game keeps the craft of the higher type (station over ship
       over probe), then the heavier: make a station's core type station before others dock to it. Under
-      LunaMultiplayer only the craft you fly can be renamed.""",
-      {"action": enum("list", "target", "switch", "show", "rename"), "name": STR, "include_debris": BOOL,
+      LunaMultiplayer only the craft you fly can be renamed.
+      terminate and recover do what the tracking station's Delete and Recover do, for any craft but the one flown
+      (name: its exact name or its id; the station is opened on it): terminate removes it from the save and,
+      under LunaMultiplayer, from the server; with crew aboard it is refused unless crew_ok=true, and the refusal
+      says what happens to them (missing, then back after the respawn time if respawn is on; lost if not).
+      Always ask the player before crew_ok. recover brings a craft landed or splashed down on Kerbin home with
+      its crew (the one flown: ksp_flight_save recover). Both refuse a craft another player controls.""",
+      {"action": enum("list", "target", "switch", "show", "rename", "terminate", "recover"), "name": STR, "include_debris": BOOL,
+       "crew_ok": desc(BOOL, "For terminate: the player agrees that the crew aboard go missing (or are lost when respawn is off)."),
        "new_name": desc(STR, "For rename: the new name (leave out to keep it)."),
        "type": desc(enum("station", "base", "ship", "lander", "rover", "plane", "probe", "relay", "debris"), "For rename: the craft's type.")},
       ["action"], title="Vessels and targets")
@@ -1627,7 +1635,11 @@ def t_vessels(a):
     # upstream sent every other action here, and under LunaMultiplayer a switch takes the craft's locks)
     if action == "switch":
         return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
-    raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename." % action)
+    if action == "terminate":
+        return text(note_events(slow_rpc("vessel_terminate", clean(a, "name", "crew_ok"))))
+    if action == "recover":
+        return text(note_events(slow_rpc("vessel_recover", {"name": a["name"]})))
+    raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename, terminate, recover." % action)
 
 
 # FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (everything in the game, snapshots, what changed)

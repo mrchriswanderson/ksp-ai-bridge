@@ -27,6 +27,8 @@ namespace AIBridge.Api
             SpaceCenterApi.Register(host);
             // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md
             TrackingApi.Register(host);
+            // FORK: cs48 -- CustomCodeDoc/change-sets/cs48-terminate-and-recover.md
+            VesselRemoveApi.Register(host);
             // FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md
             ScienceArchiveApi.Register(host);
             // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (Realtime AI and AI Freeze)
