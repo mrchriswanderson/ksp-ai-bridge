@@ -1,0 +1,106 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/MultiplayerHold.cs
+// Version: 1.0.0
+// Changed: 2026-12-06 03:05:00 PM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
+//   server's console only). The LMP fork's lmp-cs25 server keeps a hold ("/hold <reason>",
+//   "/hold off") and gives it in every universe query reply (lmp-cs24). The bridge asks
+//   every few seconds while connected and, while the hold is on, refuses the commands that
+//   change the universe's state in a way an incident must stop: scene changes, launches,
+//   recoveries, crew changes, warps, joining, and the dev cheats. Flying, docking, EVA
+//   moves already under way, reading, planning and chat keep working, so a kerbal in
+//   trouble can still be saved. A denial only (r2 plan R6).
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    public static partial class Multiplayer
+    {
+        // FORK: r2 A13 -- the incident hold, from the server (lmp-cs25)
+
+        const float HoldEveryS = 5f;
+        static float holdNextAt;
+        static int holdPending;
+        static float holdAskedAt;
+        static bool holdOn;
+        static string holdReason, holdSince;
+        static float holdSeenAt = -1f;
+
+        /// <summary>Commands refused while the server's incident hold is on.</summary>
+        static readonly HashSet<string> HeldCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "goto", "load_save", "new_save", "quickload", "quicksave", "revert", "quit",
+            "launch", "recover", "crew_hire", "eva", "warp", "set_time", "switch_vessel",
+            "multiplayer_connect", "building_upgrade",
+            "dev_destroy", "dev_explode", "dev_set_orbit", "dev_set_position", "dev_timescale",
+        };
+
+        /// <summary>Called every frame by the bridge: asks the server for its hold every few seconds while connected.</summary>
+        public static void HoldTick()
+        {
+            if (!Loaded) return;
+            float now = Time.realtimeSinceStartup;
+            if (!Connected)
+            {
+                holdOn = false; holdPending = 0; holdSeenAt = -1f;
+                return;
+            }
+            if (holdPending != 0)
+            {
+                if (UniverseTake(holdPending, out string json))
+                {
+                    holdPending = 0;
+                    ReadHold(json);
+                }
+                else if (now - holdAskedAt > 30f) holdPending = 0;   // no reply: ask again
+                return;
+            }
+            if (now < holdNextAt) return;
+            holdNextAt = now + HoldEveryS;
+            int id = UniverseRequest("hold", out string why);
+            if (id != 0) { holdPending = id; holdAskedAt = now; }
+        }
+
+        static void ReadHold(string json)
+        {
+            try
+            {
+                if (!(Json.Parse(json) is Dictionary<string, object> root)) return;
+                if (!root.TryGetValue("hold", out object h) || !(h is Dictionary<string, object> hold)) { holdOn = false; return; }
+                bool on = hold.TryGetValue("on", out object o) && o is bool b && b;
+                string reason = on && hold.TryGetValue("reason", out object r) ? r as string : null;
+                string since = on && hold.TryGetValue("since", out object s) ? s as string : null;
+                if (on != holdOn) BridgeHost.Instance?.Note(on ? "the server put every game on hold: " + reason : "the server lifted its hold");
+                holdOn = on; holdReason = reason; holdSince = since;
+                holdSeenAt = Time.realtimeSinceStartup;
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("hold: " + ex.Message); }
+        }
+
+        /// <summary>The refusal for a command while the hold is on, or null.</summary>
+        static string HoldRefusal(string command)
+        {
+            if (!holdOn || !HeldCommands.Contains(command)) return null;
+            return "On hold by the server (incident hold, since " + (holdSince ?? "?") + "): " + (holdReason ?? "on hold")
+                + ". " + command + " is refused until the server lifts the hold (only the server's console can: /hold off). "
+                + "Flying, docking, reading, planning and chat still work, so a kerbal in trouble can still be helped.";
+        }
+
+        /// <summary>The hold for the status command, or null when this game has not heard from a server that keeps one.</summary>
+        public static JObj HoldStatus()
+        {
+            if (holdSeenAt < 0) return null;
+            var o = new JObj().Add("on", holdOn);
+            if (holdOn) o.Add("reason", holdReason).Add("since", holdSince);
+            o.Add("checked_s_ago", Math.Round(Time.realtimeSinceStartup - holdSeenAt));
+            return o;
+        }
+    }
+}

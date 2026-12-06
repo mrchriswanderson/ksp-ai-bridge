@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.7.6
-// Changed: 2026-12-06 01:05:00 PM PST
+// Version: 1.8.0
+// Changed: 2026-12-06 03:05:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -133,6 +133,9 @@ namespace AIBridge.Api
         {
             if (string.IsNullOrEmpty(command) || !Connected) return null;
             if (a == null) a = new Args(null);
+            // FORK: r2 A13 -- the server's incident hold (MultiplayerHold.cs)
+            string held = HoldRefusal(command);
+            if (held != null) return held;
             if (FliesTheShip.Contains(command) && Spectating())
                 return No("flying or changing a craft you are only watching (" + command + ")", "You are watching a craft another player flies (spectating): only its pilot flies it. Switch to a craft of your own (ksp_vessels, then switch_vessel), or wait until the other player has left it.");
             switch (command)
@@ -556,6 +559,9 @@ namespace AIBridge.Api
             // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (lmp-cs16's forced sync: waiting, why, the last)
             JObj forced = ForcedSyncStatus();
             if (forced != null) o.Add("forced_sync", forced);
+            // FORK: r2 A13 -- the server's incident hold
+            JObj hold = HoldStatus();
+            if (hold != null) o.Add("hold", hold);
             o.Add("not_supported", "quickload and quicksave, loading or starting another game, pause, slow motion, AI Freeze (the game runs in real time while you think), set_time"
                 + (WarpMode() == 0 ? ", time warp" : "") + "; a revert only of the craft launched in this flight, before switching to another"
                 + "; while spectating (watching another player's craft), flying or changing it");

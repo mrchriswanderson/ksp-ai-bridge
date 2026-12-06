@@ -204,6 +204,8 @@ namespace AIBridge
         {
             try { Api.BuildShow.Watch(); } catch (Exception) { }
             try { KeepNavball(); } catch (Exception) { }
+            // FORK: r2 A13 -- ask the server for its incident hold every few seconds (MultiplayerHold.cs)
+            try { Api.Multiplayer.HoldTick(); } catch (Exception) { }
             while (true)
             {
                 Call call;
