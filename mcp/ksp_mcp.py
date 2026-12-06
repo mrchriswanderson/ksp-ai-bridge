@@ -1873,8 +1873,11 @@ def t_research(a):
       of a role, at the space centre; in a career it costs funds. hire with new=true makes a new recruit (role,
       default pilot; name optional) and hires it: the way to hire under LMP, whose games have no applicants;
       LMP sends the new kerbal to the server and every game gets it. Hire only when the player asks or agrees:
-      say who, why and the cost with ksp_chat reply first. Hires and promotions are reported in ksp_events.""",
-      {"action": enum("list", "hire"),
+      say who, why and the cost with ksp_chat reply first. Hires and promotions are reported in ksp_events.
+      action=check (multiplayer, changes nothing): every kerbal's status in this game beside the LMP server's
+      record of it, with the ones that differ listed first (a kerbal Missing or Assigned here but not on the
+      server, one only in this game or only on the server). Run it after a join, a recovery or a lost craft.""",
+      {"action": enum("list", "hire", "check"),
        "name": desc(STR, "hire: an applicant's name, from list; with new=true, the new recruit's name (optional)."),
        "role": desc(STR, "hire: pilot, engineer or scientist; the applicant of that role with the least stupidity, then the most courage. With new=true, the new recruit's role (default pilot)."),
        "new": desc(BOOL, "hire: make a new recruit and hire it (under LMP there are no applicants); name gives it a name, else KSP picks one."),
@@ -1883,7 +1886,81 @@ def t_research(a):
 def t_crew(a):
     if a["action"] == "list":
         return text(rpc("crew", clean(a, "all")))
+    if a["action"] == "check":
+        return text(crew_check(a))
     return text(rpc("crew_hire", clean(a, "name", "role", "new")))
+
+
+# FORK: r2 A15 -- the kerbal check: this game's roster beside the LMP server's record (lmp-cs24), T8's lmp-F10 check in one call
+def crew_check(a):
+    game = rpc("crew", {"all": True})
+    try:
+        server = rpc("universe_server", {"sections": "kerbals", "timeout_s": 15}, timeout=20)
+    except BridgeError as e:
+        raise BridgeError("The server's record could not be read (%s). check needs a fork LMP server (lmp-cs24) and this game connected to it." % e)
+    mine = {}
+    for k in list(game.get("crew") or []) + list(game.get("tourists") or []):
+        if isinstance(k, dict) and k.get("name"):
+            mine[k["name"]] = k
+    theirs = {}
+    for k in (server or {}).get("kerbals") or []:
+        if isinstance(k, dict) and k.get("name") and (k.get("type") or "Crew") in ("Crew", "Tourist"):
+            theirs[k["name"]] = k
+    differ, same = [], []
+    for name in sorted(set(mine) | set(theirs)):
+        g, sv = mine.get(name), theirs.get(name)
+        here = (g or {}).get("status")
+        there = ((sv or {}).get("state") or "").lower() or None
+        row = {"name": name, "game": here, "server": there}
+        if g and g.get("on"):
+            row["on"] = g["on"]
+        if g is None:
+            row["why"] = "only on the server (this game has no such kerbal)"
+        elif sv is None:
+            row["why"] = "only in this game (the server has no record of this kerbal)"
+        elif here != there:
+            row["why"] = "status differs"
+        (differ if "why" in row else same).append(row)
+    out = {"server": (server or {}).get("server"), "server_utc": (server or {}).get("utc"),
+           "agree": len(same), "differ": len(differ)}
+    out["note"] = ("Every kerbal agrees with the server." if not differ else
+                   "%d kerbal(s) differ from the server: see differences. A Missing or Assigned that differs after a join is lmp-F10's pattern; tell the team before flying." % len(differ))
+    if differ:
+        out["differences"] = differ
+    out["same"] = same
+    return out
+
+
+# FORK: r2 A5 -- the locks, from the LMP server's record (lmp-cs24): who holds what, by craft name
+def multiplayer_locks(a):
+    try:
+        server = rpc("universe_server", {"sections": "locks,vessels,players", "timeout_s": 15}, timeout=20)
+    except BridgeError as e:
+        raise BridgeError("The server's record could not be read (%s). locks needs a fork LMP server (lmp-cs24) and this game connected to it." % e)
+    names = {}
+    for v in (server or {}).get("vessels") or []:
+        if isinstance(v, dict) and v.get("guid"):
+            names[v["guid"]] = v.get("name") or v["guid"]
+    by_player = {}
+    for l in (server or {}).get("locks") or []:
+        if not isinstance(l, dict):
+            continue
+        what = l.get("type") or "?"
+        if l.get("vessel"):
+            what += " " + names.get(l["vessel"], l["vessel"][:8])
+        if l.get("kerbal"):
+            what += " " + l["kerbal"]
+        by_player.setdefault(l.get("player") or "?", []).append(what)
+    players = [p.get("name") for p in (server or {}).get("players") or [] if isinstance(p, dict)]
+    who = a.get("player")
+    rows = []
+    for name in sorted(by_player, key=lambda n: (n not in players, n.lower())):
+        if who and name.lower() != who.lower():
+            continue
+        rows.append({"player": name, "online": name in players, "count": len(by_player[name]), "locks": sorted(by_player[name])})
+    return {"server": (server or {}).get("server"), "server_utc": (server or {}).get("utc"),
+            "note": "Control: flying it; Update/UnloadedUpdate: sending its position (the nearest player keeps it); Kerbal: that kerbal's record; AsteroidComet, Contract, Warp, Spectator: server-wide jobs.",
+            "players": rows}
 
 
 # FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
@@ -1984,9 +2061,9 @@ def t_milestones(a):
       from another AI session never counts. The server's address and password are never shown.""",
       # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
       # FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (servers, connect, disconnect, rejoin; server; the address out of status)
-      {"action": enum("status", "sync", "chat", "say", "parts", "servers", "connect", "disconnect", "rejoin"),
+      {"action": enum("status", "sync", "chat", "say", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
        "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
-       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it)."),
+       "player": desc(STR, "sync: the player whose time to come to (their name as status shows it). locks: only this player's locks."),
        "text": desc(STR, "say: the line to write in the server's chat."),
        "to": desc(enum("all", "server"), "say: all (every player, the default) or server (the server's console only)."),
        "last": desc(NUM, "chat: how many of the last lines (default 20)."),
@@ -1995,6 +2072,8 @@ def t_milestones(a):
 def t_multiplayer(a):
     if a.get("action") in ("connect", "disconnect", "rejoin"):
         return text(join_or_leave(a))
+    if a.get("action") == "locks":
+        return text(multiplayer_locks(a))
     return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts")))
 
 
