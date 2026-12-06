@@ -16,10 +16,13 @@ the repository is public. It lives in a folder of its own outside the repository
 ## 1. The game files
 
 GOG's Linux installers (KSP 1.12.5 build 03190, the same as the players' games, and both expansions) are
-self-extracting archives with a zip inside; `unzip` takes the game out without running the installer:
+self-extracting archives with a zip inside; `unzip` takes the game out without running the installer. `KSPH` is the
+folder the game goes in: any disk with about 6 GB free will do (on the Linux machine: `KSPH=/opt/ksp/ksp-headless`).
+Set it in every shell that runs secs. 1 and 2:
 
 ```bash
-mkdir -p ~/ksp-headless/staging && cd ~/ksp-headless
+KSPH=${KSPH:-$HOME/ksp-headless}
+mkdir -p "$KSPH/staging" && cd "$KSPH"
 for f in kerbal_space_program_1_12_5_03190_61624.sh \
          kerbal_space_program_making_history_dlc_1_12_5_03190_61624.sh \
          kerbal_space_program_breaking_ground_dlc_1_12_5_03190_61624.sh; do
@@ -28,19 +31,25 @@ done
 mv staging/data/noarch/game KSP && rm -rf staging    # about 5.6 GB; KSP/KSP.x86_64 is the game
 ```
 
-On a machine without Docker, the same folder runs directly: `./KSP/KSP.x86_64 -batchmode -nographics -logFile ...`.
+On a machine without Docker, the same folder runs directly: `"$KSPH"/KSP/KSP.x86_64 -batchmode -nographics -logFile ...`.
 
 ## 2. The image and the run
 
 ```bash
+KSPH=${KSPH:-$HOME/ksp-headless}
 docker build -t ksp-headless-test:m0 CustomCodeBuildScripts/ksp-headless
 # every library the game needs is in the image (should print "all found" twice):
-docker run --rm -v ~/ksp-headless/KSP:/ksp:ro ksp-headless-test:m0 \
+docker run --rm -v "$KSPH/KSP":/ksp:ro ksp-headless-test:m0 \
   sh -c 'for f in /ksp/KSP.x86_64 /ksp/UnityPlayer.so; do ldd $f | grep "not found" || echo "all found"; done'
 # the try: no window, no graphics device, no network, limited, stops itself after 20 minutes
-docker run -d --name ksp-m0 --cpus 2 --memory 6g --network none -v ~/ksp-headless/KSP:/ksp \
+docker run -d --name ksp-m0 --cpus 4 --memory 12g --network none -v "$KSPH/KSP":/ksp \
   ksp-headless-test:m0 timeout 1200 /ksp/KSP.x86_64 -batchmode -nographics -logFile /ksp/Player-m0.log
+# after any exit: was it the memory limit, not KSP? (true = killed for memory)
+docker inspect -f '{{.State.OOMKilled}} exit={{.State.ExitCode}}' ksp-m0
 ```
+
+The limits are generous on purpose: each Mac game uses 7.5 to 8 GB with graphics, and an out-of-memory kill must not
+look like a KSP failure. Exit 124 is `timeout` stopping a game that was still running.
 
 **If it fails in KSP's code for want of a screen**, try the virtual display instead of `-nographics`:
 `xvfb-run -a -s "-screen 0 1024x768x24" /ksp/KSP.x86_64 -batchmode -logFile /ksp/Player-m0.log`.
@@ -67,6 +76,7 @@ x86_64 code does not survive it. KSP's own code never ran. On a native x86_64 ma
 
 ## History
 
-| Date | Change |
+| When | What |
 | --- | --- |
+| 2026-12-05 | The game folder is a variable, `KSPH`, instead of `~/ksp-headless`; the container gets 4 CPUs and 12 GB, and the out-of-memory check after each exit (Developer1, with the try moving to the Linux machine). |
 | 2026-12-05 | Written for the Linux machine after the first try in Docker on the Mac (Chris: "We should be able to have you start working over there"). |
