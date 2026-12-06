@@ -98,6 +98,18 @@ def tool_changes(old_module, new_module):
             ". Call them with these arguments even if the list does not show them (ksp_status gives mcp_hash).")
 
 
+def changes_note(old_module, new_module):
+    """The new copy writes the note when it can (describe_changes in ksp_mcp.py), so the note improves with a release
+    and not only with a launcher change; this launcher's own tool_changes otherwise (FORK: cs47)."""
+    try:
+        fn = getattr(new_module, "describe_changes", None)
+        if callable(fn):
+            return fn(getattr(old_module, "TOOLS", []))
+    except Exception as e:
+        log("the new copy's describe_changes failed: %s: %s" % (type(e).__name__, e))
+    return tool_changes(old_module, new_module)
+
+
 def log(message):
     """One line for the client's MCP log (stderr); never fails."""
     try:
@@ -282,7 +294,7 @@ class Launcher:
             # FORK: cs47 -- a running session's client keeps the tool descriptions it had (a developer, 2026-12-06:
             # VS Code kept the old schema even after /mcp), so the note says what changed, arguments included
             self.add_note("NOTE (KSP MCP launcher): the KSP tools were reloaded with a new release, %s.%s"
-                          % (new.short(), tool_changes(cur.module, new.module)))
+                          % (new.short(), changes_note(cur.module, new.module)))
         try:
             if carry is not None and hasattr(new.module, "resume"):
                 new.module.resume(carry)

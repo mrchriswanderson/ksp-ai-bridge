@@ -2297,6 +2297,45 @@ INSTRUCTIONS = INSTRUCTIONS.replace("\n\nDesigning rockets", "\n" + FORK_HOW_TO_
 # --------------------------------------------------------------------------- MCP plumbing
 
 
+# FORK: cs47 -- the launcher's reload note, written by the new copy: a running session's client may keep the old tool
+# descriptions, so new tools and arguments are spelled out with their one-line descriptions (a test player's request)
+def describe_changes(old_tools):
+    def table(tools):
+        out = {}
+        for t in tools or []:
+            out[t.get("name")] = (t.get("description") or "", ((t.get("inputSchema") or {}).get("properties") or {}))
+        return out
+
+    def arg(props, name):
+        d = (props.get(name) or {}).get("description") or ""
+        d = " ".join(d.split())
+        return "%s (%s)" % (name, d[:110]) if d else name
+
+    old, new = table(old_tools), table(TOOLS)
+    lines = []
+    for name in sorted(set(new) - set(old)):
+        lines.append("new tool %s: %s Arguments: %s" % (name, new[name][0][:160], ", ".join(arg(new[name][1], a) for a in sorted(new[name][1])) or "none"))
+    for name in sorted(set(old) - set(new)):
+        lines.append("tool %s removed" % name)
+    for name in sorted(set(old) & set(new)):
+        (od, op), (nd, np) = old[name], new[name]
+        parts = ["new argument " + arg(np, a) for a in sorted(set(np) - set(op))]
+        for a in sorted(set(np) & set(op)):
+            oe, ne = op[a].get("enum"), np[a].get("enum")
+            more = [v for v in (ne or []) if v not in (oe or [])]
+            if more:
+                parts.append("%s now also takes %s" % (a, ", ".join(map(str, more))))
+        if parts:
+            lines.append("%s: %s" % (name, "; ".join(parts)))
+        elif od != nd:
+            lines.append("%s: its description changed" % name)
+    if not lines:
+        return " No tool or argument changed."
+    more = "" if len(lines) <= 12 else " (and %d more)" % (len(lines) - 12)
+    return (" Your tool list may still show the old descriptions; what changed: " + "; ".join(lines[:12]) + more +
+            ". Call them with these arguments even if the list does not show them (ksp_status gives mcp_hash).")
+
+
 def public_tools():
     return [{k: v for k, v in t.items() if not k.startswith("_")} for t in TOOLS]
 
