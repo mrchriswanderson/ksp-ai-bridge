@@ -1028,20 +1028,27 @@ def t_vessel_parts(a):
       the trip home). It runs in the game by itself, as the game's own In/Out buttons do: each receiving tank
       takes at most a twentieth of its capacity per game second (a full tank in 20 s), the givers in step. The
       reply says what will move and about how long; a flight event says when it is done and ends a ksp_wait.
-      action=stop ends it early. The game's rules apply: solid fuel and ablator never move; with the save's
+      action=stop ends it early. action=flow switches tanks' flow off (on=false: they neither give nor take, so
+      the engines leave them alone, a reserve) or back on (on=true), for resource (one or a list) in the parts
+      in parts or every part of the craft craft (left out: the whole craft); the reply lists each tank with its
+      flow. The game's rules apply: solid fuel and ablator never move; with the save's
       "obeys crossfeed rules" on, only between parts that can crossfeed; in a career the R&D building upgraded
       once; a tank whose flow is switched off in its window neither gives nor takes. A time warp on rails or
       switching craft stops a transfer. Under LunaMultiplayer: only the craft you fly (refused while
       spectating); the other players at your time see the new amounts within a few seconds, so stay docked about
       6 s after the transfer ends; a player behind you in time sees them only once their clock gets there.""",
-      {"action": enum("list", "transfer", "stop"),
+      {"action": enum("list", "transfer", "stop", "flow"),
        "resource": {"type": "array", "items": STR, "description": "list: one resource's tanks; transfer: the resource or resources to move (LiquidFuel, Oxidizer, MonoPropellant, XenonGas, ElectricCharge, Ore ...)."},
        "from": {"type": "array", "items": STR, "description": "transfer: the giving parts (ids, names or titles)."},
        "to": {"type": "array", "items": STR, "description": "transfer: the receiving parts (ids, names or titles)."},
        "from_craft": desc(STR, "transfer: every part of the craft (as list names it, under crafts) that gives."),
        "to_craft": desc(STR, "transfer: every part of the craft (as list names it, under crafts) that receives."),
        "amount": desc(NUM, "transfer: units of each resource to move (default: as much as fits)."),
-       "leave": desc(STR, "transfer: kept in the givers: units (\"200\") or a share of their capacity (\"50%\").")},
+       "leave": desc(STR, "transfer: kept in the givers: units (\"200\") or a share of their capacity (\"50%\")."),
+       # FORK: r2 A1 -- the flow lock (CustomCodeDoc/release-r2-plan.md)
+       "parts": {"type": "array", "items": STR, "description": "flow: the tanks' parts (ids, names or titles)."},
+       "craft": desc(STR, "flow: every part of the craft (as list names it, under crafts)."),
+       "on": {"type": "boolean", "description": "flow: true lets the tanks flow, false switches their flow off."}},
       title="Resources and refueling")
 def t_resources(a):
     act = (a.get("action") or "list").lower()
@@ -1049,6 +1056,8 @@ def t_resources(a):
         return text(rpc("resource_transfer", clean(a, "resource", "from", "to", "from_craft", "to_craft", "amount", "leave")))
     if act == "stop":
         return text(rpc("resource_stop", {}))
+    if act == "flow":
+        return text(rpc("resource_flow", clean(a, "resource", "parts", "craft", "on")))
     return text(rpc("resources", clean(a, "resource")))
 
 

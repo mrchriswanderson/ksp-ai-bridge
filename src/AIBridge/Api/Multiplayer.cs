@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.7.5
-// Changed: 2026-12-06 12:52:40 AM PST
+// Version: 1.7.6
+// Changed: 2026-12-06 01:05:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -182,7 +182,7 @@ namespace AIBridge.Api
         {
             "control", "attitude", "autostage", "ascent", "execute_node", "land", "fly", "drive", "dock", "undock", "eva",
             "part_do", "part_set", "science_run", "science_reset", "science_transmit", "sequence_start", "recover", "warp",
-            "rename_vessel", "resource_transfer",
+            "rename_vessel", "resource_transfer", "resource_flow",
         };
 
         /// <summary>Connected, and watching a craft another player flies (LMP's VesselCommon.IsSpectating); false where it cannot be read.</summary>
@@ -618,3 +618,4 @@ namespace AIBridge.Api
 //                     watches lmp-cs16's forced sync; WatchClock leaves a forced sync's jump
 //                     to it; status gives forced_sync.
 //-------------------------------------------------------------------------------------/
+// 2026-12-06 - 1.7.6: resource_flow (r2 plan A1) refused while spectating.
