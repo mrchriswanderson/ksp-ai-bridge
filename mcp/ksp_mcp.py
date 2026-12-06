@@ -1660,6 +1660,7 @@ def t_vessels(a):
       {"action": enum("list", "snapshot", "delta", "history", "parts"), "kinds": {"type": "array", "items": STR},
        "craft": STR, "part": STR, "resource": {"type": "array", "items": STR},
        "source": enum("game", "server"), "sections": STR,
+       "timeout_s": desc(NUM, "source=server: how long to wait for the server's reply (default 10, at most 60)."),
        "body": STR, "owner": STR, "near": STR, "within_m": NUM, "fields": enum("short", "full"),
        "resources": enum("amounts"), "format": enum("json", "table"), "limit": NUM, "label": STR,
        "from": STR, "to": STR},
@@ -1667,7 +1668,7 @@ def t_vessels(a):
 def t_universe(a):
     # FORK: r2 A19 -- the LMP server's record (lmp-cs24)
     if (a.get("source") or "game").lower() == "server":
-        return text(rpc("universe_server", clean(a, "sections"), timeout=30))
+        return text(rpc("universe_server", clean(a, "sections", "timeout_s"), timeout=min(65, float(a.get("timeout_s") or 10) + 5)))
     return text(rpc("universe", clean(a, "action", "craft", "part", "resource", "kinds", "body", "owner", "near", "within_m", "fields", "resources", "format", "limit", "label", "from", "to")))
 
 
