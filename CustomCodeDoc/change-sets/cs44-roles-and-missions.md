@@ -110,6 +110,43 @@ Every mission gate checks it first:
 - Long warps (lmp-cs16 phase B) never skip past a kerbal's danger: a periapsis inside the atmosphere, a craft running
   out of power, an encounter. cs41's veto rules already stop a jump when a node or an approach is near.
 
+### 3.6 A viewer-only connection
+
+Chris (2026-12-06, relayed by Developer1): "I'm looking at the capability to be able to just have KSB connect to the
+LMP as a viewer only. It's one of the concepts of this design that we're looking at for the multi-user."
+
+**What LMP does today** (read in the lmp-cs18 code and the bridge by Developer1):
+
+- **Spectating exists, per craft.** Switching to a craft another player controls starts spectating
+  (`VesselLockEvents.OnVesselChange` -> `VesselLockSystem.StartSpectating`): every control is blocked except camera,
+  map, pause, toolbar, switching and the GUI; the game takes a spectator lock and gives up its Control, Update, Kerbal
+  and UnloadedUpdate locks; it shows "Spectating <owner>" and the flyer's updates arrive live; no warp, and it follows
+  the flyer's time (`WarpSystem.WarpIfSpectatingToController`); docking, decoupling, undocking and resource events are
+  not sent.
+- **The bridge already refuses flying while spectating** (`Multiplayer.cs`, `FliesTheShip`; Chris, form
+  `Mac-1203-ae0a` answer 3); reading, planning and switching are allowed.
+- **A second connection under the same player name is refused** by the server ("Username already taken",
+  `HandshakeSystemValidator.CheckPlayerIsAlreadyConnected`), so a viewer needs a name of its own.
+
+**The gaps for a true viewer:**
+
+| Gap | Why it matters |
+| --- | --- |
+| Spectating is per craft, not a role | A viewer is an ordinary player everywhere else |
+| Switching to a craft nobody controls (the station, the depot) makes the viewer its controller and update-lock holder | The viewer can then push its own copy of the craft: the stale-copy and behind-in-time problems (lmp-cs11, lmp-cs13) |
+| At the Space Center or in the tracking station a viewer can pick up unloaded-update locks | The same: a viewer writing to the universe |
+
+**Stages:**
+
+| Stage | What | Where |
+| --- | --- | --- |
+| V1 | A bridge **viewer mode**: every changing command refused everywhere (not only while spectating), and never a switch to a craft nobody controls | Bridge, small |
+| V2 | An **observer role in LMP**: the server marks the player an observer at the handshake (a setting listing observer names, or a flag the client sends); the client never takes Control, Update or UnloadedUpdate locks, never sends a vessel, and follows the newest time | LMP fork (`lmp-csNN`); ties in with lmp-cs16's time authority |
+
+The headless master is close to an observer already (it never flies or switches craft); V2 would make that a rule the
+server enforces, not a convention. Viewers would also suit people who only watch, mission control on a second screen,
+and recording or streaming a mission.
+
 ## 4. Hiring: which of the three ways fits
 
 The three ways to get more kerbals (sent to Player1's form `Mac-1206-51f3`):
@@ -147,9 +184,11 @@ Stages 1 and 2 could start at once. Stages 3 and 4 wait for Chris's detailed dis
 4. Are the roles **enforced** (stages 3 and 4), or a **convention** the agents follow (stage 1)?
 5. For **probes**: may anyone fly them, or only mission control?
 6. Hiring: **way c** (`ksp_crew new_recruit`) as the way to add players' kerbals?
+7. **Viewers**: the bridge's viewer mode first (V1), and the LMP observer role (V2) later; and should the master become an observer under V2?
 
 ## History
 
 | When | What |
 | --- | --- |
+| 2026-12-06 08:36 AM | Sec. 3.6, a viewer-only connection (Chris's concept, with Developer1's reading of the code); question 7. |
 | 2026-12-06 07:50 AM | Written as a change request (Chris, relayed by Developer1: "write up some of the thoughts that we have together about roles and missions concepts on the multiplayer setup"); for discussion, no code. |

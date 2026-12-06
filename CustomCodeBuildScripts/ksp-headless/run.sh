@@ -3,8 +3,8 @@
 # Project: KSP AI Bridge (fork)
 #    Repo: ksp-ai-bridge
 #    File: CustomCodeBuildScripts/ksp-headless/run.sh
-# Version: 1.4.0
-# Changed: 2026-12-06 7:45:00 AM PST
+# Version: 1.5.0
+# Changed: 2026-12-06 8:57:00 AM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
 #   Starts and stops the headless master KSP the same way every time (cs36 sec. 3),
@@ -117,6 +117,10 @@ case "$cmd" in
   status)
     echo "$NAME: $(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || echo none)"
     if [ -L "$CURRENT" ]; then echo "run folder: $(readlink "$CURRENT")"; else echo "run folder: none yet"; fi
+    if [ -f "$GAME/KSP.log" ]; then
+        echo "LMP:    $(grep -m1 -oE 'LMP [0-9][^ ]*( \([^)]*\), built [^,]*, commit [0-9a-f+changes]*)?' "$GAME/KSP.log" || echo '?')"
+        echo "bridge: $(grep -m1 -oE 'v[0-9.]+ \(fork [^)]*\)' "$GAME/KSP.log" || grep -m1 -oE '\[AIBridge\] v[0-9.]+' "$GAME/KSP.log" || echo '?')"
+    fi
     echo
     echo "LMP containers (lmp-*):"
     printf '  %-20s %-9s %-18s %-7s %s\n' NAME STATE IMAGE PORT PLAYERS
@@ -190,4 +194,7 @@ esac
 #              native crashes, and the LMP server's last lines.
 # 2026-12-06 - 1.4.0: status also lists every LMP server container and what our
 #              master server (lmp-cs18) lists (Chris: "does it list all of the servers").
+# 2026-12-06 - 1.5.0: status shows the master's LMP and bridge builds, release included
+#              (Chris: the R1 releases "seen clearly ... in all of the logging and
+#              startup scripts").
 #-------------------------------------------------------------------------------------/

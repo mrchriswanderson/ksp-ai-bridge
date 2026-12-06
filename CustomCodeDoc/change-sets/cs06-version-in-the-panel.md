@@ -81,6 +81,7 @@ markers go and `BuildInfo.cs` is deleted.
 
 | When | What |
 | --- | --- |
+| 2026-12-06 08:46 AM | The project's release beside the version: `BuildInfo.Release` ("r1"), the title bar reads "v0.11.1 r1", the start line `v0.11.0 (fork v0.11.1 r1) listening ...`, and `ksp_status` gives `bridge_release` (Chris, form `linuxai01-1206-d2c6` Q4). |
 | 2026-12-04 | 1.3.0: `ksp_status` gives `bridge_build`, the build's time as its file is named (`AIBridge.Core.<stamp>.bin`; a release build: its file's time), so a session can confirm the build in its first call (Player1's request, on Chris's word). `cs06 markers` 3; in both games since 7:03 PM (builds `20261204190321`, `20261204190322`). |
 | 2026-12-02 | `BuildInfo.Version` `0.11.1` (1.2.1): cs05 to cs07 tried in the game and checked in (Chris, form `Mac-1202-8eab` answer 11). |
 | 2026-12-02 | 1.2.0: the version at the left of the title bar, the build's time at its right in the same size, the footer upstream's again (Chris: "move the version to the left, and keep that size, and then move build up to the right in the same font size"). |
