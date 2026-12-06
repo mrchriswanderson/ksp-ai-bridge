@@ -55,7 +55,9 @@ namespace AIBridge.Api
             if (s.Equals("all", StringComparison.OrdinalIgnoreCase) || s == "*") { result.AddRange(parts); return result; }
             if (uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id))
             {
-                foreach (Part p in parts) if (IdOf(p) == id) result.Add(p);
+                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (F67: in flight the part's persistent id
+                // is taken too, the id LMP and the save keep when a game reloads the craft and its flight ids change)
+                foreach (Part p in parts) if (IdOf(p) == id || (!InEditor && p.persistentId == id)) result.Add(p);
                 if (result.Count > 0) return result;
             }
             foreach (Part p in parts)
