@@ -106,6 +106,11 @@ What `ksp-brew.env` sets:
 | `HOMEBREW_TEMP` | `/opt/ksp/brew/var/tmp` | Build temp stays inside the prefix |
 | `HOMEBREW_BUNDLE_FILE` | `/opt/ksp/brew/etc/Brewfile` | `brew bundle` works from any folder |
 | `HOMEBREW_NO_AUTO_UPDATE`, `_NO_ANALYTICS`, `_NO_ENV_HINTS`, `_NO_INSTALL_CLEANUP` | `1` | Nothing changes or reports unless we ask |
+| `DOTNET_CLI_HOME`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `NUGET_PLUGINS_CACHE_PATH` | `/opt/ksp/brew/var/dotnet-home`, `/opt/ksp/brew/var/nuget/...` | .NET and NuGet write inside the prefix, not `~/.dotnet` or `~/.nuget` |
+| `DOTNET_ROOT` | `/opt/ksp/brew/opt/dotnet/libexec` | SDK 11, the default |
+| `DOTNET_CLI_TELEMETRY_OPTOUT`, `DOTNET_NOLOGO` | `1` | No telemetry, no banner |
+| `RUSTUP_HOME`, `CARGO_HOME` | `/opt/ksp/brew/var/rustup`, `/opt/ksp/brew/var/cargo` | Toolchains inside the prefix, not `~/.rustup` or `~/.cargo`; rustup (keg-only) and cargo's `bin` on the PATH |
+| `ksp_dotnet10` (a command) | | In the current shell only: `dotnet` means SDK 10 (sec. 5.1) |
 | `ksp_brew_dev` (a command) | | In the current shell only: compilers and pkg-config also look in brew's `include/` and `lib/`. Off by default, so system builds don't pick up brew's libraries by accident |
 
 **Scripts that don't start from an interactive shell** (cron, systemd, an MCP launcher) don't read `~/.bashrc`.
@@ -153,32 +158,38 @@ From the two repositories' build scripts, project files and documents (2026-12-0
 
 ### 5.1 Two .NET SDKs
 
-`dotnet` (11) is the default on the PATH. `dotnet@10` is keg-only: brew doesn't put it on the PATH. A shell that
+`dotnet` (11) is linked and the default. `dotnet@10` is keg-only: brew doesn't put it on the PATH. A shell that
 builds LMP switches to it first:
 
 ```bash
-export DOTNET_ROOT="$(brew --prefix dotnet@10)/libexec"
-export PATH="$(brew --prefix dotnet@10)/bin:$PATH"
-dotnet --version     # 10.0.x
+ksp_dotnet10         # prints: dotnet is SDK 10.0.404 in this shell
 ```
 
-The plan is to make that a `ksp_dotnet10` command in `ksp-brew.env`, like `ksp_brew_dev`.
+If `brew link` ever points `/opt/ksp/brew/bin/dotnet` at `dotnet@10` (it did on the first install), put it back
+with `brew unlink dotnet@10 && brew link --overwrite dotnet`.
+
+**LMP's client needs the .NET Framework 4.7.2 reference assemblies.** `LmpClient.csproj` is an old-style `net472`
+project, and Linux has no Developer Pack, so the build stops with `MSB3644`. Microsoft's reference-assembly package
+does the same job without changing the repository: restore it once into our NuGet cache, then pass its folder as
+`FrameworkPathOverride` (the LMP fork's `linux-dev-machine.md` sec. 3 has the commands).
 
 ### 5.2 Rust
 
 ```bash
-rustup default stable
-cargo build --locked     # in LmpRustRunner/
+rustup default stable              # once; the toolchain goes to /opt/ksp/brew/var/rustup
+cargo build --release --locked     # in LmpRustRunner/
 ```
 
 ## 6. What is installed now
 
 | When | State |
 | --- | --- |
-| 2026-12-05 | Homebrew 7.0.19 at `/opt/ksp/brew`, `brew doctor` clean; `gh` 2.106.1; `unzip` (for M0). The other toolchains in sec. 5 are proposed and waiting on Chris's yes |
+| 2026-12-05, 6:30 PM | Everything in sec. 5 installed: .NET SDK 11.0.100 (default) and 10.0.404, rustup 1.29.3 with Rust 1.100.1, zip, unzip, shellcheck, gh 2.106.1. **Verified by building:** the bridge (`./build.sh check`, both variants) and `ksp-probe` with SDK 11; LMP's whole solution with SDK 10 (0 errors, the client against the Linux game's libraries) and its tests (35 passed); `lmp-runner` from `lmp-cs12-craft-audit` (`cargo build --release --locked`, 12 tests passed) |
+| 2026-12-05 | Homebrew 7.0.19 at `/opt/ksp/brew`, `brew doctor` clean; `gh` 2.106.1; `unzip` (for M0) |
 
 ## History
 
 | When | What |
 | --- | --- |
+| 2026-12-05 | The toolchains installed and verified by building both repositories; .NET and Rust homes inside the prefix; `ksp_dotnet10`; LMP's client and the 4.7.2 reference assemblies (Chris: "You should be able to compile everything here, can you verify?"). |
 | 2026-12-05 | Written: our own Homebrew in `/opt/ksp/brew`, the shell files, gh, and the toolchains both repositories need (Chris: "Can you document this in the /opt/ksp/ksp-ai-bridge/CustomCodeDoc and /opt/ksp/LunaMultiplayer/CustomCodeDoc"). |
