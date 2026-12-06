@@ -1952,6 +1952,8 @@ def multiplayer_locks(a):
             what += " " + l["kerbal"]
         by_player.setdefault(l.get("player") or "?", []).append(what)
     players = [p.get("name") for p in (server or {}).get("players") or [] if isinstance(p, dict)]
+    for name in players:
+        by_player.setdefault(name, [])   # an online player with no lock is listed too, count 0 (the master's note)
     who = a.get("player")
     rows = []
     for name in sorted(by_player, key=lambda n: (n not in players, n.lower())):
