@@ -18,10 +18,10 @@ players get them by message, Chris types them into LMP's window.
 | Server name | Port (UDP) | For | Game | Image | Folder |
 | --- | --- | --- | --- | --- | --- |
 | KSP Co-op | 8800 | The long co-op game, moved from the Mac on 2026-12-05 (the final Mac universe, 10 vessels, 288 parts) | Sandbox | `lmp-runner:cs17` since 2026-12-06 06:49 AM (lmp-cs14 and lmp-cs17; was `lmp-runner:ubuntu`, 1f2b119e) | `/opt/ksp/lmp-coop-server` |
-| KSP Linux test | 8801 | Tests (cs36, cs38, cs39) | Sandbox | `lmp-runner:cs18` since 2026-12-06 07:28 AM (lmp-cs18: registers with our own master server `lmp-master`, advertised as <LAN address>:8801; backup `test-before-cs18-20261206-0728`; the cs17 container kept as `lmp-test-cs17-old`). Before: `lmp-runner:cs17` since 2026-12-06 06:44 AM (lmp-cs14 and lmp-cs17: the server's name and build sent to games; built with `--build-arg LMP_UID=1001 --build-arg FORK_COMMIT=<commit>`, the folders' owner) | `/opt/ksp/lmp-test-server` |
+| KSP Linux test | 8801 | Tests (cs36, cs38, cs39) | Sandbox | **`lmp-runner:r1`** since 2026-12-06 08:48 AM (release r1, `ca602ccf`; the cs18 container kept as `lmp-test-cs18-old`). Before: `lmp-runner:cs18` since 2026-12-06 07:28 AM (lmp-cs18: registers with our own master server `lmp-master`, advertised as <LAN address>:8801; backup `test-before-cs18-20261206-0728`; the cs17 container kept as `lmp-test-cs17-old`). Before: `lmp-runner:cs17` since 2026-12-06 06:44 AM (lmp-cs14 and lmp-cs17: the server's name and build sent to games; built with `--build-arg LMP_UID=1001 --build-arg FORK_COMMIT=<commit>`, the folders' owner) | `/opt/ksp/lmp-test-server` |
 | KSP Career | 8802 | Co-op career, science and contracts together (cs38; Chris, form `linuxai01-1205-f599`, answer 5) | Career, cheats off | `lmp-runner:cs14` | `/opt/ksp/lmp-career-server` |
 
-**Our own master server** (lmp-cs18): container `lmp-master`, image `lmp-master:cs18`, `./MasterServer private`;
+**Our own master server** (lmp-cs18): container `lmp-master`, image `lmp-master:r1` (since 2026-12-06 08:48 AM; was `lmp-master:cs18`), `./MasterServer private`;
 UDP 8700 and web page TCP 8701 (`http://<LAN address>:8701/`, JSON at `/json`) on 127.0.0.1 and the LAN address;
 on `ksp-lmp-test` at a fixed address of its own (left to itself it once took KSP Linux test's fixed address).
 Restart policy `unless-stopped`. Only KSP Linux test registers with it so far.
@@ -67,6 +67,7 @@ runs the image without lmp-cs14, so it still does the NAT check at start.
 
 | When | What |
 | --- | --- |
+| 2026-12-06 08:50 AM | Release r1: KSP Linux test on `lmp-runner:r1`, our master server on `lmp-master:r1` (both `ca602ccf`); every server's `Description` set (clears the start warning; takes effect at each restart). KSP Co-op and KSP Career move to r1 in the shutdown window. |
 | 2026-12-06 07:31 AM | Our own master server `lmp-master` started (lmp-cs18, Chris, form `linuxai01-1206-a91c` Q1); KSP Linux test moved to `lmp-runner:cs18` after a backup and registers with it (`CustomMasterServer`, `RegisterWithMasterServer` true, `AdvertisedAddress` the LAN address and 8801), listed at the LAN address. |
 | 2026-12-06 06:49 AM | KSP Co-op moved to `lmp-runner:cs17` (Chris, form `linuxai01-1206-b4e1` Q3) with both players off, after a backup (`backups/manual/coop-before-cs17-20261206-0649.tar.gz`, 11 vessels); its address on `ksp-lmp-test` kept (the master's entry); the old container kept as `lmp-coop-old` (stopped). This also brings lmp-cs14 (no call home) to Co-op: the NAT check is now skipped there. |
 | 2026-12-06 06:48 AM | KSP Linux test moved to `lmp-runner:cs17` (Chris, form `linuxai01-1206-b4e1` Q2), after a backup (`backups/manual/test-before-cs17-20261206-0644.tar.gz`); the image must be built with `LMP_UID=1001` (the folders' owner; the default 1000 cannot read them). The old container kept as `lmp-test-cs14-old` (stopped). |
