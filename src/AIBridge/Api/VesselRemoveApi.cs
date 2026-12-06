@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/VesselRemoveApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-06 03:35:00 PM PST
+// Version: 1.0.1
+// Changed: 2026-12-06 03:40:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs48 (the owner, 2026-12-06 3:10 PM, in a test player's conversation: "Can we add the capability
@@ -84,13 +84,16 @@ namespace AIBridge.Api
             var o = new JObj().Add(recover ? "recovered" : "terminated", shown).Add("gone", ById(id) == null);
             var people = new List<object>();
             KerbalRoster roster = HighLogic.CurrentGame.CrewRoster;
+            bool missing = false;
             foreach (string k in crew)
             {
                 ProtoCrewMember p = roster != null ? roster[k] : null;
+                if (p != null && p.rosterStatus == ProtoCrewMember.RosterStatus.Missing) missing = true;
                 people.Add(new JObj().Add("name", k).Add("status", p != null ? p.rosterStatus.ToString().ToLowerInvariant() : "not on the roster"));
             }
             if (crew.Count > 0) o.Add("crew", people);
-            if (!recover && crew.Count > 0) o.Add("respawn", RespawnRule());
+            // (what happened, read after the step: T19 c on 8801 gave "available" while this said "missing, then back")
+            if (!recover && missing) o.Add("respawn", RespawnRule());
             if (Multiplayer.Connected) o.Add("multiplayer", "the game sent the removal to the server (\"" + (recover ? "Recovered" : "Terminated") + "\"), as for the station's own button");
             o.Add("scene", GameApi.SceneName(HighLogic.LoadedScene));
             c.Result = o;
@@ -166,4 +169,6 @@ namespace AIBridge.Api
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-06 - 1.0.0: First version, change set cs48: vessel_terminate and vessel_recover.
+// 2026-12-06 - 1.0.1: The reply's respawn line only when a crew member is missing after the
+//                     step (T19 c: the crew were kept available, and the line said otherwise).
 //-------------------------------------------------------------------------------------/

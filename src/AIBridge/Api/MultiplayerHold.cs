@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.0.1
-// Changed: 2026-12-06 03:35:00 PM PST
+// Version: 1.0.2
+// Changed: 2026-12-06 03:40:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -78,7 +78,12 @@ namespace AIBridge.Api
                 bool on = hold.TryGetValue("on", out object o) && o is bool b && b;
                 string reason = on && hold.TryGetValue("reason", out object r) ? r as string : null;
                 string since = on && hold.TryGetValue("since", out object s) ? s as string : null;
-                if (on != holdOn) BridgeHost.Instance?.Note(on ? "the server put every game on hold: " + reason : "the server lifted its hold");
+                if (on != holdOn)
+                {
+                    string said = on ? "the server put every game on hold: " + reason : "the server lifted its hold";
+                    BridgeHost.Instance?.Note(said);
+                    BridgeHost.Log("hold: " + said + (on && since != null ? " (since " + since + ")" : ""));   // (T21: each game's log shows when it saw it)
+                }
                 holdOn = on; holdReason = reason; holdSince = since;
                 holdSeenAt = Time.realtimeSinceStartup;
             }
@@ -86,9 +91,14 @@ namespace AIBridge.Api
         }
 
         /// <summary>The refusal for a command while the hold is on, or null.</summary>
-        static string HoldRefusal(string command)
+        static string HoldRefusal(string command, Args a)
         {
-            if (!holdOn || !HeldCommands.Contains(command)) return null;
+            if (!holdOn) return null;
+            // (LunaMultiplayer's Sync moves this game's clock: held too. It is the multiplayer command's action=sync,
+            // which the name list cannot see; the master found it, T21, 2026-12-06)
+            bool sync = command == "multiplayer" && a != null && string.Equals(a.Str("action"), "sync", StringComparison.OrdinalIgnoreCase);
+            if (!sync && !HeldCommands.Contains(command)) return null;
+            if (sync) command = "multiplayer sync";
             return "On hold by the server (incident hold, since " + (holdSince ?? "?") + "): " + (holdReason ?? "on hold")
                 + ". " + command + " is refused until the server lifts the hold (only the server's console can: /hold off). "
                 + "Flying, docking, reading, planning and chat still work, so a kerbal in trouble can still be helped.";

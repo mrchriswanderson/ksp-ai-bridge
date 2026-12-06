@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.8.0
-// Changed: 2026-12-06 03:05:00 PM PST
+// Version: 1.8.1
+// Changed: 2026-12-06 03:40:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -134,7 +134,7 @@ namespace AIBridge.Api
             if (string.IsNullOrEmpty(command) || !Connected) return null;
             if (a == null) a = new Args(null);
             // FORK: r2 A13 -- the server's incident hold (MultiplayerHold.cs)
-            string held = HoldRefusal(command);
+            string held = HoldRefusal(command, a);
             if (held != null) return held;
             if (FliesTheShip.Contains(command) && Spectating())
                 return No("flying or changing a craft you are only watching (" + command + ")", "You are watching a craft another player flies (spectating): only its pilot flies it. Switch to a craft of your own (ksp_vessels, then switch_vessel), or wait until the other player has left it.");
