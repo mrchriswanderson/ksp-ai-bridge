@@ -534,6 +534,8 @@ namespace AIBridge.Api
             bool aiWasOn = host == null || host.AiEnabled;
             int takenAtStart = TakeControls.Taken;
             bool inFlightAtStart = HighLogic.LoadedScene == GameScenes.FLIGHT;
+            // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (a wait until a time: LMP's forced sync is not to jump past it)
+            Multiplayer.WaitingUntilUT = until != null && until.Has("ut") ? until.Num("ut") : double.NaN;
             while (reason == null)
             {
                 Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
@@ -552,9 +554,10 @@ namespace AIBridge.Api
                 // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (a line from another player in the server's chat, LunaMultiplayer)
                 if (reason == null && Multiplayer.ChatWaiting > 0) reason = "a player wrote in the server chat";
                 if (reason == null && Time.realtimeSinceStartup - started >= timeout) reason = "timeout";
-                if (reason == null && c.Abandoned) yield break;
+                if (reason == null && c.Abandoned) { Multiplayer.WaitingUntilUT = double.NaN; yield break; }
                 if (reason == null) yield return null;
             }
+            Multiplayer.WaitingUntilUT = double.NaN;
             // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (a guard's safe stop is logged in the frame it acts: two physics steps first, at most 0.5 s of real time, so the snapshot shows the throttle and thrust it left; T1c and T3, 2026-12-03)
             if (reason == "flight event") yield return FlightFixes.PhysicsSteps(2, 0.5f);
             var o = new JObj();

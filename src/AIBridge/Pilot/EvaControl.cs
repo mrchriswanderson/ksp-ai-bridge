@@ -305,6 +305,9 @@ namespace AIBridge.Pilot
                 else if (off > 0.4 + 0.3 * Math.Max(0, front)) aim = goal + outward * Math.Max(front, 2.0) - here;
             }
             double cap = Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
+            // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 6.0, Player2: a jetpack bump breaks a deployed
+            // panel, so the last 5 m to a part are flown at 0.3 m/s at most)
+            if (Hold && ((Vector3d)Goal.transform.position - here).magnitude < 5.0 + StandOff) cap = Math.Min(cap, 0.3);
             Vector3d wanted = aim.normalized * cap;
             Vector3d push = (wanted - velocity) / 1.2 + up * gravity;
             double effort = push.magnitude / power;

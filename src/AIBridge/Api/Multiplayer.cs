@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.7.4
-// Changed: 2026-12-06 12:25:50 AM PST
+// Version: 1.7.5
+// Changed: 2026-12-06 12:52:40 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; Chris: "Let us document the CS
@@ -107,6 +107,7 @@ namespace AIBridge.Api
             {
                 wasConnected = now;
                 lastUT = double.NaN;
+                appliedSeen = -1;   // (cs41, MultiplayerForcedSync.cs: counted again from this connection)
                 BridgeHost h = BridgeHost.Instance;
                 if (h != null)
                     h.Note(now ? "multiplayer (LunaMultiplayer) connected: Realtime AI on; no quickload, quicksave, pause, slow motion or AI Freeze; revert only as LunaMultiplayer allows"
@@ -114,6 +115,7 @@ namespace AIBridge.Api
             }
             if (!now) return;
             WatchClock();
+            WatchForcedSync();   // (cs41, MultiplayerForcedSync.cs: lmp-cs16's forced sync told; the bridge's veto)
             WatchChat(changed);   // (cs33: the server's chat, MultiplayerServer.cs)
             // (spectating can begin with a program or hold running: the player's kerbal boards another player's craft, or
             // another player takes this craft's control. The refusals stop new commands only; the hook would go on steering.)
@@ -327,6 +329,21 @@ namespace AIBridge.Api
             catch (Exception) { return null; }
         }
 
+        // FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (a craft's owner in ksp_universe)
+        /// <summary>The player holding a craft's Control lock (this game's player too), or null when none or not connected.</summary>
+        public static string ControlOwner(Vessel v)
+        {
+            if (v == null || !Connected) return null;
+            try
+            {
+                object query = StaticValue(lmp.GetType("LmpClient.Systems.Lock.LockSystem"), "LockQuery");
+                MethodInfo owner = query != null ? query.GetType().GetMethod("GetControlLockOwner", new[] { typeof(Guid) }) : null;
+                string who = owner != null ? owner.Invoke(query, new object[] { v.id }) as string : null;
+                return string.IsNullOrEmpty(who) ? null : who;
+            }
+            catch (Exception) { return null; }
+        }
+
         /// <summary>This game's player name on the server, or null.</summary>
         static string MyName()
         {
@@ -415,6 +432,8 @@ namespace AIBridge.Api
             lastJumpS = jump;
             lastJumpUT = ut;
             bool big = Math.Abs(jump) >= 30;
+            // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (a forced sync's jump is told by Told, with what it broke)
+            if (big && ForcedSyncJustApplied()) return;
             if (!big && jumps > 1 && real < quietUntil) { jumpsUntold++; return; }
             string line = big
                 ? "the game's clock jumped " + (jump > 0 ? "+" : "") + Math.Round(jump) + " s (a LunaMultiplayer sync to another player's time)"
@@ -534,6 +553,9 @@ namespace AIBridge.Api
             JObj time = null;
             try { time = TimeStatus(); } catch (Exception ex) { BridgeHost.LogWarn("multiplayer: " + ex.Message); }
             if (time != null) o.Add("time", time);
+            // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (lmp-cs16's forced sync: waiting, why, the last)
+            JObj forced = ForcedSyncStatus();
+            if (forced != null) o.Add("forced_sync", forced);
             o.Add("not_supported", "quickload and quicksave, loading or starting another game, pause, slow motion, AI Freeze (the game runs in real time while you think), set_time"
                 + (WarpMode() == 0 ? ", time warp" : "") + "; a revert only of the craft launched in this flight, before switching to another"
                 + "; while spectating (watching another player's craft), flying or changing it");
@@ -592,4 +614,7 @@ namespace AIBridge.Api
 // 2026-12-06 - 1.7.4: cs40 (EVA repair): ControlHeldByOther, the player holding a craft's
 //                     Control lock when it is another player (LMP's LockQuery, by reflection),
 //                     for the repair's refusal.
+// 2026-12-06 - 1.7.5: cs41 phase A (MultiplayerForcedSync.cs, a partial of this class): Tick
+//                     watches lmp-cs16's forced sync; WatchClock leaves a forced sync's jump
+//                     to it; status gives forced_sync.
 //-------------------------------------------------------------------------------------/

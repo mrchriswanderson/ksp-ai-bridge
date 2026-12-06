@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/RealtimeAi.cs
-// Version: 1.8.1
-// Changed: 2026-12-05 04:04:18 AM PST
+// Version: 1.8.2
+// Changed: 2026-12-06 07:07:31 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
@@ -347,6 +347,9 @@ namespace AIBridge.Api
         public static void Tick()
         {
             if (host == null) return;
+            // (F68: at the game's first start, before the main menu, there is no game yet and nothing here to do; this ran
+            // every frame of loading and threw a null reference each time, 8,210 lines in Player1's Player.log)
+            if (HighLogic.LoadedScene == GameScenes.LOADING) return;
             // (cs35 review: a throw in the multiplayer watch must not stop the transfer below or the rest of this frame)
             try { Multiplayer.Tick(); }
             catch (Exception ex) { if (!multiplayerTickWarned) { multiplayerTickWarned = true; BridgeHost.LogWarn("multiplayer tick: " + ex); } }
@@ -603,4 +606,7 @@ namespace AIBridge.Api
 // 2026-12-05 - 1.8.0: cs34: a running resource transfer moved on each frame (ResourceApi.Tick).
 // 2026-12-05 - 1.8.1: cs35 review: Multiplayer.Tick in its own try, warned once, so a throw there
 //                     cannot stop the resource transfer or the rest of the frame.
+// 2026-12-06 - 1.8.2: F68: nothing done during the game's first loading (before the main
+//                     menu), where Tick threw a null reference every frame (Developer1,
+//                     Player1's log of 06:56).
 //-------------------------------------------------------------------------------------/

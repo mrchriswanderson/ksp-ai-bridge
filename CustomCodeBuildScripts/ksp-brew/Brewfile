@@ -21,6 +21,7 @@ brew "dotnet"
 brew "dotnet@10"
 brew "rustup"
 brew "shellcheck"
+brew "rsync"
 
 #=====================================================================================\
 # Change Log (oldest first; add new entries at the end)

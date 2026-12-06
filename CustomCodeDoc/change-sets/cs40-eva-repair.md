@@ -94,6 +94,9 @@ time to press" -- the point of Chris's "know when to press that".
   part, not to the craft. A hold that runs out of jetpack propellant says so. Of several parts matching a title, the
   nearest. The part's persistent id is taken as well as its flight id (F44: flight ids change when a game reloads a
   craft).
+- A part's id (flight or persistent) is good only in the game that gave it: the same port of Fuel Depot 01 has
+  different persistent ids in the server's file and in Player1's game (2026-12-06). An agent takes the id from its own
+  `ksp_eva parts`, never from another player's message.
 - What F67 really was (read again in the code): the id was not ignored (the reply's label "Station Core" without
   "the hatch of" shows the panel was the goal); the flight ended on arrival and nothing held the kerbal.
 
@@ -135,6 +138,20 @@ shows LMP handles it.
 | E5 | KSP Linux test server, the master and one player | One player repairs a part of a craft the other has left | The repaired state in the other game, the master and the server's vessel file; then with the other player holding the craft's Control lock: the bridge's refusal |
 | E6 | KSP Co-op, Player2 | The station's two Gigantor XL, sec. 4 | Both repaired with no human click; the four copies agree |
 
+## 6.0 Player2's review (2026-12-06), adopted
+
+- Yes to Q1 to Q5. The range is measured from the part's transform (its origin: a Gigantor XL's is at its base, about
+  10 m from its tip), as the game does; `parts` reports that distance and `fly part=` aims at that point. Coded so.
+- **The approach slows to 0.3 m/s in the last 5 m** of a flight to a part (a jetpack bump breaks a deployed panel).
+  Coded. Routing around a station's arms, not through them, is not: the agent picks a clear approach (a waypoint
+  first: `fly` to a point beside the arm, then `fly part=`).
+- **E6 step 1 is the kits check**: `ksp_eva status` with Bill still aboard (kits per kerbal and per part). None: E6
+  waits for `take`/`store` (Q5) or kits in a pod's inventory.
+- **E6's procedure**: a server backup first; everyone else at the Space Center (rule 10); `ksp_multiplayer status`
+  before switching (EVA 01: the master had taken the station's locks, F65).
+- Nice to have, later: the hold's propellant use per minute in `status`, so an agent knows how long it can wait
+  (the jetpack's propellant left is already in `status`).
+
 ## 6.1 Not in this change set (Player1's review, 2026-12-06)
 
 - **Moving kits between inventories** (`ksp_eva take part=evaRepairKit from=<part>`, `store`): today a kerbal without
@@ -162,5 +179,6 @@ page. No change to LMP. A release to Developer1 is a C# build and an install int
 
 | When | What |
 | --- | --- |
+| 2026-12-06 01:18 AM | Player2's review adopted (sec. 6.0): the approach slows to 0.3 m/s in the last 5 m (coded, uncommitted); the kits check is E6's step 1; E6's procedure; distance from the part's transform confirmed. |
 | 2026-12-06 12:25 AM | Coded and compiled, not tested: `ksp_eva status` (trait, level, repair skill, kits carried, inventory, broken parts near; aboard: kits per kerbal and per part), `parts`, `repair` (one part; refusals with the reason; LMP Control lock), `fly part=` with the hold (F67); `PartApi.Select` takes persistent ids; `Multiplayer.ControlHeldByOther`; the tool's text. Player1's review folded in (hold ends on repair, LMP part sync read, sec. 6.1, Q5). |
 | 2026-12-06 12:00 AM | Written, a draft (Chris: "We need to have that feature so that AI agents can control and know when to press that, so we don't need a human in the loop"), from Player2's request #6 and KSP 1.12.5's `EventRepairExternal` read with ksp-probe (skill, EVA, repair kits used up, `DoRepair`). |
