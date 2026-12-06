@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/DiagnosticsApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-02 09:50:00 AM PST
+// Version: 1.0.1
+// Changed: 2026-12-05 04:04:39 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   What the game's debug window (Alt+F12) shows, for the AI: the commands input_locks and
@@ -11,6 +11,9 @@
 //   as the window's own button does) and game_log (the lines Unity logs, kept by a
 //   listener from the time the bridge started, or the end of Player.log).
 //   FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
+//   game_log's lines have every saved LunaMultiplayer server's host and anything shaped like
+//   an IP address taken out (cs35, CustomCodeDoc/change-sets/cs35-multiplayer-connect.md):
+//   LMP logs the address it connects to, and these lines reach the AI and its transcript.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -94,14 +97,16 @@ namespace AIBridge.Api
             LogWatch watch = LogWatch.Instance;
             if (watch == null) throw new ApiException("The log listener is not running.");
             long since = (long)a.Num("since", 0);
+            List<string> hosts = Multiplayer.SavedHosts();
             var picked = new List<object>();
             foreach (LogWatch.Line l in watch.Copy())
             {
                 if (l.Id <= since) continue;
                 if (level == "error" && l.Kind != LogType.Error && l.Kind != LogType.Exception && l.Kind != LogType.Assert) continue;
                 if (level == "warning" && l.Kind == LogType.Log) continue;
-                if (!string.IsNullOrEmpty(contains) && l.Text.IndexOf(contains, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                var o = new JObj().Add("id", l.Id).Add("time", l.Time).Add("kind", l.Kind.ToString().ToLowerInvariant()).Add("text", l.Text);
+                string text = Multiplayer.ScrubAll(l.Text, hosts);   // (cs35: no server address)
+                if (!string.IsNullOrEmpty(contains) && (text ?? "").IndexOf(contains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var o = new JObj().Add("id", l.Id).Add("time", l.Time).Add("kind", l.Kind.ToString().ToLowerInvariant()).Add("text", text);
                 if (!string.IsNullOrEmpty(l.Where)) o.Add("where", l.Where);
                 picked.Add(o);
             }
@@ -126,14 +131,19 @@ namespace AIBridge.Api
                 text = Encoding.UTF8.GetString(buffer, 0, read);
             }
             var kept = new List<object>();
-            foreach (string raw in text.Split('\n'))
+            List<string> hosts = Multiplayer.SavedHosts();
+            string[] all = text.Split('\n');
+            // (from the end back, so only the lines returned are scrubbed; contains is matched on the scrubbed line)
+            for (int i = all.Length - 1; i >= 0 && kept.Count < lines; i--)
             {
-                string line = raw.TrimEnd('\r');
+                string line = all[i].TrimEnd('\r');
                 if (line.Trim().Length == 0 || line.StartsWith("(Filename:", StringComparison.Ordinal)) continue;
-                if (!string.IsNullOrEmpty(contains) && line.IndexOf(contains, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                kept.Add(line.Length > 500 ? line.Substring(0, 500) + "..." : line);
+                bool search = !string.IsNullOrEmpty(contains);
+                if (search && line.IndexOf(contains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                line = Multiplayer.ScrubAll(line, hosts);   // (cs35: no server address)
+                if (search && line.IndexOf(contains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                kept.Insert(0, line.Length > 500 ? line.Substring(0, 500) + "..." : line);
             }
-            if (kept.Count > lines) kept.RemoveRange(0, kept.Count - lines);
             return new JObj().Add("source", "Player.log (" + Path.GetFileName(path) + "), its last 512 KB").Add("lines", kept);
         }
     }
@@ -197,4 +207,6 @@ namespace AIBridge.Api
 // 2026-12-02 - 1.0.0: First version, change set cs04 (the owner: "Is there a way our MOD can
 //                     enable things like that?", and "Does the AI Bridge have access to the
 //                     same message/log window to review if issues?").
+// 2026-12-05 - 1.0.1: cs35 review: game_log's lines (the listener's and Player.log's) with the
+//                     LunaMultiplayer server's address taken out (Multiplayer.ScrubAll).
 //-------------------------------------------------------------------------------------/

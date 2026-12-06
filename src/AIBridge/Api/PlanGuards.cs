@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PlanGuards.cs
-// Version: 1.1.0
-// Changed: 2026-12-03 10:30:40 AM PST
+// Version: 1.2.0
+// Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 part C (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.2): a flight
@@ -27,6 +27,20 @@
 //     F06  a quickload or a revert under a running plan ends it and its autopilot program,
 //          and says so (PlanLoadWatch); a load the plan's own step makes is its own;
 //     F07  in ksp_mcp.py's descriptions.
+//   And three found in the two-game flights (the owner: "Also work on fixing the bugs and next
+//   items ion the list"):
+//     F24  a staging step also waits out a warp still easing down to 1x (the warp's own wait
+//          is cs14's, FlightFixes.WaitWarpDown);
+//     F25  a plan flies the craft it started with (PlanCraft). It follows the changes that
+//          are its own: staging or a decoupling (the game may hand the controls to the new
+//          craft), a dock that merges its craft into another, the same craft rebuilt (under
+//          LunaMultiplayer), a step whose command changes the craft (switch_vessel, eva,
+//          launch, ...), a program that carries on (DockProgram, GrappleProgram). Any other
+//          change (a click in the game, a kerbal's EVA, the game's own switch when the craft
+//          is lost) ends the plan in that frame, before a step can act on the other craft:
+//          the warp to 1x and nothing more, since the throttle and holds now belong to a craft
+//          the player took (the autopilot has already let go: Autopilot.Tick);
+//     F26  a step's timeout_s as short as 0.1 s (SequenceApi; it was 5 s at least).
 //   SequenceApi.cs (upstream's) carries the calls (cs18 markers).
 //-------------------------------------------------------------------------------------/
 using System;
@@ -108,16 +122,8 @@ namespace AIBridge.Api
         public static string SafeStop()
         {
             var done = new List<string>();
-            if (TimeWarp.fetch != null)
-            {
-                float rate = TimeWarp.CurrentRate;
-                TimeWarp.fetch.CancelAutoWarp();
-                if (TimeWarp.CurrentRateIndex > 0)
-                {
-                    TimeWarp.SetRate(0, true, false);
-                    done.Add("the warp from " + Math.Round(rate, 1) + "x to 1x");
-                }
-            }
+            string warp = StopWarp();
+            if (warp != null) done.Add(warp);
             Autopilot ap = Autopilot.I;
             if (ap.Program != null)
             {
@@ -134,9 +140,32 @@ namespace AIBridge.Api
             return done.Count > 0 ? string.Join(", ", done.ToArray()) : NothingRunning;
         }
 
-        /// <summary>F05: a staging step while the game's staging cool-down lasts.</summary>
+        /// <summary>The warp to 1x, a "warp to" withdrawn: what it did, or null when no warp ran.</summary>
+        static string StopWarp()
+        {
+            if (TimeWarp.fetch == null) return null;
+            float rate = TimeWarp.CurrentRate;
+            TimeWarp.fetch.CancelAutoWarp();
+            if (TimeWarp.CurrentRateIndex == 0) return null;
+            TimeWarp.SetRate(0, true, false);
+            return "the warp from " + Math.Round(rate, 1) + "x to 1x";
+        }
+
+        /// <summary>F25: the stop when the craft flown changed: the warp only; the throttle and holds belong to the craft now flown.</summary>
+        public static string WarpOnlyStop() => (StopWarp() ?? "no warp was running") + "; nothing else touched (the throttle and holds belong to the craft now flown)";
+
+        /// <summary>F05: a staging step while the game's staging cool-down lasts; F24: or while a warp still eases down to 1x on rails.</summary>
         public static bool StagingLocked(string what, Args p) =>
-            what == "control" && p.Bool("stage", false) && StageManager.Instance != null && !StageManager.CanSeparate;
+            what == "control" && p.Bool("stage", false) &&
+            (StageManager.Instance != null && !StageManager.CanSeparate || FlightFixes.WarpEasing && TimeWarp.WarpMode == TimeWarp.Modes.HIGH);
+
+        /// <summary>F25: real time of the last staging or decoupling (PlanLoadWatch): the game may hand the controls to the new craft.</summary>
+        public static float LastSeparatedAt = -100f;
+
+        /// <summary>F25: the bridge's commands that change the craft flown by design: a change while one runs as the plan's step, or within 3 s after, is the plan's own.</summary>
+        static readonly HashSet<string> changesCraft = new HashSet<string> { "switch_vessel", "eva", "launch", "recover", "goto", "quickload", "revert", "load_save", "dock", "undock" };
+
+        public static bool ChangesCraft(string what) => what != null && changesCraft.Contains(what);
 
         /// <summary>F06: whether a load while this command runs as the plan's step is the plan's own.</summary>
         public static bool LoadsItself(string what) => loadsItself.Contains(what);
@@ -144,6 +173,54 @@ namespace AIBridge.Api
         static string Text(object value)
         {
             try { return Json.Write(value); } catch { return Convert.ToString(value); }
+        }
+    }
+
+    /// <summary>
+    /// F25: the craft a flight plan flies, followed through the changes that are the plan's own; any other change ends the
+    /// plan before a step acts on another craft (Bill's EVA during a re-entry, a click in the game's window).
+    /// </summary>
+    public sealed class PlanCraft
+    {
+        Vessel craft;
+        Part root;
+        Guid id = Guid.Empty;
+        float ownUntil = -100f;
+
+        /// <summary>The craft's name as last seen, or null before the plan has flown one.</summary>
+        public string Name { get; private set; }
+
+        public PlanCraft(Vessel v) { Take(v); }
+
+        void Take(Vessel v)
+        {
+            craft = v;
+            root = v != null ? v.rootPart : null;
+            id = v != null ? v.id : Guid.Empty;
+            Name = v != null ? v.GetDisplayName() : null;
+        }
+
+        /// <summary>Null while the craft flown is the plan's (a change of its own is taken on); else why the plan ends.</summary>
+        public string Changed(string stepDo)
+        {
+            float now = Time.realtimeSinceStartup;
+            if (PlanGuards.ChangesCraft(stepDo)) ownUntil = now + 3f;
+            Vessel flown = PlanGuards.Flown();
+            if (flown == null || flown == craft) return null;      // outside a flight or loading: nothing to compare
+            string why = null;
+            if (id == Guid.Empty) why = "";                           // the plan began outside a flight (a launch step)
+            else if (flown.id == id) why = "";                        // the same craft rebuilt (LunaMultiplayer)
+            else if (now < ownUntil) why = "after the step " + stepDo;
+            else if (now - PlanGuards.LastSeparatedAt < 3f) why = "after staging";
+            else if (root != null && root.vessel == flown) why = "after a dock";
+            else if (Autopilot.I.Program != null && Autopilot.I.Program.SurvivesVesselChange(flown)) why = "as " + Autopilot.I.Program.Name + " goes on";
+            if (why == null)
+                return "the craft flown changed from '" + Name + "' to '" + flown.GetDisplayName() + "', not by the plan (a click in the game, a kerbal's EVA, " +
+                       "or the game's own switch when the craft was lost), so the plan ended before a step could act on it";
+            string was = Name;
+            Take(flown);
+            if (why.Length > 0) BridgeHost.Instance?.Note("flight plan: now flying '" + Name + "' (was '" + was + "') " + why);
+            return null;
         }
     }
 
@@ -159,6 +236,9 @@ namespace AIBridge.Api
             GameEvents.onGameStatePostLoad.Add(OnLoaded);
             GameEvents.OnRevertToLaunchFlightState.Add(OnRevertToLaunch);
             GameEvents.OnRevertToPrelaunchFlightState.Add(OnRevertToEditor);
+            // F25: staging and decoupling, when the game may hand the controls to the new craft
+            GameEvents.onStageActivate.Add(OnStage);
+            GameEvents.onPartDeCoupleNewVesselComplete.Add(OnDecoupled);
         }
 
         void OnDestroy()
@@ -166,11 +246,15 @@ namespace AIBridge.Api
             GameEvents.onGameStatePostLoad.Remove(OnLoaded);
             GameEvents.OnRevertToLaunchFlightState.Remove(OnRevertToLaunch);
             GameEvents.OnRevertToPrelaunchFlightState.Remove(OnRevertToEditor);
+            GameEvents.onStageActivate.Remove(OnStage);
+            GameEvents.onPartDeCoupleNewVesselComplete.Remove(OnDecoupled);
         }
 
         void OnLoaded(ConfigNode node) => SequenceApi.EndForLoad("a saved game was loaded (a quickload or a revert)");
         void OnRevertToLaunch(FlightState state) => SequenceApi.EndForLoad("the flight was reverted to launch");
         void OnRevertToEditor(FlightState state) => SequenceApi.EndForLoad("the flight was reverted to the editor");
+        void OnStage(int stage) => PlanGuards.LastSeparatedAt = Time.realtimeSinceStartup;
+        void OnDecoupled(Vessel from, Vessel made) => PlanGuards.LastSeparatedAt = Time.realtimeSinceStartup;
     }
 }
 //=====================================================================================\
@@ -183,4 +267,9 @@ namespace AIBridge.Api
 //                     a review, answer 3: "Yes"): NothingRunning, so a plan failing with
 //                     nothing to stop says nothing more; the program stopped "by a flight
 //                     plan's safe stop".
+// 2026-12-03 - 1.2.0: F24, F25, F26 (the owner: "Also work on fixing the bugs and next items ion the
+//                     list"): StagingLocked also while a warp eases down; PlanCraft, the craft a
+//                     plan flies, with LastSeparatedAt from staging and decoupling (PlanLoadWatch)
+//                     and ChangesCraft; StopWarp out of SafeStop, and WarpOnlyStop for a craft
+//                     change.
 //-------------------------------------------------------------------------------------/

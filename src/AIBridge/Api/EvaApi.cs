@@ -15,7 +15,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Async("eva", "Extra-vehicular activity. params: {action: status|start|walk|fly|board|let_go|get_up|jump|jetpack|flag|stop, kerbal, part, lat, lon, target, heading, distance_m, radius_m, run, on, name, speed}", Eva);
+            Rpc.Async("eva", "Extra-vehicular activity. params: {action: status|start|walk|fly|board|parts|repair|let_go|get_up|jump|jetpack|flag|stop, kerbal, part, lat, lon, target, heading, distance_m, radius_m, run, on, name, speed}", Eva);
         }
 
         static KerbalEVA Kerbal(Vessel v) => v != null && v.isEVA ? v.rootPart.FindModuleImplementing<KerbalEVA>() : null;
@@ -36,8 +36,21 @@ namespace AIBridge.Api
             {
                 o.Add("on_eva", false);
                 var crew = new List<object>();
-                foreach (ProtoCrewMember k in v.GetVesselCrew()) crew.Add(k.name + " (" + k.experienceTrait.Title + ")");
+                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.1: who can repair, and the kits carried, before going out)
+                foreach (ProtoCrewMember k in v.GetVesselCrew())
+                {
+                    int kits = KitsIn(k.InventoryNode);
+                    crew.Add(k.name + " (" + k.experienceTrait.Title + " level " + k.experienceLevel + (kits > 0 ? ", " + kits + " repair kit" + (kits == 1 ? "" : "s") : "") + ")");
+                }
                 o.Add("crew_aboard", crew);
+                var stores = new JObj();
+                foreach (Part p in v.parts)
+                {
+                    ModuleInventoryPart inv = p.FindModuleImplementing<ModuleInventoryPart>();
+                    int kits = Kits(inv);
+                    if (kits > 0) stores.Add(p.partInfo.title + " [" + p.flightID + "]", kits);
+                }
+                if (stores.Count > 0) o.Add("repair_kits_in_parts", stores);
                 var outside = new List<object>();
                 foreach (Vessel other in FlightGlobals.Vessels)
                     if (other != null && other.isEVA && other.loaded) outside.Add(new JObj().Add("name", other.GetDisplayName()).Add("id", other.persistentId).Add("distance_m", Math.Round((other.GetWorldPos3D() - v.GetWorldPos3D()).magnitude, 1)));
@@ -47,6 +60,17 @@ namespace AIBridge.Api
             EvaControl ctl = EvaControl.For(eva);
             o.Add("on_eva", true);
             o.Add("kerbal", v.GetDisplayName());
+            // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.1: can this kerbal repair, with what, and what is broken near by)
+            List<ProtoCrewMember> me = v.GetVesselCrew();
+            if (me.Count > 0) o.Add("trait", me[0].experienceTrait.Title).Add("level", me[0].experienceLevel);
+            o.Add("repair_skill", RepairSkill(v));
+            ModuleInventoryPart carried = eva.ModuleInventoryPartReference;
+            o.Add("repair_kits", Kits(carried));
+            o.Add("inventory", Carried(carried));
+            var brokenNear = new List<object>();
+            foreach (EvaButton b in EvaButtons(v, null, 50))
+                if (b.IsRepair && b.Broken) brokenNear.Add(Describe(b, v));
+            if (brokenNear.Count > 0) o.Add("broken_parts_near", brokenNear);
             o.Add("doing", ctl.State);
             o.Add("body", Places.Name(v.mainBody));
             o.Add("situation", v.situation.ToString());
@@ -125,6 +149,204 @@ namespace AIBridge.Api
             catch (Exception) { }
         }
 #endif
+
+        // ---------------------------------------------------------------- cs40: buttons on other craft, and repair
+        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (secs. 2, 3.2, 3.3: the game's EventRepairExternal on
+        // ModuleDeployablePart and ModuleWheelDamage wants a repair skill above 0 (with kerbal experience on or off), a kerbal
+        // on EVA, and the module's repairKitsNecessary evaRepairKits, which it uses up. It does not check the range: only the
+        // right-click menu does, by the event's unfocusedRange from the flown kerbal to the part. The bridge checks all four
+        // before pressing, so that a refusal says why and nothing is used up.)
+
+        const string RepairEvent = "EventRepairExternal", RepairKit = "evaRepairKit";
+        static readonly FieldInfo kitsNeededDeploy = typeof(ModuleDeployablePart).GetField("repairKitsNecessary", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        static readonly FieldInfo kitsNeededWheel = typeof(ModuleWheels.ModuleWheelDamage).GetField("repairKitsNecessary", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        /// <summary>An EVA-only button on a part of another craft, and how far the flown kerbal is from that part.</summary>
+        sealed class EvaButton
+        {
+            public Part Part; public PartModule Module; public BaseEvent Event; public double Distance;
+            public bool IsRepair => Event.name == RepairEvent;
+            public bool Broken => EvaApi.Broken(Module);
+        }
+
+        static int RepairSkill(Vessel v)
+        {
+            try { return v.VesselValues.RepairSkill.value; } catch (Exception) { return 0; }
+        }
+
+        static int Kits(ModuleInventoryPart inv)
+        {
+            try { return inv != null ? inv.TotalAmountOfPartStored(RepairKit) : 0; } catch (Exception) { return 0; }
+        }
+
+        /// <summary>Repair kits in a kerbal's saved inventory (a kerbal aboard has no inventory module, only this node).</summary>
+        static int KitsIn(ConfigNode node)
+        {
+            if (node == null) return 0;
+            int n = 0;
+            if (node.GetValue("partName") == RepairKit) n += int.TryParse(node.GetValue("quantity"), out int q) ? Math.Max(1, q) : 1;
+            foreach (ConfigNode child in node.GetNodes()) n += KitsIn(child);
+            return n;
+        }
+
+        static List<object> Carried(ModuleInventoryPart inv)
+        {
+            var list = new List<object>();
+            if (inv == null || inv.storedParts == null) return list;
+            for (int i = 0; i < inv.storedParts.Count; i++)
+            {
+                StoredPart s = inv.storedParts.At(i);
+                if (s == null || s.IsEmpty || string.IsNullOrEmpty(s.partName)) continue;
+                AvailablePart ap = PartLoader.getPartInfoByName(s.partName);
+                list.Add((ap != null ? ap.title : s.partName) + (s.quantity > 1 ? " x" + s.quantity : ""));
+            }
+            return list;
+        }
+
+        static bool Broken(PartModule m)
+        {
+            switch (m)
+            {
+                case ModuleDeployablePart dp: return dp.deployState == ModuleDeployablePart.DeployState.BROKEN;
+                case ModuleWheels.ModuleWheelDamage wd: return wd.isDamaged && wd.isRepairable;
+            }
+            return false;
+        }
+
+        static int KitsNeeded(PartModule m)
+        {
+            object n = null;
+            try
+            {
+                if (m is ModuleDeployablePart && kitsNeededDeploy != null) n = kitsNeededDeploy.GetValue(m);
+                else if (m is ModuleWheels.ModuleWheelDamage && kitsNeededWheel != null) n = kitsNeededWheel.GetValue(m);
+            }
+            catch (Exception) { }
+            return n is int i ? i : 1;
+        }
+
+        static string StateOf(PartModule m)
+        {
+            switch (m)
+            {
+                case ModuleDeployablePart dp: return dp.deployState.ToString().ToLowerInvariant();
+                case ModuleWheels.ModuleWheelDamage wd: return wd.isDamaged ? "damaged" : "working";
+            }
+            return "";
+        }
+
+        /// <summary>The EVA-only buttons (guiActiveUnfocused and externalToEVAOnly) on parts of other craft within a distance
+        /// of the flown kerbal, nearest first; a broken part's repair is listed even where the game has not switched it on yet.</summary>
+        static List<EvaButton> EvaButtons(Vessel kerbal, Vessel only, double within)
+        {
+            var list = new List<EvaButton>();
+            Vector3d here = kerbal.transform.position;
+            foreach (Vessel other in FlightGlobals.Vessels)
+            {
+                if (other == null || other == kerbal || !other.loaded || other.isEVA || other.vesselType == VesselType.Flag) continue;
+                if (only != null && other != only) continue;
+                foreach (Part p in other.parts)
+                {
+                    double d = ((Vector3d)p.transform.position - here).magnitude;
+                    if (d > within) continue;
+                    foreach (PartModule m in p.Modules)
+                        foreach (BaseEvent e in m.Events)
+                        {
+                            if (!e.guiActiveUnfocused || !e.externalToEVAOnly) continue;
+                            if (!e.active && !(e.name == RepairEvent && Broken(m))) continue;
+                            list.Add(new EvaButton { Part = p, Module = m, Event = e, Distance = d });
+                        }
+                }
+            }
+            list.Sort((x, y) => x.Distance.CompareTo(y.Distance));
+            return list;
+        }
+
+        /// <summary>What stops the flown kerbal pressing a button now, or "ready".</summary>
+        static string Missing(EvaButton b, Vessel kerbal)
+        {
+            var why = new List<string>();
+            if (b.Distance > b.Event.unfocusedRange) why.Add("too far: " + Math.Round(b.Distance, 1) + " m of " + Math.Round(b.Event.unfocusedRange, 1));
+            if (b.IsRepair)
+            {
+                if (!b.Broken) why.Add("not broken (" + StateOf(b.Module) + ")");
+                int skill = RepairSkill(kerbal), kits = Kits(Kerbal(kerbal) != null ? Kerbal(kerbal).ModuleInventoryPartReference : null), need = KitsNeeded(b.Module);
+                if (skill < 1) why.Add("needs an engineer (repair skill " + skill + ")");
+                if (kits < need) why.Add("needs " + need + " repair kit" + (need == 1 ? "" : "s") + ", has " + kits);
+            }
+            string owner = Multiplayer.ControlHeldByOther(b.Part.vessel);
+            if (owner != null) why.Add(owner + " is flying " + b.Part.vessel.GetDisplayName());
+            return why.Count == 0 ? "ready" : string.Join("; ", why.ToArray());
+        }
+
+        static JObj Describe(EvaButton b, Vessel kerbal)
+        {
+            var o = new JObj().Add("part", b.Part.partInfo.title).Add("id", b.Part.flightID).Add("craft", b.Part.vessel.GetDisplayName());
+            string state = StateOf(b.Module);
+            if (state.Length > 0) o.Add("state", state);
+            o.Add("button", Loc(b.Event.guiName)).Add("event", b.Event.name).Add("module", b.Module.moduleName);
+            o.Add("distance_m", Math.Round(b.Distance, 1)).Add("range_m", Math.Round(b.Event.unfocusedRange, 1));
+            if (b.IsRepair) o.Add("kits_needed", KitsNeeded(b.Module));
+            o.Add("ready", Missing(b, kerbal));
+            return o;
+        }
+
+        static string Loc(string s) => string.IsNullOrEmpty(s) ? "" : KSP.Localization.Localizer.Format(s);
+
+        static IEnumerator Repair(Call c, Args a, Vessel v, KerbalEVA eva)
+        {
+            string selector = a.Str("part");
+            if (string.IsNullOrEmpty(selector)) throw new ApiException("Say which part: part=<its id from ksp_eva parts>. One part per call.");
+            if (selector.Trim().Equals("all", StringComparison.OrdinalIgnoreCase) || selector.Trim() == "*") throw new ApiException("One part per call: give the id of the part to repair (ksp_eva parts lists them).");
+            Vessel only = a.Has("target") ? ResolveShip(a, v, false) : null;
+            var pool = new List<Part>();
+            foreach (Vessel other in FlightGlobals.Vessels)
+            {
+                if (other == null || other == v || !other.loaded || other.isEVA) continue;
+                if (only != null ? other != only : (other.GetWorldPos3D() - v.GetWorldPos3D()).magnitude > 500) continue;
+                pool.AddRange(other.parts);
+            }
+            if (pool.Count == 0) throw new ApiException(only != null ? "'" + only.GetDisplayName() + "' is not loaded." : "No craft is near enough to repair.");
+            List<Part> found = PartApi.Select(pool, selector);
+            var repairable = new List<EvaButton>();
+            foreach (Part p in found)
+                foreach (PartModule m in p.Modules)
+                    if (m.Events[RepairEvent] != null && (m is ModuleDeployablePart || m is ModuleWheels.ModuleWheelDamage))
+                        repairable.Add(new EvaButton { Part = p, Module = m, Event = m.Events[RepairEvent], Distance = ((Vector3d)p.transform.position - (Vector3d)eva.transform.position).magnitude });
+            if (repairable.Count == 0) throw new ApiException(found[0].partInfo.title + " has no repair (only solar panels, antennas, radiators and wheels do).");
+            List<EvaButton> broken = repairable.FindAll(b => b.Broken);
+            if (broken.Count == 0) throw new ApiException(found[0].partInfo.title + " [" + found[0].flightID + "] is not broken (" + StateOf(repairable[0].Module) + "): nothing to repair.");
+            if (broken.Count > 1)
+            {
+                var ids = new List<string>();
+                foreach (EvaButton b in broken) ids.Add(b.Part.flightID + " (" + b.Part.vessel.GetDisplayName() + ", " + Math.Round(b.Distance, 1) + " m)");
+                throw new ApiException(broken.Count + " broken parts match '" + selector + "': " + string.Join(", ", ids.ToArray()) + ". One part per call: give its id.");
+            }
+            EvaButton it = broken[0];
+            string missing = Missing(it, v);
+            if (missing != "ready")
+            {
+                string hint = it.Distance > it.Event.unfocusedRange ? " Get closer: ksp_eva fly part=" + it.Part.flightID + " target=\"" + it.Part.vessel.GetDisplayName() + "\"." : "";
+                throw new ApiException("Not repaired, nothing used: " + missing + "." + hint);
+            }
+
+            string before = StateOf(it.Module);
+            int kitsBefore = Kits(eva.ModuleInventoryPartReference);
+            host.Note(v.GetDisplayName() + " is repairing " + it.Part.partInfo.title + " of " + it.Part.vessel.GetDisplayName());
+            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (under LunaMultiplayer the press reaches the other players, as a click does)
+            Multiplayer.PartButton(it.Module, RepairEvent);
+            it.Event.Invoke();
+            yield return new WaitSec(1.0f);
+            // The hold, if the kerbal flew here to repair, is done with: it burns the jetpack's propellant.
+            if (Autopilot.I.Program is EvaProgram) Autopilot.I.Release("the repair is done", false);
+            int kitsAfter = Kits(eva.ModuleInventoryPartReference);
+            bool fixedNow = !it.Broken;
+            JObj r = new JObj().Add("repaired", fixedNow).Add("part", it.Part.partInfo.title).Add("id", it.Part.flightID).Add("craft", it.Part.vessel.GetDisplayName())
+                .Add("state_before", before).Add("state_after", StateOf(it.Module)).Add("kits_before", kitsBefore).Add("kits_after", kitsAfter);
+            if (fixedNow && it.Module is ModuleDeployablePart) r.Add("next", "the part is retracted: extend it from its own craft (ksp_part_action) or an action group");
+            if (!fixedNow) r.Add("note", "the game did not repair it; its screen message, if any, says why");
+            c.Result = r;
+        }
 
         /// <summary>The compass bearing a kerbal faces (0 north, 90 east).</summary>
         static double Facing(Vessel v, KerbalEVA eva)
@@ -264,12 +486,36 @@ namespace AIBridge.Api
                 {
                     Vessel ship = ResolveShip(a, v, false);
                     Part goal = PickPart(ship, a.Str("part"), eva.transform.position);
-                    var p = new EvaProgram { Mode = EvaProgram.Kind.Fly, Eva = eva, Goal = goal, Label = (goal.airlock != null ? "the hatch of " : "") + ship.GetDisplayName(), Radius = OrbitMath.Clamp(a.Num("radius_m", 1.0), 0.3, 50),
-                                             StandOff = OrbitMath.Clamp(a.Num("distance_m", 1.5), 0.3, 200), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6) };
+                    // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.4, F67: to a named part that has no hatch,
+                    // stop within reach of its EVA buttons and hold there, reporting the distance to that part)
+                    bool toPart = !string.IsNullOrEmpty(a.Str("part")) && goal.airlock == null;
+                    double reach = toPart ? EvaReach(goal) : 0;
+                    double standOff = a.Has("distance_m") ? a.Num("distance_m") : reach > 0 ? Math.Min(1.5, reach * 0.5) : 1.5;
+                    double radius = a.Has("radius_m") ? a.Num("radius_m") : reach > 0 ? Math.Min(1.0, reach * 0.3) : 1.0;
+                    string label = toPart ? goal.partInfo.title + " of " + ship.GetDisplayName() : (goal.airlock != null ? "the hatch of " : "") + ship.GetDisplayName();
+                    var p = new EvaProgram { Mode = EvaProgram.Kind.Fly, Eva = eva, Goal = goal, Label = label, Radius = OrbitMath.Clamp(radius, 0.3, 50),
+                                             StandOff = OrbitMath.Clamp(standOff, 0.3, 200), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6), Hold = toPart };
                     Autopilot.I.Start(p);
-                    c.Result = Status(v);
+                    JObj s = Status(v);
+                    if (toPart) s.Add("to_part", new JObj().Add("part", goal.partInfo.title).Add("id", goal.flightID).Add("distance_m", Math.Round(((Vector3d)goal.transform.position - (Vector3d)eva.transform.position).magnitude, 1)).Add("button_range_m", Math.Round(reach, 1)));
+                    c.Result = s;
                     yield break;
                 }
+
+                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.2: the EVA-only buttons within reach, and whether each is ready)
+                case "parts": case "buttons":
+                {
+                    Vessel only = a.Has("target") ? ResolveShip(a, v, false) : null;
+                    var list = new List<object>();
+                    foreach (EvaButton b in EvaButtons(v, only, OrbitMath.Clamp(a.Num("radius_m", 50), 1, 2500))) list.Add(Describe(b, v));
+                    c.Result = new JObj().Add("kerbal", v.GetDisplayName()).Add("repair_skill", RepairSkill(v)).Add("repair_kits", Kits(eva.ModuleInventoryPartReference)).Add("buttons", list);
+                    yield break;
+                }
+
+                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.3: one part per call, the game's own repair)
+                case "repair": case "fix":
+                    yield return Repair(c, a, v, eva);
+                    yield break;
 
                 case "board": case "enter": case "get_in":
                 {
@@ -351,9 +597,20 @@ namespace AIBridge.Api
 #endif
 
                 default:
-                    throw new ApiException("action must be one of: status, start, walk, fly, board, let_go, get_up, jump, jetpack, flag, stop.");
+                    throw new ApiException("action must be one of: status, start, walk, fly, board, parts, repair, let_go, get_up, jump, jetpack, flag, stop.");
             }
             c.Result = Status(FlightGlobals.ActiveVessel);
+        }
+
+        /// <summary>The range of a part's EVA-only buttons (the shortest of them), or 0 where it has none.</summary>
+        static double EvaReach(Part p)
+        {
+            double best = 0;
+            foreach (PartModule m in p.Modules)
+                foreach (BaseEvent e in m.Events)
+                    if (e.guiActiveUnfocused && e.externalToEVAOnly && e.unfocusedRange > 0 && (e.active || (e.name == RepairEvent && Broken(m))))
+                        best = best == 0 ? e.unfocusedRange : Math.Min(best, e.unfocusedRange);
+            return best;
         }
 
         static int CountFlags()
@@ -404,7 +661,10 @@ namespace AIBridge.Api
             if (!string.IsNullOrEmpty(selector))
             {
                 List<Part> found = PartApi.Select(ship.parts, selector);
-                return found[0];
+                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (F67: of several that match, the nearest)
+                Part nearest = found[0];
+                foreach (Part p in found) if ((p.transform.position - from).sqrMagnitude < (nearest.transform.position - from).sqrMagnitude) nearest = p;
+                return nearest;
             }
             Part seat = FreeSeat(ship, from);
             return seat ?? ship.rootPart;

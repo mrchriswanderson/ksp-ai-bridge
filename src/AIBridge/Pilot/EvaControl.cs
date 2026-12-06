@@ -138,6 +138,13 @@ namespace AIBridge.Pilot
         public Part Goal;
         /// <summary>For flying: how far out from the goal to stop.</summary>
         public double StandOff = 0.5;
+        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.4, F67: upstream ends the flight on arrival and
+        // nothing keeps the kerbal there; EVA 01 drifted from 1 m to 74.5 m. Flown to a named part, the kerbal keeps station
+        // by it until the next movement, stop or repair, or HoldSeconds.)
+        /// <summary>For flying: keep station at the goal after arriving instead of ending.</summary>
+        public bool Hold;
+        public double HoldSeconds = 600;
+        double holdSince = -1;
 
         EvaControl ctl;
         bool started, boarded, packWasOn;
@@ -197,7 +204,7 @@ namespace AIBridge.Pilot
                 bestUT = ut;
                 return;
             }
-            if (ut - startUT > 1800) { Fail("gave up after 30 minutes, " + Math.Round(distance, 1) + " m away"); return; }
+            if (holdSince < 0 && ut - startUT > 1800) { Fail("gave up after 30 minutes, " + Math.Round(distance, 1) + " m away"); return; }
 
             switch (Mode)
             {
@@ -261,9 +268,23 @@ namespace AIBridge.Pilot
             if (surface && power < gravity * 1.15) { Fail("the jetpack cannot lift a kerbal in " + Places.Name(v.mainBody) + "'s gravity; use a ladder"); return false; }
 
             Phase = Math.Round(distance, 1) + " m from " + Label + " at " + Math.Round(velocity.magnitude, 2) + " m/s";
+            if (!forBoarding && Hold)
+            {
+                double toPart = ((Vector3d)Goal.transform.position - here).magnitude;
+                bool inPlace = distance <= Math.Max(0.3, Radius);
+                if (holdSince < 0 && inPlace && velocity.magnitude < 0.15) holdSince = ut;
+                if (holdSince >= 0)
+                {
+                    bestUT = ut;
+                    Phase = "holding " + Math.Round(toPart, 1) + " m from " + Label + " (" + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left)";
+                    if (ut - holdSince > HoldSeconds) { ctl.Stop(); Finish("held " + Math.Round(toPart, 1) + " m from " + Label + " for " + Math.Round(HoldSeconds / 60) + " minutes, then let go"); return true; }
+                    // Still and in place: no thrust, to spare the propellant. Otherwise the steering below nulls the drift.
+                    if (inPlace && velocity.magnitude < 0.05) { ctl.Jet = Vector3d.zero; return true; }
+                }
+            }
             Part reach = ctl.HatchInReach;
             bool atHatch = reach != null && reach.vessel == Goal.vessel;
-            if (!forBoarding && ((distance <= Math.Max(0.3, Radius) && velocity.magnitude < 0.15) || (atHatch && velocity.magnitude < 0.3)))
+            if (!forBoarding && !Hold && ((distance <= Math.Max(0.3, Radius) && velocity.magnitude < 0.15) || (atHatch && velocity.magnitude < 0.3)))
             {
                 ctl.Stop();
                 Finish((atHatch ? "at the hatch of " + Goal.vessel.GetDisplayName() : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left");
@@ -284,6 +305,9 @@ namespace AIBridge.Pilot
                 else if (off > 0.4 + 0.3 * Math.Max(0, front)) aim = goal + outward * Math.Max(front, 2.0) - here;
             }
             double cap = Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
+            // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 6.0, a test player: a jetpack bump breaks a deployed
+            // panel, so the last 5 m to a part are flown at 0.3 m/s at most)
+            if (Hold && ((Vector3d)Goal.transform.position - here).magnitude < 5.0 + StandOff) cap = Math.Min(cap, 0.3);
             Vector3d wanted = aim.normalized * cap;
             Vector3d push = (wanted - velocity) / 1.2 + up * gravity;
             double effort = push.magnitude / power;
@@ -366,7 +390,12 @@ namespace AIBridge.Pilot
                 Fail(distance < 2.5 ? "the hatch is " + Math.Round(climb, 1) + " m overhead with no ladder in reach, and the jetpack cannot lift a kerbal here" : "stuck " + Math.Round(distance, 1) + " m from " + shipName);
         }
 
-        public override JObj Detail() => new JObj().Add("distance_m", Math.Round(distance, 2)).Add("state", ctl != null ? ctl.State : "starting");
+        public override JObj Detail()
+        {
+            JObj d = new JObj().Add("distance_m", Math.Round(distance, 2)).Add("state", ctl != null ? ctl.State : "starting");
+            if (Hold && Goal != null && Eva != null) d.Add("distance_to_part_m", Math.Round(((Vector3d)Goal.transform.position - (Vector3d)Eva.transform.position).magnitude, 2)).Add("holding", holdSince >= 0);
+            return d;
+        }
 
         public override void OnEnd(Autopilot ap)
         {

@@ -230,10 +230,19 @@ namespace AIBridge.Api
                         FinalDistance = OrbitMath.Clamp(a.Num("final_km", 8), 3, 30) * 1000.0
                     };
                     if (a.Has("approach_speed")) p.ApproachSpeed = Math.Max(15, a.Num("approach_speed"));
+                    // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32: a throttle held instead of the speed hold, 0 to glide; F31: a hand-off far too fast for the approach is refused, not flown away from the field)
+                    if (a.Has("throttle")) p.FixedThrottle = OrbitMath.Clamp(a.Num("throttle"), 0, 1);
+                    double approach = p.ApproachSpeed ?? WingedFlight.ApproachSpeed(v, strip.Altitude), airspeed = Aero.Airspeed(v), limit = WingedFlight.MaxHandOffSpeed(approach);
+                    if (airspeed > limit)
+                        throw new ApiException("Too fast to land from here: " + Math.Round(airspeed) + " m/s airspeed (Mach " + Math.Round(v.mach, 1) + "), and the landing flies its approach at about " +
+                            Math.Round(approach) + " m/s. It can lose height in a circle near the field but not this much speed. Slow down first (ksp_fly goto toward the runway with throttle 0, " +
+                            "or cruise), then land below " + Math.Round(limit) + " m/s.");
                     ap.Start(p);
                     JObj status = ap.Status();
                     status.Add("runway", new JObj().Add("name", strip.Name).Add("lat", strip.Lat).Add("lon", strip.Lon).Add("heading", strip.Heading).Add("altitude_m", Math.Round(strip.Altitude)).Add("length_m", strip.Length));
                     status.Add("distance_m", Math.Round(GroundDistance(v.mainBody, v.latitude, v.longitude, strip.Lat, strip.Lon)));
+                    status.Add("approach_speed", Math.Round(approach));  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
+                    if (p.FixedThrottle.HasValue) status.Add("throttle", p.FixedThrottle.Value).Add("note", p.FixedThrottle.Value <= 0 ? "gliding: no engine, and no go-around" : "the throttle is held; no speed hold");
                     return status;
                 }
             }

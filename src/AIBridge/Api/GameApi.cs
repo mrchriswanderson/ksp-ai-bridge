@@ -814,6 +814,8 @@ namespace AIBridge.Api
         {
             var o = new JObj();
             o.Add("mod_version", BridgeHost.Version);
+            o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1" (CustomCodeDoc/change-sets/cs06-version-in-the-panel.md)
+            o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin)
             o.Add("ksp_version", Versioning.version_major + "." + Versioning.version_minor + "." + Versioning.Revision);
             o.Add("scene", SceneName(HighLogic.LoadedScene));
             o.Add("scene_ready", SceneWatch.Ready);

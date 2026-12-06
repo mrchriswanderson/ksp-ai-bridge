@@ -16,6 +16,8 @@
 * [Playing a career](Playing-a-career.md)
 * [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md)
 * [The flight recorder](The-flight-recorder.md)
+* [Multiplayer](Multiplayer.md)
+* [Refueling](Refueling.md)
 
 **The craft in the air**
 

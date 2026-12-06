@@ -41,6 +41,8 @@ namespace AIBridge.Api
             // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's own abort_if, and what fired with what was done; F06: why a load ended it)
             public Args AbortIf;
             public string Tripped, EndedBy;
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F25: the craft the plan flies)
+            public PlanCraft Craft;
         }
 
         static BridgeHost host;
@@ -83,7 +85,8 @@ namespace AIBridge.Api
                 var p = new Dictionary<string, object>();
                 foreach (KeyValuePair<string, object> kv in s.Map) if (!reserved.Contains(kv.Key)) p[kv.Key] = kv.Value;
                 var step = new Step { Do = what, Params = new Args(p), Until = s.Obj("until"), Optional = s.Bool("optional", false) };
-                step.TimeoutS = (float)OrbitMath.Clamp(s.Num("timeout_s", 1800), 5, 6 * 3600);
+                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F26: as short as 0.1 s, a timed burn: 1.46 s ran 4.9 s; upstream: at least 5)
+                step.TimeoutS = (float)OrbitMath.Clamp(s.Num("timeout_s", 1800), 0.1, 6 * 3600);
                 if (what == "wait" && step.Until == null && !s.Has("timeout_s")) throw new ApiException("steps[" + n + "]: a wait step needs \"until\": {...} conditions (or timeout_s for a plain pause).");
                 if (step.Until != null) NavApi.CheckConditions(step.Until);
                 // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the step's require and abort_if)
@@ -96,6 +99,8 @@ namespace AIBridge.Api
             }
             plan.StartedReal = Time.realtimeSinceStartup;
             plan.StartedUT = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F25: the craft flown when the plan starts, none outside a flight)
+            plan.Craft = new PlanCraft(PlanGuards.Flown());
             current = plan;
             host.Note("flight plan '" + plan.Name + "' started (" + plan.Steps.Count + " steps)");
             host.RunBackground(Run(plan), "flight plan");
@@ -161,13 +166,15 @@ namespace AIBridge.Api
                 string programBefore = Autopilot.I.LastProgramSummary;
                 int programsBefore = Autopilot.I.ProgramsFinished;
 
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (before the step: upstream's settling moved up from the block below; F05: a staging step waits out the game's staging cool-down, up to 5 s; F06: nothing more is sent once a load or an abort has ended the plan; C: the abort_if's, then the require, every condition of which must hold)
+                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F26: the settling waits up to 5 s or the timeout, whichever is longer, and the step's own time counts from after it; before the step: upstream's settling moved up from the block below; F05: a staging step waits out the game's staging cool-down, up to 5 s; F06: nothing more is sent once a load or an abort has ended the plan; C: the abort_if's, then the require, every condition of which must hold)
                 if (step.Do != "wait")
                 {
                     // Let scene changes and vessel loading settle before issuing the next command.
-                    while (SceneWatch.Loading && Time.realtimeSinceStartup < deadline) yield return null;
+                    float settleBy = Time.realtimeSinceStartup + Math.Max(step.TimeoutS, 5f);
+                    while (SceneWatch.Loading && Time.realtimeSinceStartup < settleBy) yield return null;
                     float coolUntil = Time.realtimeSinceStartup + 5f;
                     while (!plan.AbortRequested && PlanGuards.StagingLocked(step.Do, step.Params) && Time.realtimeSinceStartup < coolUntil) yield return null;
+                    deadline = Time.realtimeSinceStartup + step.TimeoutS;
                 }
                 if (plan.AbortRequested) { step.State = "aborted"; Finish(plan, "aborted", (plan.EndedBy != null ? plan.EndedBy + "; " : "") + "stopped before " + label); yield break; }
                 call.Error = Guard(plan, step) ?? PlanGuards.Require(step.Require, PlanGuards.Flown());
@@ -230,7 +237,8 @@ namespace AIBridge.Api
                 {
                     // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the abort_if's each frame of a pause)
                     while (Time.realtimeSinceStartup < deadline && !plan.AbortRequested && host.AiEnabled && (call.Error = Guard(plan, step)) == null) yield return null;
-                    step.Note = "paused " + Math.Round(step.TimeoutS) + " s";
+                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F26: a short pause as given, 1.46 s not "1 s"; upstream: Math.Round(step.TimeoutS))
+                    step.Note = "paused " + Math.Round(step.TimeoutS, step.TimeoutS < 10f ? 2 : 0) + " s";
                 }
 
                 // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F06: why, when a load ended it)
@@ -267,6 +275,14 @@ namespace AIBridge.Api
         static string Guard(Plan plan, Step step)
         {
             if (plan.Tripped != null) return plan.Tripped;
+            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F25: the craft flown changed, not by the plan: the plan ends in that frame, before a step acts on the other craft; the warp to 1x, nothing more)
+            string moved = plan.Craft != null ? plan.Craft.Changed(step.Do) : null;
+            if (moved != null)
+            {
+                plan.Tripped = moved + "; " + PlanGuards.WarpOnlyStop();
+                Autopilot.I.Log.Add("flight plan '" + plan.Name + "' step " + (plan.Index + 1) + " of " + plan.Steps.Count + " (" + step.Do + "): " + plan.Tripped);
+                return plan.Tripped;
+            }
             if (plan.AbortIf == null && step.AbortIf == null) return null;
             string why = PlanGuards.Tripped(plan.AbortIf, step.AbortIf, PlanGuards.Flown());
             if (why == null) return null;

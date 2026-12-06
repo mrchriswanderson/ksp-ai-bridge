@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.2.3
-// Changed: 2026-12-03 11:08:38 AM PST
+// Version: 1.3.1
+// Changed: 2026-12-05 03:48:41 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -302,8 +302,9 @@ namespace AIBridge.Api
             int last = Autopilot.I.Log.LastId;
             if (last > lastLogId)
             {
-                foreach (object o in Autopilot.I.Log.Since(lastLogId, 50))
-                    if (o is JObj j && j["event"] is string text) Event(KindOf(text), text, null);
+                // (F40: each line with the game time and mission time it happened at; before, all with the time they were read,
+                // so lines from before the flight was ready, such as LunaMultiplayer's clock jumps at the join, carried its start)
+                Autopilot.I.Log.ForEachSince(lastLogId, (ut, met, text) => Event(KindOf(text), text, null, ut, met));
                 lastLogId = last;
             }
         }
@@ -425,7 +426,7 @@ namespace AIBridge.Api
             int i = Mathf.Clamp(pv.rootIndex, 0, pv.protoPartSnapshots.Count - 1);
             Mission m = Find(pv.protoPartSnapshots[i].missionID);
             if (m == null) return;
-            End(m, "recovered", "recovered: " + pv.vesselName, pv.vesselRef != null && pv.vesselRef.loaded ? pv.vesselRef : null);
+            End(m, "recovered", "recovered: " + pv.GetDisplayName(), pv.vesselRef != null && pv.vesselRef.loaded ? pv.vesselRef : null);
         }
 
         void OnWillDestroy(Vessel v)
@@ -561,14 +562,15 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------ events and rows
 
         /// <summary>An event of the mission (the current one when m is null): a line in events.jsonl, and a row this frame.</summary>
-        void Event(string kind, string text, Mission m)
+        void Event(string kind, string text, Mission m, double atUT = double.NaN, double atMET = double.NaN)
         {
             Mission to = m ?? cur;
             if (to == null) return;
             Vessel v = FlightGlobals.ActiveVessel;
-            double ut = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            double ut = !double.IsNaN(atUT) ? atUT : Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            object met = !double.IsNaN(atMET) ? (object)Math.Round(atMET, 1) : v != null && inFlight ? (object)Math.Round(v.missionTime, 1) : null;
             var e = new JObj().Add("local", Local()).Add("real_s", Math.Round(to.RealS, 1)).Add("ut_s", double.IsNaN(ut) ? (object)null : Math.Round(ut, 1))
-                .Add("met_s", v != null && inFlight ? (object)Math.Round(v.missionTime, 1) : null).Add("kind", kind).Add("text", HomeOut(text ?? ""));
+                .Add("met_s", met).Add("kind", kind).Add("text", HomeOut(text ?? ""));
             if (to != cur) { AppendTo(to, "events.jsonl", Json.Write(e) + "\n"); to.Events++; return; }
             eventsBuf.Append(Json.Write(e)).Append('\n');
             to.Events++;
@@ -585,7 +587,10 @@ namespace AIBridge.Api
             "pitch_deg", "heading_deg", "roll_deg", "sas_mode",
             "stage", "throttle", "thrust_kn", "twr", "dv_ms", "dv_vac_ms", "mass_t",
             "lf", "lf_max", "ox", "ox_max", "mono", "mono_max", "solid", "solid_max", "xenon", "xenon_max", "ec", "ec_max", "ablator", "ablator_max",
-            "crew", "control", "signal_pct", "event"
+            "crew", "control", "signal_pct", "event",
+            // (new columns go after "event", at the end: a samples.csv begun by an older build keeps its columns in place, and
+            // UpdateHeader names the new ones in its header; its older rows read as empty in them)
+            "aoa_deg", "sideslip_deg", "hold_deg", "rho_kgm3"
         };
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
@@ -633,10 +638,35 @@ namespace AIBridge.Api
             bool commNet = HighLogic.CurrentGame != null && HighLogic.CurrentGame.Parameters.Difficulty.EnableCommNet;
             c.Add(commNet && v.connection != null ? Num(v.connection.SignalStrength * 100.0, 0) : "");
             c.Add(evt);
+            AirAngles(v, out string aoa, out string slip);
+            c.Add(aoa); c.Add(slip);
+            // (the angle the attitude hold is set to: the angle of attack for angle_of_attack, the pitch for pitch_heading)
+            AttitudeMode hold = Autopilot.I.Mode;
+            c.Add(hold == AttitudeMode.AngleOfAttack ? Num(Autopilot.I.Aoa, 1) : hold == AttitudeMode.PitchHeading ? Num(Autopilot.I.Pitch, 1) : "");
+            // (4 significant figures: about 3e-5 kg/m3 at 68 km, where a fixed number of places would read 0)
+            c.Add(v.atmDensity > 0 ? v.atmDensity.ToString("G4", CultureInfo.InvariantCulture) : "0");
             var line = new StringBuilder();
             for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
             rowsBuf.Append(line).Append('\n');
             cur.Rows++;
+        }
+
+        /// <summary>
+        /// The angle of attack and the sideslip (degrees, to 0.1), against the air with the wind taken off, as the attitude
+        /// hold measures them (<see cref="Aero.AngleOfAttack"/>, which ksp_attitude's aoa steers by): the angle of attack
+        /// positive with the nose above the airflow, the sideslip positive with the airflow coming from the right of the
+        /// nose (ksp_air's signs). Both empty below 12 m/s through the air, where the hold reads 0.
+        /// </summary>
+        static void AirAngles(Vessel v, out string aoa, out string slip)
+        {
+            aoa = ""; slip = "";
+            Transform t = v.ReferenceTransform;
+            if (t == null) return;
+            Vector3d air = Aero.AirVelocity(v);
+            if (air.magnitude < 12) return;
+            double along = Vector3d.Dot(air, t.up);
+            aoa = Num(Aero.AngleOfAttack(v), 1);
+            slip = Num(Math.Atan2(Vector3d.Dot(air, t.right), along) * Aero.Rad2Deg, 1);
         }
 
         static double Heat(Vessel v)
@@ -674,6 +704,22 @@ namespace AIBridge.Api
         static string GameDir => gameDir;
         public static string FolderOf(Mission m) => GameDir != null ? GameDir + "flights/" + m.Folder + "/" : null;
 
+        static readonly HashSet<string> headerChecked = new HashSet<string>();
+
+        /// <summary>
+        /// A samples.csv begun by an older build, whose header ends sooner than <see cref="Columns"/> (a mission flown on
+        /// through a new build), gets the full header, once a game session; its rows stay as they are. Any other header is left.
+        /// </summary>
+        static void UpdateHeader(string path)
+        {
+            if (!headerChecked.Add(path)) return;
+            string want = string.Join(",", Columns), first;
+            using (var r = new StreamReader(path)) first = r.ReadLine() ?? "";
+            if (first == want || first.Length == 0 || !want.StartsWith(first + ",", StringComparison.Ordinal)) return;
+            string all = File.ReadAllText(path);
+            File.WriteAllText(path, want + all.Substring(first.Length));
+        }
+
         /// <summary>The buffers into the current mission's files; with all, the summaries too (else every 30 s).</summary>
         public void Flush(bool all)
         {
@@ -687,6 +733,7 @@ namespace AIBridge.Api
                 if (rowsBuf.Length > 0)
                 {
                     if (!File.Exists(dir + "samples.csv")) File.WriteAllText(dir + "samples.csv", string.Join(",", Columns) + "\n");
+                    else UpdateHeader(dir + "samples.csv");
                     File.AppendAllText(dir + "samples.csv", rowsBuf.ToString());
                     rowsBuf.Length = 0;
                 }
@@ -958,4 +1005,17 @@ namespace AIBridge.Api
 //                     its last flush of the career ran after the game named the new save, and
 //                     wrote the career's open mission (Flight 14, "Orbiter 2") and its list into
 //                     the test save's folder.
+// 2026-12-03 - 1.2.4: A recovered mission's last event by the craft's shown name, not a stock
+//                     craft's "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next
+//                     items ion the list")).
+// 2026-12-04 - 1.3.0: aoa_deg and sideslip_deg in samples.csv, once a second, as the attitude
+//                     hold measures them (the owner chose "Now, before the tries" for a test player's
+//                     recommendation; cs32's test 2 reads the angle held from here). Added after
+//                     "event"; a mission's file begun by an older build gets the full header once.
+//                     With them, on the owner's word for the players' requests: hold_deg, the angle
+//                     the attitude hold is set to, and rho_kgm3, the air's density (a test player).
+// 2026-12-05 - 1.3.1: F40 (a test player's flight 007 try 01): each flight-log line in events.jsonl with the
+//                     game time and mission time it happened at (FlightLog.ForEachSince), not the
+//                     time the recorder read it; lines from before the flight was ready no longer
+//                     all carry its start time.
 //-------------------------------------------------------------------------------------/

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/VesselNameApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-03 07:20:00 PM PST
+// Version: 1.0.1
+// Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs30 (CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md; the owner's choice,
@@ -69,7 +69,7 @@ namespace AIBridge.Api
             string name = string.IsNullOrEmpty(newName) ? v.vesselName : newName.Trim();
             if (!Vessel.IsValidVesselName(name)) throw new ApiException("'" + name + "' is not a name the game accepts.");
 
-            string oldName = v.vesselName;
+            string oldName = v.vesselName, oldShown = v.GetDisplayName();
             VesselType oldType = v.vesselType;
             v.vesselName = name;
             v.vesselType = type;
@@ -80,9 +80,9 @@ namespace AIBridge.Api
                 namer.vesselNaming.vesselType = type;
             }
             GameEvents.onVesselRename.Fire(new GameEvents.HostedFromToAction<Vessel, string>(v, oldName, name));
-            BridgeHost.Instance?.Note("renamed '" + oldName + "' to '" + name + "', type " + type.ToString().ToLowerInvariant());
+            BridgeHost.Instance?.Note("renamed '" + oldShown + "' to '" + v.GetDisplayName() + "', type " + type.ToString().ToLowerInvariant());
 
-            var o = new JObj().Add("renamed", name).Add("was", oldName).Add("type", type.ToString().ToLowerInvariant()).Add("type_was", oldType.ToString().ToLowerInvariant());
+            var o = new JObj().Add("renamed", v.GetDisplayName()).Add("was", oldShown).Add("type", type.ToString().ToLowerInvariant()).Add("type_was", oldType.ToString().ToLowerInvariant());
             o.Add("note", "at a dock the game keeps the craft of the higher type (station over ship over probe), then the heavier" +
                           (Multiplayer.Connected ? "; the other players see the new name and type within seconds" : ""));
             return o;
@@ -91,3 +91,5 @@ namespace AIBridge.Api
 }
 
 // 2026-12-03 - 1.0.0: First version, change set cs30 (the owner's choice, answer 1 "A").
+// 2026-12-03 - 1.0.1: The reply and the note give the names as shown, not a stock craft's
+//                     "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next items ion the list").

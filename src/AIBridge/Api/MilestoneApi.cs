@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MilestoneApi.cs
-// Version: 1.1.1
-// Changed: 2026-12-03 10:12:48 AM PST
+// Version: 1.2.0
+// Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   World firsts for the AI: the command milestones (the game's progress tree: the firsts
@@ -63,24 +63,37 @@ namespace AIBridge.Api
                 if (tree.Subtree != null) foreach (ProgressNode c in tree.Subtree) Walk(c, done, open, l);
                 return;
             }
-            if (worldDone != null) (n.IsComplete ? worldDone : worldOpen).Add(n.Id + Crew(n));
-            else if (n.IsComplete) l.Done.Add(n.Id + Crew(n));
-            else if (n.IsReached) l.UnderWay.Add(n.Id);
-            else l.Open.Add(n.Id);
+            if (worldDone != null) (n.IsComplete ? worldDone : worldOpen).Add(Label(n) + Crew(n));
+            else if (n.IsComplete) l.Done.Add(Label(n) + Crew(n));
+            else if (n.IsReached) l.UnderWay.Add(Label(n));
+            else l.Open.Add(Label(n));
             if (n.Subtree != null) foreach (ProgressNode c in n.Subtree) Walk(c, worldDone, worldOpen, l);
         }
 
         static string Crew(ProgressNode n) =>
             !n.IsComplete ? "" : n.IsCompleteManned ? " (crewed)" : n.IsCompleteUnmanned ? " (uncrewed only)" : "";
 
+        /// <summary>
+        /// The game's ids that mislead, by what the game completes them for. CelestialBodyTransfer is not a change of
+        /// sphere of influence: it is a kerbal moved into a part of another launch (another missionID) while around
+        /// that world (CelestialBodyTransfer.OnCrewTransfer, on GameEvents.onCrewTransferred), in practice across a dock.
+        /// </summary>
+        static readonly Dictionary<string, string> Readable = new Dictionary<string, string> { { "CelestialBodyTransfer", "CrewTransfer" } };
+
+        static readonly Dictionary<string, string> Meaning = new Dictionary<string, string> { { "CelestialBodyTransfer", "a kerbal moved into a craft from another launch" } };
+
+        /// <summary>A milestone's id as shown: the game's own, but CrewTransfer for CelestialBodyTransfer.</summary>
+        static string Label(ProgressNode n) => Readable.TryGetValue(n.Id, out string shown) ? shown : n.Id;
+
         /// <summary>A milestone's id with the world it belongs to, found by the type of its fields: "Orbit (Kerbin)".</summary>
         internal static string Name(ProgressNode n)
         {
+            string meaning = Meaning.TryGetValue(n.Id, out string m) ? ": " + m : "";
             for (Type t = n.GetType(); t != null && t != typeof(ProgressNode); t = t.BaseType)
                 foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                     if (typeof(CelestialBody).IsAssignableFrom(f.FieldType) && f.GetValue(n) is CelestialBody body)
-                        return n.Id + " (" + body.bodyName + ")";
-            return n.Id;
+                        return Label(n) + " (" + body.bodyName + ")" + meaning;
+            return Label(n) + meaning;
         }
 
         /// <summary>A line in the bridge's log and the flight's event log, where ksp_events and ksp_wait report it.</summary>
@@ -146,4 +159,9 @@ namespace AIBridge.Api
 // 2026-12-03 - 1.1.1: The refusal no longer says the world firsts are only in a career or
 //                     science game: a sandbox game keeps them too (seen in the test save
 //                     aibridge-test, bridge_check.py 1.21.0).
+// 2026-12-03 - 1.2.0: CelestialBodyTransfer shown as CrewTransfer, and its news says what it is
+//                     (a kerbal moved into a craft from another launch): read as it stood, it
+//                     looked like a change of sphere of influence (the review of the two-game
+//                     flights' KSP logs; the owner: "Also work on fixing the bugs and next items
+//                     ion the list").
 //-------------------------------------------------------------------------------------/
