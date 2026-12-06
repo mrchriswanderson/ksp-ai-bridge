@@ -2391,7 +2391,7 @@ def describe_changes(old_tools):
     def arg(props, name):
         d = (props.get(name) or {}).get("description") or ""
         d = " ".join(d.split())
-        return "%s (%s)" % (name, d[:110]) if d else name
+        return "`%s` (%s)" % (name, d[:110]) if d else "`%s`" % name
 
     old, new = table(old_tools), table(TOOLS)
     lines = []
@@ -2406,7 +2406,7 @@ def describe_changes(old_tools):
             oe, ne = op[a].get("enum"), np[a].get("enum")
             more = [v for v in (ne or []) if v not in (oe or [])]
             if more:
-                parts.append("%s now also takes %s" % (a, ", ".join(map(str, more))))
+                parts.append("`%s` now also takes %s" % (a, ", ".join(map(str, more))))
         if parts:
             lines.append("%s: %s" % (name, "; ".join(parts)))
         elif od != nd:
