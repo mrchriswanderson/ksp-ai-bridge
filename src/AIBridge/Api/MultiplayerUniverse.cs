@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerUniverse.cs
-// Version: 1.0.0
-// Changed: 2026-12-06 02:20:00 PM PST
+// Version: 1.0.1
+// Changed: 2026-12-07 10:25:57 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A19 (the owner: "any of the requests from a KSP AI Bridge can also make a request to the
@@ -12,6 +12,8 @@
 //   server for its record over the LMP connection; the bridge reads it by reflection, as
 //   cs27 reads LMP: ServerAnswers, Request(sections) -> id, TryTake(id, out json).
 //   With an LMP without lmp-cs24, or a server older than lmp-cs24, it says so.
+//   1.0.1: ApplyingReceivedContract (N29) looks for ShareContractsSystem.Singleton again until it
+//   exists, so a call before LMP makes it no longer returns false for the rest of the game.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Reflection;
@@ -27,7 +29,7 @@ namespace AIBridge.Api
 
         // FORK: N29 -- LMP's contract sharing applies a change received from another game with its IgnoreEvents on, so
         //   a contract event seen while it is on is the other game's, not this one's
-        static PropertyInfo contractsIgnore; static object contractsSystem; static bool contractsLooked;
+        static Type contractsType; static PropertyInfo contractsIgnore; static object contractsSystem; static bool contractsLooked;
         internal static bool ApplyingReceivedContract()
         {
             try
@@ -36,10 +38,12 @@ namespace AIBridge.Api
                 {
                     contractsLooked = true;
                     Look();
-                    Type t = lmp != null ? lmp.GetType("LmpClient.Systems.ShareContracts.ShareContractsSystem") : null;
-                    contractsSystem = t?.GetProperty("Singleton", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null, null);
-                    contractsIgnore = t?.GetProperty("IgnoreEvents", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
+                    contractsType = lmp != null ? lmp.GetType("LmpClient.Systems.ShareContracts.ShareContractsSystem") : null;
+                    contractsIgnore = contractsType?.GetProperty("IgnoreEvents", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
                 }
+                // LMP's Singleton may not exist yet on an early call: look again until it does (only when LMP is there).
+                if (contractsSystem == null && contractsType != null)
+                    contractsSystem = contractsType.GetProperty("Singleton", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null, null);
                 return contractsSystem != null && contractsIgnore != null && Connected && (bool)contractsIgnore.GetValue(contractsSystem, null);
             }
             catch (Exception) { return false; }
