@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.2.1
-// Changed: 2026-12-05 04:04:39 AM PST
+// Version: 1.2.2
+// Changed: 2026-12-06 10:14:35 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
@@ -221,9 +221,11 @@ namespace AIBridge.Api
         /// Twice a second while connected (from Tick): the lines LMP's chat holds that the bridge has not seen, into its own list.
         /// At a new connection the lines already there are kept as history, not given to the AI as new.
         /// </summary>
+        static bool chatSeenEmpty;
+
         static void WatchChat(bool justConnected)
         {
-            if (justConnected) { chatLastSeen = null; chatNew.Clear(); }
+            if (justConnected) { chatLastSeen = null; chatNew.Clear(); chatSeenEmpty = false; }
             if (Time.realtimeSinceStartup < chatLookAt) return;
             chatLookAt = Time.realtimeSinceStartup + 0.5f;
             try
@@ -231,8 +233,10 @@ namespace AIBridge.Api
                 if (!(Prop(ChatSystem(), "ChatMessages") is IEnumerable queue)) return;
                 var items = new List<object>();
                 foreach (object x in queue) items.Add(x);
-                if (items.Count == 0 || ReferenceEquals(items[items.Count - 1], chatLastSeen)) return;
-                bool history = chatLastSeen == null;
+                // (a chat seen empty since the join: its first line is new, not history; 8801: the server's first line never reached the AI)
+                if (items.Count == 0) { chatSeenEmpty = true; return; }
+                if (ReferenceEquals(items[items.Count - 1], chatLastSeen)) return;
+                bool history = chatLastSeen == null && !chatSeenEmpty;
                 int from = 0;
                 if (!history)
                     for (int i = items.Count - 1; i >= 0; i--)
@@ -439,4 +443,6 @@ namespace AIBridge.Api
 // 2026-12-05 - 1.2.1: cs35 review: ServerAddress from the IPEndPoint itself (an IPv4-mapped
 //                     address as IPv4, IPv6 without brackets), and a saved "localhost" matched
 //                     to ::1 as well as 127.0.0.1, so the server's name is found over IPv6 too.
+// 2026-12-06 - 1.2.2: the first chat line after a join with an empty chat is new, not history
+//                     (8801: the server's first line never reached the AI nor ended a ksp_wait).
 //-------------------------------------------------------------------------------------/
