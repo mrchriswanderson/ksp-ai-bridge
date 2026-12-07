@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.5.1
-// Changed: 2026-12-07 11:02:15 AM PST
+// Version: 1.6.0
+// Changed: 2026-12-07 11:35:52 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -46,7 +46,9 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------ a mission
 
         public static readonly string[] ClockStates = { "normal", "rails", "physics", "slowed", "paused_ai", "paused" };
-        public static readonly string[] ByStates = { "ai", "plan", "player", "ai_paused" };
+        // (1.6.0, N42: "none", nothing flying it -- a coast, a fall under a parachute, the gap between two AI programs; "player"
+        // only while the player's own controls move. At the end, so a flights.json from before reads 0 there)
+        public static readonly string[] ByStates = { "ai", "plan", "player", "ai_paused", "none" };
         public static readonly string[] AiStates = { "working", "thinking", "idle", "away" };
 
         /// <summary>One mission: what is kept of it in flights.json.</summary>
@@ -73,7 +75,7 @@ namespace AIBridge.Api
             /// as AI Warp").</summary>
             public double WarpGameS, WarpMaxRate;
             public double WarpRealS => Clock[1] + Clock[2];
-            public double[] Clock = new double[6], By = new double[4], Ai = new double[4];
+            public double[] Clock = new double[6], By = new double[5], Ai = new double[4];
             public int Holds, RunOns, TakeAsked, TakeYes, PauseAi, Quickloads, Warps, Rows, Events, LogLines, GameErrors;
             public double HoldLongestS, MaxAltM, MaxSpeedMs, MaxG, MaxQKpa;
             public JObj Start, End;
@@ -231,7 +233,26 @@ namespace AIBridge.Api
             if (host != null && !host.AiEnabled) return 3;
             if (SequenceApi.Running) return 1;
             if (Autopilot.Engaged) return 0;
-            return 2;
+            return PlayerFlying() ? 2 : 4;
+        }
+
+        float playerInputAt = -100f;
+
+        /// <summary>FORK: cs17 1.6.0 (N42) -- the player's own controls (keys or a stick: pitch, yaw, roll, throttle) moved in
+        /// the last 2 s. The AI's ksp_control sets the craft's controls directly, never these, so it is not counted.</summary>
+        bool PlayerFlying()
+        {
+            try
+            {
+                if (GameSettings.PITCH_DOWN.GetKey() || GameSettings.PITCH_UP.GetKey() || GameSettings.YAW_LEFT.GetKey() || GameSettings.YAW_RIGHT.GetKey()
+                    || GameSettings.ROLL_LEFT.GetKey() || GameSettings.ROLL_RIGHT.GetKey() || GameSettings.THROTTLE_UP.GetKey() || GameSettings.THROTTLE_DOWN.GetKey()
+                    || GameSettings.THROTTLE_FULL.GetKey() || GameSettings.THROTTLE_CUTOFF.GetKey()
+                    || Math.Abs(GameSettings.AXIS_PITCH.GetAxis()) > 0.05f || Math.Abs(GameSettings.AXIS_YAW.GetAxis()) > 0.05f
+                    || Math.Abs(GameSettings.AXIS_ROLL.GetAxis()) > 0.05f)
+                    playerInputAt = Time.realtimeSinceStartup;
+            }
+            catch (Exception) { }
+            return Time.realtimeSinceStartup - playerInputAt < 2f;
         }
 
         static int AiState()
@@ -1098,4 +1119,8 @@ namespace AIBridge.Api
 // 2026-12-07 - 1.5.1: N34 (r3 Test 4 C5c): the parachute lines go into the flight log, so ksp_events and
 //                     ksp_wait show them live (1.5.0 wrote them only to events.jsonl); the recorder takes
 //                     them from the log as kind "parachute".
+// 2026-12-07 - 1.6.0: N42 (r3 Test 5 C5e: "player 0.1 min" with take_controls 0): flying_by gains
+//                     "none", nothing flying it (a coast, a fall under a parachute, the gap between two
+//                     AI programs); "player" only while the player's own keys or stick moved in the last
+//                     2 s. "none" is last in the states, so an older flights.json reads 0 there.
 //-------------------------------------------------------------------------------------/
