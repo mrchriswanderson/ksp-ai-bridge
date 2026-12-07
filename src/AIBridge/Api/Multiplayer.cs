@@ -1,9 +1,9 @@
-//=====================================================================================\
+﻿//=====================================================================================\
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.9.0
-// Changed: 2026-12-06 08:16:00 PM PST
+// Version: 1.9.1
+// Changed: 2026-12-07 02:14:00 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -395,6 +395,11 @@ namespace AIBridge.Api
             object warp = Warp();
             if (warp == null) return null;
             List<Place> places = Places(warp, out int mine);
+            // FORK: cs50 (1.9.1) -- not yet placed in time (a join still loading: LMP's subspace is int.MinValue and the clock
+            //   near 0): no times and no sync advice, which would read as a huge gap (a test player, 2026-12-07 rejoin)
+            if (mine == int.MinValue)
+                return new JObj().Add("you", MyName()).Add("subspace", "joining")
+                    .Add("joining", "LunaMultiplayer is still placing this game in time (the join is loading). The players' times, and whether this game is behind, come once it is placed, in a few seconds; don't sync or connect again meanwhile.");
             var others = new List<object>();
             Place ahead = null;
             bool anyBehind = false;
@@ -483,6 +488,7 @@ namespace AIBridge.Api
             if (warp == null) throw new ApiException("LunaMultiplayer's time sync could not be read.");
             List<Place> places = Places(warp, out int mine);
             if (mine == -1) throw new ApiException("This game is in time warp: stop the warp first, then sync.");
+            if (mine == int.MinValue) throw new ApiException("This game is still joining (LunaMultiplayer has not placed it in time yet): wait a few seconds, then check status before any sync."); // FORK: cs50 (1.9.1)
             if (Prop(warp, "WaitingSubspaceIdFromServer") is bool w && w) throw new ApiException("LunaMultiplayer is still waiting for the server after a warp; try again in a few seconds.");
             string who = a.Str("player", null);
             Place target = null;
@@ -639,8 +645,13 @@ namespace AIBridge.Api
 // 2026-12-06 - 1.7.5: cs41 phase A (MultiplayerForcedSync.cs, a partial of this class): Tick
 //                     watches lmp-cs16's forced sync; WatchClock leaves a forced sync's jump
 //                     to it; status gives forced_sync.
-//-------------------------------------------------------------------------------------/
 // 2026-12-06 - 1.7.6: resource_flow (r2 plan A1) refused while spectating.
 // 2026-12-06 - 1.9.0: cs50: the server's warp gate (lmp-cs27): a warp refused with its reason
 //                     (GateRefusal), action=stay (a no-warp window, sent as LMP's /stay), and
 //                     warp_gate in status.
+// 2026-12-07 - 1.9.1: cs45 R4/R5 (109b6ac, recorded here late): a spectator's changing commands
+//                     refused (MultiplayerRole.SpectatorRefusal) and status's role. cs50:
+//                     TimeStatus says "joining" while LMP has not yet placed this game in
+//                     time, instead of a sync gap measured from a clock near 0 (a test player's
+//                     rejoin, reported by a developer). The Change Log's footer moved to its end.
+//-------------------------------------------------------------------------------------/
