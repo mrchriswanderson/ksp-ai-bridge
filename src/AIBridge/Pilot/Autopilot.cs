@@ -75,6 +75,9 @@ namespace AIBridge.Pilot
         // --- high-level program ---
         public Program Program { get; private set; }
         public string LastProgramSummary;
+        /// <summary>The craft in control when the last program ended: last_program is shown only while it is (N35: a new
+        /// launch kept showing an earlier craft's "boarding ... finished").</summary>
+        public Guid LastProgramVessel;
         public bool LastProgramFailed { get; private set; }
         public int ProgramsFinished { get; private set; }
 
@@ -293,6 +296,7 @@ namespace AIBridge.Pilot
             LastProgramSummary = replaced ? p.Name + " stopped: " + p.Result.Substring(9).TrimEnd(')')
                                : p.Name + (p.Failed ? " FAILED: " : " finished: ") + p.Result;
             LastProgramFailed = p.Failed;
+            LastProgramVessel = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.id : Guid.Empty; // FORK: N35
             ProgramsFinished++;
             Log.Add("program " + LastProgramSummary);
             Narrator.OnProgramEnd(p);
@@ -546,7 +550,8 @@ namespace AIBridge.Pilot
                 JObj detail = Program.Detail();
                 if (detail != null && detail.Count > 0) o.Add("detail", detail);
             }
-            else if (LastProgramSummary != null) o.Add("last_program", LastProgramSummary);
+            // FORK: N35 -- only for the craft it ran on (a later launch or another craft has no last program of its own)
+            else if (LastProgramSummary != null && (FlightGlobals.ActiveVessel == null || FlightGlobals.ActiveVessel.id == LastProgramVessel)) o.Add("last_program", LastProgramSummary);
             o.Add("attitude", ModeName(Mode) + (Mode == AttitudeMode.PitchHeading ? " (pitch " + Math.Round(Pitch, 1) + ", heading " + Math.Round(Heading, 1) + ")" : "")
                 + (Mode == AttitudeMode.AngleOfAttack ? " (" + Math.Round(Aoa, 1) + " deg above the airflow, bank " + Math.Round(RollTarget ?? 0, 1) + ")" : ""));  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
             if (Mode != AttitudeMode.Off && !double.IsNaN(AngleError)) o.Add("pointing_error_deg", Math.Round(AngleError, 1));

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MilestoneApi.cs
-// Version: 1.2.1
-// Changed: 2026-12-03 09:20:25 PM PST
+// Version: 1.2.2
+// Changed: 2026-12-07 11:02:15 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   World firsts for the AI: the command milestones (the game's progress tree: the firsts
@@ -139,12 +139,14 @@ namespace AIBridge.Api
         void OnComplete(ProgressNode n)
         {
             if (n == null || n is CelestialBodySubtree) return;
-            MilestoneApi.Note("world first: " + MilestoneApi.Name(n));
+            // FORK: 1.2.2 (N38) -- a world first applied from another game's (LunaMultiplayer's receive) says so; not paid here
+            MilestoneApi.Note("world first" + (Multiplayer.ApplyingReceivedAchievement() ? " (from another game, received)" : "") + ": " + MilestoneApi.Name(n));
         }
 
         void OnReached(ProgressNode n)
         {
-            if (n is CelestialBodySubtree tree && tree.Body != null) MilestoneApi.Note("world reached: " + tree.Body.bodyName);
+            if (n is CelestialBodySubtree tree && tree.Body != null)
+                MilestoneApi.Note("world reached" + (Multiplayer.ApplyingReceivedAchievement() ? " (from another game, received)" : "") + ": " + tree.Body.bodyName);
         }
     }
 }
@@ -166,4 +168,7 @@ namespace AIBridge.Api
 //                     ion the list").
 // 2026-12-07 - 1.2.1: The AI's own research (cs55's stand-in host) is not reported as the
 //                     player's.
+// 2026-12-07 - 1.2.2: N38 (r3 Test 4 C5c): a world first or world reached applied from another
+//                     game (LunaMultiplayer's receive, its IgnoreEvents on) says "(from another game,
+//                     received)": a test player's log named a test player's FirstLaunch as if its own (not paid).
 //-------------------------------------------------------------------------------------/

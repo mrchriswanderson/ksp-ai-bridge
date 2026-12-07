@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.5.0
-// Changed: 2026-12-07 10:34:47 AM PST
+// Version: 1.5.1
+// Changed: 2026-12-07 11:02:15 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -299,8 +299,10 @@ namespace AIBridge.Api
                     if (chuteStates.TryGetValue(p.persistentId, out string was) && was == st) continue;
                     chuteStates[p.persistentId] = st;
                     if (seed || was == null) continue;
-                    Event("parachute", "parachute " + p.partInfo.title + ": " + was + " -> " + st + " at " + Num(v.srfSpeed, 0) + " m/s, alt "
-                        + Num(v.altitude, 0) + " m, height " + Num(v.radarAltitude, 0) + " m, " + Num(v.geeForce, 1) + " g", null);
+                    // (1.5.1: into the flight log, where ksp_events and ksp_wait read it; the recorder takes it from there as a
+                    // "parachute" event, as the other flight-log lines)
+                    Autopilot.I?.Log?.Add("parachute " + p.partInfo.title + ": " + was + " -> " + st + " at " + Num(v.srfSpeed, 0) + " m/s, alt "
+                        + Num(v.altitude, 0) + " m, height " + Num(v.radarAltitude, 0) + " m, " + Num(v.geeForce, 1) + " g");
                 }
             }
         }
@@ -355,6 +357,7 @@ namespace AIBridge.Api
         static string KindOf(string text)
         {
             if (text.StartsWith("stage ", StringComparison.Ordinal)) return "staging";
+            if (text.StartsWith("parachute ", StringComparison.Ordinal)) return "parachute";
             if (text.StartsWith("part destroyed", StringComparison.Ordinal) || text.StartsWith("crash", StringComparison.Ordinal) || text.StartsWith("structural failure", StringComparison.Ordinal) || text.StartsWith("crew member killed", StringComparison.Ordinal)) return "part_lost";
             if (text.StartsWith("situation changed", StringComparison.Ordinal) || text == "lift-off") return "situation";
             if (text.StartsWith("entered the sphere", StringComparison.Ordinal)) return "soi";
@@ -1092,4 +1095,7 @@ namespace AIBridge.Api
 //                     (stowed, armed, active, semi-deployed, deployed, cut) with the surface speed,
 //                     altitude, height above the ground and g of that moment. Parachutes of a craft
 //                     switched to are taken as they are, without events.
+// 2026-12-07 - 1.5.1: N34 (r3 Test 4 C5c): the parachute lines go into the flight log, so ksp_events and
+//                     ksp_wait show them live (1.5.0 wrote them only to events.jsonl); the recorder takes
+//                     them from the log as kind "parachute".
 //-------------------------------------------------------------------------------------/

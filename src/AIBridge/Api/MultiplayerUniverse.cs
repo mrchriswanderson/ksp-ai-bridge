@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerUniverse.cs
-// Version: 1.0.1
-// Changed: 2026-12-07 10:25:57 AM PST
+// Version: 1.0.2
+// Changed: 2026-12-07 11:02:15 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A19 (the owner: "any of the requests from a KSP AI Bridge can also make a request to the
@@ -14,6 +14,8 @@
 //   With an LMP without lmp-cs24, or a server older than lmp-cs24, it says so.
 //   1.0.1: ApplyingReceivedContract (N29) looks for ShareContractsSystem.Singleton again until it
 //   exists, so a call before LMP makes it no longer returns false for the rest of the game.
+//   1.0.2: N38: ApplyingReceivedAchievement, the same check on LMP's ShareAchievementsSystem (one
+//   Sharing class for both).
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Reflection;
@@ -27,27 +29,35 @@ namespace AIBridge.Api
         static Type universeQueryType;
         static bool universeQueryLooked;
 
-        // FORK: N29 -- LMP's contract sharing applies a change received from another game with its IgnoreEvents on, so
-        //   a contract event seen while it is on is the other game's, not this one's
-        static Type contractsType; static PropertyInfo contractsIgnore; static object contractsSystem; static bool contractsLooked;
-        internal static bool ApplyingReceivedContract()
+        // FORK: N29 -- LMP's sharing systems apply a change received from another game with their IgnoreEvents on, so
+        //   an event seen while it is on is the other game's, not this one's. 1.0.2 (N38): the same for world firsts.
+        sealed class Sharing
         {
-            try
+            readonly string typeName; Type type; PropertyInfo ignore; object system; bool looked;
+            internal Sharing(string typeName) { this.typeName = typeName; }
+            internal bool Applying()
             {
-                if (!contractsLooked)
+                try
                 {
-                    contractsLooked = true;
-                    Look();
-                    contractsType = lmp != null ? lmp.GetType("LmpClient.Systems.ShareContracts.ShareContractsSystem") : null;
-                    contractsIgnore = contractsType?.GetProperty("IgnoreEvents", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
+                    if (!looked)
+                    {
+                        looked = true;
+                        Look();
+                        type = lmp != null ? lmp.GetType(typeName) : null;
+                        ignore = type?.GetProperty("IgnoreEvents", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
+                    }
+                    // LMP's Singleton may not exist yet on an early call: look again until it does (only when LMP is there).
+                    if (system == null && type != null)
+                        system = type.GetProperty("Singleton", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null, null);
+                    return system != null && ignore != null && Connected && (bool)ignore.GetValue(system, null);
                 }
-                // LMP's Singleton may not exist yet on an early call: look again until it does (only when LMP is there).
-                if (contractsSystem == null && contractsType != null)
-                    contractsSystem = contractsType.GetProperty("Singleton", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null, null);
-                return contractsSystem != null && contractsIgnore != null && Connected && (bool)contractsIgnore.GetValue(contractsSystem, null);
+                catch (Exception) { return false; }
             }
-            catch (Exception) { return false; }
         }
+        static readonly Sharing contracts = new Sharing("LmpClient.Systems.ShareContracts.ShareContractsSystem");
+        static readonly Sharing achievements = new Sharing("LmpClient.Systems.ShareAchievements.ShareAchievementsSystem");
+        internal static bool ApplyingReceivedContract() => contracts.Applying();
+        internal static bool ApplyingReceivedAchievement() => achievements.Applying();
 
         static Type UniverseQueryType()
         {
