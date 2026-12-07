@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerRole.cs
-// Version: 1.0.0
+// Version: 1.0.1
 // Changed: 2026-12-06 10:48:02 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -72,7 +72,7 @@ namespace AIBridge.Api
             if (!crewChange && !SpectatorRefused.Contains(command)) return null;
             return "Refused: this game joined the server as a spectator, and a spectator never changes the universe (" + command
                 + "). Reading, planning, the camera and switching craft still work. To take part, rejoin as a full player: "
-                + "multiplayer_connect action=rejoin role=full (a role change counts as a rejoin).";
+                + "ksp_multiplayer action=rejoin role=full (a role change counts as a rejoin)."; // N24
         }
     }
 }
@@ -81,4 +81,6 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-06 - 1.0.0: R4 (the role: connect's role parameter, status) and R5 (a spectator's
 //                     changing commands refused), for the LMP fork's lmp-cs20.
+// 2026-12-07 - 1.0.1: The spectator's refusal names the tool to rejoin with (ksp_multiplayer),
+//                     not the bridge's call (N24, r3 Test 2 C10).
 //-------------------------------------------------------------------------------------/
