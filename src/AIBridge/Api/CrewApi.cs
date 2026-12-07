@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/CrewApi.cs
-// Version: 1.1.0
+// Version: 1.1.1
 // Changed: 2026-12-06 02:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -208,7 +208,7 @@ namespace AIBridge.Api
             if (a.Bool("new"))
             {
                 // FORK: cs09 1.1.0 (r2 A4) -- a new recruit, then the usual hire (which LMP sends to the server)
-                string trait = string.IsNullOrEmpty(role) ? KerbalRoster.pilotTrait : role.Trim().ToLowerInvariant();
+                string trait = string.IsNullOrEmpty(role) ? "pilot" : role.Trim().ToLowerInvariant(); // N25: the default was "Pilot", which the checks below refused
                 if (trait == "pilot") trait = KerbalRoster.pilotTrait;
                 else if (trait == "engineer") trait = KerbalRoster.engineerTrait;
                 else if (trait == "scientist") trait = KerbalRoster.scientistTrait;
@@ -331,4 +331,6 @@ namespace AIBridge.Api
 // 2026-12-03 - 1.0.2: Where each kerbal is, by the craft's shown name, not a stock craft's
 //                     "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next
 //                     items ion the list")).
+// 2026-12-07 - 1.1.1: hire new=true with no role makes a pilot, as the tool says; the default
+//                     was the game's "Pilot", which the role check refused (N25, r3 Test 2).
 //-------------------------------------------------------------------------------------/
