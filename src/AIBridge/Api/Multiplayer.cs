@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.9.1
-// Changed: 2026-12-07 02:14:00 AM PST
+// Version: 1.10.0
+// Changed: 2026-12-07 08:39:53 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -102,6 +102,7 @@ namespace AIBridge.Api
         {
             if (!Loaded) return;
             ForgetJoined();   // (cs35, MultiplayerConnect.cs: the joined server's name, once the connection is gone)
+            AutoJoinTick();   // FORK: cs53 -- MultiplayerAutoJoin.cs (the master's game joins its server by itself)
             bool now = Connected, changed = now != wasConnected;
             if (changed)
             {
@@ -654,4 +655,5 @@ namespace AIBridge.Api
 //                     TimeStatus says "joining" while LMP has not yet placed this game in
 //                     time, instead of a sync gap measured from a clock near 0 (a test player's
 //                     rejoin, reported by a developer). The Change Log's footer moved to its end.
+// 2026-12-07 - 1.10.0: cs53: Tick runs the auto join (MultiplayerAutoJoin.cs).
 //-------------------------------------------------------------------------------------/
