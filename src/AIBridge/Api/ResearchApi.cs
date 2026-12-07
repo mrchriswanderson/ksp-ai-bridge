@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ResearchApi.cs
-// Version: 1.0.1
+// Version: 1.1.0
 // Changed: 2026-12-02 03:36:06 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -126,14 +126,43 @@ namespace AIBridge.Api
                 throw new ApiException("The game did not take the research of '" + title + "'; the science was given back.");
             }
             try { ResearchAndDevelopment.RefreshTechTreeUI(); } catch (Exception ex) { BridgeHost.LogWarn("research: " + ex.Message); }
-            // (The game's random-tech reward tells the contract definitions directly, by a method this code cannot reach; their
-            // listener on this event does the same and reads nothing from it. There is no R&D building's node to pass as host.)
-            try { GameEvents.OnTechnologyResearched.Fire(new GameEvents.HostTargetAction<RDTech, RDTech.OperationResult>(null, RDTech.OperationResult.Successful)); }
-            catch (Exception ex) { BridgeHost.LogWarn("research: " + ex.Message); }
+            // FORK: cs55 -- the event carries a real RDTech, as the R&D building's does: LunaMultiplayer's listener reads
+            //   host.techID, state, scienceCost and partsPurchased to share the research, and threw on a null host, so the
+            //   AI's research was never shared (N23). The R&D building's nodes exist only in its scene, so a stand-in is
+            //   made on a hidden object and destroyed after the event.
+            FireResearched(n.tech, title);
             RefreshPartList();
             MilestoneApi.Note("researched: " + title + " (" + cost + " science)");
             return Totals().Add("researched", Node(n, false)).Add("science_before", Math.Round(before, 1));
         }
+
+        /// <summary>The researched event for a node unlocked here, with a stand-in RDTech the listeners can read (cs55).</summary>
+        static void FireResearched(ProtoTechNode tech, string title)
+        {
+            UnityEngine.GameObject go = null;
+            try
+            {
+                go = new UnityEngine.GameObject("AIBridge research " + tech.techID);
+                go.SetActive(false);
+                RDTech host = go.AddComponent<RDTech>();
+                host.techID = tech.techID;
+                host.title = title;
+                host.scienceCost = tech.scienceCost;
+                host.state = RDTech.State.Available;
+                host.partsPurchased = tech.partsPurchased != null ? new List<AvailablePart>(tech.partsPurchased) : new List<AvailablePart>();
+                ownFire = true;
+                GameEvents.OnTechnologyResearched.Fire(new GameEvents.HostTargetAction<RDTech, RDTech.OperationResult>(host, RDTech.OperationResult.Successful));
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("research: " + ex.Message); }
+            finally
+            {
+                ownFire = false;
+                if (go != null) UnityEngine.Object.Destroy(go);
+            }
+        }
+
+        /// <summary>True while this code fires the researched event (MilestoneApi then does not call it the player's).</summary>
+        internal static bool ownFire;
 
         static object Buy(Args a)
         {
@@ -308,4 +337,8 @@ namespace AIBridge.Api
 // 2026-12-02 - 1.0.1: Each node of the tree once: with the R&D building open the game's
 //                     list holds every node twice, the copies without parents, and research
 //                     listed all 63 unresearched nodes as next (bridge_check, cs10's try).
+// 2026-12-07 - 1.1.0: The researched event carries a stand-in RDTech (techID, state, cost,
+//                     parts), so LunaMultiplayer shares the AI's research; it threw on the
+//                     null host and the research stayed in one game (N23, r3 Test 2 C8);
+//                     change set cs55.
 //-------------------------------------------------------------------------------------/

@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MilestoneApi.cs
-// Version: 1.2.0
+// Version: 1.2.1
 // Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -132,7 +132,7 @@ namespace AIBridge.Api
         /// </summary>
         void OnResearched(GameEvents.HostTargetAction<RDTech, RDTech.OperationResult> done)
         {
-            if (done.host == null || done.target != RDTech.OperationResult.Successful) return;
+            if (done.host == null || ResearchApi.ownFire || done.target != RDTech.OperationResult.Successful) return; // FORK: cs55 (the AI's own research names itself)
             MilestoneApi.Note("researched by the player: " + done.host.title + " (" + done.host.scienceCost + " science)");
         }
 
@@ -164,4 +164,6 @@ namespace AIBridge.Api
 //                     looked like a change of sphere of influence (the review of the two-game
 //                     flights' KSP logs; the owner: "Also work on fixing the bugs and next items
 //                     ion the list").
+// 2026-12-07 - 1.2.1: The AI's own research (cs55's stand-in host) is not reported as the
+//                     player's.
 //-------------------------------------------------------------------------------------/
