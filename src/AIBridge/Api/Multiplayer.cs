@@ -137,7 +137,7 @@ namespace AIBridge.Api
             string held = HoldRefusal(command, a);
             if (held != null) return held;
             // FORK: cs50 -- the server's warp gate (lmp-cs27): no warp in a no-warp window, under the hold, or while another player warps
-            string gated = GateRefusal(command);
+            string gated = GateRefusal(command, a);
             if (gated != null) return gated;
             if (FliesTheShip.Contains(command) && Spectating())
                 return No("flying or changing a craft you are only watching (" + command + ")", "You are watching a craft another player flies (spectating): only its pilot flies it. Switch to a craft of your own (ksp_vessels, then switch_vessel), or wait until the other player has left it.");

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.2.1
-// Changed: 2026-12-06 09:54:30 PM PST
+// Version: 1.2.2
+// Changed: 2026-12-06 10:24:56 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -162,6 +162,9 @@ namespace AIBridge.Api
         static string HoldRefusal(string command, Args a)
         {
             if (!holdOn) return null;
+            // (a warp's stop, ksp_warp rate=0, always passes: under the hold the bridge must still be able to stop a warp
+            // if the game's own stop failed; a test player's G2, 8801, 2026-12-06)
+            if (WarpStop(command, a)) return null;
             // (LunaMultiplayer's Sync moves this game's clock: held too. It is the multiplayer command's action=sync,
             // which the name list cannot see; the master found it, T21, 2026-12-06)
             bool sync = command == "multiplayer" && a != null && string.Equals(a.Str("action"), "sync", StringComparison.OrdinalIgnoreCase);
@@ -204,9 +207,12 @@ namespace AIBridge.Api
         static string NoTimeLeft(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\s*\([^()]*\bleft\)", "");
 
         /// <summary>The refusal for a warp while the server's warp gate is shut, or null.</summary>
-        static string GateRefusal(string command)
+        /// <summary>The warp command asked only to stop a warp (rate 0): never refused.</summary>
+        static bool WarpStop(string command, Args a) => command == "warp" && a != null && a.Has("rate") && a.Int("rate") <= 0;
+
+        static string GateRefusal(string command, Args a = null)
         {
-            if (!gateSeen || command != "warp") return null;
+            if (!gateSeen || command != "warp" || WarpStop(command, a)) return null;
             if (gateWhy != null)
                 return "No warp: " + gateWhy + ". Nobody warps while a no-warp window is open or the hold is on (LunaMultiplayer refuses it in the game too). "
                     + "This game's own window ends with ksp_multiplayer action=stay off=true; another player's ends when they end it or its time is up.";
@@ -256,4 +262,6 @@ namespace AIBridge.Api
 //                     WarpGateStatus, Stay; the keeper's warp waits while the gate is shut.
 // 2026-12-06 - 1.2.1: the gate's note only when the reason changes, not its time left (8801 G3:
 //                     one note a minute through a window).
+// 2026-12-06 - 1.2.2: a warp's stop (ksp_warp rate=0) is never refused, under the hold or a
+//                     shut gate (8801 G2: a test player's stop was refused under the hold).
 //-------------------------------------------------------------------------------------/
