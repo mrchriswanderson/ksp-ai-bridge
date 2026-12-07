@@ -11,7 +11,7 @@
 | Refueling | `ksp_resources` (a craft's resources by the craft each part came from, and moving them between its tanks as the game's In/Out buttons do: a tanker docked to a station; see [Refueling](Refueling.md)) |
 | Autopilots | `ksp_ascent`, `ksp_plan`, `ksp_node`, `ksp_execute_node`, `ksp_land`, `ksp_dock`, `ksp_fly`, `ksp_drive`, `ksp_eva` |
 | Time and long jobs | `ksp_wait`, `ksp_warp`, `ksp_flight_plan`, `ksp_call_limit`, `ksp_flight_save` (quicksave, quickload, revert, recover), `ksp_time` (pause, slow motion), `ksp_auto_pause` (how AI Freeze holds the game while the AI thinks, for this flight); see also [Realtime AI and AI Freeze](Realtime-AI-and-AI-Freeze.md) |
-| Multiplayer | `ksp_multiplayer` (with LunaMultiplayer: the server and the players online, each player's time, the Sync button, the server's chat, and the parts the server allows, and joining and leaving the server; see [Multiplayer](Multiplayer.md)) |
+| Multiplayer | `ksp_multiplayer` (with LunaMultiplayer: the server and the players online, each player's time, the Sync button, the server's chat, and the parts the server allows, joining and leaving the server, and no-warp windows; see [Multiplayer](Multiplayer.md)) |
 | Records | `ksp_flight_data` (every mission recorded all through its flight: see [The flight recorder](The-flight-recorder.md)) |
 | Voice edition | `ksp_voice` (narration on and off, say, listen, settings) |
 | Anything else | `ksp_raw` calls any plugin command; `{"method": "help"}` lists them |
