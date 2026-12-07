@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ContractApi.cs
-// Version: 1.3.0
+// Version: 1.3.1
 // Changed: 2026-12-02 07:25:37 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -368,12 +368,14 @@ namespace AIBridge.Api
             else if (was == ParameterState.Complete) Note("contract objective no longer met: " + what);
         }
 
-        void OnAccepted(Contract c) => Note("contract accepted: " + ContractApi.Plain(c?.Title));
-        void OnCompleted(Contract c) => Note("contract completed: " + ContractApi.Plain(c?.Title) + (c == null ? "" : " (paid " + Math.Round(c.FundsCompletion)
+        // FORK: N29 -- a change another game made, applied here by LunaMultiplayer, is named as the other game's
+        static string By() => Multiplayer.ApplyingReceivedContract() ? " (by another game, received)" : "";
+        void OnAccepted(Contract c) => Note("contract accepted" + By() + ": " + ContractApi.Plain(c?.Title));
+        void OnCompleted(Contract c) => Note("contract completed" + By() + ": " + ContractApi.Plain(c?.Title) + (c == null ? "" : " (paid " + Math.Round(c.FundsCompletion)
             + " funds, " + Math.Round(c.ReputationCompletion, 1) + " reputation, " + Math.Round(c.ScienceCompletion, 1) + " science)"));
-        void OnFailed(Contract c) => Note("contract failed: " + ContractApi.Plain(c?.Title));
-        void OnCancelled(Contract c) => Note("contract cancelled: " + ContractApi.Plain(c?.Title));
-        void OnDeclined(Contract c) => Note("contract declined: " + ContractApi.Plain(c?.Title));
+        void OnFailed(Contract c) => Note("contract failed" + By() + ": " + ContractApi.Plain(c?.Title));
+        void OnCancelled(Contract c) => Note("contract cancelled" + By() + ": " + ContractApi.Plain(c?.Title));
+        void OnDeclined(Contract c) => Note("contract declined" + By() + ": " + ContractApi.Plain(c?.Title));
 
         static void Note(string text)
         {
@@ -399,4 +401,7 @@ namespace AIBridge.Api
 //                     failure values) and the contract's "if_all_done" total; change set cs54
 //                     (N21: a world-first contract paid 6400 for its goal on top of its
 //                     completion, which the list did not show; a test player, via a developer).
+// 2026-12-07 - 1.3.1: A contract event applied from another game (LunaMultiplayer's receive)
+//                     says "(by another game, received)", so this game's AI does not read
+//                     it as its own (N29, r3 Test 3 C4-P2).
 //-------------------------------------------------------------------------------------/

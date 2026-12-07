@@ -25,6 +25,26 @@ namespace AIBridge.Api
         static Type universeQueryType;
         static bool universeQueryLooked;
 
+        // FORK: N29 -- LMP's contract sharing applies a change received from another game with its IgnoreEvents on, so
+        //   a contract event seen while it is on is the other game's, not this one's
+        static PropertyInfo contractsIgnore; static object contractsSystem; static bool contractsLooked;
+        internal static bool ApplyingReceivedContract()
+        {
+            try
+            {
+                if (!contractsLooked)
+                {
+                    contractsLooked = true;
+                    Look();
+                    Type t = lmp != null ? lmp.GetType("LmpClient.Systems.ShareContracts.ShareContractsSystem") : null;
+                    contractsSystem = t?.GetProperty("Singleton", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null, null);
+                    contractsIgnore = t?.GetProperty("IgnoreEvents", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy);
+                }
+                return contractsSystem != null && contractsIgnore != null && Connected && (bool)contractsIgnore.GetValue(contractsSystem, null);
+            }
+            catch (Exception) { return false; }
+        }
+
         static Type UniverseQueryType()
         {
             if (!universeQueryLooked)
