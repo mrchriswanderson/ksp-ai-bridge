@@ -319,10 +319,13 @@ namespace AIBridge.Api
             {
                 if (TimeWarp.CurrentRate > 1.01f && TimeWarp.WarpMode == TimeWarp.Modes.HIGH) throw new ApiException("Cannot stage during on-rails time warp. Set warp to 1x first.");
                 if (StageManager.Instance == null || !StageManager.CanSeparate) throw new ApiException("Staging is locked right now (cool-down after the last stage, or locked by the player). Try again in a second.");
-                if (v.currentStage <= 0) throw new ApiException("No stages left to activate.");
+                // FORK: cs51 -- CustomCodeDoc/change-sets/cs51-launch-with-nothing-staged.md (on the pad a craft with nothing
+                // staged still launches, as the space key does: the game's own ActivateNextStage starts the flight)
+                bool onPad = v.situation == Vessel.Situations.PRELAUNCH;
+                if (v.currentStage <= 0 && !onPad) throw new ApiException("No stages left to activate.");
                 int firing = v.currentStage - 1;
                 ap.Stager.Fire(ap, "commanded");
-                done.Add("activated stage " + firing);
+                done.Add(v.currentStage <= 0 ? "launched (nothing staged: the flight started, as the space key does)" : "activated stage " + firing);
             }
 
             if (done.Count == 0) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");
