@@ -136,6 +136,9 @@ namespace AIBridge.Api
             // FORK: r2 A13 -- the server's incident hold (MultiplayerHold.cs)
             string held = HoldRefusal(command, a);
             if (held != null) return held;
+            // FORK: cs45 R5 -- a spectator's game changes nothing (lmp-cs20; MultiplayerRole.cs)
+            string watching = SpectatorRefusal(command, a);
+            if (watching != null) return watching;
             // FORK: cs50 -- the server's warp gate (lmp-cs27): no warp in a no-warp window, under the hold, or while another player warps
             string gated = GateRefusal(command, a);
             if (gated != null) return gated;
@@ -566,6 +569,9 @@ namespace AIBridge.Api
             // FORK: r2 A13 -- the server's incident hold
             JObj hold = HoldStatus();
             if (hold != null) o.Add("hold", hold);
+            // FORK: cs45 R4 -- this game's role (lmp-cs20): full or spectator
+            string role = Role();
+            if (role != null) o.Add("role", role);
             // FORK: cs49 -- the time keeper's warp request (lmp-cs26)
             JObj warpReq = WarpRequestStatus();
             if (warpReq != null) o.Add("warp_request", warpReq);

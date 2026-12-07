@@ -52,7 +52,7 @@ namespace AIBridge.Api
 
         static void RegisterConnect()
         {
-            Rpc.Async("multiplayer_connect", "LunaMultiplayer: join or leave a server saved in LMP's window. params {action: \"connect\" | \"disconnect\" | \"rejoin\", server: its name (connect; may be left out only when one server is saved)}. connect: at the main menu only; the reply comes once LMP runs (or with LMP's reason); a join slower than the call goes on in the game: follow it with the multiplayer command's servers action. disconnect: from the Space Center or the tracking station, back to the main menu (or a cancel at the main menu while connecting). rejoin: disconnect, then connect to the same server. Join only when the player asks. The server's address and password are never shown.", ConnectCmd);
+            Rpc.Async("multiplayer_connect", "LunaMultiplayer: join or leave a server saved in LMP's window. params {action: \"connect\" | \"disconnect\" | \"rejoin\", server: its name (connect; may be left out only when one server is saved), role: \"full\" (default) | \"spectator\" (connect, rejoin: a spectator watches and changes nothing; needs the LMP fork's lmp-cs20)}. connect: at the main menu only; the reply comes once LMP runs (or with LMP's reason); a join slower than the call goes on in the game: follow it with the multiplayer command's servers action. disconnect: from the Space Center or the tracking station, back to the main menu (or a cancel at the main menu while connecting). rejoin: disconnect, then connect to the same server. Join only when the player asks. The server's address and password are never shown.", ConnectCmd);
         }
 
         // ------------------------------------------------------------------ reading LMP's state
@@ -257,7 +257,10 @@ namespace AIBridge.Api
             MethodInfo connect = lmp.GetType("LmpClient.Network.NetworkConnection")?.GetMethod("ConnectToServer", StaticPublic, null, new[] { typeof(string), typeof(int), typeof(string) }, null);
             if (connect == null) throw new ApiException("LunaMultiplayer's connect method was not found in this version; join from its window.");
 
-            BridgeHost.Instance?.Note("multiplayer: joining " + server);
+            // FORK: cs45 R4 -- the role set every time (a spectator role left from an earlier join must not carry over)
+            string role = c.Args.Str("role", "full");
+            SetRole(role);
+            BridgeHost.Instance?.Note("multiplayer: joining " + server + (role == "spectator" ? " as a spectator" : ""));
             float start = Time.realtimeSinceStartup;
             lastJoined = server;   // (from here: servers' "on", and a rejoin, know the name while LMP connects)
             try { connect.Invoke(null, new object[] { host, port, Prop(entry, "Password") as string ?? "" }); }

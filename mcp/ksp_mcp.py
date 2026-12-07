@@ -2091,6 +2091,7 @@ def t_milestones(a):
        "minutes": desc(STR, "stay: how long nobody may warp, in minutes (any length), or \"open\" for until ended."),
        "reason": desc(STR, "stay: why, for the other players (docking, landing, a burn)."),
        "off": desc(BOOL, "stay: true ends this game's no-warp window."),
+       "role": desc(enum("full", "spectator"), "connect, rejoin: full (default) or spectator (watches, changes nothing; needs the LMP fork's lmp-cs20). A role change is a rejoin."),
        "parts": {"type": "array", "items": STR, "description": "parts: part names or titles to check (default: the craft in the editor or the craft flown)."}},
       title="Multiplayer: the server, the other players, their time and the chat")
 def t_multiplayer(a):
@@ -2109,7 +2110,7 @@ def join_or_leave(a):
     action = a.get("action")
     budget = LIMITS.budget()
     try:
-        return rpc("multiplayer_connect", clean(a, "action", "server"), timeout=min(SAFE_CALL_S, budget - 3))
+        return rpc("multiplayer_connect", clean(a, "action", "server", "role"), timeout=min(SAFE_CALL_S, budget - 3))
     except BridgeError as e:
         if "Still working" not in str(e):
             raise
