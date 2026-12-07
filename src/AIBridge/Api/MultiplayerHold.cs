@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.2.0
-// Changed: 2026-12-06 08:16:00 PM PST
+// Version: 1.2.1
+// Changed: 2026-12-06 09:54:30 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -191,7 +191,8 @@ namespace AIBridge.Api
             string why = gate.TryGetValue("closed_because", out object c) ? c as string : null;
             string warping = gate.TryGetValue("warping", out object w) ? w as string : null;
             var windows = gate.TryGetValue("windows", out object l) && l is List<object> list ? list : new List<object>();
-            if (gateSeen && why != gateWhy)
+            // (compared without the window's time left, which changes at every reading: 8801 G3, a note a minute)
+            if (gateSeen && NoTimeLeft(why) != NoTimeLeft(gateWhy))
             {
                 string said = why == null ? "the server's warp gate is open again: warps are allowed" : "no warps: " + why;
                 BridgeHost.Instance?.Note(said);
@@ -199,6 +200,8 @@ namespace AIBridge.Api
             }
             gateSeen = true; gateWhy = why; gateWarping = warping; gateWindows = windows;
         }
+
+        static string NoTimeLeft(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\s*\([^()]*\bleft\)", "");
 
         /// <summary>The refusal for a warp while the server's warp gate is shut, or null.</summary>
         static string GateRefusal(string command)
@@ -251,4 +254,6 @@ namespace AIBridge.Api
 // 2026-12-06 - 1.1.0: cs49, the time keeper's warp request (lmp-cs26) and the keeper's warp.
 // 2026-12-06 - 1.2.0: cs50, the warp gate (lmp-cs27): ReadWarpGate, GateRefusal for warp,
 //                     WarpGateStatus, Stay; the keeper's warp waits while the gate is shut.
+// 2026-12-06 - 1.2.1: the gate's note only when the reason changes, not its time left (8801 G3:
+//                     one note a minute through a window).
 //-------------------------------------------------------------------------------------/
