@@ -21,7 +21,7 @@ When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game
 | Action | What it does | Where |
 | --- | --- | --- |
 | `servers` | The servers saved in LMP's window, by name, the selected one marked, and LMP's own status line while not running | Anywhere |
-| `connect` | Joins one (`server`: its name; it may be left out only when one server is saved). The reply comes once the Space Center has loaded, up to about 3 minutes the first time after the game starts (a join longer than one call goes on in the game, and the tool follows it with `servers`), or gives LMP's reason (a wrong password, a name already in use, parts the server refuses) | The main menu only |
+| `connect` | Joins one (`server`: its name; it may be left out only when one server is saved). The reply comes once the Space Center has loaded, up to about 3 minutes the first time after the game starts (a join longer than one call goes on in the game, and the tool follows it with `servers`), or gives LMP's reason (a wrong password, a name already in use, parts the server refuses, or, on a server that needs the master, "the master is not online; try again shortly") | The main menu only |
 | `disconnect` | Leaves, back to the main menu (at the main menu while still joining: a cancel, but not while LMP patches part modules, which a cancel does not stop) | The Space Center or the tracking station |
 | `rejoin` | Leaves and joins the same server again: what to do after a revert, so the game loads the server's copy of every craft | The Space Center or the tracking station |
 
@@ -40,8 +40,8 @@ Each player lives in a subspace, a time of their own: a time warp takes a player
 
 `ksp_multiplayer`:
 
-* `status` (the default): every other player's place in time (`ahead_s`, how far ahead of you; negative behind), `behind_by_s` when someone is ahead, and the clock jumps LMP made in this game.
-* `sync`: your clock jumps ahead to a player's time (`player`; the one furthest ahead when left out), as LMP's Sync button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first. Refused while spectating, in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or while an autopilot program or flight plan runs.
+* `status` (the default): every other player's place in time (`ahead_s`, how far ahead of you; negative behind), `behind_by_s` when someone is ahead, and the clock jumps LMP made in this game. Just after a join, while LMP is still placing the game in time, it gives `subspace` `joining` instead (no gap yet).
+* `sync`: your clock jumps ahead to a player's time (`player`; the one furthest ahead when left out), as LMP's Sync button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first. Refused while spectating, while the game is still joining, in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or while an autopilot program or flight plan runs.
 * `chat`, `say`: the server's chat (below, Talking to the other players); `parts`: the parts the server allows (below, Parts and mods).
 * `stay`: a no-warp window (below).
 
