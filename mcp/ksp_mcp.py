@@ -46,6 +46,19 @@ def _loaded_info():
 
 MCP_LOADED = _loaded_info()   # (ksp_mcp_launcher.py puts in its own hash and source after loading this file)
 
+# FORK: cs52 -- CustomCodeDoc/change-sets/cs52-oversight.md (who must be asked: a human, or nobody in an automated
+# test). Set in this MCP server's entry: "env": {"KSP_OVERSIGHT": "automated"}; changed by editing the entry and /mcp.
+OVERSIGHT = (os.environ.get("KSP_OVERSIGHT") or "human").strip().lower()
+if OVERSIGHT not in ("human", "automated"):
+    OVERSIGHT = "human"
+AUTOMATED = OVERSIGHT == "automated"
+OVERSIGHT_LINE = (
+    "- Oversight: automated (KSP_OVERSIGHT). No human is in the loop: the session's coordinator or the test's steps "
+    "stand for the player's word. Warnings and costs go ahead and are reported (a launch past the pre-flight "
+    "warnings, a contract cancel's penalty, accepts, research, hires, joins). Errors still stop, and anything that "
+    "could lose a kerbal (crew_ok) still needs a human: stop and report it." if AUTOMATED else
+    "- Oversight: human (KSP_OVERSIGHT). Warnings, costs and career choices wait for the player's word, as each tool says.")
+
 # --------------------------------------------------------------------------- locating the game
 
 
@@ -543,6 +556,7 @@ def t_status(a):
     status = note_events(rpc("status"))
     if isinstance(status, dict):
         status = dict(status, **MCP_LOADED)  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
+        status["oversight"] = OVERSIGHT  # FORK: cs52
     if not a.get("all"):
         return text(status)
     # (everything at once: the craft's telemetry in flight, the weather in flight and at the space centre)
@@ -1009,6 +1023,17 @@ def t_launch(a):
         params["crew"] = int(a["crew_count"])
     if a.get("uncrewed"):
         params["crew"] = "none"
+    # FORK: cs52 -- automated oversight: a launch refused only for warnings (never stops) goes ahead, the warnings reported
+    if AUTOMATED and not params.get("anyway") and not params.get("check_only"):
+        try:
+            return text(note_events(slow_rpc("launch", params)))
+        except BridgeError as refused:
+            if "pass anyway=true" not in str(refused):
+                raise
+            params["anyway"] = True
+            result = note_events(slow_rpc("launch", params))
+            passed = {"oversight": "automated", "warnings_passed": str(refused)}
+            return text(dict(result, **passed) if isinstance(result, dict) else [result, passed])
     return text(note_events(slow_rpc("launch", params)))
 
 
@@ -1841,7 +1866,10 @@ def t_contracts(a):
     if action == "list":
         return text(rpc("contracts", clean(a, "id", "finished")))
     if action == "cancel":
-        return text(rpc("contract_cancel", clean(a, "id", "confirm")))
+        params = clean(a, "id", "confirm")
+        if AUTOMATED:
+            params["confirm"] = True  # FORK: cs52 -- the penalty is reported in the reply (funds_before, reputation_before)
+        return text(rpc("contract_cancel", params))
     return text(rpc("contract_" + action, clean(a, "id")))
 
 
@@ -2484,7 +2512,7 @@ def call_tool(name, arguments):
                 said, talk = chat_look()
                 if said:
                     content = list(content) + text(PLAYER_SAID + json.dumps(said, indent=1))
-                elif talk.get("say_now") and name not in NOT_WORK:
+                elif talk.get("say_now") and name not in NOT_WORK and not AUTOMATED:  # FORK: cs52 (no watcher to talk to)
                     content = list(content) + text(SAY_NOW % (talk.get("why") or "", int(round(float(talk.get("every_s") or 20)))))
             # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server chat's new lines, after any tool)
             server_chat = take_server_chat()
@@ -2511,7 +2539,7 @@ The ship's voice (ksp_voice)
 
 
 def instructions():
-    return INSTRUCTIONS + (VOICE_NOTES if VOICE_EDITION else "") + "\n\n" + (
+    return INSTRUCTIONS + (VOICE_NOTES if VOICE_EDITION else "") + "\n\n" + OVERSIGHT_LINE + "\n\n" + (  # FORK: cs52
         "Long waits\n"
         "- A flight takes minutes; one tool call may not be allowed to. Three things make that a non-issue:\n"
         "  1. ksp_flight_plan runs a whole list of steps inside the game from a single call.\n"
