@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.4.0
-// Changed: 2026-12-07 08:21:26 AM PST
+// Version: 1.5.0
+// Changed: 2026-12-07 10:34:47 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -20,7 +20,8 @@
 //   time it covered too (AI Warp: any warp). A row of about 65 data
 //   points each real second while the game runs (one as a pause begins and one as it ends),
 //   a row at each event, every event (the autopilot's flight log, funds, science, reputation,
-//   contracts, Realtime AI, Take controls, Pause AI, warps, quickloads, reverts, recovery) and
+//   contracts, Realtime AI, Take controls, Pause AI, warps, quickloads, reverts, recovery,
+//   each parachute's state change) and
 //   the game's errors and warnings. Kept in the save's own folder (SaveData):
 //   KSP/saves/<save>/AIBridge/flights.json (every mission's summary) and flights/<launch id>
 //   <ship>/samples.csv, events.jsonl, game-log.txt, summary.json, appended as the flight goes.
@@ -277,6 +278,42 @@ namespace AIBridge.Api
             return rates != null && index >= 0 && index < rates.Length ? rates[index] : TimeWarp.CurrentRate;
         }
 
+        // FORK: cs17 1.5.0 -- N34 (r3 Test 3 C5e: an 8 g opening at 173 m/s after a fins-up flip showed only in the samples
+        //   afterwards): each parachute's state change is an event, with the speed, heights and g of that moment.
+        readonly Dictionary<uint, string> chuteStates = new Dictionary<uint, string>();
+        Guid chuteVessel;
+
+        /// <summary>Each parachute of the active craft whose state changed since the last frame: a "parachute" event. A craft
+        /// switched to has its parachutes' states taken without events.</summary>
+        void Chutes(Vessel v)
+        {
+            bool seed = v.id != chuteVessel;
+            if (seed) { chuteStates.Clear(); chuteVessel = v.id; }
+            for (int i = 0; i < v.parts.Count; i++)
+            {
+                Part p = v.parts[i];
+                for (int j = 0; j < p.Modules.Count; j++)
+                {
+                    if (!(p.Modules[j] is ModuleParachute chute)) continue;
+                    string st = ChuteState(chute.deploymentState);
+                    if (chuteStates.TryGetValue(p.persistentId, out string was) && was == st) continue;
+                    chuteStates[p.persistentId] = st;
+                    if (seed || was == null) continue;
+                    Event("parachute", "parachute " + p.partInfo.title + ": " + was + " -> " + st + " at " + Num(v.srfSpeed, 0) + " m/s, alt "
+                        + Num(v.altitude, 0) + " m, height " + Num(v.radarAltitude, 0) + " m, " + Num(v.geeForce, 1) + " g", null);
+                }
+            }
+        }
+
+        static string ChuteState(ModuleParachute.deploymentStates s)
+        {
+            switch (s.ToString())
+            {
+                case "SEMIDEPLOYED": return "semi-deployed";
+                default: return s.ToString().ToLowerInvariant();
+            }
+        }
+
         /// <summary>The changes polled each frame: Realtime AI's holds, Take controls, Pause AI, warps, flight plans, the flight log.</summary>
         void Edges(Vessel v)
         {
@@ -302,6 +339,7 @@ namespace AIBridge.Api
                 Event("warp", "time warp ended: " + Span(real) + " real, " + Span(game) + " of game time" + (real > 0.5 ? " (" + Num(game / real, 1) + "x on average)" : ""), null);
             }
             lastRate = rate;
+            Chutes(v);
             string plan = SequenceApi.Summary();
             if (plan != lastPlan) { if (plan != null && SequenceApi.Running) Event("plan_step", plan, null); lastPlan = plan; }
             int last = Autopilot.I.Log.LastId;
@@ -1049,4 +1087,9 @@ namespace AIBridge.Api
 //                     A mission now also has Dup: the second craft with a launch ID is "1.2" (folder
 //                     "0001.2 ..."), a revert's next try keeps it ("1.2-2"); an older flights.json is
 //                     numbered at load, oldest first. flight_data takes "1.2".
+// 2026-12-07 - 1.5.0: N34 (r3 Test 3 C5e: an 8 g opening at 173 m/s after a fins-up flip showed only
+//                     in the samples afterwards): a "parachute" event for each parachute state change
+//                     (stowed, armed, active, semi-deployed, deployed, cut) with the surface speed,
+//                     altitude, height above the ground and g of that moment. Parachutes of a craft
+//                     switched to are taken as they are, without events.
 //-------------------------------------------------------------------------------------/
