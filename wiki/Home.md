@@ -2,7 +2,7 @@
 
 An AI designs, launches, flies and lands rockets in Kerbal Space Program 1 while you watch. The short version is on the repository's front page.
 
-This is the fork's wiki: upstream's pages, changed where this build differs, and pages of its own (*new* below). It describes the build of 2026-12-06 22:32 (`20261206223222`: one build, the same in both games), the one whose time the game's AI Bridge panel shows at its foot ("build 26-12-06 22:32") and `ksp_status` gives as `bridge_build`. Where a tool's description says more than these pages, it may describe a newer build than the game has.
+This is the fork's wiki: upstream's pages, changed where this build differs, and pages of its own (*new* below). It describes the build of 2026-12-07 07:32 (`20261207073217`: one build, the same in both games), the one whose time the game's AI Bridge panel shows at its foot ("build 26-12-07 07:32") and `ksp_status` gives as `bridge_build`. Where a tool's description says more than these pages, it may describe a newer build than the game has.
 
 **Setting up**
 
