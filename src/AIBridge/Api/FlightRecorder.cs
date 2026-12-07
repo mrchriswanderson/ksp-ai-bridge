@@ -1,9 +1,9 @@
-//=====================================================================================\
+﻿//=====================================================================================\
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.3.1
-// Changed: 2026-12-05 03:48:41 AM PST
+// Version: 1.4.0
+// Changed: 2026-12-07 08:21:26 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -57,10 +57,15 @@ namespace AIBridge.Api
             /// <summary>Which try of its launch: a revert to launch puts the craft back as it was at launch, its ids with it, and the
             /// flight after it is the launch's next try (Flight 14: the flight after a revert was added to the reverted one).</summary>
             public int Try = 1;
+            // FORK: cs17 1.4.0 -- N13: under LunaMultiplayer each game counts its launches from 1 and craft from other games keep
+            // theirs, so two missions can share a launch ID; the second is "1.2", the third "1.3" (by mission ID)
+            /// <summary>Which mission of this launch ID: 1, or 2, 3 ... for another craft with the same launch ID (LMP).</summary>
+            public int Dup = 1;
             /// <summary>The key of the try this one followed by a revert ("12", "12-2"), or empty.</summary>
             public string RevertedFrom = "";
             /// <summary>Its name in flight_data: the launch ID, and "-2", "-3" for a later try ("12", "12-2").</summary>
-            public string Key => Try > 1 ? LaunchId.ToString(CultureInfo.InvariantCulture) + "-" + Try.ToString(CultureInfo.InvariantCulture) : LaunchId.ToString(CultureInfo.InvariantCulture);
+            public string Key => LaunchId.ToString(CultureInfo.InvariantCulture) + (Dup > 1 ? "." + Dup.ToString(CultureInfo.InvariantCulture) : "")
+                + (Try > 1 ? "-" + Try.ToString(CultureInfo.InvariantCulture) : "");
             public double RealS, FlightS, PadRealS, GameS;
             /// <summary>AI Warp: the game time covered in time warp (any warp, faster than 1x), and the highest rate. Its real time is
             /// Clock[1] + Clock[2] (the owner: "the amount of time the AI doex greater than 1x the time"; "Any warp of time we can record
@@ -337,10 +342,11 @@ namespace AIBridge.Api
                     MissionId = root.missionID, LaunchId = root.launchID, Ship = v.GetDisplayName(),
                     BeganLocal = Local(), BeganUT = Planetarium.GetUniversalTime(), Start = Snapshot(v)
                 };
-                if (before != null) { m.Try = before.Try + 1; m.RevertedFrom = before.Key; pendingRevertedFrom = ""; }
+                if (before != null) { m.Try = before.Try + 1; m.Dup = before.Dup; m.RevertedFrom = before.Key; pendingRevertedFrom = ""; }
                 else if (pendingRevertedFrom.Length > 0) { m.RevertedFrom = pendingRevertedFrom; pendingRevertedFrom = ""; }
+                if (before == null) m.Dup = NextDup(m.LaunchId, m.MissionId);
                 m.Folder = (m.LaunchId > 0 ? m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) : m.MissionId.ToString(CultureInfo.InvariantCulture))
-                    + (m.Try > 1 ? "-" + m.Try.ToString(CultureInfo.InvariantCulture) : "") + " " + Safe(m.Ship);
+                    + (m.Dup > 1 ? "." + m.Dup.ToString(CultureInfo.InvariantCulture) : "") + (m.Try > 1 ? "-" + m.Try.ToString(CultureInfo.InvariantCulture) : "") + " " + Safe(m.Ship);
                 foreach (ProtoCrewMember c in v.GetVesselCrew()) m.Crew.Add(c.name);
                 missions.Add(m);
             }
@@ -780,6 +786,8 @@ namespace AIBridge.Api
                 EveryS = Mathf.Clamp((float)a.Num("every_s", 1), 1f, 60f);
                 List<object> list = a.List("missions");
                 if (list != null) foreach (object o in list) if (o is Dictionary<string, object> d) missions.Add(Restore(new Args(d)));
+                // (cs17 1.4.0: a flights.json from before Dup: number the missions that share a launch ID, oldest first)
+                foreach (Mission r in missions) if (r.Dup == 1 && r.Try == 1) r.Dup = NextDup(r.LaunchId, r.MissionId, r);
                 if (missions.Count > 0) cur = missions[missions.Count - 1];
             }
             catch (Exception ex) { BridgeHost.LogWarn("flight recorder: flights.json: " + ex.Message); }
@@ -796,7 +804,7 @@ namespace AIBridge.Api
         {
             var o = new JObj().Add("mission_id", m.MissionId).Add("launch_id", m.LaunchId).Add("ship", m.Ship).Add("folder", m.Folder)
                 .Add("began_local", m.BeganLocal).Add("began_ut", N(m.BeganUT)).Add("liftoff_ut", N(m.LiftoffUT)).Add("ended_local", m.EndedLocal).Add("ended_ut", N(m.EndedUT))
-                .Add("try", m.Try).Add("outcome", m.Outcome).Add("reverted_from", m.RevertedFrom.Length > 0 ? m.RevertedFrom : null)
+                .Add("try", m.Try).Add("dup", m.Dup).Add("outcome", m.Outcome).Add("reverted_from", m.RevertedFrom.Length > 0 ? m.RevertedFrom : null)
                 .Add("real_s", Math.Round(m.RealS, 2)).Add("flight_s", Math.Round(m.FlightS, 2)).Add("pad_real_s", Math.Round(m.PadRealS, 2)).Add("game_s", Math.Round(m.GameS, 1))
                 .Add("warp_game_s", Math.Round(m.WarpGameS, 1)).Add("warp_max_rate", Math.Round(m.WarpMaxRate, 1))
                 .Add("clock_s", States(ClockStates, m.Clock)).Add("flying_by_s", States(ByStates, m.By)).Add("ai_s", States(AiStates, m.Ai))
@@ -814,7 +822,7 @@ namespace AIBridge.Api
                 MissionId = (uint)a.Num("mission_id"), LaunchId = (uint)a.Num("launch_id"), Ship = a.Str("ship", ""), Folder = a.Str("folder", ""),
                 BeganLocal = a.Str("began_local", ""), BeganUT = a.Num("began_ut", double.NaN), LiftoffUT = a.Num("liftoff_ut", double.NaN),
                 EndedLocal = a.Str("ended_local", ""), EndedUT = a.Num("ended_ut", double.NaN), Outcome = a.Str("outcome", "flying"),
-                Try = Math.Max(1, a.Int("try", 1)), RevertedFrom = a.Str("reverted_from", ""),
+                Try = Math.Max(1, a.Int("try", 1)), Dup = Math.Max(1, a.Int("dup", 1)), RevertedFrom = a.Str("reverted_from", ""),
                 RealS = a.Num("real_s"), FlightS = a.Num("flight_s"), PadRealS = a.Num("pad_real_s"), GameS = a.Num("game_s"),
                 WarpGameS = a.Num("warp_game_s"), WarpMaxRate = a.Num("warp_max_rate"),
                 Holds = a.Int("holds"), HoldLongestS = a.Num("hold_longest_s"), RunOns = a.Int("run_ons"), TakeAsked = a.Int("take_controls_asked"), TakeYes = a.Int("take_controls_taken"),
@@ -863,20 +871,37 @@ namespace AIBridge.Api
             return null;
         }
 
-        public static Mission ByLaunch(long launchId)
+        public static Mission ByLaunch(long launchId, int dup = 1)
         {
-            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launchId) return missions[i];
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launchId && missions[i].Dup == dup) return missions[i];
             return null;
+        }
+
+        /// <summary>The Dup for a mission with this launch ID and mission ID: the one an earlier try or record of the same
+        /// craft has, else one more than the highest among other craft with the launch ID (cs17 1.4.0, N13).</summary>
+        static int NextDup(uint launchId, uint missionId, Mission self = null)
+        {
+            int high = 0;
+            foreach (Mission o in missions)
+            {
+                if (o == self || o.LaunchId != launchId) continue;
+                if (o.MissionId == missionId) return o.Dup;
+                if (self == null || missions.IndexOf(o) < missions.IndexOf(self)) high = Math.Max(high, o.Dup);
+            }
+            return high + 1;
         }
 
         /// <summary>A mission by its key: "12" the latest try of launch 12, "12-2" its second try.</summary>
         public static Mission ByKey(string key)
         {
             string[] p = (key ?? "").Trim().Split('-');
-            if (p.Length > 2 || !long.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long launch)) return null;
-            if (p.Length == 1) return ByLaunch(launch);
+            string[] ld = p[0].Split('.');   // (cs17 1.4.0: "1.2", the second craft with launch ID 1)
+            int dup = 1;
+            if (p.Length > 2 || ld.Length > 2 || !long.TryParse(ld[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long launch)) return null;
+            if (ld.Length == 2 && !int.TryParse(ld[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out dup)) return null;
+            if (p.Length == 1) return ByLaunch(launch, dup);
             if (!int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int attempt)) return null;
-            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launch && missions[i].Try == attempt) return missions[i];
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launch && missions[i].Dup == dup && missions[i].Try == attempt) return missions[i];
             return null;
         }
 
@@ -1018,4 +1043,10 @@ namespace AIBridge.Api
 //                     game time and mission time it happened at (FlightLog.ForEachSince), not the
 //                     time the recorder read it; lines from before the flight was ready no longer
 //                     all carry its start time.
+// 2026-12-07 - 1.4.0: N13 (r3's install, both Mac games' bridge_check "missions unique" failed): under
+//                     LunaMultiplayer every game counts launches from 1 and craft from other games keep
+//                     their launch IDs, so many missions were "1" ("0001 Station Core", "0001 Testy Pod").
+//                     A mission now also has Dup: the second craft with a launch ID is "1.2" (folder
+//                     "0001.2 ..."), a revert's next try keeps it ("1.2-2"); an older flights.json is
+//                     numbered at load, oldest first. flight_data takes "1.2".
 //-------------------------------------------------------------------------------------/
