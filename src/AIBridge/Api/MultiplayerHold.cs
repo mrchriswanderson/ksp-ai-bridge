@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.0.2
-// Changed: 2026-12-06 03:40:00 PM PST
+// Version: 1.1.0
+// Changed: 2026-12-06 04:35:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -32,6 +32,11 @@ namespace AIBridge.Api
         static bool holdOn;
         static string holdReason, holdSince;
         static float holdSeenAt = -1f;
+        // FORK: cs49 -- the time keeper's warp request (LMP lmp-cs26), read from the same reply
+        static bool warpOn;
+        static double warpToUt = double.NaN;
+        static string warpKeeper, warpReason;
+        static float warpStartedAt = -100f;
 
         /// <summary>Commands refused while the server's incident hold is on.</summary>
         static readonly HashSet<string> HeldCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -86,8 +91,64 @@ namespace AIBridge.Api
                 }
                 holdOn = on; holdReason = reason; holdSince = since;
                 holdSeenAt = Time.realtimeSinceStartup;
+                ReadWarpRequest(root);
             }
             catch (Exception ex) { BridgeHost.LogWarn("hold: " + ex.Message); }
+        }
+
+        // FORK: cs49 -- the time keeper. the owner: "Now that we have a KSP in the server, we can request a Warp there ... and
+        // will need for other schedule tasks like launch windows." The server's console sets a target UT (/warp, lmp-cs26);
+        // the game whose player is the keeper (the master by default) warps to it from the space centre or the tracking
+        // station, never in a flight and never under the incident hold; the others are told and sync when ready. A target,
+        // not a length: a restart or a second read never warps twice.
+        static void ReadWarpRequest(Dictionary<string, object> root)
+        {
+            if (!root.TryGetValue("warp_request", out object w) || !(w is Dictionary<string, object> req)) { warpOn = false; return; }
+            bool on = req.TryGetValue("on", out object o) && o is bool b && b;
+            double to = on && req.TryGetValue("to_ut", out object t) && t is double d ? d : double.NaN;
+            string keeper = req.TryGetValue("keeper", out object k) ? k as string : null;
+            string reason = req.TryGetValue("reason", out object r) ? r as string : null;
+            bool isNew = on && (!warpOn || Math.Abs(to - warpToUt) > 0.5);
+            warpOn = on && !double.IsNaN(to); warpToUt = to; warpKeeper = keeper; warpReason = reason;
+            bool keeperHere = keeper != null && keeper == MyName();
+            if (isNew)
+            {
+                string said = "the server asked " + keeper + " to warp the universe to UT " + Math.Round(to) + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")")
+                    + (keeperHere ? ": this game is the time keeper and warps there" : ": sync (multiplayer action=sync) when ready");
+                BridgeHost.Instance?.Note(said);
+                BridgeHost.Log("time keeper: " + said);
+            }
+            if (warpOn && keeperHere) KeeperWarp();
+        }
+
+        /// <summary>The keeper's warp: started when behind the target, at the space centre or the tracking station, not under the hold, not already warping.</summary>
+        static void KeeperWarp()
+        {
+            try
+            {
+                double now = Planetarium.GetUniversalTime();
+                if (now + 1 >= warpToUt) return;
+                if (holdOn) return;
+                GameScenes scene = HighLogic.LoadedScene;
+                if (scene != GameScenes.SPACECENTER && scene != GameScenes.TRACKSTATION) return;
+                if (TimeWarp.CurrentRate > 1.01f) return;
+                if (Time.realtimeSinceStartup - warpStartedAt < 15f) return;
+                warpStartedAt = Time.realtimeSinceStartup;
+                BridgeHost.Log("time keeper: warping from UT " + Math.Round(now) + " to " + Math.Round(warpToUt));
+                var args = new Args(new Dictionary<string, object> { { "ut", warpToUt }, { "timeout_s", 5.0 } });
+                BridgeHost.Instance?.RunBackground(NavApi.WarpCmd(new Call { Method = "warp", Args = args }), "time keeper warp");
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("time keeper: " + ex.Message); }
+        }
+
+        /// <summary>The server's warp request for the status command, or null when there is none.</summary>
+        public static JObj WarpRequestStatus()
+        {
+            if (holdSeenAt < 0 || !warpOn) return null;
+            var o = new JObj().Add("to_ut", Math.Round(warpToUt, 1)).Add("keeper", warpKeeper).Add("this_game_keeps_time", warpKeeper != null && warpKeeper == MyName());
+            if (!string.IsNullOrEmpty(warpReason)) o.Add("reason", warpReason);
+            try { o.Add("behind_s", Math.Round(Math.Max(0, warpToUt - Planetarium.GetUniversalTime()))); } catch (Exception) { }
+            return o;
         }
 
         /// <summary>The refusal for a command while the hold is on, or null.</summary>

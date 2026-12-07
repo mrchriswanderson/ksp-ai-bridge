@@ -872,7 +872,8 @@ namespace AIBridge.Api
             return double.NaN;
         }
 
-        static IEnumerator WarpCmd(Call c)
+        // FORK: cs49 -- internal: the time keeper's warp (MultiplayerHold.cs) runs it
+        internal static IEnumerator WarpCmd(Call c)
         {
             Args a = c.Args;
             if (!HighLogic.LoadedSceneHasPlanetarium || TimeWarp.fetch == null) throw new ApiException("Time warp is not available in this scene.");

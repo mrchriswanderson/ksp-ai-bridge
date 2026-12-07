@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.8.1
-// Changed: 2026-12-06 03:40:00 PM PST
+// Version: 1.8.2
+// Changed: 2026-12-06 04:35:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -562,6 +562,9 @@ namespace AIBridge.Api
             // FORK: r2 A13 -- the server's incident hold
             JObj hold = HoldStatus();
             if (hold != null) o.Add("hold", hold);
+            // FORK: cs49 -- the time keeper's warp request (lmp-cs26)
+            JObj warpReq = WarpRequestStatus();
+            if (warpReq != null) o.Add("warp_request", warpReq);
             o.Add("not_supported", "quickload and quicksave, loading or starting another game, pause, slow motion, AI Freeze (the game runs in real time while you think), set_time"
                 + (WarpMode() == 0 ? ", time warp" : "") + "; a revert only of the craft launched in this flight, before switching to another"
                 + "; while spectating (watching another player's craft), flying or changing it");
