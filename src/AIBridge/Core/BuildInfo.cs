@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/BuildInfo.cs
-// Version: 1.5.0
+// Version: 1.6.0
 // Changed: 2026-12-07 08:32:57 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -115,5 +115,5 @@ namespace AIBridge
 //                     line and ksp_status (the owner's choice Q4: "making sure all
 //                     of the releases for this fork (as R1) are seen clearly").
 // 2026-12-06 - 1.5.0: Release "r2-pre" while r2 is being built and tested.
-// 2026-12-07 - 1.5.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (a developer's N16 question).
+// 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (a developer's N16 question).
 //-------------------------------------------------------------------------------------/
