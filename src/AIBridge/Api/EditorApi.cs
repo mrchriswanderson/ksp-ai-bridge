@@ -440,10 +440,10 @@ namespace AIBridge.Api
             float cost = ship.GetShipCosts(out float dryCost, out float fuelCost);
             // FORK: N41 (r3 Test 5) -- the crew counted, as the stage table, the pre-flight checks and the launch count it:
             //   GetShipMass leaves the kerbals out (a test player's Hammer hop: 2.346 t here, 2.44 t everywhere else)
-            float crew = Math.Max(0f, ship.GetTotalMass() - mass);
-            o.Add("mass_t", Math.Round(mass + crew, 3));
-            o.Add("dry_mass_t", Math.Round(dryMass + crew, 3));
-            if (crew > 0f) o.Add("crew_mass_t", Math.Round(crew, 3));
+            float crewMass = Math.Max(0f, ship.GetTotalMass() - mass);
+            o.Add("mass_t", Math.Round(mass + crewMass, 3));
+            o.Add("dry_mass_t", Math.Round(dryMass + crewMass, 3));
+            if (crewMass > 0f) o.Add("crew_mass_t", Math.Round(crewMass, 3));
             o.Add("cost", Math.Round(cost));
             Vector3 size = ShipConstruction.CalculateCraftSize(ship);
             o.Add("height_m", Math.Round(size.y, 1));
