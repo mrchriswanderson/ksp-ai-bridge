@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.10.0
+// Version: 1.10.1
 // Changed: 2026-12-07 08:39:53 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -579,6 +579,7 @@ namespace AIBridge.Api
             // FORK: cs45 R4 -- this game's role (lmp-cs20): full or spectator
             string role = Role();
             if (role != null) o.Add("role", role);
+            o.Add("auto_join", AutoJoinServer ?? "off"); // FORK: cs53 -- the server this game joins by itself (PluginData/auto_join.txt), or off
             // FORK: cs49 -- the time keeper's warp request (lmp-cs26)
             JObj warpReq = WarpRequestStatus();
             if (warpReq != null) o.Add("warp_request", warpReq);
@@ -656,4 +657,6 @@ namespace AIBridge.Api
 //                     time, instead of a sync gap measured from a clock near 0 (a test player's
 //                     rejoin, reported by a developer). The Change Log's footer moved to its end.
 // 2026-12-07 - 1.10.0: cs53: Tick runs the auto join (MultiplayerAutoJoin.cs).
+// 2026-12-07 - 1.10.1: status gives auto_join (the server named in auto_join.txt, or off);
+//                     cs53, asked by a developer in r3 Test 3.
 //-------------------------------------------------------------------------------------/
