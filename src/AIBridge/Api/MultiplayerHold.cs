@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.1.0
-// Changed: 2026-12-06 04:35:00 PM PST
+// Version: 1.2.0
+// Changed: 2026-12-06 08:16:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -37,6 +37,10 @@ namespace AIBridge.Api
         static double warpToUt = double.NaN;
         static string warpKeeper, warpReason;
         static float warpStartedAt = -100f;
+        // FORK: cs50 -- the server's warp gate (LMP lmp-cs27), read from the same reply
+        static bool gateSeen;
+        static string gateWhy, gateWarping;
+        static List<object> gateWindows = new List<object>();
 
         /// <summary>Commands refused while the server's incident hold is on.</summary>
         static readonly HashSet<string> HeldCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -91,6 +95,7 @@ namespace AIBridge.Api
                 }
                 holdOn = on; holdReason = reason; holdSince = since;
                 holdSeenAt = Time.realtimeSinceStartup;
+                ReadWarpGate(root);
                 ReadWarpRequest(root);
             }
             catch (Exception ex) { BridgeHost.LogWarn("hold: " + ex.Message); }
@@ -129,6 +134,8 @@ namespace AIBridge.Api
                 double now = Planetarium.GetUniversalTime();
                 if (now + 1 >= warpToUt) return;
                 if (holdOn) return;
+                // (cs50: not while the server's warp gate is shut, nor while another player warps; tried again after)
+                if (gateWhy != null || (!string.IsNullOrEmpty(gateWarping) && gateWarping != MyName())) return;
                 GameScenes scene = HighLogic.LoadedScene;
                 if (scene != GameScenes.SPACECENTER && scene != GameScenes.TRACKSTATION) return;
                 if (TimeWarp.CurrentRate > 1.01f) return;
@@ -174,5 +181,74 @@ namespace AIBridge.Api
             o.Add("checked_s_ago", Math.Round(Time.realtimeSinceStartup - holdSeenAt));
             return o;
         }
+
+        // FORK: cs50 -- the warp gate (lmp-cs27): no-warp windows, one warp at a time, the hold. the owner (2026-12-06):
+        // "Nobody warps" during a window; "nothing should have worked if there was a window requested". LunaMultiplayer
+        // refuses the warp in the game itself; the bridge refuses it first, with the reason, and opens windows for the AI.
+        static void ReadWarpGate(Dictionary<string, object> root)
+        {
+            if (!root.TryGetValue("warp_gate", out object g) || !(g is Dictionary<string, object> gate)) { gateSeen = false; gateWhy = null; gateWarping = null; gateWindows = new List<object>(); return; }
+            string why = gate.TryGetValue("closed_because", out object c) ? c as string : null;
+            string warping = gate.TryGetValue("warping", out object w) ? w as string : null;
+            var windows = gate.TryGetValue("windows", out object l) && l is List<object> list ? list : new List<object>();
+            if (gateSeen && why != gateWhy)
+            {
+                string said = why == null ? "the server's warp gate is open again: warps are allowed" : "no warps: " + why;
+                BridgeHost.Instance?.Note(said);
+                BridgeHost.Log("warp gate: " + said);
+            }
+            gateSeen = true; gateWhy = why; gateWarping = warping; gateWindows = windows;
+        }
+
+        /// <summary>The refusal for a warp while the server's warp gate is shut, or null.</summary>
+        static string GateRefusal(string command)
+        {
+            if (!gateSeen || command != "warp") return null;
+            if (gateWhy != null)
+                return "No warp: " + gateWhy + ". Nobody warps while a no-warp window is open or the hold is on (LunaMultiplayer refuses it in the game too). "
+                    + "This game's own window ends with ksp_multiplayer action=stay off=true; another player's ends when they end it or its time is up.";
+            if (!string.IsNullOrEmpty(gateWarping) && gateWarping != MyName())
+                return "No warp: " + gateWarping + " is warping, and only one player warps at a time. Wait for that warp to end; this game is moved forward to it when idle.";
+            return null;
+        }
+
+        /// <summary>The warp gate for the status command, or null when the server keeps none.</summary>
+        public static JObj WarpGateStatus()
+        {
+            if (!gateSeen) return null;
+            var o = new JObj().Add("open", gateWhy == null && string.IsNullOrEmpty(gateWarping));
+            if (gateWhy != null) o.Add("closed_because", gateWhy);
+            if (!string.IsNullOrEmpty(gateWarping)) o.Add("warping", gateWarping);
+            o.Add("windows", gateWindows);
+            return o;
+        }
+
+        /// <summary>The multiplayer command's stay: opens or ends this player's no-warp window (LMP's /stay, sent in the chat).</summary>
+        static JObj Stay(Args a)
+        {
+            if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
+            string text;
+            if (a.Bool("off")) text = "/stay off";
+            else
+            {
+                string reason = (a.Str("reason", "") ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                string minutes = (a.Str("minutes", "") ?? "").Trim().ToLowerInvariant();
+                if (minutes.Length == 0) throw new ApiException("Give minutes (how long nobody may warp; any length, or \"open\" for until ended) and a reason (for example docking), or off=true to end this game's window.");
+                if (minutes != "open" && (!double.TryParse(minutes, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double m) || m <= 0))
+                    throw new ApiException("minutes is a number above 0, or \"open\".");
+                text = "/stay " + minutes + (reason.Length > 0 ? " " + reason : "");
+            }
+            if (!gateSeen) throw new ApiException("This server keeps no warp gate (it needs the LMP fork's lmp-cs27 server with forced sync on): no window can be asked.");
+            JObj sent = Say(new Args(new Dictionary<string, object> { { "text", text }, { "to", "all" } }));
+            return new JObj().Add("asked", text).Add("sent", sent).Add("note", "The server answers in the chat (ksp_multiplayer action=chat) and tells every game; status shows the window as warp_gate within a few seconds. Nobody warps while it is open, this game included; other games are still moved forward to the newest time, this one is not.");
+        }
     }
 }
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-06 - 1.0.x: cs45, the incident hold (held list, sync under the hold, a log line).
+// 2026-12-06 - 1.1.0: cs49, the time keeper's warp request (lmp-cs26) and the keeper's warp.
+// 2026-12-06 - 1.2.0: cs50, the warp gate (lmp-cs27): ReadWarpGate, GateRefusal for warp,
+//                     WarpGateStatus, Stay; the keeper's warp waits while the gate is shut.
+//-------------------------------------------------------------------------------------/

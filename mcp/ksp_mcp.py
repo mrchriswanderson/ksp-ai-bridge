@@ -2049,6 +2049,12 @@ def t_milestones(a):
       waiting and why (your flight plan, program, open throttle, a node or ksp_wait target inside the jump, or
       the game's own rules). A move of a minute or more reaches you as an event saying how far, why and what it
       broke (a node now in the past, a target's new distance): then re-read your craft, targets and plans.
+      No-warp windows and one warp at a time (a server with the warp gate): action=stay with minutes (any
+      length, or "open" for until ended) and reason (docking, landing, a burn) asks the server that nobody
+      warps until it ends, this game included; off=true ends this game's window. Ask one before a precise
+      moment another player's warp would spoil (a docking, a landing, a burn), and end it when done. status's
+      warp_gate gives the windows, the player warping now, and closed_because. ksp_warp is refused while the
+      gate is shut (a window, the server's hold) or another player warps: wait, or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
       safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
       fly and what they are doing; you marked).
@@ -2075,12 +2081,16 @@ def t_milestones(a):
       from another AI session never counts. The server's address and password are never shown.""",
       # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
       # FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (servers, connect, disconnect, rejoin; server; the address out of status)
-      {"action": enum("status", "sync", "chat", "say", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
+      # FORK: cs50 -- CustomCodeDoc/change-sets/cs50-warp-gate.md (stay: a no-warp window; warp_gate in status)
+      {"action": enum("status", "sync", "chat", "say", "stay", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
        "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
        "player": desc(STR, "sync: the player whose time to come to (their name as status shows it). locks: only this player's locks."),
        "text": desc(STR, "say: the line to write in the server's chat."),
        "to": desc(enum("all", "server"), "say: all (every player, the default) or server (the server's console only)."),
        "last": desc(NUM, "chat: how many of the last lines (default 20)."),
+       "minutes": desc(STR, "stay: how long nobody may warp, in minutes (any length), or \"open\" for until ended."),
+       "reason": desc(STR, "stay: why, for the other players (docking, landing, a burn)."),
+       "off": desc(BOOL, "stay: true ends this game's no-warp window."),
        "parts": {"type": "array", "items": STR, "description": "parts: part names or titles to check (default: the craft in the editor or the craft flown)."}},
       title="Multiplayer: the server, the other players, their time and the chat")
 def t_multiplayer(a):
@@ -2088,7 +2098,7 @@ def t_multiplayer(a):
         return text(join_or_leave(a))
     if a.get("action") == "locks":
         return text(multiplayer_locks(a))
-    return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts")))
+    return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts", "minutes", "reason", "off")))
 
 
 # FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (a join longer than one request followed with the servers action)

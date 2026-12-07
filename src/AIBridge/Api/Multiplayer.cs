@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.8.2
-// Changed: 2026-12-06 04:35:00 PM PST
+// Version: 1.9.0
+// Changed: 2026-12-06 08:16:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -136,6 +136,9 @@ namespace AIBridge.Api
             // FORK: r2 A13 -- the server's incident hold (MultiplayerHold.cs)
             string held = HoldRefusal(command, a);
             if (held != null) return held;
+            // FORK: cs50 -- the server's warp gate (lmp-cs27): no warp in a no-warp window, under the hold, or while another player warps
+            string gated = GateRefusal(command);
+            if (gated != null) return gated;
             if (FliesTheShip.Contains(command) && Spectating())
                 return No("flying or changing a craft you are only watching (" + command + ")", "You are watching a craft another player flies (spectating): only its pilot flies it. Switch to a craft of your own (ksp_vessels, then switch_vessel), or wait until the other player has left it.");
             switch (command)
@@ -510,7 +513,7 @@ namespace AIBridge.Api
         /// <summary>The multiplayer command (ksp_multiplayer).</summary>
         public static void Register(BridgeHost h)
         {
-            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\" | \"chat\" | \"say\" | \"parts\" | \"servers\", player: a player's name (sync: whose time to come to; the player furthest ahead when left out), text and to (say: all, the default, or server), last (chat: how many lines, default 20), parts (parts: names or titles; default the craft in the editor or the craft flown)}. status: the server (its name, LunaMultiplayer's version, game mode, mod control), the players online with their craft, each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs. chat: the server chat's last lines. say: a line in the server chat for every player (or for the server's console only), one every 2 s at most. parts: whether the server's mod control is on, and the parts it would refuse. servers: the servers saved in LunaMultiplayer's window, by name (joining and leaving: multiplayer_connect).", a =>
+            Rpc.Sync("multiplayer", "LunaMultiplayer, when this game is connected to a server: params {action: \"status\" (default) | \"sync\" | \"chat\" | \"say\" | \"stay\" | \"parts\" | \"servers\", minutes and reason (stay: a no-warp window for this player, minutes any length or \"open\"; off=true ends it), player: a player's name (sync: whose time to come to; the player furthest ahead when left out), text and to (say: all, the default, or server), last (chat: how many lines, default 20), parts (parts: names or titles; default the craft in the editor or the craft flown)}. status: the server (its name, LunaMultiplayer's version, game mode, mod control), the players online with their craft, each player's place in time (subspace, ahead_s), whether this game is behind and by how much, and the clock jumps LunaMultiplayer made. sync: LunaMultiplayer's Sync button, forward only; refused while spectating, in the air, on a suborbital path or one that dips into the atmosphere, with the throttle open, or while a program or flight plan runs. chat: the server chat's last lines. say: a line in the server chat for every player (or for the server's console only), one every 2 s at most. stay: asks the server for a no-warp window (LMP's /stay): nobody warps until it ends, this game included, for a docking, a landing or any precise moment; status's warp_gate shows the windows, the player warping, and why no warp may start. parts: whether the server's mod control is on, and the parts it would refuse. servers: the servers saved in LunaMultiplayer's window, by name (joining and leaving: multiplayer_connect).", a =>
             {
                 if (!Loaded) throw new ApiException("LunaMultiplayer is not installed in this game.");
                 string action = a.Str("action", "status");
@@ -518,10 +521,11 @@ namespace AIBridge.Api
                 // (cs33: the server's chat and parts, MultiplayerServer.cs)
                 if (action == "chat") return ChatRead(a);
                 if (action == "say") return Say(a);
+                if (action == "stay") return Stay(a);   // (cs50: MultiplayerHold.cs)
                 if (action == "parts") return Parts(a);
                 // (cs35: the saved servers; joining and leaving are multiplayer_connect, MultiplayerConnect.cs)
                 if (action == "servers") return Servers();
-                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status, sync, chat, say, parts or servers.");
+                if (action != "status") throw new ApiException("Unknown action '" + action + "': use status, sync, chat, say, stay, parts or servers.");
                 return Status() ?? new JObj();
             });
             RegisterConnect();
@@ -565,6 +569,9 @@ namespace AIBridge.Api
             // FORK: cs49 -- the time keeper's warp request (lmp-cs26)
             JObj warpReq = WarpRequestStatus();
             if (warpReq != null) o.Add("warp_request", warpReq);
+            // FORK: cs50 -- the server's warp gate (lmp-cs27)
+            JObj gate = WarpGateStatus();
+            if (gate != null) o.Add("warp_gate", gate);
             o.Add("not_supported", "quickload and quicksave, loading or starting another game, pause, slow motion, AI Freeze (the game runs in real time while you think), set_time"
                 + (WarpMode() == 0 ? ", time warp" : "") + "; a revert only of the craft launched in this flight, before switching to another"
                 + "; while spectating (watching another player's craft), flying or changing it");
@@ -628,3 +635,6 @@ namespace AIBridge.Api
 //                     to it; status gives forced_sync.
 //-------------------------------------------------------------------------------------/
 // 2026-12-06 - 1.7.6: resource_flow (r2 plan A1) refused while spectating.
+// 2026-12-06 - 1.9.0: cs50: the server's warp gate (lmp-cs27): a warp refused with its reason
+//                     (GateRefusal), action=stay (a no-warp window, sent as LMP's /stay), and
+//                     warp_gate in status.
