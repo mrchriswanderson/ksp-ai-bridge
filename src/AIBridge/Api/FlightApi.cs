@@ -324,8 +324,9 @@ namespace AIBridge.Api
                 bool onPad = v.situation == Vessel.Situations.PRELAUNCH;
                 if (v.currentStage <= 0 && !onPad) throw new ApiException("No stages left to activate.");
                 int firing = v.currentStage - 1;
+                bool nothingStaged = v.currentStage <= 0; // FORK: cs51 (N27) -- read before staging: after it the last stage reads 0 too
                 ap.Stager.Fire(ap, "commanded");
-                done.Add(v.currentStage <= 0 ? "staged with nothing staged, as the space key does (the launch counts once the craft leaves the pad)" : "activated stage " + firing);
+                done.Add(nothingStaged ? "staged with nothing staged, as the space key does (the launch counts once the craft leaves the pad)" : "activated stage " + firing);
             }
 
             if (done.Count == 0) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");
