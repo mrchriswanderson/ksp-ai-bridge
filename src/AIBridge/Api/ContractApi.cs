@@ -2,7 +2,7 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ContractApi.cs
-// Version: 1.2.0
+// Version: 1.3.0
 // Changed: 2026-12-02 07:25:37 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
@@ -186,6 +186,14 @@ namespace AIBridge.Api
             var objectives = new List<object>();
             for (int i = 0; i < c.ParameterCount; i++) objectives.Add(Objective(c.GetParameter(i)));
             o.Add("objectives", objectives);
+            // FORK: cs54 -- an objective's own reward is paid when it is met, apart from the completion (N21)
+            double pf = 0, ps = 0, pr = 0;
+            for (int i = 0; i < c.ParameterCount; i++) SumRewards(c.GetParameter(i), ref pf, ref ps, ref pr);
+            o.Add("if_all_done", new JObj()
+                .Add("funds", Math.Round(c.FundsAdvance + c.FundsCompletion + pf))
+                .Add("science", Math.Round(c.ScienceCompletion + ps, 1))
+                .Add("reputation", Math.Round(c.ReputationCompletion + pr, 1))
+                .Add("note", "advance + completion + every objective's own reward (optional ones too); paid ones included"));
             JObj targets = Targets(c);
             if (targets.Count > 0) o.Add("targets", targets);
             return o;
@@ -195,6 +203,11 @@ namespace AIBridge.Api
         {
             var o = new JObj().Add("title", Plain(p.Title)).Add("state", p.State.ToString());
             if (p.Optional) o.Add("optional", true);
+            // FORK: cs54 -- the objective's own reward and penalty (N21)
+            if (p.FundsCompletion != 0 || p.ScienceCompletion != 0 || p.ReputationCompletion != 0 || p.FundsFailure != 0 || p.ReputationFailure != 0)
+                o.Add("reward", new JObj()
+                    .Add("funds", Math.Round(p.FundsCompletion)).Add("science", Math.Round(p.ScienceCompletion, 1)).Add("reputation", Math.Round(p.ReputationCompletion, 1))
+                    .Add("funds_failure", Math.Round(p.FundsFailure)).Add("reputation_failure", Math.Round(p.ReputationFailure, 1)));
             JObj targets = Targets(p);
             if (targets.Count > 0) o.Add("targets", targets);
             if (p.ParameterCount > 0)
@@ -204,6 +217,13 @@ namespace AIBridge.Api
                 o.Add("objectives", subs);
             }
             return o;
+        }
+
+        // FORK: cs54 -- the objectives' own rewards, sub-objectives included (N21)
+        static void SumRewards(ContractParameter p, ref double f, ref double sc, ref double r)
+        {
+            f += p.FundsCompletion; sc += p.ScienceCompletion; r += p.ReputationCompletion;
+            for (int i = 0; i < p.ParameterCount; i++) SumRewards(p.GetParameter(i), ref f, ref sc, ref r);
         }
 
         /// <summary>
@@ -375,4 +395,8 @@ namespace AIBridge.Api
 // 2026-12-02 - 1.2.0: Objectives reported both ways, "now met" and "no longer met", where
 //                     only "done" was (a part test's windows were reported done again at each
 //                     entry, and never left); change set cs02 (the owner: "Yes make the change").
+// 2026-12-07 - 1.3.0: Each objective's own reward ("reward": funds, science, reputation and the
+//                     failure values) and the contract's "if_all_done" total; change set cs54
+//                     (N21: a world-first contract paid 6400 for its goal on top of its
+//                     completion, which the list did not show; a test player, via a developer).
 //-------------------------------------------------------------------------------------/
