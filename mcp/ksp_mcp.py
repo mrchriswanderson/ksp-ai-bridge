@@ -59,6 +59,19 @@ OVERSIGHT_LINE = (
     "could lose a kerbal (crew_ok) still needs a human: stop and report it." if AUTOMATED else
     "- Oversight: human (KSP_OVERSIGHT). Warnings, costs and career choices wait for the player's word, as each tool says.")
 
+# FORK: cs65 -- CustomCodeDoc/change-sets/cs65-sim-crew-hub.md (the owner's choice: B). A test crew's director: a
+# join, leave or rejoin asked by this one session counts as the player's, but only for the servers named. Set only
+# in the sim hub's bot entries: "env": {"KSP_MP_DIRECTOR": "Director", "KSP_MP_SERVERS": "KSP Bot Sandbox"}
+# (several servers: separated by "|"). Unset (everywhere else): the rule stays as it is.
+MP_DIRECTOR = (os.environ.get("KSP_MP_DIRECTOR") or "").strip()
+MP_SERVERS = [x.strip() for x in (os.environ.get("KSP_MP_SERVERS") or "").split("|") if x.strip()]
+MP_DIRECTOR_TEXT = (
+    "TEST CREW RULE (KSP_MP_DIRECTOR, set by the owner; it comes first because a client may cut a long description "
+    "short): action=connect, disconnect or rejoin asked in a session message from the session named %s (its "
+    "from-name) counts as the player asking, for these servers only: %s. Any other server, or the same ask from "
+    "any other session, still needs the player in this conversation. "
+    % (MP_DIRECTOR, ", ".join('"%s"' % x for x in MP_SERVERS)) if MP_DIRECTOR and MP_SERVERS else "")
+
 # --------------------------------------------------------------------------- locating the game
 
 
@@ -96,7 +109,14 @@ def bridge_info():
     path = os.path.join(d, "GameData", "AIBridge", "PluginData", "bridge.json")
     try:
         with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            info = json.load(f)
+        # cs65: several MCPs in one container (the sim hub), each reaching its own game through its own local
+        # relay port, while every game's bridge.json names the same port.
+        # The bridge still wants its own port in the Host header (its DNS-rebinding guard), so that is kept.
+        info["host"] = "127.0.0.1:%d" % int(info["port"])
+        if os.environ.get("KSP_BRIDGE_PORT"):
+            info["port"] = int(os.environ["KSP_BRIDGE_PORT"])
+        return info
     except (OSError, ValueError):
         raise BridgeError("KSP is not running (or is still starting up). Use ksp_start_game to launch it, then ksp_status.")
 
@@ -278,7 +298,7 @@ def rpc(method, params=None, timeout=30.0):
     req = urllib.request.Request(
         "http://127.0.0.1:%d/rpc" % int(info["port"]),
         data=body,
-        headers={"Content-Type": "application/json", "X-AIBridge-Token": info["token"]},
+        headers={"Content-Type": "application/json", "X-AIBridge-Token": info["token"], "Host": info["host"]},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout + 15) as resp:
@@ -295,7 +315,8 @@ def rpc(method, params=None, timeout=30.0):
 def game_running():
     try:
         info = bridge_info()
-        with urllib.request.urlopen("http://127.0.0.1:%d/health" % int(info["port"]), timeout=3) as resp:
+        req = urllib.request.Request("http://127.0.0.1:%d/health" % int(info["port"]), headers={"Host": info["host"]})
+        with urllib.request.urlopen(req, timeout=3) as resp:
             return resp.status == 200
     except Exception:
         return False
@@ -557,6 +578,8 @@ def t_status(a):
     if isinstance(status, dict):
         status = dict(status, **MCP_LOADED)  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
         status["oversight"] = OVERSIGHT  # FORK: cs52
+        if MP_DIRECTOR_TEXT:  # FORK: cs65
+            status["mp_director"] = {"session": MP_DIRECTOR, "servers": MP_SERVERS}
     if not a.get("all"):
         return text(status)
     # (everything at once: the craft's telemetry in flight, the weather in flight and at the space centre)
@@ -2080,6 +2103,7 @@ def t_milestones(a):
 
 # FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md
 @tool("ksp_multiplayer",
+      MP_DIRECTOR_TEXT +  # FORK: cs65 (first: see MP_DIRECTOR_TEXT)
       """Multiplayer with LunaMultiplayer (when this game is connected to a server; ksp_status shows "multiplayer").
       Each player lives in a subspace, a time of their own: a time warp takes a player ahead of the others.
       action=status (default): every other player's place in time (ahead_s: how far ahead of you, negative
