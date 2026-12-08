@@ -13,6 +13,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   `connect` saves it in LunaMultiplayer's list first; `servers` lists such servers as "offered".
 - `ksp_status` shows how fast game time runs against real time (and the frame rate); a flight event says when the
   frame rate is too low for game time to keep up.
+- LunaMultiplayer's window set to start hidden is hidden at the main menu too, not only after joining a server.
+- KSP's "What's New" panel is listed with the open dialogs, and `dialog_click button=Close` closes it.
+- Installing: how an update reaches an AI conversation that is already running.
 
 ## r3 (pre-release, 2026-12-08)
 

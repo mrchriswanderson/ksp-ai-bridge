@@ -17,6 +17,10 @@ namespace AIBridge.Api
         const BindingFlags StaticPublic = BindingFlags.Public | BindingFlags.Static;
         static bool lmpPutAwayWithInterface;   // the interface hide also hid LMP's window: the interface show brings it back
         static bool startApplied;              // the start-hidden setting is applied once per connection
+        // FORK: R4-2 (r4) -- the start setting also at the main menu (LMP's server list shows there), checked again for a few seconds
+        static bool menuSeen;                  // the first main menu of this run has been handled
+        static float watchUntil, nextLook;     // while realtime < watchUntil, put LMP's window away again about once a second
+        const float WatchSeconds = 10f;
 
         public static void Register(BridgeHost h)
         {
@@ -53,6 +57,7 @@ namespace AIBridge.Api
             {
                 SetLmpShown(lmp == "show");
                 lmpPutAwayWithInterface = false;
+                watchUntil = 0f;   // FORK: R4-2 (r4) -- an explicit hide or show ends the start watch
                 if (a.Bool("remember", false))
                 {
                     try { File.WriteAllText(BridgeHost.DataDir + StartFile, lmp == "show" ? "shown" : "hidden"); }
@@ -83,18 +88,52 @@ namespace AIBridge.Api
             return v;
         }
 
-        /// <summary>Each scene: once connected, a game set to start with LunaMultiplayer's window hidden puts it away (once per connection).</summary>
+        /// <summary>Each scene: a game set to start with LunaMultiplayer's window hidden puts it away at the run's first main
+        /// menu, and again once connected (once per connection).</summary>
         /// (Called from SceneWatch's scene-loaded listener: hooking the game event here at start-up failed.)
         internal static void SceneReady(GameScenes scene)
         {
             try
             {
-                if (scene == GameScenes.MAINMENU || !Multiplayer.Connected) { startApplied = false; return; }
+                if (scene == GameScenes.MAINMENU) { startApplied = false; FirstMenu(); return; }
+                if (!Multiplayer.Connected) { startApplied = false; return; }
                 if (startApplied || scene < GameScenes.SPACECENTER) return;
                 startApplied = true;
-                if (StartsHidden() && LmpShown() == true) SetLmpShown(false);
+                Watch();
             }
             catch (Exception ex) { BridgeHost.LogWarn("ui_windows: " + ex.Message); }
+        }
+
+        // FORK: R4-2 (r4) -- LMP's window showed at every game start although the setting said hidden: the setting was only
+        // applied after a join. Now also at the run's first main menu (from the scene event, or from Tick when the bridge
+        // started after that event), and each time it is applied it is looked at again about once a second for a while,
+        // in case LMP builds or shows its window after the scene event.
+        static void FirstMenu()
+        {
+            if (menuSeen) return;
+            menuSeen = true;
+            Watch();
+        }
+
+        static void Watch()
+        {
+            if (!StartsHidden()) return;
+            watchUntil = UnityEngine.Time.realtimeSinceStartup + WatchSeconds;
+            nextLook = 0f;
+        }
+
+        /// <summary>Every frame from BridgeHost.Update: cheap unless a start watch is running.</summary>
+        internal static void Tick()
+        {
+            try
+            {
+                if (!menuSeen && HighLogic.LoadedScene == GameScenes.MAINMENU) FirstMenu();
+                float now = UnityEngine.Time.realtimeSinceStartup;
+                if (now >= watchUntil || now < nextLook) return;
+                nextLook = now + 1f;
+                if (LmpShown() == true) SetLmpShown(false);
+            }
+            catch (Exception ex) { watchUntil = 0f; BridgeHost.LogWarn("ui_windows: " + ex.Message); }
         }
 
         static bool StartsHidden()

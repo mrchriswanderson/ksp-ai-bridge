@@ -234,6 +234,7 @@ namespace AIBridge
             try { Api.RealtimeAi.Tick(); }
             catch (Exception ex) { LogWarn("realtime ai failed: " + ex.Message); }
             Api.GameClock.Tick();   // FORK: R4-38 (r4) -- the game-time rate (GameClock.cs; it catches its own errors)
+            Api.WindowsApi.Tick();  // FORK: R4-2 (r4) -- LMP's window hidden at start where asked (WindowsApi.cs; it catches its own errors)
             Pointer();
 
             if (Input.GetKeyDown(KeyCode.F10) && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt))) ShowPanel(!hudVisible);

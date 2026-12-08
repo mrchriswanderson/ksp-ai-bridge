@@ -90,7 +90,32 @@ namespace AIBridge.Api
             }
             if (KSP.UI.Dialogs.FlightResultsDialog.isDisplaying)
                 result.Add(new JObj().Add("title", "Flight Results").Add("text", FlightResultsNote).Add("buttons", new List<object> { "Close" }).Add("note", "press its buttons with ui_click"));
+            if (WhatsNewOpen() != null)   // FORK: R4-3 (r4) -- KSP's "What's New" panel
+                result.Add(new JObj().Add("title", WhatsNewTitle).Add("text", WhatsNewNote).Add("buttons", new List<object> { "Close" }));
             return result;
+        }
+
+        // FORK: R4-3 (r4) -- KSP's "What's New" panel (release notes over the main menu after an install or update) is its own
+        // window, not a PopupDialog, so dialogs listed nothing while it covered the menu and dialog_click could not close it.
+        // It is listed with the popups now (without its long text) and dialog_click button=Close closes it.
+        const string WhatsNewTitle = "What's New";
+        const string WhatsNewNote = "KSP's release notes, over the main menu. dialog_click button=Close closes it.";
+
+        static WhatsNewDialog WhatsNewOpen()
+        {
+            WhatsNewDialog w = UnityEngine.Object.FindObjectOfType<WhatsNewDialog>();
+            return w != null && w.isActiveAndEnabled && w.gameObject.activeInHierarchy ? w : null;
+        }
+
+        static bool CloseWhatsNew(WhatsNewDialog w)
+        {
+            const System.Reflection.BindingFlags inst = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            Button b = typeof(WhatsNewDialog).GetField("closeButton", inst)?.GetValue(w) as Button;
+            if (b != null && b.isActiveAndEnabled && b.interactable) { b.onClick.Invoke(); return true; }
+            System.Reflection.MethodInfo m = typeof(WhatsNewDialog).GetMethod("OnCloseButton", inst);
+            if (m == null) return false;
+            m.Invoke(w, null);
+            return true;
         }
 
         const string FlightResultsNote = "The game's end-of-flight summary is on screen. It appears by itself when the vessel being flown is destroyed (check vessel and events to see what is left).";
@@ -100,6 +125,7 @@ namespace AIBridge.Api
         {
             var sb = new StringBuilder();
             if (KSP.UI.Dialogs.FlightResultsDialog.isDisplaying) sb.Append("Open dialog(s): \"Flight Results\" ").Append(FlightResultsNote).Append(' ');
+            if (WhatsNewOpen() != null) sb.Append(sb.Length == 0 ? "Open dialog(s): " : "").Append('"').Append(WhatsNewTitle).Append("\" ").Append(WhatsNewNote).Append(' ');   // FORK: R4-3 (r4)
             foreach (Popup p in Popups())
             {
                 if (sb.Length == 0) sb.Append("Open dialog(s): ");
@@ -140,6 +166,7 @@ namespace AIBridge.Api
         {
             var titles = new List<string>();
             foreach (Popup p in Popups()) titles.Add(p.Title.Length > 0 ? p.Title : "(untitled dialog)");
+            if (WhatsNewOpen() != null) titles.Add(WhatsNewTitle);   // FORK: R4-3 (r4)
             return titles;
         }
 
@@ -200,6 +227,14 @@ namespace AIBridge.Api
                         host.Note("pressed '" + label + "' on dialog '" + p.Title + "'");
                         return new JObj().Add("pressed", label).Add("dialog", p.Title);
                     }
+            }
+            // FORK: R4-3 (r4) -- KSP's "What's New" panel: its Close button
+            WhatsNewDialog news = WhatsNewOpen();
+            if (news != null && (string.IsNullOrEmpty(dialog) || WhatsNewTitle.IndexOf(dialog, StringComparison.OrdinalIgnoreCase) >= 0)
+                && "Close".IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0 && CloseWhatsNew(news))
+            {
+                host.Note("pressed 'Close' on dialog '" + WhatsNewTitle + "'");
+                return new JObj().Add("pressed", "Close").Add("dialog", WhatsNewTitle);
             }
             throw new ApiException("No open dialog has a button matching '" + want + "'. " + (Summary().Length > 0 ? Summary() : "No dialogs are open."));
         }
