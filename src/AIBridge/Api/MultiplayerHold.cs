@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.2.2
-// Changed: 2026-12-06 10:24:56 PM PST
+// Version: 1.2.3
+// Changed: 2026-12-08 09:34:52 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -236,6 +236,9 @@ namespace AIBridge.Api
         static JObj Stay(Args a)
         {
             if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
+            // FORK: R4-24 (r4) -- refused here for a spectator, as the server would (r3 test-10 step 4: "/stay 1 spectator test" went out and only the server refused it)
+            if (Role() == "spectator")
+                throw new ApiException("Refused: this game joined the server as a spectator, and a spectator never opens or ends a no-warp window (the server refuses it too). To take part, rejoin as a full player: ksp_multiplayer action=rejoin role=full.");
             string text;
             if (a.Bool("off")) text = "/stay off";
             else
@@ -264,4 +267,6 @@ namespace AIBridge.Api
 //                     one note a minute through a window).
 // 2026-12-06 - 1.2.2: a warp's stop (ksp_warp rate=0) is never refused, under the hold or a
 //                     shut gate (8801 G2: a test player's stop was refused under the hold).
+// 2026-12-08 - 1.2.3: R4-24 (r3 test-10 step 4): stay refused here for a spectator, as the
+//                     server refuses it, instead of sending "/stay" to be refused there.
 //-------------------------------------------------------------------------------------/

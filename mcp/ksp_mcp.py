@@ -2130,7 +2130,8 @@ def t_milestones(a):
       broke (a node now in the past, a target's new distance): then re-read your craft, targets and plans.
       No-warp windows and one warp at a time (a server with the warp gate): action=stay with minutes (any
       length, or "open" for until ended) and reason (docking, landing, a burn) asks the server that nobody
-      warps until it ends, this game included; off=true ends this game's window. Ask one before a precise
+      warps until it ends, this game included; off=true ends this game's window (a spectator can do neither).
+      Ask one before a precise
       moment another player's warp would spoil (a docking, a landing, a burn), and end it when done. status's
       warp_gate gives the windows, the player warping now, and closed_because. ksp_warp is refused while the
       gate is shut (a window, the server's hold) or another player warps: wait, or ask the window's owner.
