@@ -1,7 +1,6 @@
-<!-- FORK: cs01 -- CustomCodeDoc/change-sets/cs01-readme-formatting.md -->
 # KSP AI Bridge
 
-> This is a fork of [Ishiaki's KSP AI Bridge](https://github.com/IshiakiZ/ksp-ai-bridge), kept close to it. Changed here: the formatting of this page and of the wiki's copy in `wiki/`. Added: our own notes and scripts, in [`CustomCodeDoc/`](CustomCodeDoc/README.md) and `CustomCodeBuildScripts/`.
+> This is a fork of [Ishiaki's KSP AI Bridge](https://github.com/IshiakiZ/ksp-ai-bridge), kept close to it. Changed here: the formatting of this page and of the wiki's copy in `wiki/`. Added: the tools and pages listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 A Kerbal Space Program 1 mod that lets an AI design rockets, launch them, fly them and land them for you. You talk to Claude; Claude plays the game, while you watch, ask it things, and take over whenever you like.
 
