@@ -2,7 +2,7 @@
 name: bridge-tools
 description: Which KSP AI Bridge tool does which job, the traps the flights have found with them and what to do instead, and how the game treats the AI's time while it thinks (Realtime AI, AI Freeze). For any AI flying with the bridge. Read it before using a tool for something new.
 metadata:
-  status: current -- a living guide; kept in step with the playing session's own and each hot-swap's tools note
+  status: current -- a living guide; updated with each release's tools
   owner: the owner
   written: 2026-12-03
 ---
@@ -11,7 +11,7 @@ metadata:
 
 **What this is.** A map of the `ksp_*` tools by job, and the traps the flights have found, with what to do instead.
 It describes the bridge build in the game now (`20261204190321`; `20261204190322` is the same code). Each tool's own description, which every AI gets
-when it connects, has the details; a finding (F..) is in the fork's `CustomCodeDoc/upstream-tracking.md`.
+when it connects, has the details; a finding (F..) is the fork's own number for an upstream issue.
 
 **What this is not.** Rules for a particular career or save: those are the player's. Anything that spends (a contract,
 research, a part, an upgrade, a hire, a strategy) is done only on the player's word, with the cost said first.
@@ -52,7 +52,7 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | The flight recorder | `ksp_flight_data` `list`, `summary`, `samples`, `events`, `export`, `settings` | every mission recorded all through its flight; read only, but for `settings` with `every_s` (1 to 60 s between rows) and `export` (`to_dir`, only when the player asks for a copy). Among the samples, `aoa_deg`, `sideslip_deg`, `hold_deg` (the angle the attitude hold is set to) and `rho_kgm3` (the air's density): the angle held against the angle set, every second |
 | Popups | `ksp_ui` | presses labelled buttons already on the screen; it cannot click a building (use `ksp_space_center` `upgrade`) |
 | The game's locks and log | `ksp_debug` | when clicks do nothing, or something fails with no reason given |
-| The game's errors | `ksp_debug` `log` (`file: true` for everything since the game started) | in a source checkout also `python3 CustomCodeBuildScripts/bridge_check.py --game-errors` (a shell, not a tool; not in a download): reads the game's two logs from disk, no bridge call, so fine in flight: each distinct error, its time, count and stack |
+| The game's errors | `ksp_debug` `log` (`file: true` for everything since the game started) | |
 | Anything else | `ksp_raw` `help` | lists every bridge command |
 
 ## 2. Traps already hit
@@ -118,9 +118,9 @@ game). The wiki's home page names the build it describes; `ksp_status` gives the
 | 2026-12-08 | r4 (R4-14, R4-23): `check_only` runs the control test with the crew asked for; "No control source" is not blamed on the signal. |
 | 2026-12-08 | r4 (R4-31): `ksp_science run` skips an experiment whose needs are not met, as the game's button does. |
 | 2026-12-06 | For the next build (cs45, cs48, cs49, cs50): `ksp_vessels` `terminate` and `recover`; `ksp_multiplayer` `stay` and `status`'s `hold`, `forced_sync`, `warp_request`, `warp_gate`. |
-| 2026-12-05 | From the playing sessions (flight 013, the lab's brake): a timed `ksp_control` input runs on after its step; wait it out in a plan (F64). |
+| 2026-12-05 | From the flights (flight 013, the lab's brake): a timed `ksp_control` input runs on after its step; wait it out in a plan (F64). |
 | 2026-12-05 | For build `20261205134614` (cs35): `ksp_multiplayer` `servers`, `connect`, `disconnect` and `rejoin`, joining and leaving the server by the name saved in LMP's window. |
-| 2026-12-05 | From the playing sessions (flight 008, the Dynawing's entry): a hold has no end of its own; put it and its end in a flight plan (F55). |
+| 2026-12-05 | From the flights (flight 008, the Dynawing's entry): a hold has no end of its own; put it and its end in a flight plan (F55). |
 | 2026-12-05 | For build `20261205024355` (cs34): `ksp_resources`, refueling between a craft's tanks. |
 | 2026-12-05 | For build `20261205022021` (cs33): `ksp_multiplayer` `chat`, `say` and `parts`, the server's chat in tool results, and the pre-flight's stops for parts the server refuses and for more parts than its `MaxVesselParts` (200). |
 | 2026-12-04 | For build `20261204190321`: `ksp_status` `bridge_build`; a wait on a target that is gone ends (F34); the recorder's `aoa_deg`, `sideslip_deg`, `hold_deg` and `rho_kgm3`. |
@@ -134,7 +134,7 @@ game). The wiki's home page names the build it describes; `ksp_status` gives the
 | 2026-12-03 | For build `20261203103007`: a warp by `rate` under thrust is physics warp from the start; the reply's rate is the rate set. |
 | 2026-12-03 | For build `20261203102115`: the warp guard; a warp by `rate` while burning above the air can go on rails in this build; sec. 4, the instructions now upstream's with one bullet of ours. |
 | 2026-12-03 | For build `20261203093915`: `ksp_wait`'s conditions on any watched value and `all`, `stage_dv_left` and `warp_rate`; the flight plan's `require`, `abort_if` and safe stop (cs18); `ksp_time` and `ksp_auto_pause`, no AI Freeze on the pad (cs15); `control_level` and `comms` (cs22). Traps gone, fixed in this build: F05, F06, F14, F17, the recorder's revert and pad; F07's tag (the descriptions say it now). |
-| 2026-12-03 | From the playing session's third review: no link leaves `wiki/` (findings named as plain text); sec. 4, which wins when a description and the wiki disagree. |
-| 2026-12-03 | From the playing session's review (a review): the game's errors by `ksp_debug` `log` first (`bridge_check.py` is not in a download); two traps of the build in the game (a revert carries the mission on; AI Freeze % counts the pad); sec. 4 in words for any install. |
-| 2026-12-03 | Moved with the guides to `wiki/AI-Guides/` (the owner: "move CustomCodeAIGuides to wiki/AI-Guides"); its link to `upstream-tracking.md` one folder deeper. |
-| 2026-12-03 | Written, the general version of the playing session's `guides/bridge-tools.md` of 2026-12-03 (with the development session's review, groups 1 and 2): its tool map and live traps, without its save, flights, private notes and fixed traps; F13, F15 and F16 added from `upstream-tracking.md` (the owner: "Keep the guide in sync here - CustomCodeAIGuides/"). |
+| 2026-12-03 | From a review: no link leaves `wiki/` (findings named as plain text); sec. 4, which wins when a description and the wiki disagree. |
+| 2026-12-03 | From a review: the game's errors by `ksp_debug` `log` first; two traps of the build in the game (a revert carries the mission on; AI Freeze % counts the pad); sec. 4 in words for any install. |
+| 2026-12-03 | Moved with the guides to `wiki/AI-Guides/`; its links one folder deeper. |
+| 2026-12-03 | Written: its tool map and live traps, without its save, flights, private notes and fixed traps; F13, F15 and F16 added. |
