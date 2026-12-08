@@ -2223,7 +2223,8 @@ click in the game, a kerbal's EVA), the plan ends before its next step; only the
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
 when the one before has finished, including any autopilot program it started, so a mission leg needs one
 call instead of dozens, and it keeps running even if you are not waiting on it.
-action=start with 'steps': a list of {"do": <command>, ...its parameters}. Commands are the bridge's own
+action=start with 'steps': a list of {"do": <command>, ...its parameters}, at most 600 steps (split a longer
+mission into plans run one after another). Commands are the bridge's own
 (list them with ksp_raw method="help"): launch, ascent, set_target, plan, execute_node, warp, land,
 quicksave, control, attitude, part_do, science_run, dock, undock, drive, fly, eva, recover, and "wait". A step may
 add "until": {conditions as in ksp_wait} to hold until they are met, "timeout_s" (default 1800), and
@@ -2242,12 +2243,15 @@ Then ksp_wait until={"sequence_done": true}. action=status shows each step's res
        "name": STR,
        "steps": {"type": "array", "items": {"type": "object"}, "description": "Steps for action=start."},
        # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's own abort_if)
-       "abort_if": {"type": "object", "description": "Conditions checked every frame all through the plan: any one met is the safe stop and the plan ends as failed."}},
+       "abort_if": {"type": "object", "description": "Conditions checked every frame all through the plan: any one met is the safe stop and the plan ends as failed."},
+       # FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md
+       "all": desc(BOOL, "action=status: list every step (by default a plan of more than 40 steps shows the counts, the last finished steps, the current one and the next ten).")},
       ["action"], title="Flight plan")
 def t_flight_plan(a):
     action = a["action"]
     if action == "status":
-        return text(rpc("sequence_status"))
+        # FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (all: every step; by default a window once a plan is long)
+        return text(rpc("sequence_status", {"all": bool(a.get("all"))}))
     if action == "abort":
         return text(rpc("sequence_abort"))
     if not a.get("steps"):

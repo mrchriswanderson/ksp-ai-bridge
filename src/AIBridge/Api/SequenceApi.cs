@@ -61,16 +61,22 @@ namespace AIBridge.Api
             Rpc.Sync("sequence_start", "Run a flight plan: a list of steps carried out in order inside the game. params: {name, abort_if, steps:[{do, ...params, require, until, abort_if, timeout_s, optional}]}", Start);
             if (h.GetComponent<PlanLoadWatch>() == null) h.gameObject.AddComponent<PlanLoadWatch>();
             if (h.GetComponent<FlightWatch>() == null) h.gameObject.AddComponent<FlightWatch>();
-            Rpc.Sync("sequence_status", "Progress of the current or last flight plan.", a => Status()).AlwaysAllowed = true;
+            // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (all: every step; otherwise a window once a plan is long)
+            Rpc.Sync("sequence_status", "Progress of the current or last flight plan. params: {all: bool (every step; by default a plan of more than " + StatusWindowAbove + " steps shows the counts, the last finished steps, the current one and the next ones)}", a => Status(a.Bool("all", false))).AlwaysAllowed = true;
             Rpc.Sync("sequence_abort", "Stop the running flight plan and its autopilot program.", Abort);
         }
+
+        // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (the owner 2026-12-07: 600 steps, for building and refining long programs)
+        public const int MaxSteps = 600;
+        const int StatusWindowAbove = 40, StatusLastDone = 5, StatusNext = 10;
 
         static object Start(Args a)
         {
             if (Running) throw new ApiException("A flight plan is already running (step " + (current.Index + 1) + " of " + current.Steps.Count + ": " + current.Steps[current.Index].Do + "). Abort it first or wait for it.");
             List<object> raw = a.List("steps");
             if (raw == null || raw.Count == 0) throw new ApiException("Give 'steps': a list like [{\"do\": \"ascent\", \"altitude_km\": 80}, {\"do\": \"plan\", \"maneuver\": \"circularize\"}, {\"do\": \"execute_node\"}].");
-            if (raw.Count > 60) throw new ApiException("A flight plan can have at most 60 steps.");
+            // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (upstream: at most 60 steps, no count given)
+            if (raw.Count > MaxSteps) throw new ApiException("A flight plan can have at most " + MaxSteps + " steps; this one has " + raw.Count + ". Split it into plans run one after another (start the next after sequence_done), or shorten repeated abort branches.");
 
             var plan = new Plan { Id = nextId++, Name = a.Str("name", "flight plan") };
             // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's abort_if)
@@ -115,7 +121,10 @@ namespace AIBridge.Api
             return Status();
         }
 
-        public static JObj Status()
+        public static JObj Status() { return Status(false); }
+
+        // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (the window for long plans; all lists every step as upstream)
+        public static JObj Status(bool all)
         {
             var o = new JObj();
             if (current == null) { o.Add("state", "none"); return o; }
@@ -125,7 +134,17 @@ namespace AIBridge.Api
             if (Running && Autopilot.I.Program != null) o.Add("autopilot", Autopilot.I.Program.Name + ": " + Autopilot.I.Program.Phase);
             o.Add("running_real_s", Math.Round(Time.realtimeSinceStartup - current.StartedReal));
             var steps = new List<object>();
-            for (int n = 0; n < current.Steps.Count; n++)
+            int count = current.Steps.Count, first = 0, last = count - 1;
+            if (!all && count > StatusWindowAbove)
+            {
+                int done = 0, failed = 0, pending = 0;
+                foreach (Step x in current.Steps) { if (x.State == "done") done++; else if (x.State == "failed") failed++; else if (x.State == "pending") pending++; }
+                int at = Math.Min(current.Index, count - 1);
+                first = Math.Max(0, at - StatusLastDone); last = Math.Min(count - 1, at + StatusNext);
+                o.Add("steps_shown", (first + 1) + "-" + (last + 1) + " of " + count + " (all=true for every step)");
+                o.Add("counts", new JObj().Add("done", done).Add("failed", failed).Add("pending", pending));
+            }
+            for (int n = first; n <= last; n++)
             {
                 Step s = current.Steps[n];
                 var so = new JObj().Add("n", n + 1).Add("do", s.Do).Add("state", s.State);
