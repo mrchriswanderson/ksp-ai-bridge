@@ -817,8 +817,18 @@ namespace AIBridge.Api
                 lmpParts.Add(KSPUtil.GetPartName(pn.GetValue("part")));
                 foreach (ConfigNode rn in pn.GetNodes("RESOURCE")) lmpResources.Add(rn.GetValue("name"));
             }
-            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false, lmpParts, lmpResources);
-            if (c.Args.Bool("check_only")) { c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson()).Add("note", "Nothing launched (check_only). The control-source test is run at the launch, with the crew going aboard."); yield break; }
+            // FORK: R4-14 (r4) -- check_only runs the control-source test too, with the crew asked for (uncrewed: empty seats); r3: an empty Mk1 pod passed check_only, the launch refused it
+            bool checkOnly = c.Args.Bool("check_only");
+            string checkCrewWhy = null;
+            VesselCrewManifest checkCrew = checkOnly ? CrewForCheck(c.Args.Raw("crew"), craftNode, ref checkCrewWhy) : null;
+            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, checkCrew ?? VesselCrewManifest.FromConfigNode(craftNode), checkCrew != null, lmpParts, lmpResources);
+            if (checkOnly)
+            {
+                preflight.ControlCrew = checkCrew != null ? PreflightApi.CrewWords(checkCrew) : "not run: " + checkCrewWhy;
+                c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson())
+                    .Add("note", "Nothing launched (check_only). The control-source test was run with the crew this launch would take (" + preflight.ControlCrew + "): crew, crew_count and uncrewed change it.");
+                yield break;
+            }
             string refusal = preflight.Refusal(c.Args.Bool("anyway"));
             if (refusal != null) throw new ApiException(refusal);
 
@@ -952,6 +962,30 @@ namespace AIBridge.Api
             }
             if (wanted.Count > 0) throw new ApiException("The craft does not have enough seats for that crew.");
             return manifest;
+        }
+
+        // FORK: R4-14 (r4) -- full-testing-r3/r4-prep.md R4-14 (sessions repo)
+        /// <summary>
+        /// For check_only: the crew the launch would take, with nothing changed (no kerbal hired). crew "none": empty seats;
+        /// names: those kerbals; a count: so many free kerbals (null, with why, when there are too few); otherwise the game's
+        /// default crew.
+        /// </summary>
+        static VesselCrewManifest CrewForCheck(object crewArg, ConfigNode craftNode, ref string why)
+        {
+            try
+            {
+                if (crewArg is string mode && mode.Equals("none", StringComparison.OrdinalIgnoreCase)) return VesselCrewManifest.FromConfigNode(craftNode);
+                if (crewArg is List<object> names && names.Count > 0) return ManifestFor(craftNode, names);
+                KerbalRoster roster = HighLogic.CurrentGame.CrewRoster;
+                if (crewArg is double count && count >= 1)
+                {
+                    int free = 0;
+                    foreach (ProtoCrewMember k in roster.Crew) if (k.rosterStatus == ProtoCrewMember.RosterStatus.Available) free++;
+                    if (free < (int)Math.Round(count)) { why = "only " + free + " kerbals are free for crew_count " + Math.Round(count); return null; }
+                }
+                return roster.DefaultCrewForVessel(craftNode, null, true, false);
+            }
+            catch (ApiException ex) { why = ex.Message; return null; }
         }
 
         /// <summary>So many kerbals aboard, those who are free first. Where too few are free, more are hired: outside career mode

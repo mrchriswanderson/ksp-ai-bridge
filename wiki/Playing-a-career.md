@@ -21,7 +21,7 @@ In a career game the AI has more to read than the ship: contracts to fly, resear
 
 ## The launch checks
 
-`ksp_launch` runs the game's own pre-flight checks first, as the Launch button does: the part count against the VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, the cost, the site working, a control source aboard. A failed check the player could not launch past refuses the launch; a warning refuses it too unless `anyway: true`, given only on the player's word. `check_only: true` runs the checks and launches nothing. `ksp_build` and `ksp_craft` `info` report the same checks in the editor.
+`ksp_launch` runs the game's own pre-flight checks first, as the Launch button does: the part count against the VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, the cost, the site working, a control source aboard. A failed check the player could not launch past refuses the launch; a warning refuses it too unless `anyway: true`, given only on the player's word. `check_only: true` runs the checks and launches nothing; its control-source test uses the crew the launch would take (`uncrewed`, `crew`, `crew_count`), named in `control_checked_with`. `ksp_build` and `ksp_craft` `info` report the same checks in the editor, with the crew the editor puts aboard: an uncrewed launch needs a probe core, so check it with `check_only` and `uncrewed: true`. With no kerbal in a command pod and no probe core, the craft's `comms` note says so ("No control source"), not "No signal".
 
 ## Limits
 

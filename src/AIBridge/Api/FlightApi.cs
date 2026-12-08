@@ -62,6 +62,19 @@ namespace AIBridge.Api
 
         // ---------------------------------------------------------------- telemetry
 
+        // FORK: R4-23 (r4) -- full-testing-r3/r4-prep.md R4-23 (sessions repo)
+        public const string NoControlSourceNote = "No control source: no kerbal in a command pod and no probe core aboard, so the craft cannot be steered (not a matter of signal).";
+
+        /// <summary>A part that can command the craft: a probe core (minimumCrew 0), or a command pod with enough kerbals in it.</summary>
+        public static bool HasControlSource(Vessel v)
+        {
+            if (v == null) return false;
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleCommand cmd && (cmd.minimumCrew <= 0 || p.protoModuleCrew.Count >= cmd.minimumCrew)) return true;
+            return false;
+        }
+
         public static JObj VesselSummary(Vessel v, bool full = false)
         {
             if (v == null) throw new ApiException("No active vessel.");
@@ -82,6 +95,8 @@ namespace AIBridge.Api
             {
                 var comms = new JObj().Add("connected", v.connection.IsConnected);
                 if (v.connection.IsConnected) comms.Add("signal", R(v.connection.SignalStrength, 2));
+                // FORK: R4-23 (r4) -- no control source aboard is said as such, not blamed on the signal (an empty Mk1 pod on the pad, r3 test-10)
+                else if (!HasControlSource(v)) comms.Add("note", NoControlSourceNote);
                 else comms.Add("note", v.GetCrewCount() > 0 ? "No signal: the crew can fly it, but science cannot be sent home (ksp_comms)."
                     : level == Vessel.ControlLevel.FULL ? "No signal: science cannot be sent home until it is back in reach (ksp_comms)."
                     : "No signal: the probe has " + (level == Vessel.ControlLevel.NONE ? "no" : "only partial") + " control until it is back in reach or a relay is in sight (ksp_comms).");

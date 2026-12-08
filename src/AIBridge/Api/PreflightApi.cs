@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PreflightApi.cs
-// Version: 1.2.0
-// Changed: 2026-12-04 10:20:09 PM PST
+// Version: 1.3.0
+// Changed: 2026-12-08 09:33:54 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The game's own pre-flight checks for the bridge's launch (F10), and the same checks
@@ -42,12 +42,14 @@ namespace AIBridge.Api
             public readonly List<string> Passed = new List<string>();
             public readonly JObj Craft = new JObj();
             public string Site;
+            public string ControlCrew;   // FORK: R4-14 (r4) -- the crew the control-source test was run with, in words
 
             public JObj ToJson()
             {
                 var o = new JObj().Add("ok", Stops.Count == 0 && Warnings.Count == 0).Add("site", Site).Add("craft", Craft);
                 if (Stops.Count > 0) o.Add("stops", Stops);
                 if (Warnings.Count > 0) o.Add("warnings", Warnings);
+                if (ControlCrew != null) o.Add("control_checked_with", ControlCrew);
                 return o.Add("passed", Passed);
             }
 
@@ -78,7 +80,10 @@ namespace AIBridge.Api
             try
             {
                 string site = EditorLogic.fetch != null && !string.IsNullOrEmpty(EditorLogic.fetch.launchSiteName) ? EditorLogic.fetch.launchSiteName : DefaultSite(facility);
-                return Check(ship, facility, site, ShipConstruction.ShipManifest, true).ToJson();
+                Outcome outcome = Check(ship, facility, site, ShipConstruction.ShipManifest, true);
+                // FORK: R4-14 (r4) -- say which crew "control" assumed: the editor's (launched uncrewed, ksp_launch check_only uncrewed=true tests empty seats)
+                outcome.ControlCrew = CrewWords(ShipConstruction.ShipManifest) + " (the editor's crew; for an uncrewed launch run ksp_launch check_only with uncrewed=true)";
+                return outcome.ToJson();
             }
             catch (Exception ex) { return "not checked: " + ex.Message; }
         }
@@ -164,6 +169,14 @@ namespace AIBridge.Api
             return outcome;
         }
 
+        /// <summary>"2 kerbals aboard" / "empty seats": the crew a manifest puts aboard, for control_checked_with.</summary>
+        public static string CrewWords(VesselCrewManifest manifest)
+        {
+            int n = 0;
+            if (manifest != null) foreach (PartCrewManifest pcm in manifest.GetCrewableParts()) foreach (string k in pcm.partCrew) if (!string.IsNullOrEmpty(k)) n++;
+            return n == 0 ? "empty seats" : n == 1 ? "1 kerbal aboard" : n + " kerbals aboard";
+        }
+
         static KeyValuePair<string, IPreFlightTest> Test(string name, IPreFlightTest test) => new KeyValuePair<string, IPreFlightTest>(name, test);
 
         static void Run(Outcome outcome, string name, IPreFlightTest test)
@@ -198,4 +211,7 @@ namespace AIBridge.Api
 //                     server lets a craft have at launch (multiplayer_part_count,
 //                     MaxVesselParts), with or without its mod control (the owner: "Yes please
 //                     add 200-part from cs33").
+// 2026-12-08 - 1.3.0: R4-14 (r3 test-9, test-10): the report says which crew the control-source
+//                     test was run with (control_checked_with); CrewWords for ksp_launch's
+//                     check_only, which now runs that test with the crew asked for.
 //-------------------------------------------------------------------------------------/

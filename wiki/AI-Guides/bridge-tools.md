@@ -34,7 +34,7 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | Bodies | `ksp_bodies` | radius, gravity, the atmosphere's top, the low orbit |
 | Parts | `ksp_parts`, `ksp_part_info` | part names cannot be guessed: look them up |
 | Design | `ksp_build`; `ksp_craft` | read the stage table, "structure" and "preflight" in the reply |
-| Launch | `ksp_launch` | runs the game's own pre-flight checks (parts, size, mass, experimental parts, cost, the site, a control source): a stop refuses; `check_only` only reports; `anyway` past a warning only on the player's word |
+| Launch | `ksp_launch` | runs the game's own pre-flight checks (parts, size, mass, experimental parts, cost, the site, a control source): a stop refuses; `check_only` only reports, its control test with the crew asked for (`uncrewed` included); `anyway` past a warning only on the player's word. `ksp_build`'s preflight assumes the editor's crew (`control_checked_with`) |
 | A part's settings and menu | `ksp_raw` `part_set`, `part_menu` | for example a parachute's minimum pressure, or its "Safe to deploy?" rating |
 | Quicksave, recover | `ksp_flight_save` | quicksaves get an `ai_` prefix; loading one undoes everything after it |
 | A whole flight leg | `ksp_flight_plan` `start`, `status`, `abort` | steps such as `attitude`, `control` (throttle, stage), `wait` with `until`, `science_run`, `ascent`, `plan`, `execute_node`, `warp`; the game runs it unattended. A failed step ends the plan unless it is `optional`, and a `wait` whose `timeout_s` passes fails; a plan that fails does the safe stop below and says so. A step's `require` is checked once before it runs (every condition must hold); its `abort_if`, and the plan's own beside `steps`, every frame while it runs, at any warp: any one met is the safe stop (warp to 1x, program stopped, throttle held at 0, attitude hold kept) and the plan ends as failed, with a flight event saying what fired, the value read and what was done. A staging step waits out the game's staging cool-down; a quickload or a revert ends a running plan |
@@ -115,6 +115,7 @@ game). The wiki's home page names the build it describes; `ksp_status` gives the
 
 | When | What |
 | --- | --- |
+| 2026-12-08 | r4 (R4-14, R4-23): `check_only` runs the control test with the crew asked for; "No control source" is not blamed on the signal. |
 | 2026-12-08 | r4 (R4-31): `ksp_science run` skips an experiment whose needs are not met, as the game's button does. |
 | 2026-12-06 | For the next build (cs45, cs48, cs49, cs50): `ksp_vessels` `terminate` and `recover`; `ksp_multiplayer` `stay` and `status`'s `hold`, `forced_sync`, `warp_request`, `warp_gate`. |
 | 2026-12-05 | From the playing sessions (flight 013, the lab's brake): a timed `ksp_control` input runs on after its step; wait it out in a plan (F64). |

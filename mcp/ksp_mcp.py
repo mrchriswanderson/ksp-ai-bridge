@@ -940,8 +940,10 @@ BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the e
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
 against the VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, cost, a
-control source): 'stops' would refuse the launch, 'warnings' too unless the player agrees; fix them before
-launching (in a career the limits grow with the buildings' upgrades: ksp_space_center).
+control source, with the crew the editor puts aboard: control_checked_with says which; an uncrewed launch needs
+a probe core, so check it with ksp_launch check_only=true uncrewed=true): 'stops' would refuse the launch,
+'warnings' too unless the player agrees; fix them before launching (in a career the limits grow with the
+buildings' upgrades: ksp_space_center).
 
 'parts' is a list; the FIRST entry is the root and should be the topmost command pod or probe core (for an
 aircraft: the cockpit at the nose). Every later entry attaches to an earlier one:
@@ -1052,7 +1054,8 @@ def t_craft(a):
       VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, the cost, the
       site working, a control source aboard. A failed check the game does not let the player launch past
       refuses the launch; one it does (a warning) refuses it too unless anyway=true, given only on the
-      player's word. check_only=true runs the checks and launches nothing. Anything already sitting on the
+      player's word. check_only=true runs the checks and launches nothing; its control-source test uses the crew
+      this launch would take (uncrewed, crew, crew_count), named in control_checked_with. Anything already sitting on the
       launch site is recovered first. Returns telemetry on the pad; nothing is ignited yet.""",
       {"craft": desc(STR, "Saved craft name; omit to use the editor's craft."),
        "site": desc(STR, "LaunchPad (default for VAB craft) or Runway."),

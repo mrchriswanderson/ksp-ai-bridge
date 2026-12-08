@@ -467,7 +467,8 @@ namespace AIBridge.Api
                         if (home > 0) now.Add("of_its_reach_to_the_tracking_station", R(away / home, 2));
                     }
                     o.Add("now", now);
-                    if (needed && !link.IsConnected) notes.Add(link.ControlState == VesselControlState.KerbalNone || link.ControlState == VesselControlState.Kerbal ? "No signal: the crew can still fly it, but science cannot be sent." : "No signal: a probe cannot be steered until it is back in reach or a relay is in sight.");
+                    if (needed && !link.IsConnected && !FlightApi.HasControlSource(v)) notes.Add(FlightApi.NoControlSourceNote);   // FORK: R4-23 (r4) -- not the signal's fault
+                    else if (needed && !link.IsConnected) notes.Add(link.ControlState == VesselControlState.KerbalNone || link.ControlState == VesselControlState.Kerbal ? "No signal: the crew can still fly it, but science cannot be sent." : "No signal: a probe cannot be steered until it is back in reach or a relay is in sight.");
                 }
             }
             if (notes.Count > 0) o.Add("notes", notes);
