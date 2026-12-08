@@ -1798,7 +1798,9 @@ def t_science(a):
       as the attitude hold measures them, hold_deg the angle it is set to, rho_kgm3 the air's density, in
       missions recorded since 2026-12-04, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
-      events: its events (staging, holds, warp, programs, funds, contracts, the game's errors), the last
+      events: its events (staging, holds, warp, programs, funds, contracts, the game's errors; in multiplayer a
+      funds/science/reputation change the server set is marked "from the server", and none after the mission
+      ended; clock jumps at a join are not the flight's), the last
       'last', 'kinds' to pick some. export: writes the mission's files (samples.csv, events.jsonl,
       summary.json, game-log.txt; 'parts' to pick, from_ut/to_ut to cut) into the save's AIBridge/exports/
       folder and gives their paths; with to_dir also copies them there (never overwriting unless

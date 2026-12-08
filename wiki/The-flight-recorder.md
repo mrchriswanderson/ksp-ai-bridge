@@ -9,7 +9,7 @@ Every mission of the loaded game is recorded all through its flight: a row of da
 | `list` (default) | Each mission (its launch number, ship, outcome, AI Freeze %, the real minutes in time warp and the game minutes they covered, the minutes in each state) and the game's totals |
 | `summary` | One mission in full |
 | `samples` | Its rows (clock, warp, AI Freeze %, altitude, speeds, orbit, attitude, the air's angles and density, stage, fuel, delta-v, who flies, the AI's state ...): at most `rows` spread evenly with the event rows kept, `columns` to pick some, `from_ut` / `to_ut` for a stretch |
-| `events` | Its events (staging, holds, warp, programs, funds, contracts, the game's errors): the last `last`, `kinds` to pick some |
+| `events` | Its events (staging, holds, warp, programs, funds, contracts, the game's errors): the last `last`, `kinds` to pick some. In multiplayer, a funds, science or reputation change the server set (another game's, or this game's own sent back) is marked "from the server" during the flight and left out once the mission has ended; LunaMultiplayer's clock jumps at a join or rejoin are not the flight's events |
 | `export` | Writes the mission's files (`samples.csv`, `events.jsonl`, `summary.json`, `game-log.txt`) into the save's `AIBridge/exports/`; with `to_dir` also copies them there, never overwriting unless `overwrite: true`. Only when the player asks for a copy |
 | `settings` | `every_s`: the seconds between rows, 1 to 60 |
 

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.6.0
-// Changed: 2026-12-07 11:35:52 AM PST
+// Version: 1.7.0
+// Changed: 2026-12-08 09:36:18 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -114,6 +114,7 @@ namespace AIBridge.Api
         readonly object logGate = new object();
         readonly Queue<string[]> logQueue = new Queue<string[]>();
         float nextRowAt, flushAt, summaryAt;
+        bool summaryDirty;   // FORK: R4-18 (r4) -- summary.json rewritten only when something was recorded (it was rewritten every 30 s after the flight)
         double lastUT = double.NaN;
         int lastLogId, lastTaken, lastAsked, lastRate, errors;
         bool lastPaused, lastHolding, lastAiEnabled = true, leavingScene, reverting, lostCheck;
@@ -198,6 +199,9 @@ namespace AIBridge.Api
             bool flying = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && v != null && v.rootPart != null && !SceneWatch.Loading && !reverting;
             if (!flying)
             {
+                // FORK: R4-19 (r4) -- the flight log's lines from outside the flight scene (LunaMultiplayer's clock jumps at a join or
+                // rejoin, at the Space Center) belong to no mission: they were replayed into the next mission's first events
+                if (HighLogic.LoadedScene != GameScenes.FLIGHT) lastLogId = Autopilot.I.Log.LastId;
                 // (the flight left for another scene: told once; a quickload's loading frames are only skipped)
                 if (inFlight && HighLogic.LoadedScene != GameScenes.FLIGHT && !SceneWatch.Loading) LeftFlight();
                 if (Time.realtimeSinceStartup >= flushAt) Flush(false);
@@ -370,7 +374,12 @@ namespace AIBridge.Api
             {
                 // (F40: each line with the game time and mission time it happened at; before, all with the time they were read,
                 // so lines from before the flight was ready, such as LunaMultiplayer's clock jumps at the join, carried its start)
-                Autopilot.I.Log.ForEachSince(lastLogId, (ut, met, text) => Event(KindOf(text), text, null, ut, met));
+                Autopilot.I.Log.ForEachSince(lastLogId, (ut, met, text) =>
+                {
+                    // FORK: R4-19 (r4) -- a clock jump logged while the save loads (game time ~0: LunaMultiplayer setting the server's time) is no event of the flight
+                    if (ut < 1 && text.StartsWith("the game's clock jumped", StringComparison.Ordinal)) return;
+                    Event(KindOf(text), text, null, ut, met);
+                });
                 lastLogId = last;
             }
         }
@@ -539,28 +548,43 @@ namespace AIBridge.Api
             lastRep = Reputation.Instance != null ? Reputation.CurrentRep : double.NaN;
         }
 
+        // FORK: R4-18 (r4) -- full-testing-r3/r4-prep.md R4-18 (sessions repo). Under LunaMultiplayer a change with no reason
+        // (TransactionReasons.None) is the server setting the total: another game's change, or this game's own sent back. In
+        // flight it is marked so; after the mission has ended it is left out (a test bot's record logged a test bot's rollout, -1,400,
+        // two minutes after its own recovery; a test bot's records ended with an echoed -2.4/+2.4 science).
+        static bool FromServer(TransactionReasons why) => why == TransactionReasons.None && Multiplayer.Connected;
+
+        static string Why(TransactionReasons why) => FromServer(why) ? "from the server: another game's change or this game's sent back" : why.ToString();
+
+        Mission MoneyMissionFor(TransactionReasons why)
+        {
+            Mission m = MoneyMission;
+            if (m != null && FromServer(why) && (!inFlight || m.Outcome != "flying")) return null;
+            return m;
+        }
+
         void OnFunds(double funds, TransactionReasons why)
         {
             double was = lastFunds; lastFunds = funds;
-            Mission m = MoneyMission;
+            Mission m = MoneyMissionFor(why);
             if (m == null || double.IsNaN(was) || Math.Abs(funds - was) < 0.5) return;
-            Event("funds", "funds " + Signed(funds - was, 0) + " (" + why + ") = " + Num(funds, 0), m);
+            Event("funds", "funds " + Signed(funds - was, 0) + " (" + Why(why) + ") = " + Num(funds, 0), m);
         }
 
         void OnScience(float science, TransactionReasons why)
         {
             double was = lastScience; lastScience = science;
-            Mission m = MoneyMission;
+            Mission m = MoneyMissionFor(why);
             if (m == null || double.IsNaN(was) || Math.Abs(science - was) < 0.05) return;
-            Event("science", "science " + Signed(science - was, 1) + " (" + why + ") = " + Num(science, 1), m);
+            Event("science", "science " + Signed(science - was, 1) + " (" + Why(why) + ") = " + Num(science, 1), m);
         }
 
         void OnReputation(float rep, TransactionReasons why)
         {
             double was = lastRep; lastRep = rep;
-            Mission m = MoneyMission;
+            Mission m = MoneyMissionFor(why);
             if (m == null || double.IsNaN(was) || Math.Abs(rep - was) < 0.05) return;
-            Event("reputation", "reputation " + Signed(rep - was, 1) + " (" + why + ") = " + Num(rep, 1), m);
+            Event("reputation", "reputation " + Signed(rep - was, 1) + " (" + Why(why) + ") = " + Num(rep, 1), m);
         }
 
         void OnContractAccepted(Contract c) => ContractEvent("accepted", c);
@@ -642,6 +666,7 @@ namespace AIBridge.Api
             if (to != cur) { AppendTo(to, "events.jsonl", Json.Write(e) + "\n"); to.Events++; return; }
             eventsBuf.Append(Json.Write(e)).Append('\n');
             to.Events++;
+            summaryDirty = true;
             if (inFlight && !frameEvents.Contains(kind)) frameEvents.Add(kind);
         }
 
@@ -717,6 +742,7 @@ namespace AIBridge.Api
             for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
             rowsBuf.Append(line).Append('\n');
             cur.Rows++;
+            summaryDirty = true;
         }
 
         /// <summary>
@@ -807,9 +833,10 @@ namespace AIBridge.Api
                 }
                 if (eventsBuf.Length > 0) { File.AppendAllText(dir + "events.jsonl", eventsBuf.ToString()); eventsBuf.Length = 0; }
                 if (logBuf.Length > 0) { File.AppendAllText(dir + "game-log.txt", logBuf.ToString()); logBuf.Length = 0; }
-                if (all || Time.realtimeSinceStartup >= summaryAt)
+                if (all || (summaryDirty && Time.realtimeSinceStartup >= summaryAt))   // FORK: R4-18 (r4) -- only when something was recorded
                 {
                     summaryAt = Time.realtimeSinceStartup + 30f;
+                    summaryDirty = false;
                     File.WriteAllText(dir + "summary.json", Json.Write(Describe(cur, true)));
                     SaveMissions();
                 }
@@ -1123,4 +1150,11 @@ namespace AIBridge.Api
 //                     "none", nothing flying it (a coast, a fall under a parachute, the gap between two
 //                     AI programs); "player" only while the player's own keys or stick moved in the last
 //                     2 s. "none" is last in the states, so an older flights.json reads 0 there.
+// 2026-12-08 - 1.7.0: R4-18, R4-19 (r3 test-9, test-10): under LunaMultiplayer a funds, science
+//                     or reputation change with no reason (the server setting the total) is
+//                     marked "from the server" in flight and left out once the mission has
+//                     ended; summary.json rewritten only when something was recorded; the
+//                     flight log's lines from outside the flight scene (clock jumps at a join or
+//                     rejoin) no longer replayed into the next mission, and a clock jump at
+//                     game time ~0 (the save loading) left out.
 //-------------------------------------------------------------------------------------/
