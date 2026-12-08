@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerConnect.cs
-// Version: 1.0.2
-// Changed: 2026-12-05 05:03:40 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-08 09:32:09 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs35 (CustomCodeDoc/change-sets/cs35-multiplayer-connect.md; the owner: "The a test player and
@@ -191,6 +191,7 @@ namespace AIBridge.Api
             string action = c.Args.Str("action", "connect");
             if (action == "connect")
             {
+                AutoJoinPause(false);   // FORK: R4-33 (r4) -- a connect asked for turns auto-join back on
                 IEnumerator join = Join(c, c.Args.Str("server"));
                 while (join.MoveNext()) yield return join.Current;
             }
@@ -352,10 +353,11 @@ namespace AIBridge.Api
                     throw new ApiException("Asked LunaMultiplayer to leave " + server + ", but after " + LeaveLimitS + " s the game is at " + SceneWord(HighLogic.LoadedScene) + ", " + ConnectionWord(StateNumber()) + "; ksp_status shows where it got to.");
                 yield return new WaitSec(0.25f);
             }
+            if (!forRejoin) AutoJoinPause(true);   // FORK: R4-33 (r4) -- left on purpose: auto-join waits for a connect or a game restart
             string line = (cancel ? "stopped joining " : "left ") + server;
             BridgeHost.Instance?.Note("multiplayer: " + line);   // (the panel's line; not the flight log too, or it shows twice)
             c.Result = new JObj().Add("left", server).Add("scene", "main_menu").Add("took_s", Math.Round(Time.realtimeSinceStartup - start, 1))
-                .Add("next", forRejoin ? "joining again" : "ksp_multiplayer connect joins again (when the player asks).");
+                .Add("next", forRejoin ? "joining again" : "ksp_multiplayer connect joins again (when the player asks)." + (AutoJoinServer != null ? " Auto join is paused until then (or a game restart)." : ""));
         }
     }
 }
@@ -379,4 +381,6 @@ namespace AIBridge.Api
 // 2026-12-05 - 1.0.2: Joined, left and could-not-join as one panel line each: a note only,
 //                     not the flight log too, which the panel shows as well (the doubled line
 //                     a test player found with cs34 in flight 008).
+// 2026-12-08 - 1.1.0: R4-33: a disconnect (not a rejoin) pauses this game's auto join until a
+//                     connect or a game restart, and its reply says so.
 //-------------------------------------------------------------------------------------/

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerAutoJoin.cs
-// Version: 1.0.0
-// Changed: 2026-12-07 08:39:46 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-08 09:32:09 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs53 (CustomCodeDoc/change-sets/cs53-master-auto-join.md). The master's game joins a
@@ -16,6 +16,8 @@
 //   after 15 s, then 30, 60 ... at most 300 s; a refusal that says the master is held off
 //   by the server's console waits 60 s each time. Each try and outcome is a log line and a
 //   panel line; a join made this way says so in the server's chat.
+//   R4-33: a ksp_multiplayer disconnect (the AI leaving on purpose) pauses it until a connect
+//   or the next game start, so a deliberate leave is not undone 20 s later.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -31,11 +33,24 @@ namespace AIBridge.Api
         static string autoServer;                       // (the server named in auto_join.txt, or null)
         static float autoReadAt = -999f, autoMenuSince = -1f, autoNextTry, autoBackoff = AutoBackoffFirstS;
         static bool autoBusy;
+        static bool autoPaused;                         // FORK: R4-33 (r4) -- left by hand: no join until a connect or a game restart
 
         static string AutoJoinFile => BridgeHost.DataDir + "auto_join.txt";
 
         /// <summary>The server auto-join is set to, or null (for status).</summary>
         public static string AutoJoinServer => autoServer;
+
+        // FORK: R4-33 (r4) -- full-testing-r3/r4-prep.md R4-33 (sessions repo): Master rejoined 24 s after a deliberate disconnect (r3 test-11 C11)
+        /// <summary>For status: the server, "off", or "paused (left by hand): &lt;server&gt;".</summary>
+        public static string AutoJoinState => autoServer == null ? "off" : autoPaused ? "paused (left by hand): " + autoServer : autoServer;
+
+        /// <summary>A deliberate leave (ksp_multiplayer disconnect) pauses auto-join; a connect resumes it.</summary>
+        static void AutoJoinPause(bool paused)
+        {
+            if (autoPaused == paused) return;
+            autoPaused = paused;
+            if (autoServer != null) BridgeHost.Log("auto join: " + (paused ? "paused (left by hand) until a connect or a game restart" : "on again, server '" + autoServer + "'"));
+        }
 
         /// <summary>Each frame (from Tick): read the file now and then; at the main menu with no connection, start a join.</summary>
         static void AutoJoinTick()
@@ -54,7 +69,7 @@ namespace AIBridge.Api
                 if (autoServer != was)
                     BridgeHost.Log("auto join: " + (autoServer != null ? "on, server '" + autoServer + "'" : "off"));
             }
-            if (autoServer == null || autoBusy) return;
+            if (autoServer == null || autoBusy || autoPaused) return;
             if (HighLogic.LoadedScene != GameScenes.MAINMENU || SceneWatch.Loading) { autoMenuSince = -1f; if (Connected) autoBackoff = AutoBackoffFirstS; return; }
             if (autoMenuSince < 0f) autoMenuSince = now;
             if (now - autoMenuSince < AutoFirstS || now < autoNextTry) return;
@@ -104,4 +119,7 @@ namespace AIBridge.Api
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-07 - 1.0.0: cs53, the master's game joins its server by itself (auto_join.txt).
+// 2026-12-08 - 1.1.0: R4-33 (r3 test-11 C11): a ksp_multiplayer disconnect pauses auto-join
+//                     until a connect or a game restart (Master had rejoined 24 s after a
+//                     deliberate leave); status says "paused (left by hand): <server>".
 //-------------------------------------------------------------------------------------/
