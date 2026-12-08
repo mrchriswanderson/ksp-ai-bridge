@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/BuildInfo.cs
-// Version: 1.6.0
-// Changed: 2026-12-07 08:32:57 AM PST
+// Version: 1.7.0
+// Changed: 2026-12-08 09:30:21 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The fork's version, shown small at the left of the panel's title bar ("v0.11.1"), and
@@ -37,7 +37,7 @@ namespace AIBridge
         /// The project's release, "r1", "r2" ...: the same tag in this repository and the LunaMultiplayer fork, shown beside
         /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release (the owner's choice Q4).
         /// </summary>
-        public const string Release = "r3-pre";
+        public const string Release = "r4-pre";
 
         /// <summary>"v0.11.1 r1": the fork's version and the release.</summary>
         public static string Label => "v" + Version + " " + Release;
@@ -116,4 +116,5 @@ namespace AIBridge
 //                     of the releases for this fork (as R1) are seen clearly").
 // 2026-12-06 - 1.5.0: Release "r2-pre" while r2 is being built and tested.
 // 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (a developer's N16 question).
+// 2026-12-08 - 1.7.0: Release "r4-pre": branch r4 begun from r3.
 //-------------------------------------------------------------------------------------/
