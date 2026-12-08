@@ -1758,7 +1758,9 @@ def t_universe(a):
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
       value; run performs every experiment possible in the current situation (or the named one) without
-      popups; transmit sends stored data home by antenna; reset clears used experiments.
+      popups, and skips one whose needs are not met, saying what is missing (a kerbal in its part, a
+      scientist, control of the craft), as the game's own button does; status shows the same as the
+      experiment's state; transmit sends stored data home by antenna; reset clears used experiments.
       action=archive (any scene, changes nothing) is the career's science archive: what has been collected
       and what is left on every world, with the best next results, for planning where to go. With 'body',
       one world in detail: each situation (landed, splashed, flying low or high, in space low or high, with

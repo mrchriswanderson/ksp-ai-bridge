@@ -63,7 +63,8 @@ namespace AIBridge.Api
                 e.Add("title", Localizer.Format(exp.experiment.experimentTitle));
                 e.Add("part", exp.part.partInfo.title);
                 bool available = exp.experiment.IsAvailableWhile(situation, v.mainBody);
-                string state = exp.Inoperable ? "inoperable (needs a scientist to restore)" : exp.GetScienceCount() > 0 ? "holding data" : exp.Deployed ? "used (reset to run again)" : available ? "ready" : "cannot run in this situation";
+                string needs = UsageMissing(v, exp);  // FORK: R4-31 (r4) -- what stock's own button checks first (crew in the part, a scientist, control)
+                string state = exp.Inoperable ? "inoperable (needs a scientist to restore)" : exp.GetScienceCount() > 0 ? "holding data" : exp.Deployed ? "used (reset to run again)" : needs != null ? "cannot run: " + needs : available ? "ready" : "cannot run in this situation";
                 e.Add("state", state);
                 foreach (ScienceData d in exp.GetData()) e.Add("data", DataInfo(d));
                 list.Add(e);
@@ -78,6 +79,30 @@ namespace AIBridge.Api
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             o.Add("can_transmit", tx != null && tx.CanTransmit());
             return o;
+        }
+
+        // FORK: R4-31 (r4) -- full-testing-r3/r4-prep.md R4-31 (sessions repo)
+        /// <summary>
+        /// Null when the experiment's own usage needs are met here (stock's check before it runs one:
+        /// ScienceUtil.RequiredUsageInternalAvailable with the module's usageReqMaskInternal); otherwise what is missing,
+        /// in words ("needs a kerbal aboard the Mk1 Command Pod").
+        /// </summary>
+        static string UsageMissing(Vessel v, ModuleScienceExperiment exp)
+        {
+            var req = (ExperimentUsageReqs)exp.usageReqMaskInternal;
+            string message = "";
+            bool ok;
+            try { ok = ScienceUtil.RequiredUsageInternalAvailable(v, exp.part, req, exp.experiment, ref message); }
+            catch (Exception ex) { BridgeHost.LogWarn("science usage check: " + ex.Message); return null; }
+            if (ok) return null;
+            int mask = exp.usageReqMaskInternal;
+            if (mask < 0) return "cannot be run from inside the craft (only by a kerbal on EVA, or not at all)";
+            if ((mask & (int)ExperimentUsageReqs.CrewInPart) != 0 && exp.part.protoModuleCrew.Count == 0) return "needs a kerbal aboard the " + exp.part.partInfo.title;
+            if ((mask & (int)ExperimentUsageReqs.ScientistCrew) != 0) return "needs a scientist aboard";
+            if ((mask & (int)ExperimentUsageReqs.CrewInVessel) != 0 && v.GetCrewCount() == 0) return "needs a kerbal aboard the craft";
+            if ((mask & (int)ExperimentUsageReqs.VesselControl) != 0) return "needs control of the craft (a kerbal or a working probe core)";
+            string said = System.Text.RegularExpressions.Regex.Replace(message ?? "", "<[^>]+>", "").Trim();
+            return said.Length > 0 ? said : "its usage needs are not met here";
         }
 
         static IEnumerator Run(Call c)
@@ -96,6 +121,9 @@ namespace AIBridge.Api
                 if (exp.GetScienceCount() > 0) { skipped.Add(title + ": already holds data"); continue; }
                 if (exp.Deployed && !exp.IsRerunnable()) { skipped.Add(title + ": already used"); continue; }
                 if (!exp.experiment.IsAvailableWhile(situation, v.mainBody)) { skipped.Add(title + ": not possible while " + situation); continue; }
+                // FORK: R4-31 (r4) -- gatherData skips the usage check stock's DeployExperiment makes first: an uncrewed Mk1 pod ran a Crew Report (r3 test-11)
+                string needs = UsageMissing(v, exp);
+                if (needs != null) { skipped.Add(title + ": " + needs); continue; }
                 // gatherData(false) is the stock routine without the results window.
                 if (gatherData != null) exp.StartCoroutine((IEnumerator)gatherData.Invoke(exp, new object[] { false }));
                 else exp.DeployExperiment();
