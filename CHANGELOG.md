@@ -1,0 +1,39 @@
+# Changelog
+
+What this fork adds to [KSP AI Bridge](https://github.com/IshiakiZ/ksp-ai-bridge), by release. The wiki (`wiki/`)
+describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for comparison.
+
+## r3 (pre-release, 2026-12-08)
+
+- Launching a craft with nothing staged.
+- Oversight setting: a human confirms warnings, costs and career choices, or the AI goes ahead on its own.
+- A multiplayer master game joins its server by itself after a start (auto join).
+- A contract's objectives show their own rewards.
+- Research done by the AI is shared with the other players under LunaMultiplayer.
+- Flight plans of up to 600 steps, and how a plan is created and followed.
+- Hide and show what is on the screen: the game's interface, the AI Bridge panel and LunaMultiplayer's window.
+
+## r2 (2026-12-06)
+
+- Admin checks and denials: the kerbal check, the locks and the incident hold.
+- The MCP launcher: one `.mcp.json` entry that takes up new releases of the tools by itself.
+- Terminate and recover a craft from the bridge.
+- The time keeper.
+- The warp gate: no-warp windows and one warp at a time on a multiplayer server.
+
+## r1 (2026-12-06)
+
+- Career: contracts, research and world firsts, crew roster and hiring, the space centre's buildings and
+  strategies, the science archive.
+- Flight: the game's pre-flight checks, the tracking station and map, input locks and the game's log, the radio in
+  the ship's status, winged re-entry and landing, refueling between a craft's tanks, EVA repair, the Klaw in
+  `ksp_dock`, a craft's name and type.
+- Autopilot fixes for upstream issues, and other upstream bugs fixed in this fork.
+- Realtime AI and AI Freeze; Take controls asks first; alerts and guards.
+- The AI Bridge panel: its look and chat box, the version shown, the AI's status in colour, a sign that the AI is
+  still there.
+- The flight recorder and its statistics.
+- The onboard AI computer part.
+- The wiki and its guides served to a connected AI over MCP.
+- Multiplayer with LunaMultiplayer: joining a server from the bridge, the server's players, chat and allowed parts,
+  the forced sync, and an inventory of the universe with what changed.

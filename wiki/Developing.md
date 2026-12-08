@@ -17,17 +17,7 @@ tools/trace 200       # the autopilot's flight recorder: attitude and control ou
 
 A game in another folder (a GOG copy, or a second copy for testing): `KSP_DIR=/path/to/KSP ./build.sh dev`; `tools/rpc` reads `KSP_DIR` too.
 
-The fork's own scripts are in `CustomCodeBuildScripts/` (never shipped):
-
-```bash
-python3 CustomCodeBuildScripts/bridge_check.py --offline      # the fork's markers, the Python compiling, the tools listed
-python3 CustomCodeBuildScripts/bridge_check.py                # the same, then read-only checks against the running game
-python3 CustomCodeBuildScripts/bridge_check.py --game-errors  # each distinct error in the game's two logs, read from disk
-CustomCodeBuildScripts/upstream-check.sh                      # upstream's code, wiki, issues and pull requests
-python3 CustomCodeBuildScripts/wiki_sync.py check             # is wiki-orig/ upstream's latest wiki?
-```
-
-This wiki, `wiki/`, is the fork's: upstream's pages changed to match this build, and pages of its own. Upstream's wiki as it is, for comparing, is `wiki-orig/`, kept by `wiki_sync.py`; every change to `wiki/` is listed in `CustomCodeDoc/CHANGELOG-wiki.md`.
+This wiki, `wiki/`, is the fork's: upstream's pages changed to match this build, and pages of its own. Upstream's wiki as it is, for comparing, is `wiki-orig/`. What the fork adds, release by release, is in `CHANGELOG.md`.
 
 Source layout:
 
