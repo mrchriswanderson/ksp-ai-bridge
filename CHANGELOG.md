@@ -7,6 +7,7 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 - A launch never lets the game pick the crew: named kerbals, a count, or empty seats; a craft that needs a pilot and
   names none is refused. The reply lists who is really aboard.
+- `ksp_status` gives the real time in UTC, when the game was started, and a hash of the bridge build.
 
 ## r3 (pre-release, 2026-12-08)
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using UnityEngine;
 
@@ -816,6 +817,11 @@ namespace AIBridge.Api
             o.Add("mod_version", BridgeHost.Version);
             o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1" (CustomCodeDoc/change-sets/cs06-version-in-the-panel.md)
             o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin)
+            // FORK: R4-1 (r4) -- the loaded dll's hash; R4-8 (r4) -- the real time in UTC and when this game started
+            if (BuildInfo.Sha256 != null) o.Add("bridge_sha256", BuildInfo.Sha256);
+            DateTime nowUtc = DateTime.UtcNow;
+            o.Add("utc_now", nowUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
+            o.Add("game_started", nowUtc.AddSeconds(-Time.realtimeSinceStartup).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
             o.Add("ksp_version", Versioning.version_major + "." + Versioning.version_minor + "." + Versioning.Revision);
             o.Add("scene", SceneName(HighLogic.LoadedScene));
             o.Add("scene_ready", SceneWatch.Ready);

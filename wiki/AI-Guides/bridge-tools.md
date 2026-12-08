@@ -20,7 +20,7 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 
 | Job | Tool | Notes |
 | --- | --- | --- |
-| Where the game stands | `ksp_status` | the first call of a session, and after the bridge is updated; `bridge_build` is the build the game loaded (compare it with the wiki's home page) |
+| Where the game stands | `ksp_status` | the first call of a session, and after the bridge is updated; `bridge_build` is the build the game loaded (compare it with the wiki's home page), `bridge_sha256` its bytes (the same in every game with that build); `utc_now` is the real time in UTC, `game_started` when the game was started |
 | Talk to the player | `ksp_chat` `reply` | the player's panel messages arrive only inside a tool result; a reply also shows on the screen as a caption for 4 to 16 s |
 | Contracts | `ksp_contracts` `list`, `accept` | accept only what the mission in hand will complete |
 | Research | `ksp_research` `list`, `research` | `list` `part=...` says which node a locked part needs and what it costs |

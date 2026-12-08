@@ -563,7 +563,9 @@ def desc(schema, description):
       """Start here. Reports whether KSP is running and where the game is: scene (main_menu, space_center, vab,
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
       and any popup dialog that is blocking the screen. bridge_build: the bridge build the game loaded
-      (its time, as AIBridge.Core.<stamp>.bin is named). all=true also gives, in the same reply, the flown
+      (its time, as AIBridge.Core.<stamp>.bin is named); bridge_sha256: its bytes (the same build in two games
+      shows the same value). utc_now: the real time in UTC (also when the game is not running); game_started:
+      when this game was started, in UTC. all=true also gives, in the same reply, the flown
       vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.
       mcp_release, mcp_hash, mcp_loaded, mcp_from: the MCP tool script this session runs.""",
       {"all": BOOL}, read_only=True, title="KSP status")
@@ -573,7 +575,8 @@ def t_status(a):
         if not d:
             raise BridgeError("Kerbal Space Program was not found. Set KSP_DIR for this MCP server.")
         # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the MCP script's release beside the game's)
-        return text(dict({"ksp_running": False, "ksp_dir": d, "next": "Call ksp_start_game to launch KSP (takes one to two minutes)."}, **MCP_LOADED))
+        return text(dict({"ksp_running": False, "ksp_dir": d, "utc_now": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                          "next": "Call ksp_start_game to launch KSP (takes one to two minutes)."}, **MCP_LOADED))
     status = note_events(rpc("status"))
     if isinstance(status, dict):
         status = dict(status, **MCP_LOADED)  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md

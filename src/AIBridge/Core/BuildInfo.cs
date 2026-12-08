@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/BuildInfo.cs
-// Version: 1.7.0
-// Changed: 2026-12-08 09:30:21 AM PST
+// Version: 1.8.0
+// Changed: 2026-12-08 12:59:14 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The fork's version, shown small at the left of the panel's title bar ("v0.11.1"), and
@@ -53,6 +53,33 @@ namespace AIBridge
         /// bridge_build, so a session can tell which build the game loaded. Null when it cannot be told.
         /// </summary>
         public static string Stamp { get { Look(); return stamp; } }
+
+        // FORK: R4-1 (r4) -- the build's bytes, not its file time: a copy keeps the hash and changes the time
+        static bool hashed;
+        static string sha256;
+
+        /// <summary>
+        /// The first 12 hex digits of the SHA-256 of the dll the game loaded (ksp_status's bridge_sha256): the same
+        /// build in two games shows the same value however the file was copied. Null for a build loaded from memory.
+        /// </summary>
+        public static string Sha256
+        {
+            get
+            {
+                if (hashed) return sha256;
+                hashed = true;
+                try
+                {
+                    string file = typeof(BuildInfo).Assembly.Location;
+                    if (string.IsNullOrEmpty(file) || !File.Exists(file)) return null;
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (FileStream stream = File.OpenRead(file))
+                        sha256 = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").Substring(0, 12).ToLowerInvariant();
+                }
+                catch (Exception ex) { BridgeHost.LogWarn("build hash: " + ex.Message); }
+                return sha256;
+            }
+        }
 
         static void Look()
         {
@@ -117,4 +144,6 @@ namespace AIBridge
 // 2026-12-06 - 1.5.0: Release "r2-pre" while r2 is being built and tested.
 // 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (a developer's N16 question).
 // 2026-12-08 - 1.7.0: Release "r4-pre": branch r4 begun from r3.
+// 2026-12-08 - 1.8.0: Sha256, the loaded dll's hash for ksp_status's bridge_sha256 (R4-1: a copied file has a
+//                     new time and the same bytes).
 //-------------------------------------------------------------------------------------/
