@@ -233,6 +233,7 @@ namespace AIBridge
             // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (AI Freeze: with Realtime AI off the game paused while the AI thinks, and each such wait logged either way, after Company has seen its commands begin and end)
             try { Api.RealtimeAi.Tick(); }
             catch (Exception ex) { LogWarn("realtime ai failed: " + ex.Message); }
+            Api.GameClock.Tick();   // FORK: R4-38 (r4) -- the game-time rate (GameClock.cs; it catches its own errors)
             Pointer();
 
             if (Input.GetKeyDown(KeyCode.F10) && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt))) ShowPanel(!hudVisible);

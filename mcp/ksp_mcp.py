@@ -559,13 +559,16 @@ def desc(schema, description):
 # ---- session ---------------------------------------------------------------
 
 # FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (bridge_build in the description; upstream's has no build)
+# FORK: R4-38 (r4) -- clock (the game-time rate) in the description
 @tool("ksp_status",
       """Start here. Reports whether KSP is running and where the game is: scene (main_menu, space_center, vab,
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
       and any popup dialog that is blocking the screen. bridge_build: the bridge build the game loaded
       (its time, as AIBridge.Core.<stamp>.bin is named); bridge_sha256: its bytes (the same build in two games
       shows the same value). utc_now: the real time in UTC (also when the game is not running); game_started:
-      when this game was started, in UTC. all=true also gives, in the same reply, the flown
+      when this game was started, in UTC. clock: game_time_rate (game s per real s over the last 10 s; below
+      0.95 the frame rate is too low for game time to keep up, see the flight event), fps, frame_cap,
+      physics_frame_dt_limit. all=true also gives, in the same reply, the flown
       vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.
       mcp_release, mcp_hash, mcp_loaded, mcp_from: the MCP tool script this session runs.""",
       {"all": BOOL}, read_only=True, title="KSP status")

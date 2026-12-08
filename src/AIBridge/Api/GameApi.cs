@@ -838,6 +838,8 @@ namespace AIBridge.Api
             }
             List<string> dialogs = DialogApi.Titles();
             if (dialogs.Count > 0) o.Add("open_dialogs", dialogs);
+            // FORK: R4-38 (r4) -- how fast game time runs (game s per real s), the frame cap and the physics limit
+            if (HighLogic.LoadedSceneIsGame) o.Add("clock", GameClock.Status());
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null)
             {
                 Vessel v = FlightGlobals.ActiveVessel;

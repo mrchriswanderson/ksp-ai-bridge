@@ -9,6 +9,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   names none is refused. The reply lists who is really aboard.
 - `ksp_status` gives the real time in UTC, when the game was started, and a hash of the bridge build.
 - A wait can end on a server chat line with given words, including a line that arrived just before the wait.
+- `ksp_status` shows how fast game time runs against real time (and the frame rate); a flight event says when the
+  frame rate is too low for game time to keep up.
 
 ## r3 (pre-release, 2026-12-08)
 
