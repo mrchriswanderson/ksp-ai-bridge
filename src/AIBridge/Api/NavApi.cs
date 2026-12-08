@@ -452,7 +452,9 @@ namespace AIBridge.Api
             "program_done", "ut", "altitude_above", "altitude_below", "apoapsis_above", "apoapsis_below", "periapsis_above", "periapsis_below",
             "time_to_apoapsis_below", "time_to_periapsis_below", "vertical_speed_above", "vertical_speed_below", "speed_above", "speed_below",
             "height_above_ground_below", "situation", "body", "node_in_below", "dynamic_pressure_below", "fuel_below",
-            "sequence_done", "scene", "distance_to_target_below"
+            "sequence_done", "scene", "distance_to_target_below",
+            // FORK: R4-26 (r4) -- a line in the server chat, also one that came in up to chat_since_s before the wait
+            "chat_says", "chat_since_s"
         };
 
         /// <summary>Reject unknown condition names up front so a typo cannot turn into an endless wait.</summary>
@@ -484,6 +486,13 @@ namespace AIBridge.Api
             if (u.Has("scene") && GameApi.SceneName(HighLogic.LoadedScene).Equals(u.Str("scene"), StringComparison.OrdinalIgnoreCase) && SceneWatch.Ready) return "scene is " + u.Str("scene");
             if (u.Bool("program_done", false) && ap.Program == null) return "program finished: " + (ap.LastProgramSummary ?? "none was running");
             if (u.Has("ut") && Planetarium.GetUniversalTime() >= u.Num("ut")) return "reached the requested time";
+            // FORK: R4-26 (r4) -- chat_says: a word or a list; lines up to chat_since_s (default 600) real seconds old count
+            if (u.Has("chat_says"))
+            {
+                var words = u.Strings("chat_says");
+                string said = Multiplayer.ChatSaid(words, u.Has("chat_since_s") ? u.Num("chat_since_s") : 600);
+                if (said != null) return said;
+            }
             // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: ours, with the value read; upstream's names are left to the lines below)
             string ours = Conditions.Met(u, v); if (ours != null) return ours;
             if (v == null) return null;
@@ -552,7 +561,8 @@ namespace AIBridge.Api
                 // (the player has said something to the AI: this is where it hears it, with everything left running as it is)
                 if (reason == null && ChatApi.Waiting > 0) reason = "the player said something";
                 // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (a line from another player in the server's chat, LunaMultiplayer)
-                if (reason == null && Multiplayer.ChatWaiting > 0) reason = "a player wrote in the server chat";
+                // FORK: R4-26 (r4) -- a wait for given words (chat_says) is not ended by other lines; they still come back in server_chat
+                if (reason == null && Multiplayer.ChatWaiting > 0 && (until == null || !until.Has("chat_says"))) reason = "a player wrote in the server chat";
                 if (reason == null && Time.realtimeSinceStartup - started >= timeout) reason = "timeout";
                 if (reason == null && c.Abandoned) { Multiplayer.WaitingUntilUT = double.NaN; yield break; }
                 if (reason == null) yield return null;

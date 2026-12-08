@@ -699,10 +699,12 @@ def t_screenshot(a):
     ]
 
 
+# FORK: R4-44 (r4) -- scene changes are ksp_goto's, not a button
 @tool("ksp_ui",
       """Deal with on-screen UI. action=dialogs lists open popups with their text and buttons; click_dialog
       presses a popup button by its label; buttons lists visible labelled buttons anywhere on screen;
-      click presses one of those by label. Use this when ksp_status reports open_dialogs.
+      click presses one of those by label. Use this when ksp_status reports open_dialogs. To change scene
+      (Tracking Station, VAB, SPH, space centre, main menu) use ksp_goto, not a button.
       Clean views (people watching the screen, pictures): action=hide or show with window=interface (the game's
       whole interface, as its F2 key; LunaMultiplayer's window goes away and comes back with it), panel (the AI
       Bridge panel; hidden stays hidden in later runs) or lmp (LunaMultiplayer's window; remember=true makes later
@@ -1552,7 +1554,9 @@ periapsis_above, periapsis_below, time_to_apoapsis_below, time_to_periapsis_belo
 vertical_speed_below, speed_above, speed_below (surface speed), height_above_ground_below,
 dynamic_pressure_below, situation (e.g. "LANDED" or ["LANDED","SPLASHED"]), body, node_in_below,
 fuel_below (true: engines flamed out), distance_to_target_below, scene, sequence_done (true: the flight
-plan has ended)."""
+plan has ended), chat_says (a word or a list: a server chat line from another player that contains it; a line
+that came in up to chat_since_s real seconds before the wait counts too, default 600, so a line already given
+to you in an earlier reply is not missed)."""
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: any watched value as a condition, "all" groups; F07: "any of" said)
 WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.
 dv_left_below, stage_dv_left_below, mach_above, g_force_above, warp_rate_above; each met says the value read.
@@ -1568,13 +1572,15 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       was left (stopped_because says which); tell the player, and wait for them before acting again.
       A wait on distance_to_target_below ends when there is no target (a dock, a decouple, a crash, a recovery or
       LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target.
-      In multiplayer it ends too when another player writes in the server chat (the lines are in "server_chat"). Events
+      In multiplayer it ends too when another player writes in the server chat (the lines are in "server_chat"),
+      unless the wait is for chat_says: then only a matching line ends it. Events
       include "no thrust" (the throttle up and no thrust for 3 s, with why) and each engine's "flameout".
       events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
       the last 100). A command that starts a program while another runs replaces it, and its reply says so
       ("replaced")."""
 
 
+# FORK: R4-26 (r4) -- chat_says (in WAIT_CONDITIONS and WAIT_ENDS); R4-9 (r4) -- waits outside flight and the call budget
 @tool("ksp_wait",
       """Wait in real time until something happens, instead of polling. Returns as soon as any condition in
       'until' holds, a flight event occurs (staging, explosion, SOI change, a program or flight-plan step
@@ -1583,6 +1589,9 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       Example: {"until": {"program_done": true}, "timeout_s": 600}. Ask for as long as you like (up to an
       hour): the server knows how long this client lets a call run and returns "timeout" when that
       budget ends, so simply call again. The budget grows as longer calls prove to work.
+      Outside flight (space centre, editor, tracking station, main menu) a wait works the same way: ut,
+      scene, sequence_done, chat_says, the player's words and the server chat end it, and one call still
+      lasts at most this client's call budget (call_budget_s in the reply), so a long wait is several calls.
       watch: values sampled all through the wait and given back as series ("watched": t_s and one list per
       value, at most 120 samples), to see how a climb or a burn went and not only where it ended: """ + WATCHABLE + """.""" + WAIT_ENDS,
       # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: "all" groups in the schema's words; sec. 3.10: the wait's ends, above)
@@ -2063,8 +2072,10 @@ def multiplayer_locks(a):
 
 
 # FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+# FORK: R4-44 (r4) -- scene changes are ksp_goto's (a bot looked for the Tracking Station here)
 @tool("ksp_space_center",
-      """The space centre's buildings and the Administration building's strategies.
+      """The space centre's buildings and the Administration building's strategies. (To go to a building's
+      scene, the Tracking Station, the VAB or SPH, or the main menu, use ksp_goto.)
       action=buildings: each building's level and what it allows now and at the next level: the launch pad's
       and runway's mass and size limits, the VAB's and SPH's part limits and action groups, the Tracking
       Station's orbit display (patched conics), tracking and ground-station range, Mission Control's contract

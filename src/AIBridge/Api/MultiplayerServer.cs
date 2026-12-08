@@ -186,6 +186,31 @@ namespace AIBridge.Api
             public int Id;
             public string From, Text, Local, To;
             public bool Mine;
+            public float At = Time.realtimeSinceStartup;   // FORK: R4-26 (r4) -- when the bridge saw it, for chat_says
+        }
+
+        // FORK: R4-26 (r4) -- a wait on a chat line: also the lines that came before the wait (r3: a bot waited for a
+        // leave line that had already arrived in an earlier reply, and never stopped)
+        /// <summary>
+        /// The newest line from another player, seen in the last sinceS seconds (real time), whose "from: text" contains
+        /// any of the words asked (no case); null when there is none.
+        /// </summary>
+        public static string ChatSaid(IList<string> wanted, double sinceS)
+        {
+            if (wanted == null || wanted.Count == 0) return null;
+            if (Connected) WatchChat(false);
+            float after = Time.realtimeSinceStartup - (float)sinceS;
+            for (int i = chatLines.Count - 1; i >= 0; i--)
+            {
+                ChatLine l = chatLines[i];
+                if (l.At < after) break;
+                if (l.Mine) continue;
+                string line = l.From + ": " + l.Text;
+                foreach (string w in wanted)
+                    if (!string.IsNullOrEmpty(w) && line.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "chat line from " + l.From + " at " + l.Local + " (" + Math.Round(Time.realtimeSinceStartup - l.At) + " s ago): " + l.Text;
+            }
+            return null;
         }
 
         static readonly List<ChatLine> chatLines = new List<ChatLine>();
