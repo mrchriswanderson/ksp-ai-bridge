@@ -57,6 +57,8 @@ namespace AIBridge.Api
             StructureApi.Register(host);
             AirApi.Register(host);
             WeatherApi.Register(host);
+            // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (ui_windows: the interface, the panel, LMP's window)
+            WindowsApi.Register(host);
 #if DEV
             DevRecorder.Register(host);
 #endif

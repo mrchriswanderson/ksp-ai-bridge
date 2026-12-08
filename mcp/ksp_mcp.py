@@ -676,11 +676,33 @@ def t_screenshot(a):
 @tool("ksp_ui",
       """Deal with on-screen UI. action=dialogs lists open popups with their text and buttons; click_dialog
       presses a popup button by its label; buttons lists visible labelled buttons anywhere on screen;
-      click presses one of those by label. Use this when ksp_status reports open_dialogs.""",
-      {"action": enum("dialogs", "click_dialog", "buttons", "click"), "label": desc(STR, "Button text to press, or a filter for 'buttons'.")},
+      click presses one of those by label. Use this when ksp_status reports open_dialogs.
+      Clean views (people watching the screen, pictures): action=hide or show with window=interface (the game's
+      whole interface, as its F2 key; LunaMultiplayer's window goes away and comes back with it), panel (the AI
+      Bridge panel; hidden stays hidden in later runs) or lmp (LunaMultiplayer's window; remember=true makes later
+      runs start that way). action=minimize or expand folds the AI Bridge panel to one line or opens it.
+      action=windows reports what is shown. Put the interface back before you need its buttons.""",
+      # FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (hide, show, minimize, expand, windows; window, remember)
+      {"action": enum("dialogs", "click_dialog", "buttons", "click", "hide", "show", "minimize", "expand", "windows"),
+       "label": desc(STR, "Button text to press, or a filter for 'buttons'."),
+       "window": desc(enum("interface", "panel", "lmp"), "action=hide or show: what to hide or show."),
+       "remember": desc(BOOL, "With window=lmp: start every later run of the game with LunaMultiplayer's window this way.")},
       ["action"], title="Game UI")
 def t_ui(a):
     action = a["action"]
+    # FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (the bridge's ui_windows)
+    if action == "windows":
+        return text(rpc("ui_windows"))
+    if action in ("minimize", "expand"):
+        return text(rpc("ui_windows", {"panel": action}))
+    if action in ("hide", "show"):
+        window = a.get("window")
+        if window not in ("interface", "panel", "lmp"):
+            raise BridgeError("Give 'window': interface, panel or lmp.")
+        params = {window: action}
+        if window == "lmp" and a.get("remember"):
+            params["remember"] = True
+        return text(rpc("ui_windows", params))
     if action == "dialogs":
         return text(rpc("dialogs"))
     if action == "buttons":

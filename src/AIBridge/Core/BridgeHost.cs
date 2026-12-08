@@ -254,6 +254,9 @@ namespace AIBridge
         /// remembered from one run of the game to the next.
         /// </summary>
         public bool PanelShown => hudVisible;
+        // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (the panel minimised or expanded from an AI, as its own "–" / "+")
+        public bool Collapsed => collapsed;
+        public void SetCollapsed(bool value) { collapsed = value; }
 
         public void ShowPanel(bool shown)
         {

@@ -58,6 +58,10 @@ namespace AIBridge.Api
         /// <summary>LunaMultiplayer's client is installed (its assembly loaded by the game).</summary>
         public static bool Loaded { get { Look(); return lmp != null; } }
 
+        // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (LMP's assembly for WindowsApi)
+        /// <summary>LunaMultiplayer's client assembly, or null where it is not loaded.</summary>
+        internal static Assembly LmpAssembly { get { Look(); return lmp; } }
+
         /// <summary>LunaMultiplayer's client is connected to a server (or loaded and its state cannot be read).</summary>
         public static bool Connected { get { Read(); return connected; } }
 

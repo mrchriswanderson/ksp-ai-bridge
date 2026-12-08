@@ -19,7 +19,12 @@ namespace AIBridge
                 // sit on top of the next flight, still announcing the old crash.
                 try { if (KSP.UI.Dialogs.FlightResultsDialog.isDisplaying) KSP.UI.Dialogs.FlightResultsDialog.Close(); } catch { }
             }
-            public void OnLoaded(GameScenes scene) { loading = false; }
+            public void OnLoaded(GameScenes scene)
+            {
+                loading = false;
+                // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (LMP's window hidden at start where asked)
+                try { AIBridge.Api.WindowsApi.SceneReady(scene); } catch { }
+            }
         }
 
         public static void Hook()
