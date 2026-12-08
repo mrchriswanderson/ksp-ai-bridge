@@ -23,7 +23,7 @@ namespace AIBridge.Api
             Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones.", ListCrafts).AlwaysAllowed = true;
             Rpc.Async("load_craft", "Open a saved craft in the editor. params: {name}", LoadCraft);
             // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the help: the checks, check_only, anyway)
-            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew, clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
+            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew: names, a count, or 'none'/[] for empty seats (not given: empty seats when a probe core flies it, else refused; the game never picks the crew), clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
         }
 
         static object PartInfo(Args a)
@@ -819,16 +819,21 @@ namespace AIBridge.Api
             }
             // FORK: R4-14 (r4) -- check_only runs the control-source test too, with the crew asked for (uncrewed: empty seats); r3: an empty Mk1 pod passed check_only, the launch refused it
             bool checkOnly = c.Args.Bool("check_only");
+            // FORK: R4-42 (r4) -- the game never picks the crew by itself: empty seats unless crew is named or counted
+            CrewAsk ask = AskedCrew(c.Args.Raw("crew"), craftNode, out List<object> askedNames, out int askedCount);
             string checkCrewWhy = null;
-            VesselCrewManifest checkCrew = checkOnly ? CrewForCheck(c.Args.Raw("crew"), craftNode, ref checkCrewWhy) : null;
+            VesselCrewManifest checkCrew = checkOnly ? CrewForCheck(ask, askedNames, askedCount, craftNode, ref checkCrewWhy) : null;
             PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, checkCrew ?? VesselCrewManifest.FromConfigNode(craftNode), checkCrew != null, lmpParts, lmpResources);
             if (checkOnly)
             {
                 preflight.ControlCrew = checkCrew != null ? PreflightApi.CrewWords(checkCrew) : "not run: " + checkCrewWhy;
-                c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson())
-                    .Add("note", "Nothing launched (check_only). The control-source test was run with the crew this launch would take (" + preflight.ControlCrew + "): crew, crew_count and uncrewed change it.");
+                JObj checkResult = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson());
+                if (checkCrew != null) checkResult.Add("crew_aboard", NamesIn(checkCrew));
+                if (ask == CrewAsk.NotNamed && checkCrew == null) checkResult.Add("crew_refusal", NoCrewNamed);
+                c.Result = checkResult.Add("note", "Nothing launched (check_only). The control-source test was run with the crew this launch would take (" + preflight.ControlCrew + "): crew, crew_count and uncrewed change it.");
                 yield break;
             }
+            if (ask == CrewAsk.NotNamed) throw new ApiException(NoCrewNamed);
             string refusal = preflight.Refusal(c.Args.Bool("anyway"));
             if (refusal != null) throw new ApiException(refusal);
 
@@ -852,42 +857,21 @@ namespace AIBridge.Api
                 }
             }
 
+            // FORK: R4-42 (r4) -- empty seats, the named kerbals, or so many free ones; never the game's own default crew
+            // (upstream: no crew given took KSP's default crew, and hired a pilot outside a career when nobody was free)
             VesselCrewManifest manifest;
-            string hired = null, crewProblem = null;
-            object crewArg = c.Args.Raw("crew");
-            if (crewArg is string crewMode && crewMode.Equals("none", StringComparison.OrdinalIgnoreCase))
-                manifest = VesselCrewManifest.FromConfigNode(craftNode);
-            else if (crewArg is List<object> names && names.Count > 0)
-                manifest = ManifestFor(craftNode, names);
-            else if (crewArg is double crewCount && crewCount >= 1)
-                manifest = ManifestOf(craftNode, (int)Math.Round(crewCount), ref hired);
-            else
-            {
-                KerbalRoster roster = HighLogic.CurrentGame.CrewRoster;
-                manifest = roster.DefaultCrewForVessel(craftNode, null, true, false);
-                // With every kerbal away on a mission the default crew is nobody, and a pod without a
-                // pilot or probe core cannot be flown. Hiring is free outside career mode, so do it.
-                if (Aboard(manifest) == 0 && manifest.GetCrewableParts().Count > 0 && NeedsCrew(craftNode))
-                {
-                    if (HighLogic.CurrentGame.Mode != Game.Modes.CAREER)
-                    {
-                        ProtoCrewMember recruit = roster.GetNewKerbal(ProtoCrewMember.KerbalType.Crew);
-                        KerbalRoster.SetExperienceTrait(recruit, KerbalRoster.pilotTrait);
-                        recruit.rosterStatus = ProtoCrewMember.RosterStatus.Available;
-                        hired = recruit.name;
-                        host.Note("hired " + recruit.name + " because no kerbal was free");
-                        manifest = roster.DefaultCrewForVessel(craftNode, null, true, false);
-                    }
-                    else crewProblem = "No kerbal is available, so the craft launched without crew and has no probe core: it cannot be controlled. Hire crew in the Astronaut Complex or add a probe core.";
-                }
-            }
+            string hired = null;
+            if (ask == CrewAsk.Names) manifest = ManifestFor(craftNode, askedNames);
+            else if (ask == CrewAsk.Count) manifest = ManifestOf(craftNode, askedCount, ref hired);
+            else manifest = VesselCrewManifest.FromConfigNode(craftNode);
+            List<object> aboard = NamesIn(manifest);
 
             // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (a control source aboard, with the crew going)
             string noControl = PreflightApi.Control(site, manifest).Refusal(c.Args.Bool("anyway"));
             if (noControl != null) throw new ApiException(noControl);
 
             string shipName = craftNode.GetValue("ship") ?? Path.GetFileNameWithoutExtension(path);
-            host.Note("launching '" + Localizer.Format(shipName) + "' from " + site);
+            host.Note("launching '" + Localizer.Format(shipName) + "' from " + site + ", " + AboardWords(aboard));
             string flag = HighLogic.CurrentGame.flagURL;
             // (Started from a coroutine of the host, once the frame's updates are over, as the editor's own Launch button starts it.
             // Started from here, inside the bridge's Update, the scene counted as flight before the editor's parts had had their
@@ -909,19 +893,68 @@ namespace AIBridge.Api
             yield return FlightApi.Settle();
             JObj summary = FlightApi.VesselSummary(FlightGlobals.ActiveVessel);
             if (hired != null) summary.Add("hired", hired + " (too few kerbals were free)");
-            if (crewProblem != null) summary.Add("warning", crewProblem);
-            else if (FlightGlobals.ActiveVessel != null && !FlightGlobals.ActiveVessel.IsControllable)
+            // FORK: R4-42 (r4) -- who is aboard, read from the craft on the pad (not from what was asked)
+            var onPad = new List<object>();
+            if (FlightGlobals.ActiveVessel != null) foreach (ProtoCrewMember k in FlightGlobals.ActiveVessel.GetVesselCrew()) onPad.Add(k.name);
+            summary.Add("crew_aboard", onPad);
+            if (ask == CrewAsk.NotNamedProbe && Seats(craftNode) > 0)
+                summary.Add("crew_note", "No crew was named, so the seats stayed empty and the probe core flies it. Name the crew (crew=[...]) or give crew_count to put kerbals aboard.");
+            if (FlightGlobals.ActiveVessel != null && !FlightGlobals.ActiveVessel.IsControllable)
                 summary.Add("warning", "This vessel cannot be controlled as launched: it has no crew in a command pod and no working probe core.");
             c.Result = summary;
         }
 
-        static int Aboard(VesselCrewManifest manifest)
+        // FORK: R4-42 (r4) -- what a launch's crew argument asks for
+        /// <summary>Empty: crew "none" (uncrewed=true), an empty list, or a count below 1. Names, Count: those kerbals, so many
+        /// free ones. NotNamedProbe: no crew given and a probe core can fly the craft (empty seats). NotNamed: no crew given
+        /// and the craft has seats but nothing else to fly it: refused, never the game's own default crew.</summary>
+        enum CrewAsk { Empty, Names, Count, NotNamedProbe, NotNamed }
+
+        const string NoCrewNamed = "Who flies? No crew was named, and this craft has seats and no probe core. The game would put kerbals "
+            + "aboard by itself; the bridge does not. Name them (crew=[\"Jebediah Kerman\"]), give crew_count, or pass uncrewed=true for empty seats.";
+
+        static CrewAsk AskedCrew(object crewArg, ConfigNode craftNode, out List<object> names, out int count)
         {
-            int count = 0;
-            foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
-                foreach (string name in pcm.partCrew) if (!string.IsNullOrEmpty(name)) count++;
-            return count;
+            names = null;
+            count = 0;
+            if (crewArg is string word)
+            {
+                if (word.Equals("none", StringComparison.OrdinalIgnoreCase) || word.Trim().Length == 0) return CrewAsk.Empty;
+                names = new List<object> { word };
+                return CrewAsk.Names;
+            }
+            if (crewArg is List<object> list)
+            {
+                if (list.Count == 0) return CrewAsk.Empty;
+                names = list;
+                return CrewAsk.Names;
+            }
+            if (crewArg is double wanted)
+            {
+                count = (int)Math.Round(wanted);
+                return count >= 1 ? CrewAsk.Count : CrewAsk.Empty;
+            }
+            return Seats(craftNode) > 0 && NeedsCrew(craftNode) ? CrewAsk.NotNamed : CrewAsk.NotNamedProbe;
         }
+
+        static int Seats(ConfigNode craftNode)
+        {
+            int seats = 0;
+            foreach (PartCrewManifest pcm in VesselCrewManifest.FromConfigNode(craftNode).GetCrewableParts()) seats += pcm.partCrew.Length;
+            return seats;
+        }
+
+        static List<object> NamesIn(VesselCrewManifest manifest)
+        {
+            var names = new List<object>();
+            if (manifest != null)
+                foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
+                    foreach (string name in pcm.partCrew) if (!string.IsNullOrEmpty(name)) names.Add(name);
+            return names;
+        }
+
+        static string AboardWords(List<object> names) =>
+            names.Count == 0 ? "empty seats" : "aboard: " + string.Join(", ", names.ConvertAll(n => Convert.ToString(n)).ToArray());
 
         /// <summary>True when the craft has a crewed command pod and no probe core to fly it instead.</summary>
         static bool NeedsCrew(ConfigNode craftNode)
@@ -964,26 +997,35 @@ namespace AIBridge.Api
             return manifest;
         }
 
-        // FORK: R4-14 (r4) -- full-testing-r3/r4-prep.md R4-14 (sessions repo)
+        // FORK: R4-14 (r4) -- check_only runs the control-source test with the crew the launch would take
+        // FORK: R4-42 (r4) -- that crew follows the launch's own rule (AskedCrew), never the game's default crew
         /// <summary>
-        /// For check_only: the crew the launch would take, with nothing changed (no kerbal hired). crew "none": empty seats;
-        /// names: those kerbals; a count: so many free kerbals (null, with why, when there are too few); otherwise the game's
-        /// default crew.
+        /// For check_only: the crew the launch would take, with nothing changed (no kerbal hired). Empty seats for crew "none",
+        /// an empty list, or no crew given on a craft a probe core flies; names: those kerbals; a count: so many free kerbals,
+        /// in the order the launch takes them. Null, with why, when the launch would refuse (too few free, or no crew named
+        /// on a craft that needs crew).
         /// </summary>
-        static VesselCrewManifest CrewForCheck(object crewArg, ConfigNode craftNode, ref string why)
+        static VesselCrewManifest CrewForCheck(CrewAsk ask, List<object> names, int count, ConfigNode craftNode, ref string why)
         {
             try
             {
-                if (crewArg is string mode && mode.Equals("none", StringComparison.OrdinalIgnoreCase)) return VesselCrewManifest.FromConfigNode(craftNode);
-                if (crewArg is List<object> names && names.Count > 0) return ManifestFor(craftNode, names);
-                KerbalRoster roster = HighLogic.CurrentGame.CrewRoster;
-                if (crewArg is double count && count >= 1)
+                if (ask == CrewAsk.NotNamed) { why = "no crew named, and the craft needs crew: the launch would be refused"; return null; }
+                if (ask == CrewAsk.Names) return ManifestFor(craftNode, names);
+                VesselCrewManifest manifest = VesselCrewManifest.FromConfigNode(craftNode);
+                if (ask != CrewAsk.Count) return manifest;
+                int seats = Seats(craftNode);
+                if (count > seats) { why = "the craft has " + seats + " seats, not " + count; return null; }
+                var wanted = new Queue<ProtoCrewMember>();
+                foreach (ProtoCrewMember k in HighLogic.CurrentGame.CrewRoster.Crew)
+                    if (k.rosterStatus == ProtoCrewMember.RosterStatus.Available && wanted.Count < count) wanted.Enqueue(k);
+                if (wanted.Count < count) { why = "only " + wanted.Count + " kerbals are free for crew_count " + count; return null; }
+                foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
                 {
-                    int free = 0;
-                    foreach (ProtoCrewMember k in roster.Crew) if (k.rosterStatus == ProtoCrewMember.RosterStatus.Available) free++;
-                    if (free < (int)Math.Round(count)) { why = "only " + free + " kerbals are free for crew_count " + Math.Round(count); return null; }
+                    for (int seat = 0; seat < pcm.partCrew.Length && wanted.Count > 0; seat++)
+                        if (string.IsNullOrEmpty(pcm.partCrew[seat])) pcm.AddCrewToSeat(wanted.Dequeue(), seat);
+                    if (wanted.Count == 0) break;
                 }
-                return roster.DefaultCrewForVessel(craftNode, null, true, false);
+                return manifest;
             }
             catch (ApiException ex) { why = ex.Message; return null; }
         }

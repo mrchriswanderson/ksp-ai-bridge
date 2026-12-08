@@ -1056,20 +1056,22 @@ def t_craft(a):
       refuses the launch; one it does (a warning) refuses it too unless anyway=true, given only on the
       player's word. check_only=true runs the checks and launches nothing; its control-source test uses the crew
       this launch would take (uncrewed, crew, crew_count), named in control_checked_with. Anything already sitting on the
-      launch site is recovered first. Returns telemetry on the pad; nothing is ignited yet.""",
+      launch site is recovered first. Returns telemetry on the pad with crew_aboard, the kerbals really aboard:
+      read it back before anything is ignited.""",
       {"craft": desc(STR, "Saved craft name; omit to use the editor's craft."),
        "site": desc(STR, "LaunchPad (default for VAB craft) or Runway."),
-       "crew": {"type": "array", "items": STR, "description": "Kerbal names to put aboard. Default: KSP's automatic crew."},
+       "crew": {"type": "array", "items": STR, "description": "Kerbal names to put aboard; [] means empty seats. With no crew, crew_count or uncrewed the seats stay empty when a probe core can fly the craft, and the launch is refused when it cannot: the game never picks the crew."},
        "crew_count": desc(NUM, "Instead of names: so many kerbals aboard, the free ones first. Where too few are free more are hired (not in a career, where hiring costs)."),
-       "uncrewed": desc(BOOL, "Launch with empty seats."),
+       "uncrewed": desc(BOOL, "Launch with empty seats (the same as crew=[])."),
        "check_only": desc(BOOL, "Only run the pre-flight checks and say what they find; nothing is launched."),
        "anyway": desc(BOOL, "Launch despite the checks' warnings (never their stops). Only when the player has said so.")},
       title="Launch craft")
 def t_launch(a):
     params = clean(a, "craft", "site", "crew", "check_only", "anyway")
-    if a.get("crew_count") and "crew" not in params:
+    if a.get("crew_count") and not params.get("crew"):
         params["crew"] = int(a["crew_count"])
-    if a.get("uncrewed"):
+    # FORK: R4-42 (r4) -- crew=[] and uncrewed=true both mean empty seats (r3: an empty list fell through to the game's default crew)
+    if a.get("uncrewed") or params.get("crew") == []:
         params["crew"] = "none"
     # FORK: cs52 -- automated oversight: a launch refused only for warnings (never stops) goes ahead, the warnings reported
     if AUTOMATED and not params.get("anyway") and not params.get("check_only"):

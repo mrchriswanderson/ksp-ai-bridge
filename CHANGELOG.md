@@ -3,6 +3,11 @@
 What this fork adds to [KSP AI Bridge](https://github.com/IshiakiZ/ksp-ai-bridge), by release. The wiki (`wiki/`)
 describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for comparison.
 
+## r4 (in work)
+
+- A launch never lets the game pick the crew: named kerbals, a count, or empty seats; a craft that needs a pilot and
+  names none is refused. The reply lists who is really aboard.
+
 ## r3 (pre-release, 2026-12-08)
 
 - Launching a craft with nothing staged.
