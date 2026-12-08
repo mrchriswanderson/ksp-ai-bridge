@@ -2170,8 +2170,9 @@ def t_milestones(a):
       with refused parts, or with more parts than that, is refused at launch; ksp_build's and ksp_launch's
       pre-flight check stops for both. A bigger station is built by docking: a docked craft is not counted.
       Joining and leaving (LunaMultiplayer's own Connect and Disconnect): action=servers lists the servers saved
-      in LunaMultiplayer's window, by name, and LunaMultiplayer's own status line while not running.
-      action=connect joins one (server=name; it may be left out only when one server is saved), at the main menu
+      in LunaMultiplayer's window, by name, and LunaMultiplayer's own status line while not running; "offered":
+      servers the host has made available that are not saved yet (connect saves one first: no game restart).
+      action=connect joins one (server=name; it may be left out only when one server is known), at the main menu
       only; the reply comes once the Space Center has loaded (up to about 3 minutes the first time after a game
       start: a join longer than this call goes on in the game, and servers follows it), or gives LunaMultiplayer's
       reason. action=disconnect leaves, back to the main menu, from the Space Center or the tracking station
@@ -2183,6 +2184,7 @@ def t_milestones(a):
       from another AI session never counts. The server's address and password are never shown.""",
       # FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the server, players_online, chat, say, parts; upstream: no such tool)
       # FORK: cs35 -- CustomCodeDoc/change-sets/cs35-multiplayer-connect.md (servers, connect, disconnect, rejoin; server; the address out of status)
+      # FORK: R4-39 (r4) -- "offered" servers (the host's list) in the text
       # FORK: cs50 -- CustomCodeDoc/change-sets/cs50-warp-gate.md (stay: a no-warp window; warp_gate in status)
       {"action": enum("status", "sync", "chat", "say", "stay", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
        "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),

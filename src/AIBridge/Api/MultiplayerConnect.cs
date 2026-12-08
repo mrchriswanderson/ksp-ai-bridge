@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerConnect.cs
-// Version: 1.1.0
-// Changed: 2026-12-08 09:32:09 AM PST
+// Version: 1.2.0
+// Changed: 2026-12-08 03:35:14 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs35 (CustomCodeDoc/change-sets/cs35-multiplayer-connect.md; the owner: "The a test player and
@@ -37,6 +37,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using AIBridge.Pilot;
@@ -144,6 +145,7 @@ namespace AIBridge.Api
             var hosts = new List<string>();
             try { if (Loaded) foreach (object e in Entries()) if (Prop(e, "Address") is string h && h.Length > 0) hosts.Add(h); }
             catch (Exception) { }
+            foreach (HostServer h in HostServers()) if (!hosts.Contains(h.Address)) hosts.Add(h.Address);   // FORK: R4-39 (r4)
             return hosts;
         }
 
@@ -165,13 +167,18 @@ namespace AIBridge.Api
                 names.Add(o);
             }
             var r = new JObj().Add("servers", names).Add("connection", ConnectionWord(n));
+            // FORK: R4-39 (r4) -- servers the host offers that are not saved yet: connect adds and joins them
+            var offered = new List<object>();
+            foreach (HostServer h in HostServers())
+                if (!entries.Exists(e => Normal(EntryName(e)) == Normal(h.Name))) offered.Add(h.Name);
+            if (offered.Count > 0) r.Add("offered", offered);
             if (n > 0) { string on = ServerName(ServerAddress()) ?? lastJoined; if (on != null) r.Add("on", on); }
             if (!(n >= ClientRunning)) { string why = LmpStatusText(null); if (!string.IsNullOrEmpty(why)) r.Add("lmp_status", why); }
             if (!(Prop(LmpSettings(), "DisclaimerAccepted") is bool ok) || !ok)
                 r.Add("disclaimer", "not accepted: the player accepts LunaMultiplayer's disclaimer in its window first");
-            r.Add("note", entries.Count == 0
+            r.Add("note", entries.Count == 0 && offered.Count == 0
                 ? "No server saved: the player adds one in LunaMultiplayer's window (name, address, port, password)."
-                : "ksp_multiplayer connect (at the main menu, when the player asks) joins one by name; the address and password stay in LunaMultiplayer's settings.");
+                : "ksp_multiplayer connect (at the main menu, when the player asks) joins one by name, saved or offered (an offered one is saved first; no game restart); the address and password stay in LunaMultiplayer's settings.");
             return r;
         }
 
@@ -224,17 +231,98 @@ namespace AIBridge.Api
         /// says which that is to the AI, and it is not saved (cs35 review, 2026-12-05).</summary>
         static object PickEntry(string name)
         {
+            // FORK: R4-39 (r4) -- a server the host offers (mp_servers.json) is added to LMP's list here, or its saved
+            // entry of the same name brought up to date, so a new test server needs no game restart
+            List<HostServer> offered = HostServers();
             List<object> entries = Entries();
-            if (entries.Count == 0) throw new ApiException("No server is saved in LunaMultiplayer's window: the player adds one there (name, address, port, password).");
+            if (entries.Count == 0 && offered.Count == 0) throw new ApiException("No server is saved in LunaMultiplayer's window: the player adds one there (name, address, port, password).");
             var names = new List<string>();
             foreach (object e in entries) names.Add(EntryName(e));
+            foreach (HostServer h in offered) if (!names.Exists(x => Normal(x) == Normal(h.Name))) names.Add(h.Name);
             if (string.IsNullOrEmpty(name))
             {
-                if (entries.Count == 1) return entries[0];
-                throw new ApiException("Several servers are saved; say which (server): " + string.Join(", ", names.ToArray()) + ".");
+                if (names.Count == 1) name = names[0];
+                else throw new ApiException("Several servers are saved; say which (server): " + string.Join(", ", names.ToArray()) + ".");
             }
-            foreach (object e in entries) if (Normal(EntryName(e)) == Normal(name)) return e;
-            throw new ApiException("No server called '" + name + "' is saved in LunaMultiplayer's window. Saved: " + string.Join(", ", names.ToArray()) + ".");
+            HostServer host = offered.Find(h => Normal(h.Name) == Normal(name));
+            foreach (object e in entries)
+                if (Normal(EntryName(e)) == Normal(name)) return host != null ? UpdateEntry(e, host) : e;
+            if (host != null) return AddEntry(host);
+            throw new ApiException("No server called '" + name + "' is saved in LunaMultiplayer's window or offered by the host. Known: " + string.Join(", ", names.ToArray()) + ".");
+        }
+
+        // ------------------------------------------------------------------ R4-39: servers the host offers
+
+        // FORK: R4-39 (r4) -- PluginData/mp_servers.json, written by the host's test-server tool while the game runs:
+        // [{"name": ..., "address": ..., "port": 8800, "password": ...}]. Read fresh at each use; never shown but by name.
+        sealed class HostServer { public string Name, Address, Password; public int Port; }
+
+        static string HostServersFile => BridgeHost.DataDir + "mp_servers.json";
+        static bool hostFileWarned;
+
+        static List<HostServer> HostServers()
+        {
+            var list = new List<HostServer>();
+            try
+            {
+                if (!File.Exists(HostServersFile)) return list;
+                if (!(Json.Parse(File.ReadAllText(HostServersFile)) is List<object> items)) throw new FormatException("not a list");
+                foreach (object it in items)
+                {
+                    if (!(it is Dictionary<string, object> d)) continue;
+                    string name = d.TryGetValue("name", out object n) ? (n as string ?? "").Trim() : "";
+                    string address = d.TryGetValue("address", out object a) ? (a as string ?? "").Trim() : "";
+                    int port = d.TryGetValue("port", out object pt) && pt is double pd ? (int)pd : 8800;
+                    if (name.Length == 0 || address.Length == 0 || port <= 0 || port > 65535) continue;
+                    list.Add(new HostServer { Name = name, Address = address, Port = port, Password = d.TryGetValue("password", out object pw) ? pw as string ?? "" : "" });
+                }
+                hostFileWarned = false;
+            }
+            catch (Exception ex)
+            {
+                // (the file's text is not logged: it holds the passwords)
+                if (!hostFileWarned) { hostFileWarned = true; BridgeHost.LogWarn("mp_servers.json could not be read (" + ex.GetType().Name + "): no servers offered by the host"); }
+            }
+            return list;
+        }
+
+        static void SetProp(object o, string name, object value) => o.GetType().GetProperty(name)?.SetValue(o, value, null);
+
+        /// <summary>The host's server put into LMP's saved list (and settings.xml), as the player's Add button would.</summary>
+        static object AddEntry(HostServer h)
+        {
+            Type type = lmp.GetType("LmpClient.Systems.SettingsSys.ServerEntry");
+            if (!(Prop(LmpSettings(), "Servers") is IList servers) || type == null)
+                throw new ApiException("LunaMultiplayer's saved server list cannot be changed in this version; the player adds '" + h.Name + "' in its window.");
+            object e = Activator.CreateInstance(type);
+            SetProp(e, "Name", h.Name);
+            SetProp(e, "Address", h.Address);
+            SetProp(e, "Port", h.Port);
+            SetProp(e, "Password", h.Password);
+            servers.Add(e);
+            SaveLmpSettings("added " + h.Name);
+            return e;
+        }
+
+        /// <summary>A saved entry of the host's server's name, brought up to date (a test server made again has a new password).</summary>
+        static object UpdateEntry(object e, HostServer h)
+        {
+            if (Prop(e, "Address") as string == h.Address && Prop(e, "Port") is int p && p == h.Port && (Prop(e, "Password") as string ?? "") == h.Password) return e;
+            SetProp(e, "Address", h.Address);
+            SetProp(e, "Port", h.Port);
+            SetProp(e, "Password", h.Password);
+            SaveLmpSettings("updated " + h.Name);
+            return e;
+        }
+
+        static void SaveLmpSettings(string what)
+        {
+            try
+            {
+                lmp.GetType("LmpClient.Systems.SettingsSys.SettingsSystem")?.GetMethod("SaveSettings", StaticPublic, null, Type.EmptyTypes, null)?.Invoke(null, null);
+                BridgeHost.Log("multiplayer: " + what + " in LunaMultiplayer's saved servers (offered by the host)");
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("multiplayer: " + what + " for this run only; LunaMultiplayer's settings were not saved: " + (ex.InnerException ?? ex).GetType().Name); }
         }
 
         static IEnumerator Join(Call c, string name)
@@ -383,4 +471,9 @@ namespace AIBridge.Api
 //                     a test player found with cs34 in flight 008).
 // 2026-12-08 - 1.1.0: R4-33: a disconnect (not a rejoin) pauses this game's auto join until a
 //                     connect or a game restart, and its reply says so.
+// 2026-12-08 - 1.2.0: R4-39: servers the host offers in PluginData/mp_servers.json (its
+//                     test-server tool writes it while the game runs): connect adds one to
+//                     LMP's saved list (and settings.xml) or brings a saved entry of that name
+//                     up to date, then joins, with no game restart; servers lists them as
+//                     "offered"; their addresses are scrubbed like the saved ones.
 //-------------------------------------------------------------------------------------/
