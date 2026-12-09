@@ -221,6 +221,9 @@ namespace AIBridge.Api
                 o.Add("time_to_periapsis_s", R(orbit.timeToPe, 1));
             }
             o.Add("inclination_deg", R(orbit.inclination, 3));
+            // FORK: R4-76 (r4) -- the two angles a satellite contract's orbit names (ksp_contracts uses the same keys): before, a polar
+            // contract orbit had to be matched with figures from ksp_raw universe fields:full
+            o.Add("ascending_node_deg", R(orbit.LAN, 2)).Add("argument_of_periapsis_deg", R(orbit.argumentOfPeriapsis, 2));
             o.Add("eccentricity", R(orbit.eccentricity, 5));
             if (closed) o.Add("period_s", R(orbit.period, 1));
             o.Add("sma_m", R(orbit.semiMajorAxis, 0));

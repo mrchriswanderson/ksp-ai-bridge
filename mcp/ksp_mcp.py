@@ -1131,7 +1131,8 @@ def t_launch(a):
 # FORK: cs22 -- control_level and comms in every reply; upstream: "full=true adds crew, biome, comms and more."
 @tool("ksp_vessel",
       """Telemetry for the vessel being flown: situation, altitude, speeds, attitude, orbit (apoapsis,
-      periapsis, times, inclination, upcoming encounters), thrust, TWR, remaining delta-v per stage,
+      periapsis, times, inclination, ascending node and argument of periapsis as a contract names them,
+      upcoming encounters), thrust, TWR, remaining delta-v per stage,
       resources, control states, target and next maneuver node. control_level says how much the craft can
       be steered (full, partial, none), and where the save needs a signal, comms says whether it has one and
       how strong (a probe out of reach may not be steerable: ksp_comms). full=true adds crew, biome and more.""",

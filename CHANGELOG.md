@@ -5,6 +5,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_vessel` (and every orbit in a reply) gives the ascending node and the argument of periapsis, named as a satellite
+  contract names them.
 - `ksp_science` status gives each result's `transmit_value` and `transmit_bonus` as the game holds them.
 - `ksp_science transmit` sends the data the way the game's own results dialog does (marked as sent by the player, taken out
   of its part only after the antenna has it): a whole transmission was credited no science.
