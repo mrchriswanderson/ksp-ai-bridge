@@ -40,6 +40,18 @@ namespace AIBridge.Pilot
 
         double aoaFiltered, throttleIntegral, lastSpeed = double.NaN, accelFiltered;
 
+        // FORK: R4-59 (r4) -- power for height: how far the craft falls short of the climb it is asked for, the throttle
+        // that holds its path when the speed hold alone would idle, and the wing at its limit
+        /// <summary>Metres a second the craft sinks more than the hold asks (negative: it climbs more).</summary>
+        public double ClimbShortfall { get; private set; }
+        /// <summary>The nose at the hold's angle-of-attack limit for 2 s while the craft still sinks more than asked: the wing can give no more at this speed.</summary>
+        public bool AtWingLimit { get; private set; }
+        /// <summary>The throttle the hold gives for height (0 when the speed hold alone is enough).</summary>
+        public double PowerForHeight { get; private set; }
+        double vsLast = double.NaN, vsAccel, powerIntegral, wingLimitSince = -1;
+        bool powerLogged, wingLimitLogged, belowPath;
+        double powerLogUT = -1e9;
+
         public void Engage(Vessel v)
         {
             if (!Enabled)
@@ -48,6 +60,10 @@ namespace AIBridge.Pilot
                 throttleIntegral = v.ctrlState != null ? v.ctrlState.mainThrottle : 0.5;
                 lastSpeed = double.NaN;
                 accelFiltered = 0;
+                vsLast = double.NaN; vsAccel = 0; powerIntegral = 0; wingLimitSince = -1;  // FORK: R4-59 (r4)
+                powerLogged = wingLimitLogged = false;
+                AtWingLimit = false;
+                PowerForHeight = 0;
             }
             Enabled = true;
             Autopilot.I.UseTrim = true;
@@ -85,6 +101,7 @@ namespace AIBridge.Pilot
             // Vertical: turn the wanted climb rate into a flight-path angle, then aim the nose at that angle
             // plus the angle of attack the wing is flying at.
             double vsWanted;
+            belowPath = true;  // FORK: R4-59 (r4)
             if (VerticalSpeed.HasValue) { vsWanted = VerticalSpeed.Value; TerrainFloor = 0; }
             else
             {
@@ -92,9 +109,14 @@ namespace AIBridge.Pilot
                 LookAtTerrain(ap, v);
                 double target = Math.Max(Altitude, TerrainFloor);
                 vsWanted = OrbitMath.Clamp(0.10 * (target - v.altitude), -sink, climb);
+                belowPath = v.altitude < target - 30;  // FORK: R4-59 (r4) -- at or above the set altitude there is height to spare: no power for it
                 // Start the climb in time: the hill has to be cleared by the time the aircraft reaches it.
                 if (terrainClimbRate > 0) vsWanted = Math.Max(vsWanted, Math.Min(climb, terrainClimbRate * 1.3));
             }
+            // FORK: R4-59 (r4) -- the shortfall against the wanted climb, and whether the sink is already shrinking (a pull-out under way)
+            if (!double.IsNaN(vsLast)) vsAccel += ((v.verticalSpeed - vsLast) / dt - vsAccel) * Math.Min(1.0, dt / 0.8);
+            vsLast = v.verticalSpeed;
+            ClimbShortfall = vsWanted - v.verticalSpeed;
             double gammaWanted = Math.Asin(OrbitMath.Clamp((vsWanted - rising) / Math.Max(speed, 25.0), -0.5, 0.5)) * Aero.Rad2Deg;
             double pitch = gammaWanted + aoaFiltered + 1.0 * (gammaWanted - gamma);
             pitch = Math.Min(pitch, gamma + MaxAoA);
@@ -103,6 +125,19 @@ namespace AIBridge.Pilot
             pitch = OrbitMath.Clamp(pitch, MinPitch, MaxPitch);
             if (PitchFloor.HasValue) pitch = Math.Max(pitch, PitchFloor.Value);
             PitchCommand = pitch;
+
+            // FORK: R4-59 (r4) -- the wing at its limit: nose at the angle-of-attack cap, still sinking more than asked, not pulling out
+            double ut = Planetarium.GetUniversalTime();
+            bool limited = belowPath && Aoa >= MaxAoA - 1.5 && ClimbShortfall > 2 && vsAccel < 0.5 && speed > 12;
+            if (!limited) wingLimitSince = -1; else if (wingLimitSince < 0) wingLimitSince = ut;
+            AtWingLimit = wingLimitSince >= 0 && ut - wingLimitSince > 2.0;
+            if (AtWingLimit && !wingLimitLogged)
+            {
+                wingLimitLogged = true;
+                ap.Log.Add("the wing is at its limit at " + Math.Round(speed) + " m/s (angle of attack " + Math.Round(Aoa, 1) + "°) and the craft still sinks " +
+                           Math.Round(-v.verticalSpeed, 1) + " m/s: full power" + (Speed.HasValue ? "" : " is not given (the throttle is held at " + Math.Round(ThrottleSetting * 100) + "%)"));
+            }
+            else if (!AtWingLimit && wingLimitSince < 0 && ClimbShortfall < 0) wingLimitLogged = false;
 
             // Lateral: bank toward the wanted track over the ground, and keep the nose in line with the airflow
             // (in a crosswind that is off the track: the aircraft crabs into the wind).
@@ -125,9 +160,47 @@ namespace AIBridge.Pilot
                 lastSpeed = speed;
                 double error = Speed.Value - speed;
                 throttleIntegral = OrbitMath.Clamp(throttleIntegral + error * 0.006 * dt, 0, 1);
-                ap.SetThrottle(OrbitMath.Clamp(0.08 * error + throttleIntegral - 0.12 * accelFiltered, 0, 1));
+                double forSpeed = OrbitMath.Clamp(0.08 * error + throttleIntegral - 0.12 * accelFiltered, 0, 1);
+                // FORK: R4-59 (r4) -- height counts too: a craft below its path keeps power even when it is faster than the speed asked
+                double forHeight = HeightPower(ap, v, dt, forSpeed, speed);
+                ap.SetThrottle(Math.Max(forSpeed, forHeight));
             }
-            else ap.SetThrottle(ThrottleSetting);
+            else { PowerForHeight = 0; powerIntegral = 0; ap.SetThrottle(ThrottleSetting); }
+        }
+
+        /// <summary>
+        /// FORK: R4-59 (r4) -- the throttle the hold needs for height. The speed hold alone cut the throttle to idle whenever
+        /// the craft was faster than asked, also while it sank far below its path (a jet 7.9 km short of the runway glided at
+        /// idle from 285 m, stalled and dived into the sea; a cruise at 3,000 m sank 12 m/s at idle). Here the craft sinking
+        /// more than 2 m/s faster than the hold asks, and not already pulling out, gets power in proportion, plus an integral
+        /// that finds the throttle that holds the path; at the wing's limit, full power. The integral never stays above the
+        /// speed hold's throttle once the speed hold is in charge, so a climb at full power does not leave it wound up.
+        /// </summary>
+        double HeightPower(Autopilot ap, Vessel v, double dt, double forSpeed, double speed)
+        {
+            double excess = belowPath ? ClimbShortfall - 2.0 : Math.Min(0, ClimbShortfall);
+            bool pullingOut = vsAccel > 1.5;
+            double power = powerIntegral;
+            if (excess > 0 && !pullingOut)
+            {
+                power += 0.07 * excess;
+                if (power < 1) powerIntegral = Math.Min(1, powerIntegral + 0.01 * excess * dt);
+            }
+            else if (ClimbShortfall < 0) powerIntegral = Math.Max(0, powerIntegral + 0.02 * ClimbShortfall * dt);
+            if (AtWingLimit) power = 1;
+            power = OrbitMath.Clamp(power, 0, 1);
+            if (forSpeed >= power) powerIntegral = Math.Min(powerIntegral, forSpeed);
+            PowerForHeight = power > forSpeed ? power : 0;
+            double ut = Planetarium.GetUniversalTime();
+            if (PowerForHeight > 0.05 && !powerLogged && ut - powerLogUT > 30)
+            {
+                powerLogged = true;
+                powerLogUT = ut;
+                ap.Log.Add("sinking " + Math.Round(-v.verticalSpeed, 1) + " m/s (" + Math.Round(ClimbShortfall, 1) + " m/s more than wanted) at " + Math.Round(speed) +
+                           " m/s: power for height " + Math.Round(power * 100) + "%, where the speed hold alone gives " + Math.Round(forSpeed * 100) + "%");
+            }
+            else if (PowerForHeight <= 0 && powerIntegral <= 0) powerLogged = false;
+            return power;
         }
 
         /// <summary>Sample the ground along the track for the next minute or so of flight and work out how high the aircraft has to be.</summary>
@@ -183,6 +256,8 @@ namespace AIBridge.Pilot
             if (VerticalSpeed.HasValue) o.Add("vertical_speed", Math.Round(VerticalSpeed.Value, 1)); else o.Add("altitude_m", Math.Round(Altitude));
             if (Speed.HasValue) o.Add("speed", Math.Round(Speed.Value, 1)); else o.Add("throttle", Math.Round(ThrottleSetting, 2));
             if (TerrainFloor > 0 && !VerticalSpeed.HasValue) o.Add("terrain_floor_m", Math.Round(TerrainFloor));
+            if (PowerForHeight > 0) o.Add("power_for_height", Math.Round(PowerForHeight, 2));  // FORK: R4-59 (r4)
+            if (AtWingLimit) o.Add("wing_limit", "the wing is at its angle-of-attack limit and the craft still sinks: more speed is needed");
             if (v.radarAltitude < 20000) o.Add("height_above_ground_m", Math.Round(v.radarAltitude));
             o.Add("now", new JObj().Add("track", Math.Round(Track, 1)).Add("altitude_m", Math.Round(v.altitude)).Add("speed", Math.Round(Aero.Airspeed(v), 1)).Add("ground_speed", Math.Round(v.srfSpeed, 1)).Add("vertical_speed", Math.Round(v.verticalSpeed, 1))
                 .Add("bank", Math.Round(Bank, 1)).Add("pitch", Math.Round(Aero.Pitch(v), 1)).Add("angle_of_attack", Math.Round(Aoa, 1)));

@@ -1463,13 +1463,17 @@ def t_drive(a):
 
 
 # FORK: cs32 -- land: throttle, the too-fast refusal, no monopropellant in the speed hold; upstream's land text ends "final_km (default 8)."
+# FORK: R4-59 (r4) -- cruise: height before speed; land: the far-below go-around and the approach speed raised at the wing's limit
 @tool("ksp_fly",
       """Aircraft autopilot (winged craft in an atmosphere). mode:
       takeoff - from a runway or flat ground: holds the centreline, rotates, climbs to altitude_m (above sea
         level, default 1000 m up), retracts the gear, then holds heading and speed. Optional heading to turn
         to after lift-off, speed, rotate_speed, pitch.
       cruise - set or change what is held: heading, altitude_m, speed (m/s) or throttle (0 to 1). The hold
-        stays on after every other mode finishes, so the aircraft never flies unattended. It watches the
+        stays on after every other mode finishes, so the aircraft never flies unattended. Under a speed,
+        height comes first: a craft sinking more than 2 m/s past what the hold wants gets power even when it
+        is faster than the speed asked, and full power when its wing is at its limit (power_for_height,
+        wing_limit in the status). A throttle given is held as given. It watches the
         ground ahead and climbs above the set altitude to stay terrain_clearance_m (default 300) over
         high ground, coming back down afterwards; 0 switches that off.
       goto - fly to lat/lon, a place (island_runway, runway...), a landed vessel, or heading + distance_m;
@@ -1477,7 +1481,9 @@ def t_drive(a):
       land - a full approach and landing: runway "ksc" (default; picks the end to approach from), ksc_09,
         ksc_27, island, island_09, island_27, or your own strip {"lat","lon","heading","altitude_m","length_m"}
         on any flat ground. It flies to a point on the extended centreline, follows the glide slope,
-        flares, touches down and brakes to a stop; it goes around by itself if badly lined up.
+        flares, touches down and brakes to a stop; it goes around by itself if badly lined up or far below
+        the glide path more than 1.5 km out. If the wing gives out at a speed (at its angle-of-attack limit
+        and still sinking) it raises the approach speed to 1.25 times that speed for the rest of the landing.
         Optional approach_speed, glideslope (degrees, default 4), final_km (default 8), throttle (0 to 1:
         held instead of a speed; 0 glides, and a glide does not go around). It refuses a hand-off far
         faster than its approach (above 3.5 times the approach speed, at least 400 m/s): slow down first

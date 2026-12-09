@@ -282,9 +282,10 @@ namespace AIBridge.Pilot
             Locate(v);
             if ((state == State.Intercept || state == State.Final || state == State.GoAround) && ut - minSpeedUT > 1.0)
             {
-                hold.MinSpeed = WingedFlight.MinSpeedNow(v);  // FORK: cs32 -- F36: again every second on the way down
+                hold.MinSpeed = Math.Max(WingedFlight.MinSpeedNow(v), learnedMinSpeed);  // FORK: cs32 -- F36: again every second on the way down; R4-59: never below the speed the wing gave out at
                 minSpeedUT = ut;
             }
+            if ((state == State.Intercept || state == State.Final) && hold.AtWingLimit) LearnFromWingLimit(ap, v);  // FORK: R4-59 (r4)
             double tanGs = Math.Tan(Glideslope * Aero.Deg2Rad);
             if (ut - gearAge > 2.0 && gearDown) { gearOffset = LandProgram.LowestPointBelowCoM(v); gearAge = ut; }
             double height = v.altitude - Strip.Altitude - gearOffset;
@@ -356,6 +357,12 @@ namespace AIBridge.Pilot
                     double wanted = Math.Max(0, AimPoint - x) * tanGs;
                     double groundSpeed = v.horizontalSrfSpeed;
                     hold.VerticalSpeed = OrbitMath.Clamp(-groundSpeed * tanGs + 0.25 * (wanted - height), -16, 4);
+                    // FORK: R4-59 (r4) -- far below the glide path well before the runway: go round and come in again, not on into the ground short of it
+                    if (x < -1500 && wanted > 60 && height < 0.6 * wanted && attempts < 3 && CanGoAround(ap, "far below the glide path"))
+                    {
+                        BeginGoAround(ap, v, "far below the glide path: " + Math.Round(height) + " m up " + Math.Round(-x / 1000.0, 1) + " km out, where the path is at " + Math.Round(wanted) + " m");
+                        break;
+                    }
                     Phase = "final, " + Math.Round(-x) + " m to the threshold, " + Math.Round(height) + " m up, " + Math.Round(y) + " m " + (y >= 0 ? "right" : "left") + " of the centreline";
 
                     if (wheelHeight < 7.0 + 0.5 * Math.Max(0, -v.verticalSpeed) && x > -900)
@@ -454,6 +461,21 @@ namespace AIBridge.Pilot
             }
         }
 
+        // FORK: R4-59 (r4) -- the wing gave out at this speed (at its angle-of-attack limit and still sinking): the approach
+        // is flown faster from now on, and the hold's minimum speed is never below it. The estimate from the wings' lift
+        // can be far too low for a craft (32 m/s for a jet that sank 16 m/s at 63 m/s on idle).
+        double learnedMinSpeed;
+        void LearnFromWingLimit(Autopilot ap, Vessel v)
+        {
+            double airspeed = Aero.Airspeed(v);
+            if (airspeed < learnedMinSpeed + 2) return;
+            learnedMinSpeed = airspeed;
+            double before = approachSpeed;
+            approachSpeed = Math.Min(Math.Max(approachSpeed, 1.25 * airspeed), Math.Max(before, 160));
+            if (approachSpeed > before + 1)
+                ap.Log.Add("the wing gave out at " + Math.Round(airspeed) + " m/s: approach speed raised from " + Math.Round(before) + " to " + Math.Round(approachSpeed) + " m/s (pass approach_speed to set it)");
+        }
+
         // FORK: cs32 -- F32: the speed hold, or the throttle given instead; a glide cannot climb away, so it lands where it can
         void SetSpeed(AircraftHold hold, double speed)
         {
@@ -478,7 +500,7 @@ namespace AIBridge.Pilot
             ap.Log.Add("going around: " + why);
         }
 
-        public override JObj Detail() => new JObj().Add("along_m", Math.Round(x)).Add("off_centreline_m", Math.Round(y, 1)).Add("attempt", attempts);
+        public override JObj Detail() => new JObj().Add("along_m", Math.Round(x)).Add("off_centreline_m", Math.Round(y, 1)).Add("attempt", attempts).Add("approach_speed", Math.Round(approachSpeed));  // FORK: R4-59 (r4) -- the approach speed as flown now
 
         public override void OnEnd(Autopilot ap)
         {

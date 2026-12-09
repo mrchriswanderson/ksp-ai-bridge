@@ -81,6 +81,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   sideways speed is under 0.3 m/s and the craft within 4° of upright (up to 20 s), then descends slowly
   (`null_drift=false` for the old way). Its result gives the touchdown's vertical and sideways speed and the tilt,
   then and 2.5 s later: a tall lander had touched down drifting 1.5 m/s and 10° off upright, and fell over.
+- `ksp_fly`: height comes before speed. Under a speed hold a craft sinking more than 2 m/s past what the hold wants
+  (below its set altitude, or below the landing's glide path) gets power even when it is faster than the speed asked,
+  and full power when its wing is at its limit; the status gives `power_for_height` and `wing_limit`. The landing goes
+  around when far below the glide path more than 1.5 km out, and when the wing gives out at a speed it flies the rest
+  of the approach at 1.25 times that speed. A jet had glided at idle from 285 m, 7.9 km short of the runway, stalled
+  and dived into the sea; a cruise at 3,000 m had sunk 12 m/s at idle.
 
 ## r3 (pre-release, 2026-12-08)
 
