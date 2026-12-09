@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.2.3
-// Changed: 2026-12-08 09:34:52 AM PST
+// Version: 1.3.0
+// Changed: 2026-12-08 06:14:24 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
@@ -14,9 +14,13 @@
 //   recoveries, crew changes, warps, joining, and the dev cheats. Flying, docking, EVA
 //   moves already under way, reading, planning and chat keep working, so a kerbal in
 //   trouble can still be saved. A denial only (r2 plan R6).
+//   1.3.0 (R4-13, r4): the warp gate from LunaMultiplayer's own copy, every 0.25 s and when
+//   asked, so its opening is seen as LMP sees it; a wait can end on it (warp_gate_open).
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Reflection;
 using UnityEngine;
 
 namespace AIBridge.Api
@@ -41,6 +45,14 @@ namespace AIBridge.Api
         static bool gateSeen;
         static string gateWhy, gateWarping;
         static List<object> gateWindows = new List<object>();
+        // FORK: R4-13 (r4) -- the gate from LunaMultiplayer's own copy (LmpClient.Systems.Warp.WarpGate, lmp-cs27): kept from
+        //   the server's pushes, a window ended there by this game's clock. Read every 0.25 s and when asked: the query every
+        //   5 s said "open" about 3.7 s after LMP logged "Warp gate open". The query's gate stays for an LMP without it.
+        const float GateEveryS = 0.25f;
+        static float gateReadAt = -100f;
+        static bool gateLocal, lmpGateLooked, lmpGateWarned;
+        static Type lmpGate;
+        static List<object> serverWindows = new List<object>();
 
         /// <summary>Commands refused while the server's incident hold is on.</summary>
         static readonly HashSet<string> HeldCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -60,8 +72,10 @@ namespace AIBridge.Api
             if (!Connected)
             {
                 holdOn = false; holdPending = 0; holdSeenAt = -1f;
+                gateLocal = false;
                 return;
             }
+            ReadLocalGate(false);   // FORK: R4-13 (r4) -- LMP's own copy of the gate, every 0.25 s
             if (holdPending != 0)
             {
                 if (UniverseTake(holdPending, out string json))
@@ -190,10 +204,23 @@ namespace AIBridge.Api
         // refuses the warp in the game itself; the bridge refuses it first, with the reason, and opens windows for the AI.
         static void ReadWarpGate(Dictionary<string, object> root)
         {
-            if (!root.TryGetValue("warp_gate", out object g) || !(g is Dictionary<string, object> gate)) { gateSeen = false; gateWhy = null; gateWarping = null; gateWindows = new List<object>(); return; }
+            if (!root.TryGetValue("warp_gate", out object g) || !(g is Dictionary<string, object> gate))
+            {
+                serverWindows = new List<object>();
+                if (!ReadLocalGate(true)) { gateSeen = false; gateWhy = null; gateWarping = null; gateWindows = new List<object>(); }
+                return;
+            }
             string why = gate.TryGetValue("closed_because", out object c) ? c as string : null;
             string warping = gate.TryGetValue("warping", out object w) ? w as string : null;
             var windows = gate.TryGetValue("windows", out object l) && l is List<object> list ? list : new List<object>();
+            serverWindows = windows;
+            if (ReadLocalGate(true)) return;   // FORK: R4-13 (r4) -- LMP's own copy is newer than this reply: it is the one used
+            SetGate(why, warping, windows);
+        }
+
+        // FORK: R4-13 (r4) -- from ReadWarpGate (the query's gate) and ReadLocalGate (LMP's own copy)
+        static void SetGate(string why, string warping, List<object> windows)
+        {
             // (compared without the window's time left, which changes at every reading: 8801 G3, a note a minute)
             if (gateSeen && NoTimeLeft(why) != NoTimeLeft(gateWhy))
             {
@@ -204,6 +231,96 @@ namespace AIBridge.Api
             gateSeen = true; gateWhy = why; gateWarping = warping; gateWindows = windows;
         }
 
+        /// <summary>
+        /// The gate from LMP's own copy (WarpGate's public members, which LMP keeps for other mods), at most every GateEveryS
+        /// unless now; true while that copy is the one used: this LMP keeps it and the server has told it (ToldAt). Put in the
+        /// server's own words (lmp-cs27's WarpGateSystem.WhyNoWarp and the query's windows), so a reason reads the same
+        /// whichever way it came; a window's "since" is the query's, where it has the window.
+        /// </summary>
+        static bool ReadLocalGate(bool now)
+        {
+            float t = Time.realtimeSinceStartup;
+            if (!now && t - gateReadAt < GateEveryS) return gateLocal;
+            gateReadAt = t;
+            gateLocal = false;
+            if (!Connected) return false;
+            try
+            {
+                if (!lmpGateLooked) { lmpGateLooked = true; Look(); lmpGate = lmp?.GetType("LmpClient.Systems.Warp.WarpGate"); }
+                if (lmpGate == null) return false;
+                if (!(StaticValue(lmpGate, "ToldAt") is DateTime told) || told == DateTime.MinValue) return false;
+                bool hold = StaticValue(lmpGate, "HoldOn") is bool h && h;
+                string holdReason = StaticValue(lmpGate, "HoldReason") as string;
+                string warping = StaticValue(lmpGate, "WarpingPlayer") as string;
+                var windows = new List<object>();
+                string first = null;
+                if (StaticValue(lmpGate, "Windows") is Array shown)
+                    foreach (object w in shown)
+                    {
+                        if (w == null) continue;
+                        string owner = GateMember(w, "Owner") as string, reason = GateMember(w, "Reason") as string;
+                        DateTime until = GateMember(w, "Until") is DateTime u ? u : DateTime.MaxValue;
+                        bool open = until == DateTime.MaxValue;
+                        var o = new JObj().Add("owner", owner).Add("reason", reason ?? "");
+                        string since = ServerSince(owner);
+                        if (since != null) o.Add("since", since);
+                        o.Add("until", open ? "open" : until.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC");
+                        windows.Add(o);
+                        if (first == null)
+                            first = "no-warp window by " + owner + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")")
+                                + (open ? ", open until ended" : ", until " + until.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC (" + Left(until) + " left)");
+                    }
+                string why = hold ? "the incident hold is on" + (string.IsNullOrEmpty(holdReason) ? "" : " (" + holdReason + ")")
+                    : first == null ? null : first + (windows.Count > 1 ? " (and " + (windows.Count - 1) + " more)" : "");
+                SetGate(why, warping, windows);
+                gateLocal = true;
+            }
+            catch (Exception ex)
+            {
+                if (!lmpGateWarned) { lmpGateWarned = true; BridgeHost.LogWarn("warp gate (LunaMultiplayer's own): " + ex.Message); }
+            }
+            return gateLocal;
+        }
+
+        static object GateMember(object o, string name)
+        {
+            Type t = o.GetType();
+            FieldInfo f = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (f != null) return f.GetValue(o);
+            PropertyInfo p = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            return p != null ? p.GetValue(o, null) : null;
+        }
+
+        /// <summary>When the query's reply says a player's window began, or null.</summary>
+        static string ServerSince(string owner)
+        {
+            foreach (object w in serverWindows)
+                if (w is Dictionary<string, object> d && d.TryGetValue("owner", out object o) && o as string == owner && d.TryGetValue("since", out object s)) return s as string;
+            return null;
+        }
+
+        /// <summary>Time left to a window's end, as the server words it.</summary>
+        static string Left(DateTime until)
+        {
+            double s = (until - DateTime.UtcNow).TotalSeconds;
+            if (s < 120) return Math.Max(0, s).ToString("0", CultureInfo.InvariantCulture) + " s";
+            if (s < 7200) return (s / 60).ToString("0", CultureInfo.InvariantCulture) + " min";
+            if (s < 172800) return (s / 3600).ToString("0.#", CultureInfo.InvariantCulture) + " h";
+            return (s / 86400).ToString("0.#", CultureInfo.InvariantCulture) + " days";
+        }
+
+        // FORK: R4-13 (r4) -- a wait's (and a flight plan step's) warp_gate_open
+        /// <summary>For warp_gate_open: what lets this game start a warp now, or null while the gate is shut for it.</summary>
+        public static string GateOpen()
+        {
+            if (!Connected) return "not connected to a LunaMultiplayer server: no warp gate";
+            ReadLocalGate(false);
+            if (!gateSeen) return "this server keeps no warp gate";
+            if (gateWhy != null) return null;
+            if (!string.IsNullOrEmpty(gateWarping) && gateWarping != MyName()) return null;
+            return "the warp gate is open: this game may warp";
+        }
+
         static string NoTimeLeft(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\s*\([^()]*\bleft\)", "");
 
         /// <summary>The refusal for a warp while the server's warp gate is shut, or null.</summary>
@@ -212,7 +329,9 @@ namespace AIBridge.Api
 
         static string GateRefusal(string command, Args a = null)
         {
-            if (!gateSeen || command != "warp" || WarpStop(command, a)) return null;
+            if (command != "warp" || WarpStop(command, a)) return null;
+            ReadLocalGate(true);   // FORK: R4-13 (r4) -- LMP's own copy, as it is now
+            if (!gateSeen) return null;
             if (gateWhy != null)
                 return "No warp: " + gateWhy + ". Nobody warps while a no-warp window is open or the hold is on (LunaMultiplayer refuses it in the game too). "
                     + "This game's own window ends with ksp_multiplayer action=stay off=true; another player's ends when they end it or its time is up.";
@@ -224,6 +343,7 @@ namespace AIBridge.Api
         /// <summary>The warp gate for the status command, or null when the server keeps none.</summary>
         public static JObj WarpGateStatus()
         {
+            ReadLocalGate(true);   // FORK: R4-13 (r4) -- LMP's own copy, as it is now
             if (!gateSeen) return null;
             var o = new JObj().Add("open", gateWhy == null && string.IsNullOrEmpty(gateWarping));
             if (gateWhy != null) o.Add("closed_because", gateWhy);
@@ -269,4 +389,9 @@ namespace AIBridge.Api
 //                     shut gate (8801 G2: a test player's stop was refused under the hold).
 // 2026-12-08 - 1.2.3: R4-24 (r3 test-10 step 4): stay refused here for a spectator, as the
 //                     server refuses it, instead of sending "/stay" to be refused there.
+// 2026-12-08 - 1.3.0: R4-13 (r4): the warp gate read from LunaMultiplayer's own copy
+//                     (LmpClient.Systems.Warp.WarpGate) every 0.25 s and at each status call and
+//                     warp, in the server's words; the universe query's gate only where that copy
+//                     is missing or not yet told (it lagged LMP's "Warp gate open" by about 3.7 s).
+//                     GateOpen for the wait condition warp_gate_open.
 //-------------------------------------------------------------------------------------/

@@ -1567,7 +1567,8 @@ dynamic_pressure_below, situation (e.g. "LANDED" or ["LANDED","SPLASHED"]), body
 fuel_below (true: engines flamed out), distance_to_target_below, scene, sequence_done (true: the flight
 plan has ended), chat_says (a word or a list: a server chat line from another player that contains it; a line
 that came in up to chat_since_s real seconds before the wait counts too, default 600, so a line already given
-to you in an earlier reply is not missed)."""
+to you in an earlier reply is not missed), warp_gate_open (true: LunaMultiplayer's warp gate lets this game warp:
+no hold, no no-warp window, no other player warping)."""
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: any watched value as a condition, "all" groups; F07: "any of" said)
 WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.
 dv_left_below, stage_dv_left_below, mach_above, g_force_above, warp_rate_above; each met says the value read.
@@ -1592,6 +1593,7 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
 
 
 # FORK: R4-26 (r4) -- chat_says (in WAIT_CONDITIONS and WAIT_ENDS); R4-9 (r4) -- waits outside flight and the call budget
+# FORK: R4-13 (r4) -- warp_gate_open (in WAIT_CONDITIONS)
 @tool("ksp_wait",
       """Wait in real time until something happens, instead of polling. Returns as soon as any condition in
       'until' holds, a flight event occurs (staging, explosion, SOI change, a program or flight-plan step
@@ -1601,7 +1603,7 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       hour): the server knows how long this client lets a call run and returns "timeout" when that
       budget ends, so simply call again. The budget grows as longer calls prove to work.
       Outside flight (space centre, editor, tracking station, main menu) a wait works the same way: ut,
-      scene, sequence_done, chat_says, the player's words and the server chat end it, and one call still
+      scene, sequence_done, chat_says, warp_gate_open, the player's words and the server chat end it, and one call still
       lasts at most this client's call budget (call_budget_s in the reply), so a long wait is several calls.
       watch: values sampled all through the wait and given back as series ("watched": t_s and one list per
       value, at most 120 samples), to see how a climb or a burn went and not only where it ended: """ + WATCHABLE + """.""" + WAIT_ENDS,
@@ -2200,7 +2202,8 @@ def t_milestones(a):
       Ask one before a precise
       moment another player's warp would spoil (a docking, a landing, a burn), and end it when done. status's
       warp_gate gives the windows, the player warping now, and closed_because. ksp_warp is refused while the
-      gate is shut (a window, the server's hold) or another player warps: wait, or ask the window's owner.
+      gate is shut (a window, the server's hold) or another player warps: wait (ksp_wait until
+      {"warp_gate_open": true}), or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
       safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
       fly and what they are doing; you marked).

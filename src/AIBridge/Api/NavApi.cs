@@ -456,7 +456,9 @@ namespace AIBridge.Api
             "height_above_ground_below", "situation", "body", "node_in_below", "dynamic_pressure_below", "fuel_below",
             "sequence_done", "scene", "distance_to_target_below",
             // FORK: R4-26 (r4) -- a line in the server chat, also one that came in up to chat_since_s before the wait
-            "chat_says", "chat_since_s"
+            "chat_says", "chat_since_s",
+            // FORK: R4-13 (r4) -- LunaMultiplayer's warp gate open for this game (read from LMP's own copy)
+            "warp_gate_open"
         };
 
         /// <summary>Reject unknown condition names up front so a typo cannot turn into an endless wait.</summary>
@@ -495,6 +497,8 @@ namespace AIBridge.Api
                 string said = Multiplayer.ChatSaid(words, u.Has("chat_since_s") ? u.Num("chat_since_s") : 600);
                 if (said != null) return said;
             }
+            // FORK: R4-13 (r4) -- warp_gate_open: within 0.25 s of LunaMultiplayer's own gate opening
+            if (u.Bool("warp_gate_open", false)) { string open = Multiplayer.GateOpen(); if (open != null) return open; }
             // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (A: ours, with the value read; upstream's names are left to the lines below)
             string ours = Conditions.Met(u, v); if (ours != null) return ours;
             if (v == null) return null;
