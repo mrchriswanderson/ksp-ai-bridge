@@ -17,7 +17,7 @@ bundle() {  # bundle <folder name> <voice: yes|no>
   local dir="$STAGE/$1"
   mkdir -p "$dir/GameData" "$dir/mcp" "$dir/docs"
   cp -R GameData/AIBridge "$dir/GameData/"
-  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the launcher beside the tools; build.sh put them in GameData/AIBridge/mcp too)
+  # FORK: cs47 -- the launcher beside the tools; build.sh put them in GameData/AIBridge/mcp too
   cp mcp/ksp_mcp.py mcp/ksp_local.py mcp/ksp_mcp_launcher.py "$dir/mcp/"
   cp install.py README.md "$dir/"
   cp -R docs/. "$dir/docs/"
@@ -25,7 +25,7 @@ bundle() {  # bundle <folder name> <voice: yes|no>
     cp mcp/ksp_voice.py mcp/voice_worker.py "$dir/mcp/"
     cp setup_voice.sh "$dir/"
   else
-    # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the standard download has no speech code)
+    # FORK: cs47 -- the standard download has no speech code
     rm -f "$dir/GameData/AIBridge/mcp/ksp_voice.py" "$dir/GameData/AIBridge/mcp/voice_worker.py"
   fi
 }

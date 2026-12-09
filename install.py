@@ -48,8 +48,8 @@ def install_plugin(game):
                 # A settings file the player has changed is left alone.
                 if file == "settings.cfg" and os.path.exists(os.path.join(there, file)):
                     continue
-                # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (copied, then renamed into place: a running
-                # ksp_mcp_launcher.py never loads a half-written mcp/ksp_mcp.py)
+                # FORK: cs47 -- copied, then renamed into place: a running
+                # ksp_mcp_launcher.py never loads a half-written mcp/ksp_mcp.py
                 incoming = os.path.join(there, "." + file + ".incoming")
                 shutil.copy2(os.path.join(folder, file), incoming)
                 os.replace(incoming, os.path.join(there, file))
@@ -64,8 +64,8 @@ def install_plugin(game):
 
 def write_mcp(game, given):
     """The entry Claude Code reads from this folder; the desktop chat app wants the same thing in its own file."""
-    # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the launcher runs the game's GameData/AIBridge/mcp/ksp_mcp.py
-    # and takes up a newer one by itself, so this entry stays the same at a release)
+    # FORK: cs47 -- the launcher runs the game's GameData/AIBridge/mcp/ksp_mcp.py
+    # and takes up a newer one by itself, so this entry stays the same at a release
     server = {"command": sys.executable, "args": [os.path.join(HERE, "mcp", "ksp_mcp_launcher.py")], "timeout": 3600000}
     if given:
         server["env"] = {"KSP_DIR": game}

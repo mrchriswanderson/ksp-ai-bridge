@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 MODE="${1:-release}"
 . tools/build/common.sh
 GAMEDATA="$KSP_DIR/GameData/AIBridge"
-# FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md (the bridge's parts, src/Parts/, copied with the plugin; the game reads parts only at start)
+# FORK: cs24 -- the bridge's parts, src/Parts/, copied with the plugin; the game reads parts only at start
 copy_parts() {  # copy_parts <GameData/AIBridge folder>: says so only when something changed
   [ -d src/Parts ] || return 0
   if ! diff -rq src/Parts "$1/Parts" >/dev/null 2>&1; then
@@ -22,7 +22,7 @@ copy_parts() {  # copy_parts <GameData/AIBridge folder>: says so only when somet
   fi
 }
 
-# FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the MCP tool code into GameData/AIBridge/mcp; each file renamed into place)
+# FORK: cs47 -- the MCP tool code into GameData/AIBridge/mcp; each file renamed into place
 MCP_FILES="ksp_voice.py ksp_local.py voice_worker.py ksp_mcp_launcher.py ksp_mcp.py"   # ksp_mcp.py last: its helpers are new first
 copy_mcp() {  # copy_mcp <GameData/AIBridge folder>: a session on ksp_mcp_launcher.py loads the new ksp_mcp.py by itself
   local f changed=""
@@ -49,7 +49,7 @@ case "$MODE" in
     rm -f "$GAMEDATA/AIBridge.dll"
     if [ ! -f "$GAMEDATA/AIBridgeDev.dll" ] || [ src/DevLoader/DevLoader.cs -nt "$GAMEDATA/AIBridgeDev.dll" ]; then
       compile "$TMP/AIBridgeDev.dll" "" src/DevLoader
-      # FORK: cs47 -- a new file, renamed into place: a running game keeps the file it mapped (an overwrite in place crashed the master, 2026-12-06)
+      # FORK: cs47 -- a new file, renamed into place: a running game keeps the file it mapped (an overwrite in place crashed the master game, 2026-12-06)
       cp "$TMP/AIBridgeDev.dll" "$GAMEDATA/.AIBridgeDev.dll.incoming" && mv -f "$GAMEDATA/.AIBridgeDev.dll.incoming" "$GAMEDATA/AIBridgeDev.dll"
       echo "installed dev loader (restart KSP once to pick it up)"
     fi
@@ -57,23 +57,23 @@ case "$MODE" in
     { ls -1 "$GAMEDATA/PluginData/dev"/AIBridge.Core.*.bin 2>/dev/null || true; } | sort | sed '$d' | while IFS= read -r old; do rm -f "$old"; done
     cp "$TMP/AIBridge.Core.$STAMP.dll" "$GAMEDATA/PluginData/dev/.incoming"
     mv "$GAMEDATA/PluginData/dev/.incoming" "$GAMEDATA/PluginData/dev/AIBridge.Core.$STAMP.bin"
-    copy_parts "$GAMEDATA"  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md (inert in a running game)
-    copy_mcp "$GAMEDATA"  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
+    copy_parts "$GAMEDATA"  # FORK: cs24 -- inert in a running game
+    copy_mcp "$GAMEDATA"  # FORK: cs47
     echo "ok: dev build $STAMP published"
     ;;
   release|dist)
     mkdir -p GameData/AIBridge
     compile "GameData/AIBridge/AIBridge.dll" "" src/AIBridge
-    copy_parts GameData/AIBridge  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md (so package.sh's zip carries them)
-    copy_mcp GameData/AIBridge  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (package.sh's zip carries them)
+    copy_parts GameData/AIBridge  # FORK: cs24 -- so package.sh's zip carries them
+    copy_mcp GameData/AIBridge  # FORK: cs47 -- package.sh's zip carries them
     if [ "$MODE" = dist ]; then echo "ok: built into GameData/AIBridge"; exit 0; fi
     mkdir -p "$GAMEDATA"
     rm -f "$GAMEDATA/AIBridgeDev.dll"; rm -rf "$GAMEDATA/PluginData/dev"
     # FORK: cs47 -- a new file, renamed into place: Mono maps a loaded DLL, and an overwrite in place under a running game
-    # aborted it at its next reflection call (the master, 2026-12-06 3:16 PM: metadata.c "idx < t->rows")
+    # aborted it at its next reflection call (the master game, 2026-12-06 3:16 PM: metadata.c "idx < t->rows")
     cp GameData/AIBridge/AIBridge.dll "$GAMEDATA/.AIBridge.dll.incoming" && mv -f "$GAMEDATA/.AIBridge.dll.incoming" "$GAMEDATA/AIBridge.dll"
-    copy_parts "$GAMEDATA"  # FORK: cs24 -- CustomCodeDoc/change-sets/cs24-ai-computer-part.md
-    copy_mcp "$GAMEDATA"  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
+    copy_parts "$GAMEDATA"  # FORK: cs24
+    copy_mcp "$GAMEDATA"  # FORK: cs47
     echo "ok: release build installed to $GAMEDATA (restart KSP to load it)"
     ;;
   *)
