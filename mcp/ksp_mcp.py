@@ -1804,13 +1804,15 @@ def t_universe(a):
 
 
 # FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md (archive: the career's science collected and left)
+# FORK: R4-15 (r4) -- status's sub_biome
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
       value; run performs every experiment possible in the current situation (or the named one) without
       popups, and skips one whose needs are not met, saying what is missing (a kerbal in its part, a
       scientist, control of the craft), as the game's own button does; status shows the same as the
-      experiment's state; transmit sends stored data home by antenna; reset clears used experiments.
-      action=archive (any scene, changes nothing) is the career's science archive: what has been collected
+      experiment's state; status's sub_biome, on a named spot (launch pad, runway, a KSC building), is where
+      results there are filed in place of the biome; transmit sends stored data home by antenna; reset
+      clears used experiments. action=archive (any scene, changes nothing) is the career's science archive: what has been collected
       and what is left on every world, with the best next results, for planning where to go. With 'body',
       one world: each situation (landed, splashed, flying low or high, in space low or high, with the heights
       where they change) in one line, what is left and its best next results; detail=true gives each

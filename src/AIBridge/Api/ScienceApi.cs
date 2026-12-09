@@ -54,6 +54,8 @@ namespace AIBridge.Api
             o.Add("situation", situation.ToString());
             o.Add("body", Places.Name(v.mainBody));
             o.Add("biome", ScienceUtil.GetExperimentBiome(v.mainBody, v.latitude, v.longitude));
+            string sub = SubBiome(v);   // FORK: R4-15 (r4) -- the KSC spot an experiment's subject uses in place of the biome
+            if (sub != null) o.Add("sub_biome", sub);
             if (HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.SANDBOX) o.Add("note", "sandbox save: science points are not tracked");
             var list = new List<object>();
             foreach (ModuleScienceExperiment exp in Experiments(v, null))
@@ -79,6 +81,24 @@ namespace AIBridge.Api
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             o.Add("can_transmit", tx != null && tx.CanTransmit());
             return o;
+        }
+
+        // FORK: R4-15 (r4) -- the sub-biome: "Shores" was given while the data was "...from Runway"
+        /// <summary>
+        /// The named spot the craft stands on (the launch pad, the runway, a KSC building: Vessel.landedAt), as an experiment's
+        /// subject takes it in place of the biome when the biome counts (stock's OnScienceCompleteDelay: the EVA ladder's craft,
+        /// Vessel.GetLandedAtString, e.g. mysteryGoo@KerbinSrfLandedLaunchPad); null where there is none.
+        /// </summary>
+        static string SubBiome(Vessel v)
+        {
+            try
+            {
+                Vessel at = v.EVALadderVessel;
+                if (at == null || string.IsNullOrEmpty(at.landedAt)) return null;
+                string sub = Vessel.GetLandedAtString(at.landedAt);
+                return string.IsNullOrEmpty(sub) ? null : sub;
+            }
+            catch (Exception) { return null; }
         }
 
         // FORK: R4-31 (r4) -- full-testing-r3/r4-prep.md R4-31 (sessions repo)
