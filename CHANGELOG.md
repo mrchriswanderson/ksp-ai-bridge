@@ -5,6 +5,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Auto-staging drops burned-out boosters beside a burning core even when no engine waits to be lit above them (a probe
+  with no engine of its own on a core with two side boosters carried the empty boosters to burnout and fell short of orbit).
 - A maneuver burn that takes more than one stage is timed across them: each stage's own thrust, Isp and mass from the
   game's stage figures, and the burn starts so that half its delta-v is given by the node. Before, the engines lit at
   the start carried the whole burn: a 430 m/s burn was timed at 42 s on a stage with 16 m/s left, the next stage then

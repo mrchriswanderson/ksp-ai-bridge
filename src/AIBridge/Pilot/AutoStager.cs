@@ -126,9 +126,11 @@ namespace AIBridge.Pilot
                 ModuleEngines e = p.FindModuleImplementing<ModuleEngines>();
                 if (e != null && !e.EngineIgnited) { engineWaiting = true; break; }
             }
-            if (!engineWaiting) return false;
-
-            if (burning.Count == 0) return true;
+            // FORK: R4-85 (r4) -- with nothing burning, staging only helps to light a waiting engine (as upstream); but dry boosters
+            // beside a burning core are dead weight whether or not an engine waits: a Swivel core with two Hammers under a probe
+            // with no engine of its own carried the empty boosters to burnout (periapsis -121 km). Upstream: no staging at all
+            // unless an engine was waiting to be lit.
+            if (burning.Count == 0) return engineWaiting;
             if (spent.Count == 0 || !nextHasSeparator) return false;
 
             // Some engines are dry while others still burn: stage only if the next stage drops dry ones and no live ones.
