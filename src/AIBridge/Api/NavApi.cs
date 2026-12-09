@@ -45,6 +45,13 @@ namespace AIBridge.Api
             Vessel v = FlightApi.Active();
             if (!v.IsControllable) throw new ApiException("The vessel is not controllable (no crew, no powered probe core, or no signal).");
             CelestialBody body = v.mainBody;
+            // FORK: R4-56 (r4) -- a craft on the ground lying far from upright is refused (full throttle pushes it along the
+            // ground: a Mun lander on its side lost its ascent stage); anyway=true flies it regardless
+            if ((v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH) && !a.Bool("anyway", false))
+            {
+                double tilt = Vector3d.Angle((Vector3d)v.transform.up, (v.CoMD - body.position).normalized);
+                if (tilt > 45) throw new ApiException("The craft lies " + Math.Round(tilt) + "° from upright (more than 45°): an ascent would push it along the ground. Nothing was done. Right it first (reaction wheels, ksp_attitude up) or give anyway=true.");
+            }
             double floor = body.atmosphere ? body.atmosphereDepth : 5000;
             var p = new AscentProgram();
             p.TargetAltitude = a.Has("altitude_km") ? a.Num("altitude_km") * 1000.0 : a.Num("altitude_m", body.atmosphere ? body.atmosphereDepth + 10000 : Math.Max(15000, body.Radius * 0.05));

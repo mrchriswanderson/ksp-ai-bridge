@@ -193,7 +193,8 @@ namespace AIBridge.Pilot
                 else Say("Entering the sphere of influence of " + (name == "Mun" ? "the Mun" : name) + ".", 2, Quiet, 30f, "soi", 5f);
             }
             else if (t.StartsWith("docked: ", StringComparison.Ordinal)) Say("Docking confirmed.", 2, Quiet, 20f, "docked", 8f);
-            else if (t.StartsWith("structural failure at ", StringComparison.Ordinal)) Say("Warning. Structural failure at the " + t.Substring(22) + ".", 3, Quiet, 12f, "damage", 4f);
+            // FORK: R4-57 (r4) -- the part only (the event now goes on with the craft and what it came off)
+            else if (t.StartsWith("structural failure at ", StringComparison.Ordinal)) Say("Warning. Structural failure at the " + (t.IndexOf(" on '", StringComparison.Ordinal) > 22 ? t.Substring(22, t.IndexOf(" on '", StringComparison.Ordinal) - 22) : t.Substring(22)) + ".", 3, Quiet, 12f, "damage", 4f);
             else if (t.StartsWith("autopilot released: ", StringComparison.Ordinal)) Say("Autopilot disengaged.", 2, Normal, 10f, "released", 5f);
             else if (t.StartsWith("flight plan '", StringComparison.Ordinal))
             {

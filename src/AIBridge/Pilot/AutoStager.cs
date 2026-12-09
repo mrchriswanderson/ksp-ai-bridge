@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using KSP.UI.Screens;
 using UnityEngine;
@@ -58,6 +59,25 @@ namespace AIBridge.Pilot
             }
             return best;
         }
+
+        // FORK: R4-56 (r4) -- what the next stage holds, for the programs that stage by themselves (ascent, execute_node)
+        static bool NextStageHas(Vessel v, Func<Part, bool> holds)
+        {
+            int next = v.currentStage - 1;
+            if (next < 0) return false;
+            foreach (Part p in v.parts) if (p.inverseStage == next && holds(p)) return true;
+            return false;
+        }
+
+        /// <summary>R4-56: the next stage holds a parachute (never fired by a program: the pilot's or the AI's to fire).</summary>
+        public static bool NextStageHoldsParachute(Vessel v) => NextStageHas(v, p => p.FindModuleImplementing<ModuleParachute>() != null);
+
+        /// <summary>R4-56: the next stage releases launch clamps.</summary>
+        public static bool NextStageReleasesClamps(Vessel v) => NextStageHas(v, p => p.FindModuleImplementing<LaunchClamp>() != null);
+
+        /// <summary>R4-53, shared by R4-56: the next stage lights an engine and holds no parachute.</summary>
+        public static bool NextStageLightsEngine(Vessel v) =>
+            !NextStageHoldsParachute(v) && NextStageHas(v, p => p.FindModuleImplementing<ModuleEngines>() != null);
 
         public void Fire(Autopilot ap, string why)
         {

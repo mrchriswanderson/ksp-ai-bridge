@@ -69,6 +69,13 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   wait's `until` or an `abort_if` means "below 60 km at Kerbin". It was one more "any of" condition, so a plan
   started at Kerbin with that `abort_if` stopped at once. A flight plan whose own `abort_if` already holds is not
   started.
+- `ksp_ascent` from the ground stages for lift-off only while no engine runs (the pad's first ignition) or to release
+  launch clamps, and never a stage with a parachute: on a lander lying on its side it had thrown away the stage with
+  the lit engine and its fuel, then the chutes. A craft on the ground more than 45° from upright is refused
+  (`anyway=true` flies it), and "could not lift off" says why nothing was staged.
+- A joint that breaks on the flown craft names the craft and says whether a part came off ("structural failure at
+  ... (it came off ...)") or only a strut or an autostrut gave way ("nothing came off"); only the first is spoken as
+  a warning and counted as damage.
 
 ## r3 (pre-release, 2026-12-08)
 

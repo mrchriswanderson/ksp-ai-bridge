@@ -67,7 +67,7 @@ namespace AIBridge.Pilot
                 Phase = "no active engine, waiting for staging";
                 // FORK: R4-53 (r4) -- only a next stage that lights an engine and holds no parachute is fired; before, any stage was
                 // fired every second (a decoupler, then drogues, then mains at 3,000 m/s once the engine had broken off in the air)
-                bool nextLights = NextStageLightsEngine(v);
+                bool nextLights = AutoStager.NextStageLightsEngine(v);
                 if (AutoStage && nextLights && ut - noThrustSince > 1.0 && KSP.UI.Screens.StageManager.CanSeparate && v.currentStage > 0 && state != State.Burn)
                 {
                     ap.Stager.Fire(ap, "ignite for maneuver");
@@ -231,20 +231,7 @@ namespace AIBridge.Pilot
             return null;
         }
 
-        // FORK: R4-53 (r4) -- the next stage lights an engine and holds no parachute
-        static bool NextStageLightsEngine(Vessel v)
-        {
-            int next = v.currentStage - 1;
-            if (next < 0) return false;
-            bool engine = false;
-            foreach (Part p in v.parts)
-            {
-                if (p.inverseStage != next) continue;
-                if (p.FindModuleImplementing<ModuleParachute>() != null) return false;
-                if (p.FindModuleImplementing<ModuleEngines>() != null) engine = true;
-            }
-            return engine;
-        }
+        // FORK: R4-53 (r4) -- NextStageLightsEngine moved to AutoStager (R4-56: the ascent uses it too)
 
         void CancelWarp()
         {

@@ -1332,17 +1332,21 @@ def t_autopilot(a):
       """Autopilot: fly from the launch pad (or the surface of any body) to a circular orbit. Handles
       ignition, the gravity turn, staging, coasting and the circularisation burn. Returns at once; follow
       it with ksp_wait until={"program_done": true}. Needs roughly 3400 m/s of vacuum delta-v from Kerbin
-      and a lift-off TWR above about 1.2.""",
+      and a lift-off TWR above about 1.2. A craft on the ground more than 45° from upright is refused
+      (anyway=true flies it); at lift-off it stages only while no engine runs or to release launch clamps,
+      never a stage with a parachute, and says why it could not lift off.""",
       {"altitude_km": desc(NUM, "Orbit altitude; default is just above the atmosphere (80 km for Kerbin)."),
        "inclination": desc(NUM, "Orbit inclination in degrees; 0 is equatorial eastward, negative launches southward."),
        "turn_start_speed": desc(NUM, "Speed in m/s at which to start pitching over (default 60). Raise for low-TWR rockets."),
        "turn_end_altitude_km": desc(NUM, "Altitude where the pitch reaches horizontal (default about 50 on Kerbin)."),
        "turn_shape": desc(NUM, "0.3 turns early and aggressively, 0.6 stays steep longer (default 0.45)."),
        "max_q_kpa": desc(NUM, "Throttle back above this dynamic pressure (default 45; 0 disables)."),
-       "warp": desc(BOOL, "Use time warp while coasting (default true).")},
+       "warp": desc(BOOL, "Use time warp while coasting (default true)."),
+       # FORK: R4-56 (r4) -- anyway: fly a craft lying far from upright
+       "anyway": desc(BOOL, "Start even when the craft on the ground lies more than 45° from upright (default false).")},
       title="Ascent to orbit")
 def t_ascent(a):
-    return text(rpc("ascent", clean(a, "altitude_km", "inclination", "turn_start_speed", "turn_end_altitude_km", "turn_shape", "max_q_kpa", "warp")))
+    return text(rpc("ascent", clean(a, "altitude_km", "inclination", "turn_start_speed", "turn_end_altitude_km", "turn_shape", "max_q_kpa", "warp", "anyway")))
 
 
 @tool("ksp_plan",

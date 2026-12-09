@@ -144,7 +144,16 @@ namespace AIBridge.Pilot
             if (Math.Abs(ut - lastStageUT) < 1.5 || joint.Host.FindModuleImplementing<ModuleWheelBase>() != null) return;
             if (ut - lastJointBreakUT < 1.0) return;
             lastJointBreakUT = ut;
-            Add("structural failure at " + joint.Host.partInfo.title);
+            // FORK: R4-57 (r4) -- the craft named, and a part's own attachment (it comes off) told apart from a strut or an
+            // autostrut giving way (nothing comes off): six "structural failure" events with the craft whole read as some
+            // debris breaking up; upstream: "structural failure at <part>" for every joint
+            string craft = " on '" + joint.Host.vessel.GetDisplayName() + "'";
+            bool comesOff = joint == joint.Host.attachJoint || (joint.Target != null && joint == joint.Target.attachJoint);
+            if (comesOff)
+                Add("structural failure at " + joint.Host.partInfo.title + craft + (joint.Target != null ? " (it came off " + joint.Target.partInfo.title + ")" : ""));
+            else
+                Add((joint.Host is CompoundPart ? "a strut broke at " : "an autostrut gave way at ") + joint.Host.partInfo.title + craft
+                    + (joint.Target != null ? " (to " + joint.Target.partInfo.title + ")" : "") + ": nothing came off");
         }
 
         static bool IsSeparator(Part p) =>

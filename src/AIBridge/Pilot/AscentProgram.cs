@@ -68,13 +68,20 @@ namespace AIBridge.Pilot
                     if (v.srfSpeed > 1.0 && v.verticalSpeed > 0.5) { Enter(State.Vertical, ut); break; }
                     if (ut - stateSince > 1.0 + liftoffStagings * 3.0)
                     {
-                        if (liftoffStagings >= 4 || v.currentStage <= 0)
+                        // FORK: R4-56 (r4) -- staged for lift-off only while no engine runs (the pad's first ignition), or to release
+                        // launch clamps, never a stage with a parachute: on a Mun lander lying on its side, its lit engine pushing it
+                        // along the ground, the "ignition" staging threw away the Terrier and its tanks, then the chutes
+                        Guidance.EngineStats(v, out double thrust, out double _, out double _, out int burning, out int _);
+                        string noStaging = AutoStager.NextStageHoldsParachute(v) ? "the next stage holds a parachute"
+                            : burning > 0 && !AutoStager.NextStageReleasesClamps(v) ? burning + " engine(s) already running and the next stage releases no launch clamp (it would drop a stage, maybe with fuel)"
+                            : null;
+                        if (liftoffStagings >= 4 || v.currentStage <= 0 || (noStaging != null && ut - stateSince > 5.0))
                         {
-                            Guidance.EngineStats(v, out double thrust, out double _, out double _, out int _, out int _);
-                            Fail("could not lift off (thrust " + Math.Round(thrust) + " kN for " + Math.Round(v.totalMass, 1) + " t; TWR " + Math.Round(thrust / (v.totalMass * Guidance.LocalGravity(v)), 2) + ")");
+                            Fail("could not lift off (thrust " + Math.Round(thrust) + " kN for " + Math.Round(v.totalMass, 1) + " t; TWR " + Math.Round(thrust / (v.totalMass * Guidance.LocalGravity(v)), 2) + ")"
+                                + (noStaging != null ? "; nothing staged: " + noStaging : ""));
                             break;
                         }
-                        if (StageManager.CanSeparate) { ap.Stager.Fire(ap, "ignition"); liftoffStagings++; }
+                        if (noStaging == null && StageManager.CanSeparate) { ap.Stager.Fire(ap, "ignition"); liftoffStagings++; }
                     }
                     break;
 
@@ -158,7 +165,8 @@ namespace AIBridge.Pilot
                     {
                         // No running engine: let the stager light the next stage, or give up when nothing is left.
                         CheckPropulsion(ap, v, ut, "before the circularisation burn");
-                        if (!Done && noThrustSince >= 0 && ut - noThrustSince > 1.5 && StageManager.CanSeparate && v.currentStage > 0) ap.Stager.Fire(ap, "ignite upper stage");
+                        // FORK: R4-56 (r4) -- never a stage with a parachute; upstream: any next stage
+                        if (!Done && noThrustSince >= 0 && ut - noThrustSince > 1.5 && StageManager.CanSeparate && v.currentStage > 0 && !AutoStager.NextStageHoldsParachute(v)) ap.Stager.Fire(ap, "ignite upper stage");
                         break;
                     }
                     noThrustSince = -1;
