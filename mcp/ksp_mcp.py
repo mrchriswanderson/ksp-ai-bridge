@@ -977,7 +977,8 @@ aircraft: the cockpit at the nose). Every later entry attaches to an earlier one
   {"id": "srb", "part": "solidBooster.v2", "on": "dec", "radial": {}}        on each decoupler, pointing outward
   {"id": "fins", "part": "basicFin", "on": "tank1", "radial": {"count": 4, "height": -1.2, "angle": 45}}
 Fields: part (exact name from ksp_parts), id (your label), on (parent id), node (parent's stack node, default
-its free 'bottom'), my_node (which of this part's nodes to use), rotate (degrees), resources
+its free 'bottom'; a node pointing back into the part below is never taken unasked: the build stops and says
+which to name), my_node (which of this part's nodes to use), rotate (degrees), resources
 {"LiquidFuel": 90} to part-fill a tank, fields {"thrustPercentage": 60} for tweakables, autostrut
 (root | heaviest | grandparent; also accepted once at the top level for every part), rigid (true).
 radial: {count (copies round the parent), angle (degrees round the parent), height (metres along the parent's
@@ -989,6 +990,8 @@ length) and outset (metres straight out of that side, away from the parent: DOWN
 move the part off the parent's surface, leaving a gap the reply warns of}. A field given at the wrong level
 ("outset" beside "part", "rotate" inside "radial") is moved to where it works, with a warning. A spot that falls in an opening
 (between a girder's beams) is moved to the nearest solid spot within 0.3 m and the reply's notes say so.
+Stacked parts sitting inside parts they are not attached to (a stack that folded back) are refused, with each
+part's height and node; top-level "allow_overlap": true builds it anyway. Side parts clipped in: a warning.
 Anything attached to a part that exists in N copies (radial or mirrored) is itself copied, so describe the
 right-hand side only. On a ring of copies, side / right / up / forward / orient are the craft's axes for the
 FIRST copy and turn with each copy, so every copy is the same (as the editor's symmetry makes it).

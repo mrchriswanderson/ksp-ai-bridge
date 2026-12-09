@@ -96,6 +96,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   the brakes come on half a second after the touch (a line says when, or why they are held off); the result gives the
   speed at the touch, the roll and whether it stopped on the runway. The reply gives the ground under the approach
   (`approach_terrain`) and warns, with a glide slope that clears it, when the path passes close to hills.
+- `ksp_build` stops instead of building a stack that folds back: a part with no `node` is never hung on a node that points
+  back into the part below (a heat shield's `direct` node), and stacked parts found inside parts they are not attached
+  to are refused with each part's height and node (`allow_overlap` builds it anyway; side parts clipped in: a warning).
+  A heat shield on a part's top now sits by its `bottom` rather than its size-0 `direct` node.
 - `ksp_build`: a field given at the wrong level (`outset` beside `part`, `rotate` inside `radial`) is moved to where it
   works, with a warning; it had been ignored without a word (a leg's `outset` did nothing and the stance was unchanged).
 - A program's end no longer turns SAS back on after `ksp_control sas=false` was sent while it ran (a lander's program

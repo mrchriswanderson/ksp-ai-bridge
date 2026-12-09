@@ -178,6 +178,7 @@ namespace AIBridge.Api
             }
 
             LiftOffFloor();
+            CheckOverlaps(spec.Bool("allow_overlap", false));  // FORK: R4-77 (r4)
             PlanFairings();
             PlanStaging(spec);
             return Emit();
@@ -212,6 +213,63 @@ namespace AIBridge.Api
             return names.Count == 0 ? "none" : string.Join(", ", names.ToArray());
         }
 
+        // FORK: R4-77 (r4) -- the parent's node, when none is named. It was "bottom" if free, else the free node pointing lowest in the
+        // part's own frame, which could point back the way the chain came: a probe's heat shield sat on the Science Jr.'s top by
+        // its 'direct' node, its free 'bottom' pointed down into the Science Jr., and the decoupler and tank hung from it ended up
+        // inside the Science Jr. and the probe core (they collided at staging). Now a node pointing back toward the part the parent
+        // is stacked on (within 60 degrees of the parent's own node) is never taken unasked: when the old rule would take one, 'back'
+        // names it and the build stops with the choice spelled out (the chain could go on either way). Otherwise "bottom" if free and the
+        // old rule for a root or a part on the side; for a stacked part, the free node continuing the chain (ties: "bottom", a sized
+        // node over a size-0 one, the one further out: a structural tube's lower end rather than its inner node at the top).
+        static AttachNode DefaultNode(Placed parent, out AttachNode back)
+        {
+            back = null;
+            Part pp = parent.Prefab;
+            bool stacked = parent.Parent != null && !parent.Surface && parent.UsedNode != null;
+            Vector3 home = stacked ? (parent.Rot * Vector3.Scale(parent.UsedNode.orientation, parent.Mir)).normalized : Vector3.zero;
+            bool PointsBack(AttachNode n) => stacked && Vector3.Dot((parent.Rot * Vector3.Scale(n.orientation, parent.Mir)).normalized, home) > 0.5f;
+
+            AttachNode old = null;
+            AttachNode bottom = FindNode(pp, "bottom");
+            if (bottom != null && !parent.Nodes.ContainsKey(bottom.id)) old = bottom;
+            else
+                foreach (AttachNode n in pp.attachNodes)
+                    if (!parent.Nodes.ContainsKey(n.id) && !Inner(n) && (old == null || n.orientation.y < old.orientation.y)) old = n;
+            if (old != null && !PointsBack(old) && (old == bottom || !stacked)) return old;
+
+            bool sized = false;
+            foreach (AttachNode n in pp.attachNodes) if (!Inner(n) && n.size > 0) sized = true;
+            AttachNode best = null;
+            float bestScore = 0f;
+            foreach (AttachNode n in pp.attachNodes)
+            {
+                if (parent.Nodes.ContainsKey(n.id) || Inner(n) || PointsBack(n)) continue;
+                float score = stacked ? Vector3.Dot((parent.Rot * Vector3.Scale(n.orientation, parent.Mir)).normalized, home) : n.orientation.y;
+                if (best == null || score < bestScore - 0.01f || score < bestScore + 0.01f && Before(n, best, sized)) { best = n; bestScore = score; }
+            }
+            if (old != null && best != old && PointsBack(old)) back = old;
+            return best;
+        }
+
+        /// <summary>Where a node of a placed part points, in words: along the root's long axis up or down (VAB), forward or aft (SPH), else sideways.</summary>
+        string Way(Placed p, AttachNode n)
+        {
+            Vector3 dir = (p.Rot * Vector3.Scale(n.orientation, p.Mir)).normalized;
+            Vector3 axis = Parts.Count > 0 ? (Parts[0].Rot * Vector3.up).normalized : Vector3.up;
+            float d = Vector3.Dot(dir, axis);
+            bool sph = Facility == EditorFacility.SPH;
+            return d > 0.7f ? (sph ? "forward" : "up") : d < -0.7f ? (sph ? "aft" : "down") : "sideways";
+        }
+
+        /// <summary>Between two nodes pointing the same way: "bottom" first, then a sized node over a size-0 one, then the one further out.</summary>
+        static bool Before(AttachNode n, AttachNode than, bool sized)
+        {
+            bool nb = string.Equals(n.id, "bottom", StringComparison.OrdinalIgnoreCase), tb = string.Equals(than.id, "bottom", StringComparison.OrdinalIgnoreCase);
+            if (nb != tb) return nb;
+            if (sized && (n.size > 0) != (than.size > 0)) return n.size > 0;
+            return Vector3.Dot(n.position, n.orientation.normalized) > Vector3.Dot(than.position, than.orientation.normalized) + 0.001f;
+        }
+
         Placed PlaceStack(Placed parent, string id, int order, AvailablePart info, Args e, string where)
         {
             Part pp = parent.Prefab, cp = info.partPrefab;
@@ -228,13 +286,16 @@ namespace AIBridge.Api
             }
             else
             {
-                pn = null;
-                AttachNode bottom = FindNode(pp, "bottom");
-                if (bottom != null && !parent.Nodes.ContainsKey(bottom.id)) pn = bottom;
-                if (pn == null)
-                    foreach (AttachNode n in pp.attachNodes)
-                        if (!parent.Nodes.ContainsKey(n.id) && !Inner(n) && (pn == null || n.orientation.y < pn.orientation.y)) pn = n;
+                pn = DefaultNode(parent, out AttachNode back);
+                if (back != null)
+                    throw new ApiException(where + ": no \"node\" is named for '" + id + "' on '" + parent.Id + "' (" + parent.Info.title + "), and the free node that would be taken, '" + back.id + "', points "
+                        + Way(parent, back) + ", back into '" + parent.Parent.Id + "' (" + parent.Info.title + " sits on '" + parent.Parent.Id + "' node '" + parent.ParentNodeId + "' by its '" + parent.UsedNode.id + "'): a part hung there would sit inside '" + parent.Parent.Id + "'. "
+                        + (pn != null ? "Name the node: \"node\": \"" + pn.id + "\" continues the stack away from '" + parent.Parent.Id + "' (" + Way(parent, pn) + "); or give '" + parent.Id + "' a \"my_node\" that turns it the other way. " : "Give '" + parent.Id + "' a \"my_node\" that turns it the other way, or name a node. ")
+                        + "Nodes of '" + parent.Id + "': " + NodeList(parent));
                 if (pn == null) throw new ApiException(where + ": '" + parent.Id + "' (" + parent.Info.title + ") has no free stack node. Its stack nodes: " + NodeList(parent) + ". Attach to the side with \"radial\": {} instead?");
+                if (!string.Equals(pn.id, "bottom", StringComparison.OrdinalIgnoreCase)
+                    && FindNode(pp, "bottom") is AttachNode b && parent.Nodes.TryGetValue(b.id, out Placed under) && under != parent.Parent)
+                    Notes.Add("'" + id + "' is on '" + parent.Id + "' node '" + pn.id + "', pointing " + Way(parent, pn) + " (its 'bottom' holds '" + under.Id + "'); name \"node\" to choose");
             }
 
             Vector3 pnPosition = Vector3.Scale(pn.position + pn.offset, parent.Mir);
@@ -254,7 +315,9 @@ namespace AIBridge.Api
                 {
                     if (Inner(n)) continue;
                     float d = Vector3.Dot((parent.Rot * n.orientation).normalized, parentDir);
-                    if (d < best) { best = d; cn = n; }
+                    // FORK: R4-77 (r4) -- on a tie a sized node beats a size-0 one: HeatShield1's 'direct' (size 0) points down like its
+                    // 'bottom' and came first, which left the bottom free and pointing back into the part below
+                    if (cn == null || d < best - 0.01f || d < best + 0.01f && n.size > 0 && cn.size == 0) { best = d; cn = n; }
                 }
                 if (cn == null) throw new ApiException(where + ": '" + info.title + "' has no stack nodes; attach it to the side with \"radial\": {}.");
             }
@@ -657,6 +720,114 @@ namespace AIBridge.Api
             float clearance = Facility == EditorFacility.SPH ? 4f : 2f;
             var shift = new Vector3(0f, clearance - min, 0f);
             foreach (Placed p in Parts) p.Pos += shift;
+        }
+
+        // ---------------------------------------------------------------- overlaps
+
+        // FORK: R4-77 (r4) -- parts inside parts they are not attached to were built without a word (a stack chain that folded back:
+        // a probe's decoupler and tank inside its Science Jr. and probe core, which collided at staging, 6.7 g). Each part is taken
+        // as the elliptic cylinder inside its box (along its own y), a grid of points in the smaller one is tested against the
+        // larger. Stacked parts (placed by the builder) at 30 % or more inside: refused unless "allow_overlap"; anything from 10 %
+        // (a part on the side of another: from 30 %): a warning. Hollow parts (bays, fairings, tubes, engine plates) and lines are left out.
+        sealed class Body
+        {
+            public Placed P;
+            public Vector3 Center, Half;
+            public Quaternion Rot;
+            public float Reach, Volume;
+
+            public Body(Placed p)
+            {
+                Bounds b = PartGeometry.For(p.Info).Bounds;
+                P = p;
+                Rot = p.Rot;
+                Center = p.Pos + p.Rot * Vector3.Scale(b.center, p.Mir);
+                Half = Vector3.Max(b.extents, new Vector3(0.005f, 0.005f, 0.005f));
+                Reach = Half.magnitude;
+                Volume = Half.x * Half.y * Half.z;
+            }
+
+            public bool Holds(Vector3 world)
+            {
+                Vector3 l = Quaternion.Inverse(Rot) * (world - Center);
+                if (Mathf.Abs(l.y) > Half.y) return false;
+                float x = l.x / Half.x, z = l.z / Half.z;
+                return x * x + z * z <= 1f;
+            }
+
+            /// <summary>How much of this body lies inside the other (0..1).</summary>
+            public float ShareIn(Body other)
+            {
+                const int N = 6;
+                int all = 0, inside = 0;
+                for (int i = 0; i < N; i++)
+                    for (int k = 0; k < N; k++)
+                    {
+                        float x = -1f + (2f * i + 1f) / N, z = -1f + (2f * k + 1f) / N;
+                        if (x * x + z * z > 1f) continue;
+                        for (int j = 0; j < N; j++)
+                        {
+                            float y = -1f + (2f * j + 1f) / N;
+                            all++;
+                            if (other.Holds(Center + Rot * new Vector3(x * Half.x, y * Half.y, z * Half.z))) inside++;
+                        }
+                    }
+                return all == 0 ? 0f : (float)inside / all;
+            }
+        }
+
+        static readonly Dictionary<string, bool> hollow = new Dictionary<string, bool>();
+
+        /// <summary>A part other parts may sit inside: a cargo or service bay, a fairing base, an engine plate, a structural tube (two nodes on one spot pointing both ways).</summary>
+        static bool Hollow(AvailablePart info)
+        {
+            if (hollow.TryGetValue(info.name, out bool h)) return h;
+            Part p = info.partPrefab;
+            foreach (PartModule m in p.Modules)
+                if (m.moduleName == "ModuleCargoBay" || m.moduleName == "ModuleProceduralFairing" || m.moduleName == "ModuleDynamicNodes") h = true;
+            for (int i = 0; i < p.attachNodes.Count && !h; i++)
+                for (int k = i + 1; k < p.attachNodes.Count; k++)
+                {
+                    AttachNode a = p.attachNodes[i], b = p.attachNodes[k];
+                    if ((a.position - b.position).sqrMagnitude < 1e-4f && Vector3.Dot(a.orientation.normalized, b.orientation.normalized) < -0.9f) { h = true; break; }
+                }
+            hollow[info.name] = h;
+            return h;
+        }
+
+        string Placement(Placed p)
+        {
+            string s = "'" + p.Id + "' (" + p.Info.title + ", centre at height " + p.Pos.y.ToString("F2") + " m, ";
+            if (p.Parent == null) return s + "the root)";
+            if (p.Surface) return s + "on the side of '" + p.Parent.Id + "')";
+            return s + "on '" + p.Parent.Id + "' node '" + p.ParentNodeId + "' by its '" + (p.UsedNode != null ? p.UsedNode.id : "?") + "')";
+        }
+
+        void CheckOverlaps(bool allowed)
+        {
+            var bodies = new List<Body>();
+            foreach (Placed p in Parts)
+                if (!(p.Prefab is CompoundPart) && !Hollow(p.Info)) bodies.Add(new Body(p));
+            var refused = new List<string>();
+            for (int i = 0; i < bodies.Count; i++)
+                for (int k = i + 1; k < bodies.Count; k++)
+                {
+                    Body a = bodies[i], b = bodies[k];
+                    if (a.P.Parent == b.P || b.P.Parent == a.P) continue;
+                    if ((a.Center - b.Center).magnitude > a.Reach + b.Reach) continue;
+                    Body small = a.Volume <= b.Volume ? a : b, big = small == a ? b : a;
+                    float share = small.ShareIn(big);
+                    bool side = small.P.Surface || big.P.Surface;  // (wing roots and the like are clipped on purpose: a warning from 30 %)
+                    if (share < (side ? 0.3f : 0.1f)) continue;
+                    string line = Placement(small.P) + " is " + Mathf.RoundToInt(share * 100f) + " % inside " + Placement(big.P) + ", and they are not attached to each other";
+                    if (share >= 0.3f && !side && !allowed) refused.Add(line);
+                    else Warnings.Add(line + ": they will push apart or collide (on load, or when a decoupler fires)");
+                }
+            if (refused.Count == 0) return;
+            throw new ApiException("Parts inside other parts: " + string.Join("; ", refused.ToArray()) + ". They would collide (on load, or when a decoupler between them fires). A stack chain has probably folded back over parts already placed: "
+                + "with no \"node\" given a part goes on its parent's free node that continues the chain (\"bottom\" first), and when the parent's bottom is taken that can be its top. "
+                + "Name the nodes (\"node\": the parent's, \"my_node\": this part's), or for a top-down build hang each stack part from the bottom of the one before and put antennas and other small parts on the side with \"radial\". "
+                + "(\"allow_overlap\": true builds it anyway.)");
         }
 
         // ---------------------------------------------------------------- staging
