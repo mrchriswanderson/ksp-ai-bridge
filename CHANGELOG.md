@@ -96,6 +96,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   the brakes come on half a second after the touch (a line says when, or why they are held off); the result gives the
   speed at the touch, the roll and whether it stopped on the runway. The reply gives the ground under the approach
   (`approach_terrain`) and warns, with a glide slope that clears it, when the path passes close to hills.
+- `ksp_build`: a field given at the wrong level (`outset` beside `part`, `rotate` inside `radial`) is moved to where it
+  works, with a warning; it had been ignored without a word (a leg's `outset` did nothing and the stance was unchanged).
 - A program's end no longer turns SAS back on after `ksp_control sas=false` was sent while it ran (a lander's program
   did, 2 s after touchdown, and SAS held up a craft that would have tipped); `last_program` says where SAS was left.
 - `ksp_fly land`, the roll-out: the nose wheel is lowered after the touch and held down (a jet held nose-up rode on its

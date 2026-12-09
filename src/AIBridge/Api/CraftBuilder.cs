@@ -64,6 +64,36 @@ namespace AIBridge.Api
 
         public IEnumerable<KeyValuePair<string, List<Placed>>> Groups => groups;
 
+        // FORK: R4-66 (r4) -- a field given at the wrong level was ignored without a word ("outset" beside "rotate" at part level left a leg
+        // on its girder and the stance unchanged, and "rotate" inside "radial" left the feet pointing in): moved to where it works, and said
+        static readonly string[] RadialOnly = { "outset", "shift", "side", "orient", "incidence", "dihedral", "angle", "count", "right", "up", "forward" };
+        static readonly string[] PartOnly = { "rotate", "resources", "fields", "autostrut", "rigid", "my_node", "deployed", "variant" };
+
+        void MoveMisplaced(Args e, string where)
+        {
+            e.Map.TryGetValue("radial", out object r);
+            var radial = r as Dictionary<string, object>;
+            foreach (string k in RadialOnly)
+            {
+                if (!e.Map.ContainsKey(k)) continue;
+                if (radial == null && r is bool on && on) { radial = new Dictionary<string, object>(); e.Map["radial"] = radial; }
+                if (radial == null) { Warnings.Add(where + ": \"" + k + "\" works only inside \"radial\" (a part on the side of its parent): ignored"); continue; }
+                if (radial.ContainsKey(k)) { Warnings.Add(where + ": \"" + k + "\" is given both beside \"part\" and inside \"radial\": the one inside \"radial\" is used"); continue; }
+                radial[k] = e.Map[k];
+                e.Map.Remove(k);
+                Warnings.Add(where + ": \"" + k + "\" belongs inside \"radial\": used it there");
+            }
+            if (radial == null) return;
+            foreach (string k in PartOnly)
+            {
+                if (!radial.ContainsKey(k)) continue;
+                if (e.Map.ContainsKey(k)) { Warnings.Add(where + ": \"" + k + "\" is given both beside \"part\" and inside \"radial\": the one beside \"part\" is used"); continue; }
+                e.Map[k] = radial[k];
+                radial.Remove(k);
+                Warnings.Add(where + ": \"" + k + "\" belongs beside \"part\", not inside \"radial\": used it there");
+            }
+        }
+
         public ConfigNode Build(Args spec)
         {
             Name = spec.Require("name").Trim();
@@ -80,6 +110,7 @@ namespace AIBridge.Api
             {
                 var e = new Args(entries[n]);
                 string where = "parts[" + n + "]";
+                MoveMisplaced(e, where);  // FORK: R4-66 (r4)
                 string partName = e.Str("part");
                 if (string.IsNullOrEmpty(partName)) throw new ApiException(where + " needs a 'part' name.");
                 AvailablePart info = PartCatalog.Find(partName);
