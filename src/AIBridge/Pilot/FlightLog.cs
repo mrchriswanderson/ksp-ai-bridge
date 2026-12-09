@@ -19,6 +19,15 @@ namespace AIBridge.Pilot
         double lastJointBreakUT = -100, lastStageUT = -100;
         // FORK: R4-57 (r4) -- when the flown craft last came off rails (the end of a warp)
         double lastOffRailsUT = -100;
+        // FORK: R4-74 (r4) -- "an autostrut gave way ... nothing came off" about ten times a flight, each within 2 s of a warp's end,
+        // a sphere-of-influence change or the craft's first frames on the pad, with no break in the game's log: the game making its
+        // autostruts again, reported before its own off-rails event (so the R4-57 window after it never applied), and after a physics
+        // warp, which has no off-rails at all. Such a line is now held 2 s of game time: dropped when the craft came off rails, the warp
+        // rate changed or the craft changed sphere of influence within 3 s either side, when it went with no force (taken apart, not
+        // pulled apart), or when the part has an autostrut again; told otherwise.
+        double lastSettleUT = -100;
+        sealed class HeldBreak { public PartJoint Joint; public Part Host, Target; public float Force; public double UT; public int Frames; public string Text; }
+        readonly List<HeldBreak> held = new List<HeldBreak>();
 
         public int LastId => nextId - 1;
 
@@ -74,6 +83,7 @@ namespace AIBridge.Pilot
             GameEvents.onVesselChange.Add(OnVesselChange);
             GameEvents.onLaunch.Add(OnLaunch);
             GameEvents.onVesselGoOffRails.Add(OnOffRails); // FORK: R4-57 (r4)
+            GameEvents.onTimeWarpRateChanged.Add(OnWarpRate); // FORK: R4-74 (r4)
             // FORK: R4-63 (r4) -- what the game says broke a part, kept for its "part destroyed" line; instance methods (EventData.Add throws on a static handler)
             GameEvents.onPartWillDie.Add(OnPartWillDie);
             GameEvents.onCollision.Add(OnCollisionReport);
@@ -98,6 +108,7 @@ namespace AIBridge.Pilot
             GameEvents.onVesselChange.Remove(OnVesselChange);
             GameEvents.onLaunch.Remove(OnLaunch);
             GameEvents.onVesselGoOffRails.Remove(OnOffRails); // FORK: R4-57 (r4)
+            GameEvents.onTimeWarpRateChanged.Remove(OnWarpRate); // FORK: R4-74 (r4)
             GameEvents.onPartWillDie.Remove(OnPartWillDie);  // FORK: R4-63 (r4)
             GameEvents.onCollision.Remove(OnCollisionReport);
             GameEvents.onOverheat.Remove(OnOverheatReport);
@@ -308,6 +319,7 @@ namespace AIBridge.Pilot
 
         void OnSoi(GameEvents.HostedFromToAction<Vessel, CelestialBody> a)
         {
+            if (IsActive(a.host)) lastSettleUT = Planetarium.GetUniversalTime();  // FORK: R4-74 (r4)
             if (IsActive(a.host)) Add("entered the sphere of influence of " + Places.Name(a.to) + " (left " + Places.Name(a.from) + ")");
         }
 
@@ -343,14 +355,59 @@ namespace AIBridge.Pilot
             else if (!(joint.Host is CompoundPart) && ut - lastOffRailsUT < 3.0)
                 return; // an autostrut snapping in the first physics frames after a warp: the game makes it again (seen at every warp-out)
             else
-                Add((joint.Host is CompoundPart ? "a strut broke at " : "an autostrut gave way at ") + joint.Host.partInfo.title + craft
-                    + (joint.Target != null ? " (to " + joint.Target.partInfo.title + ")" : "") + ": nothing came off");
+            {
+                string text = (joint.Host is CompoundPart ? "a strut broke at " : "an autostrut gave way at ") + joint.Host.partInfo.title + craft
+                    + (joint.Target != null ? " (to " + joint.Target.partInfo.title + ")" : "") + ": nothing came off";
+                if (joint.Host is CompoundPart) Add(text);
+                else held.Add(new HeldBreak { Joint = joint, Host = joint.Host, Target = joint.Target, Force = force, UT = ut, Text = text });  // FORK: R4-74 (r4)
+            }
+        }
+
+        // FORK: R4-74 (r4) -- every physics step: held autostrut lines told or dropped once 2 s of game time (and 25 steps) have passed
+        public void Tick()
+        {
+            if (held.Count == 0) return;
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || Planetarium.fetch == null) { held.Clear(); return; }
+            double ut = Planetarium.GetUniversalTime();
+            for (int n = held.Count - 1; n >= 0; n--)
+            {
+                HeldBreak b = held[n];
+                b.Frames++;
+                if (ut - b.UT < 2.0 || b.Frames < 25) continue;
+                held.RemoveAt(n);
+                string why = null;
+                if (Math.Abs(lastSettleUT - b.UT) <= 3.0 || Math.Abs(lastOffRailsUT - b.UT) <= 3.0) why = "the craft had just come off rails, changed warp or changed sphere of influence";
+                else if (b.Force <= 0f) why = "it went with no force (taken apart by the game, not pulled apart)";
+                else if (StrutBack(b)) why = "the part has an autostrut again";
+                BridgeHost.Log("flight log: " + (why != null ? "not told (" + why + "): " : "told: ") + b.Text + " [force " + b.Force.ToString("F1") + ", met " + (b.Host != null && b.Host.vessel != null ? b.Host.vessel.missionTime.ToString("F1") : "?") + "]");
+                if (why == null && b.Host != null && b.Host.vessel != null && IsActive(b.Host.vessel)) Add(b.Text + " (not made again within 2 s)");
+            }
+        }
+
+        /// <summary>Whether the part is joined again, other than to the part it sits on or a part on it: an autostrut made anew.</summary>
+        static bool StrutBack(HeldBreak b)
+        {
+            Part host = b.Host;
+            if (host == null || host.gameObject == null || host.vessel == null) return false;
+            foreach (PartJoint pj in host.GetComponents<PartJoint>())
+            {
+                if (pj == null || pj == b.Joint || pj == host.attachJoint || pj.Host != host || pj.Target == null || pj.Target == host.parent || pj.Target.parent == host) continue;
+                foreach (ConfigurableJoint cj in host.GetComponents<ConfigurableJoint>())
+                    if (cj != null && cj.connectedBody != null && cj.connectedBody == pj.Target.rb) return true;
+            }
+            return false;
         }
 
         // FORK: R4-57 (r4) -- the flown craft off rails; an instance method (EventData.Add throws on a static handler)
         void OnOffRails(Vessel v)
         {
             if (IsActive(v)) lastOffRailsUT = Planetarium.GetUniversalTime();
+        }
+
+        // FORK: R4-74 (r4) -- the warp rate changed (a physics warp has no off-rails); instance method, as above
+        void OnWarpRate()
+        {
+            if (Planetarium.fetch != null) lastSettleUT = Planetarium.GetUniversalTime();
         }
 
         static bool IsSeparator(Part p) =>

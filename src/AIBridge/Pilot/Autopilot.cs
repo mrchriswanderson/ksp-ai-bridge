@@ -138,6 +138,7 @@ namespace AIBridge.Pilot
 
         void Tick()
         {
+            Log.Tick();  // FORK: R4-74 (r4) -- held autostrut lines
             if (HighLogic.LoadedScene != GameScenes.FLIGHT || !FlightGlobals.ready || FlightGlobals.ActiveVessel == null)
             {
                 // (Still in flight, the game can be between one craft and the next for a moment: as two craft dock it hands the
