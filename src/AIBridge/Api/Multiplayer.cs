@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.10.2
-// Changed: 2026-12-08 09:32:09 AM PST
+// Version: 1.11.0
+// Changed: 2026-12-08 05:06:01 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -310,6 +310,11 @@ namespace AIBridge.Api
         static double lastUT = double.NaN, lastJumpS, lastJumpUT, quietUntil, warpSettledAt;
         static float lastWarpRate = 1f;
         static int jumps, jumpsUntold;
+        // FORK: R4-12 (r4) -- a jump just after a scene load is the clock catching up on the load, counted apart
+        const double AfterLoadS = 20;   // real seconds after a scene load (or a frame over a second) that a jump is its catch-up
+        static double loadedAt = double.NegativeInfinity, lastLoadJumpS;
+        static int loadJumps;
+        static GameScenes watchedScene = GameScenes.LOADING;
 
         sealed class Place { public string Player; public int Subspace; public double AheadS; }
 
@@ -427,6 +432,8 @@ namespace AIBridge.Api
                 t.Add("sync", "Another player is behind you. A sync only goes forward, so they sync to you (ask them).");
             if (jumps > 0) t.Add("clock_jumps", new JObj().Add("count", jumps).Add("last_s", Math.Round(lastJumpS, 1)).Add("last_ut", Math.Round(lastJumpUT))
                 .Add("why", "LunaMultiplayer sets this game's clock when it falls 3.5 s behind the server (a low frame rate), taking the craft off its physics for a moment; a jump of minutes is a sync."));
+            if (loadJumps > 0) t.Add("clock_catch_ups_after_load", new JObj().Add("count", loadJumps).Add("last_s", Math.Round(lastLoadJumpS, 1))
+                .Add("why", "The game's clock stands still while a scene loads and the server's runs on, so LunaMultiplayer moves it forward just after (a launch, a recovery, a join). Not a fault; not in clock_jumps."));
             return t;
         }
 
@@ -434,10 +441,12 @@ namespace AIBridge.Api
         /// summary at most once a minute).</summary>
         static void WatchClock()
         {
-            if (Planetarium.fetch == null) { lastUT = double.NaN; return; }
+            double real = UnityEngine.Time.realtimeSinceStartup;
+            // (R4-12: a scene load, the game's clock away, or a frame over a second each start the catch-up window)
+            if (HighLogic.LoadedScene != watchedScene || UnityEngine.Time.unscaledDeltaTime > 1f) { watchedScene = HighLogic.LoadedScene; loadedAt = real; }
+            if (Planetarium.fetch == null) { lastUT = double.NaN; loadedAt = real; return; }
             double ut = Planetarium.GetUniversalTime();
             float rate = TimeWarp.fetch != null ? TimeWarp.CurrentRate : 1f;
-            double real = UnityEngine.Time.realtimeSinceStartup;
             // (F41: a time warp's last frames still step the clock by seconds after the rate reads 1 again; a test player's flight
             // 007 had one counted as a LunaMultiplayer jump of +4 s. Not counted until half a second after any warp.)
             if (rate > 1.01f || lastWarpRate > 1.01f) warpSettledAt = real + 0.5;
@@ -447,6 +456,14 @@ namespace AIBridge.Api
             if (double.IsNaN(was) || rate > 1.01f || real < warpSettledAt) return;
             double jump = (ut - was) - UnityEngine.Time.deltaTime;
             if (Math.Abs(jump) < 2.0) return;
+            if (jump > 0 && jump < 30 && real - loadedAt < AfterLoadS)
+            {
+                // FORK: R4-12 (r4) -- not a flight event: the AI caused the load, and an event would end its ksp_wait
+                loadJumps++;
+                lastLoadJumpS = jump;
+                BridgeHost.Log("multiplayer: the game's clock caught up +" + Math.Round(jump, 1) + " s after a scene load (LunaMultiplayer's time sync)");
+                return;
+            }
             jumps++;
             lastJumpS = jump;
             lastJumpUT = ut;
@@ -665,4 +682,8 @@ namespace AIBridge.Api
 //                     cs53, asked by a developer in r3 Test 3.
 // 2026-12-08 - 1.10.2: R4-33: status's auto_join says "paused (left by hand): <server>" after
 //                     a deliberate disconnect.
+// 2026-12-08 - 1.11.0: R4-12: a forward jump under 30 s within 20 s of a scene load (or a
+//                     frame over a second) is the clock catching up on the load, not a
+//                     fault: counted apart (status clock_catch_ups_after_load), in the
+//                     bridge's log only, no flight event; clock_jumps keeps the rest.
 //-------------------------------------------------------------------------------------/

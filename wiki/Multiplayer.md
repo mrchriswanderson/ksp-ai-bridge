@@ -41,7 +41,7 @@ Each player lives in a subspace, a time of their own: a time warp takes a player
 
 `ksp_multiplayer`:
 
-* `status` (the default): every other player's place in time (`ahead_s`, how far ahead of you; negative behind), `behind_by_s` when someone is ahead, and the clock jumps LMP made in this game. Just after a join, while LMP is still placing the game in time, it gives `subspace` `joining` instead (no gap yet).
+* `status` (the default): every other player's place in time (`ahead_s`, how far ahead of you; negative behind), `behind_by_s` when someone is ahead, and the clock jumps LMP made in this game (`clock_jumps`). The few seconds LMP moves the clock forward just after a scene load (a launch, a recovery, a join: the game's clock stands still while it loads, the server's runs on) are counted apart, in `clock_catch_ups_after_load`, and are not flight events. Just after a join, while LMP is still placing the game in time, it gives `subspace` `joining` instead (no gap yet).
 * `sync`: your clock jumps ahead to a player's time (`player`; the one furthest ahead when left out), as LMP's Sync button does. Forward only: a player behind you syncs to you. Agree a sync with the other player first. Refused while spectating, while the game is still joining, in the air, on a suborbital path or an orbit that dips into the atmosphere, with the throttle open, or while an autopilot program or flight plan runs.
 * `chat`, `say`: the server's chat (below, Talking to the other players); `parts`: the parts the server allows (below, Parts and mods).
 * `stay`: a no-warp window (below).

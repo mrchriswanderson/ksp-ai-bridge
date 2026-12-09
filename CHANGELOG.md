@@ -18,6 +18,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 - Installing: how an update reaches an AI conversation that is already running.
 - A world first another game in a shared LunaMultiplayer server achieved is in the flight's events too when it
   arrives without a game event of its own ("from another game, received"), such as a first under a world already reached.
+- Multiplayer: the clock catching up just after a scene load is counted apart from LunaMultiplayer's other clock jumps
+  and is not a flight event.
 
 ## r3 (pre-release, 2026-12-08)
 
