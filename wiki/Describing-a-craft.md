@@ -149,6 +149,32 @@ A build's reply warns of what will make a craft look wrong, the way it warns of 
 
 Tried on two craft: one built to draw the first three (it drew all three) and an ordinary two-stage rocket with nose cones on its boosters (it drew none).
 
+## Standing on its legs
+
+A craft built standing up that has landing legs (or wheels that run up and down along its axis) gets `landing_stance` in the build's reply: how it will stand once it has landed.
+
+```json
+"landing_stance": {
+  "feet": [{"radius_m": 1.49, "angle_deg": -145.9}, {"radius_m": 1.49, "angle_deg": -55.9},
+           {"radius_m": 1.49, "angle_deg": 34.1}, {"radius_m": 1.49, "angle_deg": 124.1}],
+  "com_height_m": 4.24, "com_height_empty_m": 4.62,
+  "footprint_radius_m": 1.49, "footprint_off_com_axis_m": 0.01,
+  "nearest_edge_m": 1.05, "edge_to_height": 0.25, "tip_deg": 13.9, "tip_deg_empty": 12.6,
+  "warning": "It falls over if it leans more than 13 degrees (with its tanks empty; 14 full); 25 or more is wanted. Spread the feet wider (longer girders or a wider stage), or keep the weight lower."
+}
+```
+
+* `feet`: each foot seen down the craft's axis, how far from the axis and at what angle (counted as `angle` in `radial` is: from the craft's right towards its front).
+* `com_height_m`: how high the centre of mass is over the feet with the tanks as built; `com_height_empty_m` with the propellant of the lander's own engines burnt.
+* `footprint_radius_m`: how far the feet are from their middle; `footprint_off_com_axis_m`: how far that middle is from the centre of mass.
+* `nearest_edge_m`: from the centre of mass to the nearest edge of the shape the feet make on the ground, and `edge_to_height` that over the height.
+* `tip_deg`: how far the craft can lean before its centre of mass passes over that edge and it falls over (`tip_deg_empty`: with its tanks empty). On a slope there is that much less to spare on the downhill side.
+* `warning`, only when something is wrong: fewer than three feet, the centre of mass outside them, a lean of less than 25 degrees, the middle of the feet more than 0.1 m off the centre of mass (less on a small lander), feet not level.
+
+The craft that lands is the part of it still there when the legs touch down: whatever is thrown off before that is left out. Each foot is the lowest point of its leg as the editor draws it extended, measured before the build folds the legs for launch. Under the craft's weight the legs give a little, so the real centre of mass is a few centimetres lower than given: the figures are on the safe side. The crew's own weight is not counted.
+
+Not tried in a game yet.
+
 ## Where the mass and the money are
 
 `ksp_craft` with `action: info` and `breakdown: true` lists the craft's parts by kind, heaviest first: how many, what they weigh full and empty, what they cost, and each kind's share of the whole. On the test rocket above the two long tanks were 41% of the mass and the two radial decouplers 15% of the cost.

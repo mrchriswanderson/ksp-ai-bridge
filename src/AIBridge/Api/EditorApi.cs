@@ -150,6 +150,8 @@ namespace AIBridge.Api
 #endif
 
             ApplyTweaks(builder, ship, c.Args.Str("theme"));
+            // FORK: R4-66 (r4) -- the feet, while the legs are still out as the catalog gives them (before they are folded for launch)
+            LandingStance.Feet feet = LandingStance.Measure(ship);
             yield return StowLegs(builder, ship);
             GameEvents.onEditorShipModified.Fire(ship);
             yield return null;
@@ -176,6 +178,9 @@ namespace AIBridge.Api
             yield return WaitDeltaV(ship);
 
             JObj result = CraftStats(ship);
+            // FORK: R4-66 (r4) -- how it will stand on its legs: the feet round its axis, the centre of mass over them, how far it can lean
+            JObj stance = LandingStance.Report(ship, feet);
+            if (stance != null) result.Add("landing_stance", stance);
 #if DEV
             result.Add("dev_seconds", new JObj().Add("opening", Math.Round(t1 - t0, 2)).Add("tweaks_and_saving", Math.Round(t2 - t1, 2)).Add("showing", Math.Round(t3 - t2, 2)).Add("delta_v", Math.Round(Time.realtimeSinceStartup - t3, 2)));
 #endif

@@ -332,7 +332,8 @@ namespace AIBridge.Api
         }
 
         /// <summary>The stage at whose firing a part leaves the craft (-1: never): the game's own reckoning, or else the first decoupler on its way to the root to fire.</summary>
-        static int Leaves(Part p, Dictionary<Part, DeltaVPartInfo> info)
+        // FORK: R4-66 (r4) -- internal: the landing stance takes the parts still on the craft when it lands by it
+        internal static int Leaves(Part p, Dictionary<Part, DeltaVPartInfo> info)
         {
             if (info != null && info.TryGetValue(p, out DeltaVPartInfo i)) return i.decoupleStage;
             int stage = -1;

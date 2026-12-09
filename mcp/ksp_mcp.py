@@ -959,7 +959,7 @@ def t_part_info(a):
 
 
 # FORK: cs11 -- the pre-flight checks in the reply
-# FORK: R4-66 (r4) -- ring copies turn with their parent copy
+# FORK: R4-66 (r4) -- ring copies turn with their parent copy; the landing_stance block
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
@@ -988,7 +988,9 @@ incidence and dihedral (degrees, for wings: leading edge up, tips up), shift, ou
 Anything attached to a part that exists in N copies (radial or mirrored) is itself copied, so describe the
 right-hand side only. On a ring of copies, side / right / up / forward / orient are the craft's axes for the
 FIRST copy and turn with each copy, so every copy is the same (as the editor's symmetry makes it).
-Landing legs are stowed for launch; add "deployed": true to keep them out.
+Landing legs are stowed for launch; add "deployed": true to keep them out. A craft with landing legs gets
+'landing_stance' in the reply: its feet round the craft's axis, the centre of mass height over them (full
+and empty), and tip_deg, how far it can lean before it falls over; 25 or more is wanted.
 
 Struts and fuel lines: {"part": "strutConnector", "on": "booster", "to": "core"} runs from the side of 'on'
 to 'to' (optional radial.height on 'on', and to_height on 'to'); "fuelLine" the same way, and fuel flows
@@ -2505,6 +2507,7 @@ def t_raw(a):
     return text(rpc(a["method"], a.get("params") or {}, timeout=float(a.get("timeout_s") or 60)))
 
 
+# FORK: R4-66 (r4) -- landers: read landing_stance
 INSTRUCTIONS = """KSP AI Bridge lets you play Kerbal Space Program 1 for the user: design craft, launch, fly, land.
 
 How to work
@@ -2554,7 +2557,8 @@ Designing rockets (ksp_parts, ksp_build)
   Sea-level Isp matters for the first stage, vacuum Isp above.
 - Crewed capsule recipe, top to bottom: parachute, pod, heat shield, decoupler, tank, vacuum engine,
   decoupler, big tanks, lift-off engine, optional radial decouplers with boosters. Probes need a probe core,
-  a battery, solar panels and an antenna. Landers need landing legs mounted radially low on the body.
+  a battery, solar panels and an antenna. Landers need landing legs mounted radially low on the body;
+  read "landing_stance" in the build reply and fix any warning in it (tip_deg under 25 tips over easily).
 
 Flying
 - Launch: ksp_launch, then ksp_ascent, then ksp_wait for program_done. On failure read the reason, fix the
