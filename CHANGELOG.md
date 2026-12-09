@@ -96,6 +96,11 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   the brakes come on half a second after the touch (a line says when, or why they are held off); the result gives the
   speed at the touch, the roll and whether it stopped on the runway. The reply gives the ground under the approach
   (`approach_terrain`) and warns, with a glide slope that clears it, when the path passes close to hills.
+- `ksp_build`: parts on a ring of copies (`count`) are placed the same on every copy: `side`, `right`/`up`/`forward` and
+  `orient` turn with each copy, as in the editor (legs given `right` on four girders had been 0.4 m off the craft's axis,
+  and the lander fell over after a good touchdown). A craft with landing legs gets `landing_stance` in the reply: its
+  feet round the axis, the centre of mass height over them (full and with the lander's propellant burnt), how far it
+  can lean before it tips over, and a warning when it would stand badly.
 - `ksp_science run` runs one copy of each experiment (a craft with three barometers for three places had fired all
   three at the first; `all=true` runs every copy) and says which part ran it; `part` (an id, `part_id` in `status`, or a
   name) picks the part for `run`, `transmit` and `reset`.
