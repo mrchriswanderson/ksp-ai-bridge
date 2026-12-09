@@ -24,6 +24,7 @@ namespace AIBridge.Pilot
         // FORK: R4-52 (r4) -- the body the node was planned around, and the dv given while burning (thrust / mass over game time)
         CelestialBody startBody;
         double burnedDv, lastBurnUT = -1;
+        bool startedInAir;
 
         ManeuverNode Node(Vessel v)
         {
@@ -42,12 +43,20 @@ namespace AIBridge.Pilot
             double remaining = burn.magnitude;
             if (totalDv < 0)
             {
-                totalDv = remaining;
+                // FORK: R4-52 (r4) -- the planned dv is measured on the node's own patch; on the craft's current patch it was wrong
+                // whenever the node lies beyond a change of patch (3,257 m/s reported for an 860 m/s node past a Mun encounter)
+                totalDv = node.patch != null && node.nextPatch != null ? node.GetBurnVector(node.patch).magnitude : remaining;
                 alignSince = ut;
                 startBody = v.mainBody;
+                startedInAir = v.mainBody.atmosphere && v.altitude < v.mainBody.atmosphereDepth;
+                if (totalDv < Tolerance) { RemoveNode(node); Finish("node needed no burn"); return; }
+                // FORK: R4-52 (r4) -- refused when the craft would leave this sphere of influence, hit the ground or enter the
+                // atmosphere before the node: the warp to it would carry the craft there (a set_periapsis node one orbit
+                // later, after the entry, warped a crewed craft into the air at 3,000 m/s)
+                string path = PathProblem(v, node, ut);
+                if (path != null) { Fail(path + " Nothing was burned: plan a node before that point."); return; }
                 stagerWasOn = ap.Stager.Enabled;
                 if (AutoStage) ap.Stager.Enabled = true;
-                if (totalDv < Tolerance) { RemoveNode(node); Finish("node needed no burn"); return; }
             }
 
             double burnTime = Guidance.BurnTime(v, remaining);
@@ -56,14 +65,18 @@ namespace AIBridge.Pilot
                 // Nothing lit yet. The stager ignites the next stage if it can; otherwise give up after a while.
                 if (noThrustSince < 0) noThrustSince = ut;
                 Phase = "no active engine, waiting for staging";
-                if (AutoStage && ut - noThrustSince > 1.0 && KSP.UI.Screens.StageManager.CanSeparate && v.currentStage > 0 && state != State.Burn)
+                // FORK: R4-53 (r4) -- only a next stage that lights an engine and holds no parachute is fired; before, any stage was
+                // fired every second (a decoupler, then drogues, then mains at 3,000 m/s once the engine had broken off in the air)
+                bool nextLights = NextStageLightsEngine(v);
+                if (AutoStage && nextLights && ut - noThrustSince > 1.0 && KSP.UI.Screens.StageManager.CanSeparate && v.currentStage > 0 && state != State.Burn)
                 {
                     ap.Stager.Fire(ap, "ignite for maneuver");
                     noThrustSince = ut;
                 }
-                if (ut - noThrustSince > 8.0 && (v.currentStage <= 0 || !AutoStage))
+                if (ut - noThrustSince > 8.0 && (v.currentStage <= 0 || !AutoStage || !nextLights))
                 {
-                    Fail("no working engine with fuel; " + Math.Round(remaining, 1) + " m/s of the burn remain");
+                    Fail("no engine is running (none lit, out of fuel, shut down or lost) and " + (nextLights && AutoStage ? "no stage is left" : "the next stage lights no engine, so nothing was staged")
+                        + "; " + Math.Round(remaining, 1) + " m/s of the burn remain");
                     return;
                 }
                 if (state != State.Burn) { ap.SetAttitude(AttitudeMode.Maneuver); ap.SetThrottle(0); return; }
@@ -99,6 +112,14 @@ namespace AIBridge.Pilot
                     Phase = "waiting for burn start, " + Math.Round(wait) + " s";
                     ap.SetAttitude(AttitudeMode.Maneuver);
                     ap.SetThrottle(0);
+                    // FORK: R4-52 (r4) -- in the air while waiting (it started above it): stop the warp, burn nothing
+                    if (!startedInAir && v.mainBody.atmosphere && v.altitude < v.mainBody.atmosphereDepth)
+                    {
+                        CancelWarp();
+                        ap.SetThrottle(0);
+                        Fail("the craft entered " + Places.Name(v.mainBody) + "'s atmosphere (" + Math.Round(v.altitude / 1000.0, 1) + " km) before the burn. Nothing was burned. " + Describe(v.orbit));
+                        return;
+                    }
                     if (wait <= 0)
                     {
                         CancelWarp();
@@ -154,7 +175,8 @@ namespace AIBridge.Pilot
                         ap.SetThrottle(0);
                         Orbit o = v.orbit;
                         RemoveNode(node);
-                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s, " + Math.Round(remaining, 2) + " m/s residual). " + Describe(o));
+                        // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
+                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given, " + Math.Round(remaining, 2) + " m/s residual). " + Describe(o));
                         return;
                     }
                     if (burning == 0)
@@ -183,6 +205,44 @@ namespace AIBridge.Pilot
         static void RemoveNode(ManeuverNode node)
         {
             try { node.RemoveSelf(); } catch { }
+        }
+
+        // FORK: R4-52 (r4) -- what lies between now and the node on the craft's path: a sphere-of-influence change, the ground, the
+        // atmosphere (the next periapsis inside it before the node, or the node itself inside it); null when the path is clear
+        static string PathProblem(Vessel v, ManeuverNode node, double now)
+        {
+            Orbit o = v.orbit;
+            if (o == null) return null;
+            CelestialBody b = o.referenceBody;
+            var end = o.patchEndTransition;
+            if ((end == Orbit.PatchTransitionType.ENCOUNTER || end == Orbit.PatchTransitionType.ESCAPE || end == Orbit.PatchTransitionType.IMPACT) && o.EndUT < node.UT - 1)
+                return (end == Orbit.PatchTransitionType.IMPACT ? "The craft hits the ground" : "The craft leaves " + Places.Name(b) + "'s sphere of influence")
+                    + " in " + KSPUtil.PrintTimeCompact(o.EndUT - now, false) + ", before the node (in " + KSPUtil.PrintTimeCompact(node.UT - now, false) + ").";
+            if (!b.atmosphere) return null;
+            bool inAirNow = v.altitude < b.atmosphereDepth;
+            if (!inAirNow && o.PeA < b.atmosphereDepth && o.timeToPe > 0 && now + o.timeToPe < node.UT)
+                return "The craft dips into " + Places.Name(b) + "'s atmosphere (periapsis " + Math.Round(o.PeA / 1000.0, 1) + " km) in about " + KSPUtil.PrintTimeCompact(o.timeToPe, false)
+                    + ", before the node (in " + KSPUtil.PrintTimeCompact(node.UT - now, false) + ").";
+            Orbit at = node.patch ?? o;
+            double nodeAlt = at.getRelativePositionAtUT(node.UT).magnitude - b.Radius;
+            if (!inAirNow && at.referenceBody == b && nodeAlt < b.atmosphereDepth)
+                return "The node is inside " + Places.Name(b) + "'s atmosphere (" + Math.Round(nodeAlt / 1000.0, 1) + " km).";
+            return null;
+        }
+
+        // FORK: R4-53 (r4) -- the next stage lights an engine and holds no parachute
+        static bool NextStageLightsEngine(Vessel v)
+        {
+            int next = v.currentStage - 1;
+            if (next < 0) return false;
+            bool engine = false;
+            foreach (Part p in v.parts)
+            {
+                if (p.inverseStage != next) continue;
+                if (p.FindModuleImplementing<ModuleParachute>() != null) return false;
+                if (p.FindModuleImplementing<ModuleEngines>() != null) engine = true;
+            }
+            return engine;
         }
 
         void CancelWarp()

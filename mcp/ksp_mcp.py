@@ -1390,8 +1390,8 @@ def t_node(a):
 @tool("ksp_execute_node",
       """Autopilot: fly the next maneuver node. Turns to the burn direction, time-warps to the start, burns
       (staging if a stage runs dry) and removes the node. Returns at once; follow it with ksp_wait
-      until={"program_done": true}. It fails rather than burn a node that moved (a sphere-of-influence change
-      on the way, the node's dv changed) and stops at the node's dv plus a margin: plan again then.""",
+      until={"program_done": true}. It refuses a node beyond an SOI change, the ground or the atmosphere,
+      fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.""",
       {"warp": BOOL, "autostage": BOOL}, title="Execute node")
 def t_execute(a):
     return text(rpc("execute_node", clean(a, "warp", "autostage")))

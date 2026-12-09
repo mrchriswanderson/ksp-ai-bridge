@@ -55,9 +55,14 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 - A flight plan's `warp` step runs until it arrives: a flight event or a chat line no longer ends it early and counts
   it done, and a long warp is continued. `warp to=soi` fails if the craft is still in the same sphere of influence
   at the predicted change, so the plan stops instead of flying its next steps around the wrong body.
-- `ksp_execute_node` no longer chases a node that moved: it stops without burning when the craft changed sphere of
-  influence on the way or the node's delta-v changed while waiting, and stops burning at the node's delta-v plus a
-  margin (25 % and 15 m/s), each time saying why.
+- `ksp_execute_node` no longer chases a node that moved: it refuses a node that lies beyond a sphere-of-influence
+  change, the ground or the atmosphere on the craft's path (the warp would carry the craft there), stops without
+  burning when the craft enters another sphere of influence or the atmosphere while waiting or the node's delta-v
+  changed, and stops burning at the node's delta-v plus a margin (25 % and 15 m/s), each time saying why. Its
+  result gives the planned delta-v (measured on the node's own orbit; it was wrong past an encounter) and the
+  delta-v given.
+- Parachutes are never staged automatically: neither the autostager nor `ksp_execute_node` fires a stage that holds
+  one, and `ksp_execute_node` fires a stage only when it lights an engine.
 
 ## r3 (pre-release, 2026-12-08)
 

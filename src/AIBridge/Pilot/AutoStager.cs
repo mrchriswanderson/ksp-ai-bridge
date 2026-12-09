@@ -85,6 +85,9 @@ namespace AIBridge.Pilot
             foreach (Part p in v.parts)
             {
                 if (p.inverseStage != current - 1) continue;
+                // FORK: R4-53 (r4) -- a stage holding a parachute is never auto-staged, whatever else it holds: it is the pilot's
+                // (or the AI's) to fire at a safe speed
+                if (p.FindModuleImplementing<ModuleParachute>() != null) return false;
                 bool engine = p.FindModuleImplementing<ModuleEngines>() != null;
                 bool separator = p.FindModuleImplementing<ModuleDecouplerBase>() != null || p.FindModuleImplementing<LaunchClamp>() != null;
                 if (!engine && !separator) continue;
