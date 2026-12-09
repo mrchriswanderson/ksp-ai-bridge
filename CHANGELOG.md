@@ -100,7 +100,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   `orient` turn with each copy, as in the editor (legs given `right` on four girders had been 0.4 m off the craft's axis,
   and the lander fell over after a good touchdown). A craft with landing legs gets `landing_stance` in the reply: its
   feet round the axis, the centre of mass height over them (full and with the lander's propellant burnt), how far it
-  can lean before it tips over, and a warning when it would stand badly.
+  can lean before it tips over, measured with the legs extended, and a warning when it would stand badly. It warns when
+  feet point inward (an LT-1 hung under a girder deploys in under the craft: `"rotate": 180` turns it out), the notes
+  say which way each set of legs points, a part mounted with a gap (`outset`) is named with the gap, and a mount spot
+  that falls between a girder's beams moves to the nearest beam.
 - `ksp_science run` runs one copy of each experiment (a craft with three barometers for three places had fired all
   three at the first; `all=true` runs every copy) and says which part ran it; `part` (an id, `part_id` in `status`, or a
   name) picks the part for `run`, `transmit` and `reset`.
