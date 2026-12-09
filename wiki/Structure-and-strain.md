@@ -12,7 +12,9 @@ That is what is measured, for every joint, about seventeen times a second:
 * **bent_deg**: how far the part is turned against its parent from the way the two were put together;
 * **out_of_place_m**: how far the part is from where it should be, seen from the root part.
 
-With them: the hottest parts against the temperature that destroys them, g-force and pressure against the weakest part's limit, whether this save enforces those limits at all, and how the craft is stiffened (struts, autostruts, rigid attachments, launch clamps).
+With them: the hottest parts against the temperature that destroys them, g-force and pressure against the weakest part's limit, whether this save enforces those limits at all, and how the craft is stiffened (struts, autostruts, rigid attachments, launch clamps). `measured_at` gives the mission time, altitude and speed the reading was taken at.
+
+**Heat on the way** (since r4): one reading is a moment, and an entry can go from cool to destroyed inside one wait (a probe went from 18% of its limit at 70 km to 107% at 52 km in 28 s). So a flight event "heat" comes when the hottest part passes 80% and again 95% of the temperature that destroys it, with both its temperatures and how fast it is rising ("about 6 s to go at this rate"); it ends a `ksp_wait`. `heat` is also a value a wait can watch and stop on, and a flight-plan step can abort on: `"abort_if": {"heat_above": 90}`.
 
 **worst_so_far** keeps the worst of each for the whole flight, with the mission time it happened at. A rocket is strained hardest for a few seconds (lift-off, maximum dynamic pressure, staging) that an AI looking once a minute would miss. `reset` starts it again. Joints that break under load are listed in **broken_in_this_flight** with how far they had been pulled when they went.
 

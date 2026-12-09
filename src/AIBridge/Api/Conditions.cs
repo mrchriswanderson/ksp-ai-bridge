@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Conditions.cs
-// Version: 1.1.0
-// Changed: 2026-12-08 09:37:09 PM PST
+// Version: 1.2.0
+// Changed: 2026-12-09 06:25:42 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 part A (sec. 3.1): any value
@@ -24,6 +24,8 @@
 //   more "any of", so a plan started at Kerbin with that abort_if failed at once. Alone, or beside only
 //   conditions not on the flight (ut, scene, program_done, sequence_done, chat_says, warp_gate_open), body
 //   is a condition as before; inside "all" it already had to hold with the rest.
+//   R4-79 (r4): "heat", the hottest part's temperature as a percentage of what destroys it (inside or skin,
+//   the nearer; StructureApi.Hottest), watchable and a condition: heat_above 85 in an entry's abort_if.
 //   NavApi.cs (upstream's) carries the calls: CheckConditions and Met hand on what they do not
 //   know, and the watcher's reader is reachable (cs18 markers).
 //-------------------------------------------------------------------------------------/
@@ -223,11 +225,13 @@ namespace AIBridge.Api
 
         // ------------------------------------------------------------------ the two new values
 
-        /// <summary>The values NavApi's watcher reads through this class: stage_dv_left and warp_rate.</summary>
+        /// <summary>The values NavApi's watcher reads through this class: stage_dv_left, warp_rate and (R4-79) heat.</summary>
         public static double Extra(Vessel v, string name)
         {
             if (name == "warp_rate") return TimeWarp.fetch != null ? Math.Round(TimeWarp.CurrentRate, 2) : double.NaN;
             if (name == "stage_dv_left") return Math.Round(StageDvLeft(v), 0);
+            // FORK: R4-79 (r4) -- the hottest part's temperature as a percentage of what destroys it (inside or skin, the nearer)
+            if (name == "heat") return v != null ? Math.Round(StructureApi.Hottest(v, out Part _) * 100.0, 1) : double.NaN;
             return double.NaN;
         }
 
@@ -283,6 +287,7 @@ namespace AIBridge.Api
                 case "throttle": return "0 to 1";
                 case "g_force": return "g";
                 case "warp_rate": return "times real time";
+                case "heat": return "percent of the temperature that destroys the hottest part";
                 default: return "a number";
             }
         }
@@ -293,4 +298,6 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-03 - 1.0.0: First version, change set cs18 part A (parts A and C chosen; delta-v:
 //                     both, the craft's and the current stage's).
+// 2026-12-09 - 1.2.0: R4-79 (r4): "heat", the hottest part as a percentage of the temperature that
+//                     destroys it, watchable and a condition (heat_above in an until or an abort_if).
 //-------------------------------------------------------------------------------------/

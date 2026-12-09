@@ -1202,7 +1202,8 @@ def t_resources(a):
 @tool("ksp_structure",
       """How well the craft is holding together. IN FLIGHT it is measured: each joint's pull and twist against
       what breaks it (percent_of_breaking), how far the craft is bent at each joint, the hottest parts, and
-      g-force and pressure against the weakest part's limit, with the worst of the whole flight so far
+      g-force and pressure against the weakest part's limit (measured_at: the MET and altitude it was read at),
+      with the worst of the whole flight so far
       (worst_so_far: read that, since a joint is strained hardest for a few seconds you were not looking).
       Check it after lift-off, after maximum dynamic pressure and after a hard burn; if a joint has passed
       60 percent, fly more gently and strengthen that joint in the next design. IN THE EDITOR it is an
@@ -1606,7 +1607,9 @@ def t_eva(a):
 WATCHABLE = """altitude, height (above the ground), surface_speed, orbital_speed, vertical_speed,
 apoapsis, periapsis, time_to_apoapsis, time_to_periapsis, mach, dynamic_pressure (kPa), throttle, thrust (kN),
 mass (t), pitch, heading, roll, g_force, distance_to_target, relative_speed (to the target), dv_left,
-stage_dv_left (the stage now firing), warp_rate (1 normal, 2 to 4 physics warp, 5 and up on rails)"""
+stage_dv_left (the stage now firing), warp_rate (1 normal, 2 to 4 physics warp, 5 and up on rails),
+heat (the hottest part's temperature, percent of what destroys it: inside or skin, the nearer)"""
+# FORK: R4-79 (r4) -- heat, watchable and a condition (heat_above in an entry's abort_if)
 
 WAIT_CONDITIONS = """program_done (true), ut, altitude_above, altitude_below, apoapsis_above, apoapsis_below,
 periapsis_above, periapsis_below, time_to_apoapsis_below, time_to_periapsis_below, vertical_speed_above,
@@ -1632,13 +1635,15 @@ program_done."""
 # FORK: cs18 -- sec. 3.10: the ends where the AI cannot act, the new events, the events not shown, what a new program replaced
 # FORK: cs23 -- F34: a wait on distance_to_target_below ends when there is no target
 # FORK: cs33 -- the wait's end on a line in the server chat
+# FORK: R4-79 (r4) -- the "heat" event
 WAIT_ENDS = """ It also ends when you can no longer act: the player paused the AI or took the controls, or the flight
       was left (stopped_because says which); tell the player, and wait for them before acting again.
       A wait on distance_to_target_below ends when there is no target (a dock, a decouple, a crash, a recovery or
       LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target.
       In multiplayer it ends too when another player writes in the server chat (the lines are in "server_chat"),
       unless the wait is for chat_says: then only a matching line ends it. Events
-      include "no thrust" (the throttle up and no thrust for 3 s, with why) and each engine's "flameout".
+      include "no thrust" (the throttle up and no thrust for 3 s, with why), each engine's "flameout", and
+      "heat" (the hottest part passing 80% and 95% of the temperature that destroys it, with how fast it rises).
       events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
       the last 100). A command that starts a program while another runs replaces it, and its reply says so
       ("replaced")."""

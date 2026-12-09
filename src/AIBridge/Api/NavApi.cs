@@ -669,7 +669,9 @@ namespace AIBridge.Api
                 "time_to_apoapsis", "time_to_periapsis", "mach", "dynamic_pressure", "throttle", "thrust", "mass", "pitch", "heading", "roll",
                 "g_force", "distance_to_target", "relative_speed", "dv_left",
                 // FORK: cs18 -- A: the current stage's delta-v and the game's warp rate
-                "stage_dv_left", "warp_rate" };
+                "stage_dv_left", "warp_rate",
+                // FORK: R4-79 (r4) -- the hottest part, percent of the temperature that destroys it
+                "heat" };
             readonly string[] names;
             readonly List<double>[] series;
             readonly List<double> times = new List<double>();
@@ -746,7 +748,7 @@ namespace AIBridge.Api
                     // FORK: cs14 -- F12: as DvAvailable
                     case "dv_left": return R(FlightFixes.DvLeft(v), 0);
                     // FORK: cs18 -- A: the two new values, read in Conditions.cs
-                    case "stage_dv_left": case "warp_rate": return Conditions.Extra(v, name);
+                    case "stage_dv_left": case "warp_rate": case "heat": return Conditions.Extra(v, name);
                 }
                 return double.NaN;
             }

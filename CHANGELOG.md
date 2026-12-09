@@ -5,6 +5,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Heat is told as it rises: a flight event "heat" when the hottest part passes 80% and again 95% of the temperature that
+  destroys it (both its temperatures, how fast it rises), which ends a wait; `heat` is a value `ksp_wait` can watch and stop
+  on and a flight-plan step can abort on (`heat_above`); `ksp_structure` says when it measured (`measured_at`) and names the
+  hottest part. A probe's entry had gone from 18% to destroyed inside one wait with no word.
 - `ksp_warp` from above the air stops 30 s before the craft enters an atmosphere on the way, as the game stops at a
   sphere-of-influence change (`into_atmosphere=true` warps on); a warp by seconds had carried a probe into the air at
   3,000 m/s.

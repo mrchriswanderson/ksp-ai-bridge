@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightWatch.cs
-// Version: 1.1.0
-// Changed: 2026-12-03 11:08:38 AM PST
+// Version: 1.2.0
+// Changed: 2026-12-09 06:27:10 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 (sec. 3.10): two flight events the AI was not told before.
@@ -16,6 +16,12 @@
 //     flameout    each engine that flames out, those of one frame in one event.
 //   Not on the pad (an AI may set the throttle before it stages), not while the game is
 //   paused. A component on the bridge's host (SequenceApi.Register), as PlanLoadWatch.
+//   R4-79 (r4): heat     the hottest part passing 80% and again 95% of the temperature that
+//                        destroys it, with both its temperatures and how fast it is rising: a
+//                        flight event, so it ends a wait. Told again only after it has cooled
+//                        below 70% (90% for the second). A probe's entry (Probe 3d, 2026-12-09)
+//                        went from 18% at 70 km to 107% at 52 km in 28 s inside one wait, and
+//                        the AI learned of it from the parts lost.
 //-------------------------------------------------------------------------------------/
 using System.Collections.Generic;
 using AIBridge.Pilot;
@@ -33,12 +39,17 @@ namespace AIBridge.Api
         float noThrustFor;
         bool told;
         readonly HashSet<string> flamedOut = new HashSet<string>();   // (a part with two engine modules, a multi-mode engine, has a key for each)
+        // FORK: R4-79 (r4) -- the heat event: the level told (0 none, 1 at 80%, 2 at 95%), when it was last looked at, and a reading a second or more old for the rate
+        int heatTold;
+        float heatNext;
+        double heatThenUT = double.NaN, heatThen, heatRate = double.NaN;
 
         void Update()
         {
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
-            if (v != watched) { watched = v; noThrustFor = 0f; told = false; flamedOut.Clear(); }
+            if (v != watched) { watched = v; noThrustFor = 0f; told = false; flamedOut.Clear(); heatTold = 0; heatThenUT = double.NaN; heatRate = double.NaN; }
             if (v == null || FlightDriver.Pause || Time.timeScale <= 0f) return;
+            if (!v.packed) Heat(v);
             if (v.situation == Vessel.Situations.PRELAUNCH) { noThrustFor = 0f; told = false; return; }
             if (!v.packed) Flameouts(v);
             float throttle = ThrottleWanted(v);
@@ -86,6 +97,29 @@ namespace AIBridge.Api
             return "the lit engines give none (a thrust limiter at 0, or an engine shut down)";
         }
 
+        /// <summary>R4-79: the "heat" event, at 80% and at 95% of what destroys the hottest part; looked at four times a second.</summary>
+        void Heat(Vessel v)
+        {
+            if (Time.unscaledTime < heatNext || CheatOptions.IgnoreMaxTemperature) return;
+            heatNext = Time.unscaledTime + 0.25f;
+            double share = StructureApi.Hottest(v, out Part p);
+            double ut = Planetarium.GetUniversalTime();
+            // (the rate, percent a second of game time, over the last second or so; none across a quickload or a jump in time)
+            if (double.IsNaN(heatThenUT) || ut < heatThenUT || ut - heatThenUT > 5.0) { heatThenUT = ut; heatThen = share; heatRate = double.NaN; }
+            else if (ut - heatThenUT >= 1.0) { heatRate = (share - heatThen) * 100.0 / (ut - heatThenUT); heatThenUT = ut; heatThen = share; }
+            double rate = heatRate;
+            if (heatTold == 2 && share < 0.90) heatTold = 1;
+            if (heatTold >= 1 && share < 0.70) heatTold = 0;
+            int level = share >= 0.95 ? 2 : share >= 0.80 ? 1 : 0;
+            if (level <= heatTold || p == null) return;
+            heatTold = level;
+            string text = "heat: '" + (p.partInfo != null ? p.partInfo.title : p.name) + "' is at " + Mathf.RoundToInt((float)(share * 100)) + "% of the temperature that destroys it ("
+                + StructureApi.HeatText(p) + ")";
+            if (!double.IsNaN(rate) && rate > 0.05 && share < 1.0) text += ", rising " + rate.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% a second: about " + Mathf.CeilToInt((float)((1.0 - share) * 100.0 / rate)) + " s to go at this rate";
+            else if (!double.IsNaN(rate) && rate < -0.05) text += ", falling";
+            Autopilot.I.Log.Add(text + ". A part that reaches 100% is destroyed.");
+        }
+
         void Flameouts(Vessel v)
         {
             List<string> now = null;
@@ -113,4 +147,6 @@ namespace AIBridge.Api
 //                     10%, no event, since the craft's control state reads 0 on rails. The throttle
 //                     wanted is now the highest of the control state, the game's input and the
 //                     AI's hold.
+// 2026-12-09 - 1.2.0: R4-79 (r4): the "heat" event, the hottest part at 80% and 95% of the temperature
+//                     that destroys it.
 //-------------------------------------------------------------------------------------/

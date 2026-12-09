@@ -196,6 +196,32 @@ namespace AIBridge.Api
             return Math.Max(inside, skin);
         }
 
+        // FORK: R4-79 (r4) -- the hottest part, for the "heat" value (wait, watch, abort_if) and the heat event (FlightWatch)
+        /// <summary>The hottest part of the craft as a part of the temperature that destroys it (inside or skin, the nearer), 0 with none.</summary>
+        public static double Hottest(Vessel v, out Part hottest)
+        {
+            hottest = null;
+            double most = 0;
+            if (v == null) return 0;
+            foreach (Part p in v.parts)
+            {
+                if (p == null) continue;
+                double h = HeatShare(p);
+                if (h > most) { most = h; hottest = p; }
+            }
+            return most;
+        }
+
+        /// <summary>R4-79: a part's two temperatures against their limits, as text: "skin 984 of 1,200 K, inside 610 of 2,000 K".</summary>
+        public static string HeatText(Part p)
+        {
+            if (p == null) return "";
+            string K(double t) => Math.Round(t).ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
+            string skin = "skin " + K(p.skinTemperature) + " of " + K(p.skinMaxTemp) + " K", inside = "inside " + K(p.temperature) + " of " + K(p.maxTemp) + " K";
+            double s = p.skinMaxTemp > 0 ? p.skinTemperature / p.skinMaxTemp : 0, i = p.maxTemp > 0 ? p.temperature / p.maxTemp : 0;
+            return s >= i ? skin + ", " + inside : inside + ", " + skin;
+        }
+
         static string Between(Part p) => p.parent == null ? p.partInfo.title : "'" + p.partInfo.title + "' on '" + p.parent.partInfo.title + "'";
 
         static string How(Part p) => p.attachMode == AttachModes.SRF_ATTACH ? "on its surface" : "end to end";
@@ -215,6 +241,8 @@ namespace AIBridge.Api
             Vessel v = FlightApi.Active();
             if (a.Bool("reset", false)) { worst = new Worst(); watched = v.id; breaks.Clear(); }
             var o = new JObj().Add("vessel", v.GetDisplayName()).Add("parts", v.parts.Count).Add("mass_t", R(v.totalMass, 2)).Add("situation", v.situation.ToString());
+            // FORK: R4-79 (r4) -- when this was read, to set beside a wait's or the flight record's figures
+            o.Add("measured_at", new JObj().Add("met_s", R(v.missionTime, 1)).Add("altitude_m", R(v.altitude, 0)).Add("surface_speed_ms", R(v.srfSpeed, 1)));
             if (v.packed || !v.loaded)
             {
                 o.Add("measured", false);
@@ -248,7 +276,7 @@ namespace AIBridge.Api
             var hot = new List<KeyValuePair<double, JObj>>();
             int count = 0, struts = 0, autostruts = 0, rigid = 0, clamps = 0;
             double worstShare = 0, worstBend = 0, worstSway = 0, worstHeat = 0, leastG = double.MaxValue, leastPressure = double.MaxValue;
-            string leastGPart = null, leastPressurePart = null;
+            string leastGPart = null, leastPressurePart = null, hottestPart = null;
             foreach (Part p in v.parts)
             {
                 if (p == null) continue;
@@ -259,7 +287,7 @@ namespace AIBridge.Api
                 if (p.gTolerance < leastG) { leastG = p.gTolerance; leastGPart = p.partInfo.title; }
                 if (!p.ShieldedFromAirstream && p.maxPressure < leastPressure) { leastPressure = p.maxPressure; leastPressurePart = p.partInfo.title; }
                 double heat = HeatShare(p);
-                worstHeat = Math.Max(worstHeat, heat);
+                if (heat > worstHeat) { worstHeat = heat; hottestPart = p.partInfo.title; }
                 bool wanted = string.IsNullOrEmpty(only) || p.partInfo.title.IndexOf(only, StringComparison.OrdinalIgnoreCase) >= 0 || p.partInfo.name.IndexOf(only, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (heat > 0.5 && wanted)
                     hot.Add(new KeyValuePair<double, JObj>(heat, new JObj().Add("part", p.partInfo.title).Add("id", p.flightID).Add("inside_k", R(p.temperature, 0)).Add("inside_limit_k", R(p.maxTemp, 0))
@@ -293,6 +321,7 @@ namespace AIBridge.Api
             o.Add("joints", jointsOut);
             o.Add("flex", new JObj().Add("worst_bend_deg", R(worstBend, 2)).Add("furthest_out_of_place_m", R(worstSway, 3)).Add("most_bent", Top(bent, limit)));
             var heatOut = new JObj().Add("hottest_percent_of_limit", R(worstHeat * 100, 0));
+            if (hottestPart != null) heatOut.Add("hottest_part", hottestPart);
             if (hot.Count > 0) heatOut.Add("hot_parts", Top(hot, limit));
             o.Add("heat", heatOut);
             if (leastGPart != null) o.Add("g_force", new JObj().Add("now", R(v.geeForce, 2)).Add("lowest_limit", R(leastG, 0)).Add("of", leastGPart).Add("percent_of_limit", R(v.geeForce / leastG * 100, 0)).Add("enforced", gRule));
