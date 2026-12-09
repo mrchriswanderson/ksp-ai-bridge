@@ -1715,6 +1715,7 @@ def t_bodies(a):
 # FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (the list's launches; show, the tracking station on a vessel)
 # FORK: cs30 -- CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md (action=rename with new_name and type; upstream's description ends "when several share a name, its id from the list.")
 # FORK: cs48 -- CustomCodeDoc/change-sets/cs48-terminate-and-recover.md (action=terminate and recover, crew_ok)
+# FORK: R4-37 (r4) -- include_debris: the craft destroyed lately
 @tool("ksp_vessels",
       """Other vessels. action=list shows every vessel in the save with an id, and for each launch its date
       (launched, launched_ut), mission_time and crew ("not launched" while it stands on its pad or runway);
@@ -1732,7 +1733,9 @@ def t_bodies(a):
       under LunaMultiplayer, from the server; with crew aboard it is refused unless crew_ok=true, and the refusal
       says what happens to them (missing, then back after the respawn time if respawn is on; lost if not).
       Always ask the player before crew_ok. recover brings a craft landed or splashed down on Kerbin home with
-      its crew (the one flown: ksp_flight_save recover). Both refuse a craft another player controls.""",
+      its crew (the one flown: ksp_flight_save recover). Both refuse a craft another player controls.
+      list with include_debris=true gives {vessels, destroyed}: destroyed is the last 10 craft destroyed in
+      this run of the game (name, id, ut, why where known), a spent stage too.""",
       {"action": enum("list", "target", "switch", "show", "rename", "terminate", "recover"), "name": STR, "include_debris": BOOL,
        "crew_ok": desc(BOOL, "For terminate: the player agrees that the crew aboard go missing (or are lost when respawn is off)."),
        "new_name": desc(STR, "For rename: the new name (leave out to keep it)."),
@@ -2115,6 +2118,7 @@ def multiplayer_locks(a):
 
 # FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
 # FORK: R4-44 (r4) -- scene changes are ksp_goto's (a bot looked for the Tracking Station here)
+# FORK: R4-37 (r4) -- damaged in any scene
 @tool("ksp_space_center",
       """The space centre's buildings and the Administration building's strategies. (To go to a building's
       scene, the Tracking Station, the VAB or SPH, or the main menu, use ksp_goto.)
@@ -2125,7 +2129,9 @@ def multiplayer_locks(a):
       Administration's strategy limits; whether manoeuvre nodes are available (they need Mission Control's
       flight planning and the Tracking Station's patched conics: until then ksp_plan and a plan's "plan" step
       are refused, so fly burns by hand). At the space centre also each upgrade's cost after any strategy,
-      whether it can be afforded, the game's own words for each level, and damage. action=strategies: each
+      whether it can be afforded, the game's own words for each level, and damage. In any scene a damaged
+      building has damaged ("2 of 5 structures destroyed") and, at 100 damage_percent, working false: a launch
+      from that pad or runway is refused. action=strategies: each
       strategy (trading funds, science and reputation for one another, or changing costs and rewards) with
       its effect, its setup cost at its commitment, whether it is active or could be activated and why not;
       none has a time limit. Before planning a mission, check that the buildings allow the craft (mass, size,

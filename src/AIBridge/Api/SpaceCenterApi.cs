@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SpaceCenterApi.cs
-// Version: 1.1.1
-// Changed: 2026-12-03 08:58:18 AM PST
+// Version: 1.2.0
+// Changed: 2026-12-08 06:11:37 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The space centre for the AI: the command buildings (each building's level, what that level
@@ -20,6 +20,8 @@
 //   building's upgrade, a collapsed building and the AI's strategy changes go into the
 //   flight's event log.
 //   FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+//   1.2.0 (R4-37, r4): in every scene, each building's destroyed structures from the save's
+//   record (ScenarioDestructibles), so a wrecked pad shows away from the space centre too.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -47,7 +49,8 @@ namespace AIBridge.Api
 
         public static void Register(BridgeHost host)
         {
-            Rpc.Sync("buildings", "The space centre's buildings: each one's level and what it allows now and at the next level (part, mass and size limits, crew and contract limits, EVA, flight planning and patched conics, tracking range, the research cost limit, strategies); at the space centre also each upgrade's cost after any strategy, the game's own words for each level, and damage. Changes nothing.", Buildings).AlwaysAllowed = true;
+            // FORK: R4-37 (r4) -- damaged, in any scene
+            Rpc.Sync("buildings", "The space centre's buildings: each one's level and what it allows now and at the next level (part, mass and size limits, crew and contract limits, EVA, flight planning and patched conics, tracking range, the research cost limit, strategies); at the space centre also each upgrade's cost after any strategy, the game's own words for each level, and damage; in any scene damaged: how many of a building's structures are destroyed (with damage_percent and working). Changes nothing.", Buildings).AlwaysAllowed = true;
             Rpc.Sync("strategies", "The Administration building's strategies: how many may be active and how far committed at its level; for each, its department, what it does, its costs at its commitment, whether it is active (since when, whether it can end) or could be activated now, and why not. Changes nothing.", ListStrategies).AlwaysAllowed = true;
             Rpc.Sync("building_upgrade", "Upgrade a building to its next level at the space centre, as its own Upgrade button does: refused while vessels stand on it (the game's own warning shows), then the game takes the cost after any strategy, rebuilds it at the next level and saves the game. Only on the player's word. params: {building: its key from buildings (launch_pad, runway, vab, sph, tracking_station, mission_control, astronaut_complex, research_and_development, administration) or its name}", Upgrade);
             Rpc.Async("strategy_activate", "Activate a strategy, as the Administration building's Accept button does; the building is opened first if it is not (the game's own test needs it open). The game takes the setup cost. Only on the player's word. params: {strategy: its title or a unique part of it, commitment_percent: how far to commit, for a strategy with the commitment slider, in the slider's steps and at most the building's limit (default: as it stands)}", Activate);
@@ -232,15 +235,63 @@ namespace AIBridge.Api
                         catch (Exception) { }
                     }
                 }
+                Destroyed(o, f, facility != null && buildings.ContainsKey(facility));  // FORK: R4-37 (r4) -- damage in every scene
                 list.Add(o);
             }
             var reply = new JObj().Add("mode", HighLogic.CurrentGame.Mode.ToString().ToLowerInvariant());
             if (Funding.Instance != null) reply.Add("funds", Math.Round(Funding.Instance.Funds));
             ManoeuvreNodes(reply);
             reply.Add("buildings", list);
-            if (!atCentre) reply.Add("note", career ? "Upgrade costs, the game's words for each level and damage are read at the space centre, where the buildings are loaded." : "Every building is at its top level outside a career.");
+            // FORK: R4-37 (r4) -- damage is read everywhere now (Destroyed): no longer in the note
+            if (!atCentre) reply.Add("note", career ? "Upgrade costs, the game's words for each level and repair costs are read at the space centre, where the buildings are loaded." : "Every building is at its top level outside a career.");
             return reply;
         }
+
+        // FORK: R4-37 (r4) -- pad and KSC damage outside the space centre: a launch from a wrecked pad was refused with nothing
+        //   in buildings to say why
+        /// <summary>
+        /// "damaged": how many of the building's structures are destroyed, where any is, from the save's record
+        /// (ScenarioDestructibles, kept in the space centre, flight, the editors and the tracking station). Where its
+        /// structures are loaded (the space centre, a flight near it) those are counted, by IsIntact; elsewhere the saved
+        /// "intact" of each. Where the space centre's own reading is not given (above), damage_percent and working as the
+        /// game's launch-site check reads them (ScenarioDestructibles.GetFacilityDamage: not working from 100).
+        /// </summary>
+        static void Destroyed(JObj o, SpaceCenterFacility f, bool readAbove)
+        {
+            try
+            {
+                if (ScenarioDestructibles.facilityToDestructibles == null) return;
+                string id = ScenarioUpgradeableFacilities.SlashSanitize(f.ToString());
+                if (!ScenarioDestructibles.facilityToDestructibles.TryGetValue(id, out var parts) || parts == null) return;
+                int live = 0, liveDown = 0, saved = 0, savedDown = 0;
+                foreach (var p in parts)
+                {
+                    if (p == null) continue;
+                    DestructibleBuilding b = LoadedStructure(p);
+                    if (b != null) { live++; if (!b.IsIntact) liveDown++; }
+                    else { saved++; if (!SavedIntact(p)) savedDown++; }
+                }
+                // (a structure of another level of the building, kept in the save from before an upgrade, is not loaded)
+                int down = live > 0 ? liveDown : savedDown, total = live > 0 ? live : saved;
+                if (down == 0) return;
+                o.Add("damaged", down + " of " + total + " structures destroyed");
+                if (readAbove) return;
+                float damage = ScenarioDestructibles.GetFacilityDamage(f.ToString());
+                if (damage > 0f) o.Add("damage_percent", Math.Round(damage)).Add("working", damage < 100f);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("buildings damage: " + ex.Message); }
+        }
+
+        static DestructibleBuilding LoadedStructure(ScenarioDestructibles.ProtoDestructible p)
+        {
+            if (p.dBuildingRefs != null)
+                foreach (DestructibleBuilding b in p.dBuildingRefs)
+                    if (b != null) return b;
+            return null;
+        }
+
+        static bool SavedIntact(ScenarioDestructibles.ProtoDestructible p) =>
+            p.configNode == null || !p.configNode.HasValue("intact") || !bool.TryParse(p.configNode.GetValue("intact"), out bool intact) || intact;
 
         // ------------------------------------------------------------------ the player's choices: upgrading
 
@@ -609,4 +660,9 @@ namespace AIBridge.Api
 //                     are loaded too, and one was enough for the reply to call itself the space
 //                     centre's: it left out the note and gave some costs and not others
 //                     (bridge_check's FAIL since 2026-12-02). the owner: "fix any issues we see".
+// 2026-12-08 - 1.2.0: R4-37 (r4): buildings gives damaged ("2 of 5 structures destroyed") in
+//                     every scene the save's destructibles are kept in, from ScenarioDestructibles,
+//                     and away from the space centre damage_percent and working as the game's
+//                     launch-site check reads them; the note no longer says damage is read only
+//                     at the space centre.
 //-------------------------------------------------------------------------------------/

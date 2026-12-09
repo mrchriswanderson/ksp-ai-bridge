@@ -29,7 +29,9 @@ namespace AIBridge.Api
             Rpc.Async("set_time", "Set the game's clock straight to a later time, without a warp: craft are held on rails for the moment it takes, as a warp holds them (landed ones stay where they stand, orbiting ones go on along their orbits). Forward only. params: {ut, seconds or hours (on from now), sun: degrees above the horizon at the craft (at the space centre outside flight), rising: true (morning, as given) or false (evening)}. On a world whose day is long (Venus's 117 days) the sun reached is a few degrees off the one asked for; the result's sun_deg says where it stands.", SetTimeCmd);
 
             Rpc.Sync("bodies", "Planets and moons with the numbers needed for planning. params: {name}", Bodies).AlwaysAllowed = true;
-            Rpc.Sync("vessels", "All vessels in the save. params: {include_debris}", Vessels).AlwaysAllowed = true;
+            // FORK: R4-37 (r4) -- with include_debris also the craft destroyed lately (VesselLosses.cs)
+            Rpc.Sync("vessels", "All vessels in the save. params: {include_debris: also debris, flags and the like; the reply is then {vessels, destroyed}: destroyed, the last 10 craft destroyed in this run of the game (name, id, ut, why where known)}", Vessels).AlwaysAllowed = true;
+            if (h.GetComponent<VesselLosses>() == null) h.gameObject.AddComponent<VesselLosses>();
             Rpc.Sync("set_target", "Set or clear the navigation target. params: {name: body, vessel name or vessel id} ('none' clears)", SetTarget);
             Rpc.Async("switch_vessel", "Take control of another vessel. params: {name: vessel name or id from vessels}", SwitchVessel);
         }
@@ -1118,6 +1120,8 @@ namespace AIBridge.Api
                 TrackingApi.Launch(o, v);
                 list.Add(o);
             }
+            // FORK: R4-37 (r4) -- a destroyed craft is gone from the list (a spent stage that fell on the pad left no trace)
+            if (debris) return new JObj().Add("vessels", list).Add("destroyed", VesselLosses.List());
             return list;
         }
 
