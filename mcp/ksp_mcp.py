@@ -1041,12 +1041,14 @@ def t_build(a):
 
 
 # FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (info: the pre-flight checks)
+# FORK: R4-4 (r4) -- list at the main menu: the last save's craft files, read only
 @tool("ksp_craft",
       """Work with saved craft. action=info gives stats and the part list of the craft open in the editor
       (with breakdown=true also where its mass and its money are: the parts grouped by kind, heaviest
       first, which is what to look at when a craft is too heavy or too dear); list shows saved craft
-      (including the stock ones); load opens one in the editor. info also gives 'preflight', the game's
-      own pre-flight checks for the craft (see ksp_build).""",
+      (including the stock ones; at the main menu, with no game loaded, the craft files of the save last
+      loaded, read only, with its name in 'save'); load opens one in the editor. info also gives
+      'preflight', the game's own pre-flight checks for the craft (see ksp_build).""",
       {"action": enum("info", "list", "load"), "name": STR,
        "breakdown": desc(BOOL, "With info: also list the parts by kind with each kind's mass, cost and share of the whole.")},
       ["action"], title="Craft files")

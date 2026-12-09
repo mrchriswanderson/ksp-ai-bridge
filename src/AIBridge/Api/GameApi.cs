@@ -901,6 +901,32 @@ namespace AIBridge.Api
             return names;
         }
 
+        // FORK: R4-4 (r4) -- the save whose craft files ksp_craft list reads at the main menu
+        /// <summary>
+        /// The save last loaded in this run (HighLogic.SaveFolder keeps it at the main menu; under LunaMultiplayer it is
+        /// "LunaMultiplayer"), or, before any (the game's first value, "default"), the save written to last (its
+        /// persistent.sfs or a craft file); null where there is none. lastLoaded says which of the two it is.
+        /// </summary>
+        internal static string LastSave(out bool lastLoaded)
+        {
+            lastLoaded = false;
+            List<string> names = SaveNames();
+            string folder = HighLogic.SaveFolder;
+            string match = string.IsNullOrEmpty(folder) || folder == "default" ? null : names.Find(s => string.Equals(s, folder, StringComparison.OrdinalIgnoreCase));
+            if (match != null) { lastLoaded = true; return match; }
+            string newest = null;
+            DateTime newestAt = DateTime.MinValue;
+            foreach (string name in names)
+            {
+                string dir = SavesRoot + name;
+                DateTime at = File.GetLastWriteTimeUtc(dir + "/persistent.sfs");
+                foreach (string ships in new[] { dir + "/Ships/VAB", dir + "/Ships/SPH" })
+                    if (Directory.Exists(ships)) { DateTime d = Directory.GetLastWriteTimeUtc(ships); if (d > at) at = d; }
+                if (at > newestAt) { newestAt = at; newest = name; }
+            }
+            return newest;
+        }
+
         static object ListSaves(Args a)
         {
             var list = new List<object>();

@@ -32,6 +32,7 @@ When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game
 * **Only when the player asks.** Joining puts the game among the other players; the AI joins, leaves or rejoins when the player asks, or rejoins after a revert in a flight the player approved.
 * Going to the main menu (`ksp_goto` `main_menu`) also leaves the server, as LMP does for a player.
 * While not connected, `status` gives `connection` (disconnected, connecting, syncing, running) and the saved servers' names.
+* At the main menu, between leaving and joining again, `ksp_craft` `list` still works: it reads the craft files of the save last loaded (after a server, LMP's save `LunaMultiplayer`) from disk, read only, and names that save in `save` (r4). Loading or launching a craft needs the game joined again.
 
 First used on 2026-12-05, right after the install: both games joined with `connect` in about 9 s each, by the name "Local", with no address or password in any reply. Just after a join, `status` counts one clock jump: that is LMP setting the clock to the server's time, not a jump in play (F60, to be left out of the count). `disconnect` was first used the same afternoon (the second game left at 1:58 PM). `rejoin` was first used at 4:39 PM, by the main game after another player's dock at the station: about 25 s from leaving to being back in step, and the game then held the server's copy of every craft, with the server's craft ids (a rejoin counts as one clock jump too, F60).
 

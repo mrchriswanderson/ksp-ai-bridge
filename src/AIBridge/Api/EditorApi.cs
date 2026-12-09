@@ -20,7 +20,8 @@ namespace AIBridge.Api
             Rpc.Sync("part_info", "Full details for parts. params: {names: [..]}", PartInfo).AlwaysAllowed = true;
             Rpc.Async("build_craft", "Assemble a craft from a part list, save it and open it in the editor, where the player sees it put together part by part. params: {name, parts:[...] (each may give variant: one of the part's looks), theme: a look for every part that has it (Dark, White, Orange...), stages, facility, show: false opens it whole at once, show_s: how long the putting together is shown for (default about 0.4 s a step, 14 s at most)}", BuildCraft);
             Rpc.Async("craft_info", "Stats for the craft currently in the editor: mass, cost, per-stage delta-v and TWR, parts. params: {parts: bool (the part list, default true), breakdown: bool (where the mass and the money are: the parts grouped by kind, heaviest first)}", CraftInfo).AlwaysAllowed = true;
-            Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones.", ListCrafts).AlwaysAllowed = true;
+            // FORK: R4-4 (r4) -- at the main menu: the last save's craft files, read only
+            Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones; with no game loaded (the main menu), those of the save last loaded, read from disk (save, offline, crafts).", ListCrafts).AlwaysAllowed = true;
             Rpc.Async("load_craft", "Open a saved craft in the editor. params: {name}", LoadCraft);
             // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the help: the checks, check_only, anyway)
             Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew: names, a count, or 'none'/[] for empty seats (not given: empty seats when a probe core flies it, else refused; the game never picks the crew), clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
@@ -55,6 +56,9 @@ namespace AIBridge.Api
 
         static object ListCrafts(Args a)
         {
+            // FORK: R4-4 (r4) -- at the main menu (no game loaded) the last save's craft files, read from disk: between leaving a
+            //   server and joining it again the AI can still look over its craft (was "No game is loaded")
+            if (!SceneWatch.Loading && (!HighLogic.LoadedSceneIsGame || HighLogic.CurrentGame == null)) return OfflineCrafts(a);
             RequireGame();
             var list = new List<object>();
             foreach (EditorFacility f in new[] { EditorFacility.VAB, EditorFacility.SPH })
@@ -63,6 +67,23 @@ namespace AIBridge.Api
                 if (a.Bool("include_stock", true)) AddCrafts(list, StockDir(f), f, true);
             }
             return list;
+        }
+
+        // FORK: R4-4 (r4) -- the craft list with no game loaded: the same entries, from the save GameApi.LastSave names
+        static object OfflineCrafts(Args a)
+        {
+            string save = GameApi.LastSave(out bool lastLoaded);
+            if (save == null) throw new ApiException("No game is loaded, and there is no save to read craft files from. Use load_save or new_save first.");
+            string ships = KSPUtil.ApplicationRootPath + "saves/" + save + "/Ships/";
+            var list = new List<object>();
+            foreach (EditorFacility f in new[] { EditorFacility.VAB, EditorFacility.SPH })
+            {
+                AddCrafts(list, ships + (f == EditorFacility.SPH ? "SPH" : "VAB") + "/", f, false);
+                if (a.Bool("include_stock", true)) AddCrafts(list, StockDir(f), f, true);
+            }
+            return new JObj().Add("save", save)
+                .Add("offline", "No game is loaded: the craft files on disk of the save " + (lastLoaded ? "last loaded" : "written to last") + ", read only (load and launch need the game loaded).")
+                .Add("crafts", list);
         }
 
         static void AddCrafts(List<object> list, string dir, EditorFacility facility, bool stock)
