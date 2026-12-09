@@ -358,12 +358,39 @@ namespace AIBridge.Api
                 if (geo.Raycast(from, -dirLocal, out hitLocal, out normalLocal)) { found = true; break; }
                 if (!endMount) break;
             }
+            // FORK: R4-66 (r4) -- a side that is open where the spot is (a girder is a lattice: only its edge beams, its end frames and
+            // where its braces cross can be hit) is mounted on the nearest solid spot within 0.3 m, and the reply says so. (Girders
+            // placed one by one, each at its own angle, read the same craft-axis offset in their own turned frames: it fell on a beam
+            // of one girder and between the beams of the next, which was refused as a miss.)
+            const float Reach = 0.3f;
+            float movedBy = 0f;
+            Vector3 onFace = slide - dirLocal * Vector3.Dot(slide, dirLocal) + dirLocal * Vector3.Dot(pb.center, dirLocal);
+            Bounds wide = pb;
+            wide.Expand(2f * Reach);
+            if (!found && !endMount && wide.Contains(onFace))
+            {
+                Vector3 across = Vector3.Cross(dirLocal, Mathf.Abs(dirLocal.y) < 0.9f ? Vector3.up : Vector3.right).normalized, other = Vector3.Cross(dirLocal, across);
+                for (float r = 0.02f; r < Reach + 0.005f && !found; r += 0.02f)
+                    for (int k = 0; k < 16 && !found; k++)
+                    {
+                        float a = k * Mathf.PI / 8f;
+                        Vector3 near = slide + (across * Mathf.Cos(a) + other * Mathf.Sin(a)) * r;
+                        if (geo.Raycast(near + dirLocal * 60f, -dirLocal, out hitLocal, out normalLocal)) { found = true; movedBy = r; }
+                    }
+            }
             if (!found)
             {
                 Vector3 lo = parent.Rot * pb.min, hi = parent.Rot * pb.max;
-                throw new ApiException(where + ": that spot misses the " + (string.IsNullOrEmpty(side) ? "side" : side + " side") + " of '" + parent.Id + "' (" + parent.Info.title + "). Measured from its origin the part spans right " +
+                throw new ApiException(where + ": that spot misses the " + (string.IsNullOrEmpty(side) ? "side" : side + " side") + " of '" + parent.Id + "' (" + parent.Info.title + "): it is beyond the part's edge, or over an opening in it with nothing solid within " + Reach + " m. Measured from its origin the part spans right " +
                                        Math.Round(Mathf.Min(lo.x, hi.x), 2) + " to " + Math.Round(Mathf.Max(lo.x, hi.x), 2) + " m, up " + Math.Round(Mathf.Min(lo.y, hi.y), 2) + " to " + Math.Round(Mathf.Max(lo.y, hi.y), 2) +
-                                       " m, forward " + Math.Round(Mathf.Min(lo.z, hi.z), 2) + " to " + Math.Round(Mathf.Max(lo.z, hi.z), 2) + " m; along its own length (height) " + Math.Round(pb.min.y, 2) + " to " + Math.Round(pb.max.y, 2) + " m.");
+                                       " m, forward " + Math.Round(Mathf.Min(lo.z, hi.z), 2) + " to " + Math.Round(Mathf.Max(lo.z, hi.z), 2) + " m; along its own length (height) " + Math.Round(pb.min.y, 2) + " to " + Math.Round(pb.max.y, 2) +
+                                       " m. right/up/forward are the craft's axes, which on a part at an angle run across it slantwise; \"height\" slides along the part's own length whichever way it points.");
+            }
+            if (movedBy > 0f)
+            {
+                string said = "'" + id + "' on '" + parent.Id + "': the spot asked for is an opening in the " + (string.IsNullOrEmpty(side) ? "" : side + " ") + "side of the " + parent.Info.title +
+                              " (between its beams); it is mounted on the nearest solid part of it, " + Math.Round(movedBy, 2) + " m away.";
+                if (!Notes.Contains(said)) Notes.Add(said);
             }
 
             Vector3 axis = (parent.Rot * Vector3.up).normalized;
@@ -425,9 +452,27 @@ namespace AIBridge.Api
                 rot0 = tilt * rot0;
                 pos0 = hitWorld + tilt * (pos0 - hitWorld);
             }
-            Vector3 nudge = axis * (float)radial.Num("shift", 0) + radialWorld * (float)radial.Num("outset", 0);
+            // ("shift" along the parent's own length, "outset" straight out of the side it is on: away from the parent, so down on a
+            // "bottom" mount; both move the part off the spot where it touches)
+            float shiftBy = (float)radial.Num("shift", 0), outset = (float)radial.Num("outset", 0);
+            Vector3 nudge = axis * shiftBy + radialWorld * outset;
             pos0 += nudge;
             hitWorld += nudge;
+            // FORK: R4-66 (r4) -- a part moved off its parent's surface touches nothing: the game still joins it to its parent (by the
+            // attachment, at its own mount point, not by contact), across the gap as if by an invisible stiff arm. Said with the gap.
+            // (A landing leg given "outset": 0.7 under a girder hung 0.7 m below it, and its foot 0.7 m higher than it looked.)
+            if (outset > 0.05f || Mathf.Abs(shiftBy) > 0.05f)
+            {
+                Vector3 at = Quaternion.Inverse(parent.Rot) * (hitWorld - parent.Pos);
+                float gap = geo.Raycast(at + dirLocal * 60f, -dirLocal, out Vector3 surface, out Vector3 _) ? Vector3.Dot(at - surface, dirLocal) : Mathf.Sqrt(pb.SqrDistance(at));
+                if (gap > 0.05f)
+                {
+                    string said = "'" + id + "' is mounted " + Math.Round(gap, 2) + " m out from the " + (string.IsNullOrEmpty(side) ? "" : side + " ") + "side of '" + parent.Id + "' (" + parent.Info.title +
+                                  ", by " + (outset > 0.05f ? "outset" : "shift") + "): nothing touches. The game joins it to that part all the same, across the gap as if by an invisible stiff arm; " +
+                                  "to close it use a smaller outset, or put a part in between.";
+                    if (!Warnings.Contains(said)) Warnings.Add(said);
+                }
+            }
 
             for (int n = 0; n < count; n++)
             {

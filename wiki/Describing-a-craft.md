@@ -25,6 +25,8 @@ Positions come from the same attachment maths the editor uses, the result is an 
 
 `"radial": {"count": 4}` makes a ring of four copies round the parent, and whatever is attached to one copy is attached to each. The directions given for a part on a ring (`side`, `right`, `up`, `forward`, `orient`) are the craft's directions for the first copy, and turn with each copy: every copy is the first one turned about the ring's axis, as the editor's own symmetry makes it. (Until 2026-12-09 they were the craft's own directions on every copy: a leg moved 0.4 m to the right on each of four girders moved the same way on all four, two out along their girders and two in, and the lander stood off-centre.)
 
+`shift` moves a radial part along its parent's length and `outset` moves it straight out of the side it is on, away from the parent: on a `"bottom"` mount that is downward. Either leaves a gap between the part and its parent. The game still joins the part to its parent (parts are joined by their attachment, not by touching), across the gap as if by an invisible stiff arm, and the reply warns of any gap over 5 cm with its size. A spot that falls in an opening of its parent, between the beams of a girder, is moved to the nearest solid spot within 0.3 m, and the reply's `notes` say how far; `right`, `up` and `forward` are the craft's axes, so on a girder at an angle they run across it slantwise, while `height` slides along the girder whichever way it points.
+
 Aircraft and rovers are built in the SPH with left/right mirror symmetry: describe the right-hand side and the left is made for you. Wings take an incidence and dihedral, control surfaces go on a wing's trailing edge, and wheels are always set upright. The build report then includes where the centre of lift sits relative to the centre of mass and an estimated take-off speed.
 
 ```json
@@ -155,12 +157,12 @@ A craft built standing up that has landing legs (or wheels that run up and down 
 
 ```json
 "landing_stance": {
-  "feet": [{"radius_m": 1.49, "angle_deg": -145.9}, {"radius_m": 1.49, "angle_deg": -55.9},
-           {"radius_m": 1.49, "angle_deg": 34.1}, {"radius_m": 1.49, "angle_deg": 124.1}],
-  "com_height_m": 4.24, "com_height_empty_m": 4.62,
-  "footprint_radius_m": 1.49, "footprint_off_com_axis_m": 0.01,
-  "nearest_edge_m": 1.05, "edge_to_height": 0.25, "tip_deg": 13.9, "tip_deg_empty": 12.6,
-  "warning": "It falls over if it leans more than 13 degrees (with its tanks empty; 14 full); 25 or more is wanted. Spread the feet wider (longer girders or a wider stage), or keep the weight lower."
+  "feet": [{"radius_m": 3.06, "angle_deg": -135.0}, {"radius_m": 3.06, "angle_deg": -45.0},
+           {"radius_m": 3.06, "angle_deg": 45.0}, {"radius_m": 3.06, "angle_deg": 135.0}],
+  "com_height_m": 4.57, "com_height_empty_m": 4.96,
+  "footprint_radius_m": 3.06, "footprint_off_com_axis_m": 0.0,
+  "nearest_edge_m": 2.16, "edge_to_height": 0.47, "tip_deg": 25.3, "tip_deg_empty": 23.5,
+  "warning": "It falls over if it leans more than 24 degrees (with its tanks empty; 25 full); 25 or more is wanted. Spread the feet wider (longer girders or a wider stage), or keep the weight lower."
 }
 ```
 
@@ -169,9 +171,11 @@ A craft built standing up that has landing legs (or wheels that run up and down 
 * `footprint_radius_m`: how far the feet are from their middle; `footprint_off_com_axis_m`: how far that middle is from the centre of mass.
 * `nearest_edge_m`: from the centre of mass to the nearest edge of the shape the feet make on the ground, and `edge_to_height` that over the height.
 * `tip_deg`: how far the craft can lean before its centre of mass passes over that edge and it falls over (`tip_deg_empty`: with its tanks empty). On a slope there is that much less to spare on the downhill side.
-* `warning`, only when something is wrong: fewer than three feet, the centre of mass outside them, a lean of less than 25 degrees, the middle of the feet more than 0.1 m off the centre of mass (less on a small lander), feet not level.
+* `warning`, only when something is wrong: feet that point inward, fewer than three feet, the centre of mass outside them, a lean of less than 25 degrees, the middle of the feet more than 0.1 m off the centre of mass (less on a small lander), feet not level, a part of the craft (an engine bell, say) reaching below the feet.
 
-The craft that lands is the part of it still there when the legs touch down: whatever is thrown off before that is left out. Each foot is the lowest point of its leg as the editor draws it extended, measured before the build folds the legs for launch. Under the craft's weight the legs give a little, so the real centre of mass is a few centimetres lower than given: the figures are on the safe side. The crew's own weight is not counted.
+The reply's `notes` also say, for each set of legs, which way its feet point from where the leg is mounted: outward, inward or straight down, and how far. Where a leg is mounted turns it: an LT-1 Landing Strut on a tank's side points its foot down and out, but hung under a girder (`"side": "bottom"`) it points down and in, and four of them meet under the craft. `"rotate": 180` on such a leg turns its foot outward.
+
+The craft that lands is the part of it still there when the legs touch down: whatever is thrown off before that is left out. Each foot is the lowest point of its leg with the leg's deploy animation held at its extended end while it is measured, whether the leg is out or folded at the time (the leg is then put back exactly as it was). An LT-1's foot, extended, is about 2 m from where it is mounted; folded, about 1 m. Under the craft's weight the legs give a little, so the real centre of mass is a few centimetres lower than given: the figures are on the safe side. The crew's own weight is not counted.
 
 Not tried in a game yet.
 

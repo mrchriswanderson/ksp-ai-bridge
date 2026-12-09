@@ -39,7 +39,7 @@ namespace AIBridge.Api
 
         static double R(double v, int digits) => double.IsNaN(v) || double.IsInfinity(v) ? double.NaN : Math.Round(v, digits);
 
-        /// <summary>The feet of the craft in the editor, as they are now (legs out); null when it has nothing to stand on.</summary>
+        /// <summary>The feet of the craft in the editor, each leg as it is when out; null when it has nothing to stand on.</summary>
         public static Feet Measure(ShipConstruct ship)
         {
             try
@@ -55,15 +55,22 @@ namespace AIBridge.Api
                     ModuleWheelBase wheel = p.FindModuleImplementing<ModuleWheelBase>();
                     if (wheel == null) continue;
                     bool leg = wheel.wheelType == WheelType.LEG;
-                    if (!leg)
-                    {
-                        // (a wheel stands the craft up only if it runs up and down along the craft's axis: a rover built standing up)
-                        Transform travel = string.IsNullOrEmpty(wheel.wheelColliderTransformName) ? null : p.FindModelTransform(wheel.wheelColliderTransformName);
-                        if (travel == null || Mathf.Abs(Vector3.Dot(travel.up, up)) < 0.8f) continue;
-                    }
+                    Transform travel = string.IsNullOrEmpty(wheel.wheelColliderTransformName) ? null : p.FindModelTransform(wheel.wheelColliderTransformName);
+                    // (a wheel stands the craft up only if it runs up and down along the craft's axis: a rover built standing up)
+                    if (!leg && (travel == null || Mathf.Abs(Vector3.Dot(travel.up, up)) < 0.8f)) continue;
+                    // FORK: R4-66 (r4) -- each leg measured at the deployed end of its deploy animation, whatever its state (the model as
+                    // drawn is folded: an LT-1's foot is about 1 m from its mount folded, 2 m out), then put back exactly as it was
                     var deploy = p.FindModuleImplementing<ModuleWheels.ModuleWheelDeployment>();
-                    if (deploy != null && deploy.fsm != null && deploy.fsm.Started && deploy.fsm.CurrentState != deploy.st_deployed) { feet.Folded++; continue; }
-                    if (!Lowest(p, -up, out Vector3 foot)) continue;
+                    bool found;
+                    Vector3 foot;
+                    using (var held = DeployedEnd.Hold(p, deploy))
+                    {
+                        if (deploy != null && !held.Holding && deploy.fsm != null && deploy.fsm.Started && deploy.fsm.CurrentState != deploy.st_deployed) { feet.Folded++; continue; }
+                        found = Lowest(p, -up, out foot);
+                        // (no mesh to read: where the wheel or foot rests with its travel all out, by the wheel's own numbers)
+                        if (!found && travel != null) found = WheelContact(p, wheel, travel, out foot);
+                    }
+                    if (!found) continue;
                     // (a foot is below what it hangs from)
                     if (Vector3.Dot(foot - p.transform.position, -up) < 0.05f) continue;
                     feet.At[p] = p.transform.InverseTransformPoint(foot);
@@ -72,6 +79,77 @@ namespace AIBridge.Api
                 return feet.At.Count > 0 || feet.Folded > 0 ? feet : null;
             }
             catch (Exception ex) { BridgeHost.LogWarn("landing stance: feet not measured: " + ex.Message); return null; }
+        }
+
+        /// <summary>
+        /// A leg's deploy animation held at its deployed end while the leg is measured; disposing puts every transform it moves back
+        /// as it was (by their own positions, not by playing the animation again, so a leg folded or out stays as the game left it).
+        /// </summary>
+        // FORK: R4-66 (r4)
+        sealed class DeployedEnd : IDisposable
+        {
+            public bool Holding;
+            AnimationState state;
+            bool wasEnabled;
+            float wasTime, wasWeight;
+            Transform[] moved;
+            Vector3[] position, scale;
+            Quaternion[] rotation;
+
+            public static DeployedEnd Hold(Part p, ModuleWheels.ModuleWheelDeployment deploy)
+            {
+                var held = new DeployedEnd();
+                if (deploy == null || string.IsNullOrEmpty(deploy.animationStateName)) return held;
+                Transform holder = string.IsNullOrEmpty(deploy.animationTrfName) ? null : p.FindModelTransform(deploy.animationTrfName);
+                Animation anim = holder != null ? holder.GetComponent<Animation>() : null;
+                if (anim == null)
+                {
+                    Animation[] all = p.FindModelAnimators(deploy.animationStateName);
+                    if (all != null && all.Length > 0) anim = all[0];
+                }
+                AnimationState state = anim != null ? anim[deploy.animationStateName] : null;
+                if (state == null) return held;
+                held.moved = anim.GetComponentsInChildren<Transform>(true);
+                int n = held.moved.Length;
+                held.position = new Vector3[n]; held.scale = new Vector3[n]; held.rotation = new Quaternion[n];
+                for (int i = 0; i < n; i++) { Transform t = held.moved[i]; held.position[i] = t.localPosition; held.rotation[i] = t.localRotation; held.scale[i] = t.localScale; }
+                held.state = state;
+                held.wasEnabled = state.enabled; held.wasTime = state.normalizedTime; held.wasWeight = state.weight;
+                state.enabled = true;
+                state.weight = 1f;
+                state.normalizedTime = Mathf.Clamp01(deploy.deployedPosition);
+                anim.Sample();
+                held.Holding = true;
+                return held;
+            }
+
+            public void Dispose()
+            {
+                if (!Holding) return;
+                Holding = false;
+                state.normalizedTime = wasTime; state.weight = wasWeight; state.enabled = wasEnabled;
+                for (int i = 0; i < moved.Length; i++)
+                {
+                    Transform t = moved[i];
+                    if (t == null) continue;
+                    t.localPosition = position[i]; t.localRotation = rotation[i]; t.localScale = scale[i];
+                }
+            }
+        }
+
+        /// <summary>
+        /// Where a wheel or foot touches the ground with its travel all out, by the wheel's own numbers: from its wheel collider, down
+        /// that collider's axis by the travel, then by the wheel's radius. (Checked against the LT-1's model: 1.19 m below the collider,
+        /// where the lowest point of its drawn foot, deployed, is 1.17 m.)
+        /// </summary>
+        // FORK: R4-66 (r4)
+        static bool WheelContact(Part p, ModuleWheelBase wheel, Transform travel, out Vector3 foot)
+        {
+            var suspension = p.FindModuleImplementing<ModuleWheels.ModuleWheelSuspension>();
+            float reach = suspension != null ? suspension.suspensionDistance : 0f;
+            Vector3 centre = travel.TransformPoint(wheel.center + Vector3.down * reach);
+            foot = centre - travel.up.normalized * wheel.radius * Mathf.Abs(travel.lossyScale.y);
+            return true;
         }
 
         /// <summary>The lowest point of a part's meshes along 'down' (the middle of what is within 3 cm of it), in world space.</summary>
@@ -118,8 +196,12 @@ namespace AIBridge.Api
             return true;
         }
 
-        /// <summary>The landing_stance block for the craft in the editor, from feet measured earlier; null when it has none.</summary>
-        public static JObj Report(ShipConstruct ship, Feet feet)
+        /// <summary>
+        /// The landing_stance block for the craft in the editor, from feet measured earlier; null when it has none. idOf names a part as
+        /// the build's list does; notes gets a line for each set of legs saying which way its feet point.
+        /// </summary>
+        // FORK: R4-66 (r4) -- idOf and notes: which way each set of legs points, and a warning for feet that point inward
+        public static JObj Report(ShipConstruct ship, Feet feet, Func<Part, string> idOf = null, List<string> notes = null)
         {
             try
             {
@@ -246,10 +328,72 @@ namespace AIBridge.Api
                 }
                 if (highest - ground > 0.1f) wrong.Add("The feet are not level: " + R(highest - ground, 2) + " m between the lowest and the highest, so it stands tilted.");
                 if (feet.Folded > 0) wrong.Add(feet.Folded + (feet.Folded == 1 ? " leg was" : " legs were") + " folded when the feet were looked at and " + (feet.Folded == 1 ? "is" : "are") + " left out.");
+
+                // ---- which way each set of legs points: from where it is mounted to its foot, out from the craft's axis or in
+                // FORK: R4-66 (r4) -- LT-1s hung under girders put their feet down and IN, all four meeting under the axis
+                var sets = new Dictionary<string, Leaning>();
+                var order = new List<string>();
+                foreach (KeyValuePair<Part, Vector3> f in all)
+                {
+                    if (!on.Contains(f.Key)) continue;
+                    string id = idOf != null ? idOf(f.Key) : null;
+                    if (string.IsNullOrEmpty(id)) id = f.Key.partInfo.title;
+                    if (!sets.TryGetValue(id, out Leaning set)) { sets[id] = set = new Leaning { Title = f.Key.partInfo.title }; order.Add(id); }
+                    Vector3 mount = f.Key.attachMode == AttachModes.SRF_ATTACH && f.Key.srfAttachNode != null ? f.Key.transform.TransformPoint(f.Key.srfAttachNode.position) : f.Key.transform.position;
+                    // (out or in along the line from the axis through where the leg is mounted: a foot that crosses the axis is in)
+                    Vector2 from = Flat(mount), to = Flat(f.Value);
+                    set.Count++; set.Out += from.magnitude > 0.05f ? Vector2.Dot(to - from, from.normalized) : to.magnitude; set.Down += Vector3.Dot(mount - f.Value, up);
+                    set.Mount = Math.Max(set.Mount, from.magnitude); set.Foot = Math.Max(set.Foot, to.magnitude);
+                }
+                var inward = new List<string>();
+                foreach (string id in order)
+                {
+                    Leaning set = sets[id];
+                    double outBy = set.Out / set.Count, down = set.Down / set.Count;
+                    string way = outBy > 0.2 ? "outward" : outBy < -0.2 ? "inward" : "straight down";
+                    notes?.Add("'" + id + "' (" + set.Title + (set.Count > 1 ? " x" + set.Count : "") + "): " + (set.Count > 1 ? "each foot" : "its foot") + " ends " +
+                               (way == "straight down" ? "" : R(Math.Abs(outBy), 2) + " m " + (outBy > 0 ? "further out from" : "in towards") + " the craft's axis from where the leg is mounted (" + R(set.Mount, 2) + " m out), and ") +
+                               R(down, 2) + " m below it: " + (set.Count > 1 ? "the feet point " : "it points ") + way + ".");
+                    if (outBy < -0.2) inward.Add("'" + id + "' (each foot " + R(set.Foot, 2) + " m from the axis, the leg mounted at " + R(set.Mount, 2) + " m)");
+                }
+                if (inward.Count > 0)
+                    wrong.Insert(0, "The feet of " + string.Join(" and ", inward.ToArray()) + " point inward: \"rotate\": 180 on " + (inward.Count == 1 ? "that leg" : "those legs") + " turns them outward.");
+
+                // ---- anything of the landing craft that reaches below its feet: it would stand on that
+                // FORK: R4-66 (r4)
+                Part deepest = null;
+                double depth = 0.05;
+                foreach (Part p in on)
+                {
+                    if (p == null || p.partInfo == null || feet.At.ContainsKey(p) || p.FindModuleImplementing<ModuleWheelBase>() != null) continue;
+                    PartGeometry geo = PartGeometry.For(p.partInfo);
+                    Vector3[] corners = geo.Corners;
+                    if (corners == null || corners.Length == 0)
+                    {
+                        Bounds b = geo.Bounds;
+                        corners = new Vector3[8];
+                        for (int k = 0; k < 8; k++) corners[k] = b.center + Vector3.Scale(b.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
+                    }
+                    foreach (Vector3 v in corners)
+                    {
+                        double below = level - Vector3.Dot(p.transform.TransformPoint(v), up);
+                        if (below > depth) { depth = below; deepest = p; }
+                    }
+                }
+                if (deepest != null) wrong.Add("The " + deepest.partInfo.title + " reaches " + R(depth, 2) + " m below the feet: the craft would stand on it, not on its legs. Hang the feet lower (longer legs, or the legs lower on the craft).");
                 if (wrong.Count > 0) o.Add("warning", string.Join(" ", wrong.ToArray()));
                 return o;
             }
             catch (Exception ex) { BridgeHost.LogWarn("landing stance failed: " + ex); return null; }
+        }
+
+        /// <summary>A set of legs (one id in the build's list): how far its feet end out from where it is mounted, and below it, added up.</summary>
+        // FORK: R4-66 (r4)
+        sealed class Leaning
+        {
+            public string Title;
+            public int Count;
+            public double Out, Down, Mount, Foot;
         }
 
         /// <summary>The convex hull of points, anticlockwise (fewer than three points: all on a line).</summary>

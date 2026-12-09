@@ -959,7 +959,7 @@ def t_part_info(a):
 
 
 # FORK: cs11 -- the pre-flight checks in the reply
-# FORK: R4-66 (r4) -- ring copies turn with their parent copy; the landing_stance block
+# FORK: R4-66 (r4) -- ring copies turn with their parent copy; the landing_stance block; shift/outset, openings, feet direction
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
@@ -984,13 +984,18 @@ radial: {count (copies round the parent), angle (degrees round the parent), heig
 own length from its centre), side (right | left | top | bottom | front | back, in the craft's axes),
 right / up / forward (metres from the parent's origin in the craft's axes, to slide the mount point),
 mirror (true: a left/right pair, as in the SPH), orient (down, up... swings the part about its mount),
-incidence and dihedral (degrees, for wings: leading edge up, tips up), shift, outset}.
+incidence and dihedral (degrees, for wings: leading edge up, tips up), shift (metres along the parent's
+length) and outset (metres straight out of that side, away from the parent: DOWN on a "bottom" mount); both
+move the part off the parent's surface, leaving a gap the reply warns of}. A spot that falls in an opening
+(between a girder's beams) is moved to the nearest solid spot within 0.3 m and the reply's notes say so.
 Anything attached to a part that exists in N copies (radial or mirrored) is itself copied, so describe the
 right-hand side only. On a ring of copies, side / right / up / forward / orient are the craft's axes for the
 FIRST copy and turn with each copy, so every copy is the same (as the editor's symmetry makes it).
 Landing legs are stowed for launch; add "deployed": true to keep them out. A craft with landing legs gets
-'landing_stance' in the reply: its feet round the craft's axis, the centre of mass height over them (full
-and empty), and tip_deg, how far it can lean before it falls over; 25 or more is wanted.
+'landing_stance' in the reply: its feet (legs out) round the craft's axis, the centre of mass height over
+them (full and empty), and tip_deg, how far it can lean before it falls over; 25 or more is wanted. The
+notes say for each set of legs which way its feet point from where it is mounted (out, in, straight down):
+an LT-1 under a girder's "bottom" side points IN; "rotate": 180 on it turns the feet out.
 
 Struts and fuel lines: {"part": "strutConnector", "on": "booster", "to": "core"} runs from the side of 'on'
 to 'to' (optional radial.height on 'on', and to_height on 'to'); "fuelLine" the same way, and fuel flows

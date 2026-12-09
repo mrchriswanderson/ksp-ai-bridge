@@ -179,7 +179,10 @@ namespace AIBridge.Api
 
             JObj result = CraftStats(ship);
             // FORK: R4-66 (r4) -- how it will stand on its legs: the feet round its axis, the centre of mass over them, how far it can lean
-            JObj stance = LandingStance.Report(ship, feet);
+            // FORK: R4-66 (r4) -- legs named by their ids in the build's list; which way each set's feet point goes with the notes
+            var idOf = new Dictionary<uint, string>();
+            foreach (CraftBuilder.Placed placed in builder.Parts) idOf[placed.CraftId] = placed.Id;
+            JObj stance = LandingStance.Report(ship, feet, part => idOf.TryGetValue(part.craftID, out string id) ? id : null, builder.Notes);
             if (stance != null) result.Add("landing_stance", stance);
 #if DEV
             result.Add("dev_seconds", new JObj().Add("opening", Math.Round(t1 - t0, 2)).Add("tweaks_and_saving", Math.Round(t2 - t1, 2)).Add("showing", Math.Round(t3 - t2, 2)).Add("delta_v", Math.Round(Time.realtimeSinceStartup - t3, 2)));
