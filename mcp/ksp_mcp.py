@@ -693,18 +693,27 @@ CAMERA_PROPS = {
 }
 
 
+# FORK: R4-5 (r4) -- save, and the kept file's name in the reply
 @tool("ksp_screenshot",
       """Look at the game. Returns the current frame as an image; optionally moves the camera first. Use it to
       check a craft you built, confirm an orbit in the map view, or see what a popup says. Telemetry tools
-      are cheaper and more precise for numbers.""",
-      dict(CAMERA_PROPS, max_width=desc(NUM, "Image width in pixels, default 800.")), read_only=True, title="Screenshot")
+      are cheaper and more precise for numbers. The full-size picture is kept in the game's Screenshots folder;
+      the reply names the file.""",
+      dict(CAMERA_PROPS, max_width=desc(NUM, "Image width in pixels, default 800."),
+           save=desc(BOOL, "Keep the full-size picture in the game's Screenshots folder (default true).")),
+      read_only=True, title="Screenshot")
 def t_screenshot(a):
-    params = clean(a, "view", "fit", "distance", "pitch", "heading", "focus", "max_width")
+    params = clean(a, "view", "fit", "distance", "pitch", "heading", "focus", "max_width", "save")
     params.setdefault("max_width", 800)
     r = rpc("screenshot", params, timeout=40)
+    note = "Screenshot %dx%d" % (r.get("width", 0), r.get("height", 0))
+    if r.get("file"):
+        note += "; saved %s (%s)" % (r["file"], r.get("file_size", "full size"))
+    elif r.get("file_error"):
+        note += "; not saved: %s" % r["file_error"]
     return [
         {"type": "image", "data": r["base64"], "mimeType": r.get("mime", "image/jpeg")},
-        {"type": "text", "text": "Screenshot %dx%d." % (r.get("width", 0), r.get("height", 0))},
+        {"type": "text", "text": note + "."},
     ]
 
 

@@ -50,6 +50,7 @@ research, a part, an upgrade, a hire, a strategy) is done only on the player's w
 | Distance and bearing to a spot | `ksp_terrain` | |
 | Telemetry | `ksp_vessel` | `control_level` (full, partial, none) and, where the save needs a signal, `comms` (connected and the signal, or a note): a probe out of reach may not be steerable, and science cannot be sent home |
 | The flight recorder | `ksp_flight_data` `list`, `summary`, `samples`, `events`, `export`, `settings` | every mission recorded all through its flight; read only, but for `settings` with `every_s` (1 to 60 s between rows) and `export` (`to_dir`, only when the player asks for a copy). Among the samples, `aoa_deg`, `sideslip_deg`, `hold_deg` (the angle the attitude hold is set to) and `rho_kgm3` (the air's density): the angle held against the angle set, every second |
+| Look at the game | `ksp_screenshot` | the frame as an image, after moving the camera if asked; the full-size picture is kept in the game's `Screenshots/` folder, named by the time (UTC) and what it shows, and the reply gives the file's name (`save=false`: nothing kept) |
 | Popups | `ksp_ui` | presses labelled buttons already on the screen; it cannot click a building (use `ksp_space_center` `upgrade`) |
 | The game's locks and log | `ksp_debug` | when clicks do nothing, or something fails with no reason given |
 | The game's errors | `ksp_debug` `log` (`file: true` for everything since the game started) | |

@@ -546,7 +546,8 @@ namespace AIBridge.Api
                 }
                 return new JObj().Add("down", BridgeHost.NavballDown);
             }).AlwaysAllowed = true;
-            Rpc.Async("screenshot", "Capture the game view as a JPEG, optionally moving the camera first. params: {max_width, quality, hide_ui: bool (without the game's interface; where it is put away already, by F2 or a mod, it is left so), view, distance, pitch, heading, height, focus, fit}", Screenshot).AlwaysAllowed = true;
+            // FORK: R4-5 (r4) -- save (the full-size PNG kept in Screenshots/, its name in file)
+            Rpc.Async("screenshot", "Capture the game view as a JPEG, optionally moving the camera first; the full-size frame is kept as a PNG in the game's Screenshots folder (file: its name). params: {max_width, quality, hide_ui: bool (without the game's interface; where it is put away already, by F2 or a mod, it is left so), save: bool (default true; false keeps nothing), view, distance, pitch, heading, height, focus, fit}", Screenshot).AlwaysAllowed = true;
             Rpc.Sync("message", "Show a message on the player's screen. params: {text, duration}", Message);
             Rpc.Sync("pause", "Pause or resume the flight simulation. params: {on}", Pause);
             Rpc.Sync("panel", "Show the in-game AI Bridge panel or put it away into its toolbar button. params: {shown: bool (left out: only say whether it is showing)}", a =>
@@ -1125,6 +1126,7 @@ namespace AIBridge.Api
         {
             int maxWidth = Math.Max(160, Math.Min(1920, c.Args.Int("max_width", 960)));
             int quality = Math.Max(20, Math.Min(95, c.Args.Int("quality", 70)));
+            bool save = c.Args.Bool("save", true);   // FORK: R4-5 (r4) -- the full-size picture kept in Screenshots/ unless save=false
             // Optional camera move first, then give it a few frames to settle before capturing.
             if (CameraApi.Apply(c.Args)) for (int n = 0; n < 20; n++) yield return null;
             // (the picture without the game's interface, as F2 does it: put back straight after. Where it is put away already, by the
@@ -1155,13 +1157,76 @@ namespace AIBridge.Api
                 output.Apply(false);
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(rt);
-                UnityEngine.Object.Destroy(full);
             }
             if (clean) try { GameEvents.onShowUI.Fire(); } catch { }
+            // FORK: R4-5 (r4) -- the full-size frame kept as a PNG in the game's Screenshots folder, named in the reply (upstream: nothing kept)
+            string file = null, notSaved = null;
+            if (save)
+            {
+                try { file = SaveShot(full); }
+                catch (Exception ex) { notSaved = ex.Message; BridgeHost.LogWarn("screenshot not saved: " + ex.Message); }
+            }
+            if (output != full) UnityEngine.Object.Destroy(full);
             byte[] jpg = output.EncodeToJPG(quality);
             int ow = output.width, oh = output.height;
             UnityEngine.Object.Destroy(output);
-            c.Result = new JObj().Add("mime", "image/jpeg").Add("width", ow).Add("height", oh).Add("base64", Convert.ToBase64String(jpg));
+            JObj result = new JObj().Add("mime", "image/jpeg").Add("width", ow).Add("height", oh);
+            if (file != null) result.Add("file", file).Add("file_size", sw + "x" + sh);
+            else if (notSaved != null) result.Add("file_error", notSaved);
+            c.Result = result.Add("base64", Convert.ToBase64String(jpg));
+        }
+
+        // FORK: R4-5 (r4) -- a screenshot kept: Screenshots/ beside the game's own F1 pictures, named by the time (UTC) and what it shows,
+        // e.g. 2026-12-08_21-14-05Z_flight_Kerbal-X.png; never over another file (a number is added)
+        static string SaveShot(Texture2D full)
+        {
+            string dir = KSPUtil.ApplicationRootPath + "Screenshots/";
+            Directory.CreateDirectory(dir);
+            string name = DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "Z_" + ShotLabel();
+            string path = dir + name + ".png";
+            for (int n = 2; File.Exists(path) && n < 100; n++) path = dir + name + "-" + n + ".png";
+            File.WriteAllBytes(path, full.EncodeToPNG());
+            return SaveData.Shown(path);
+        }
+
+        /// <summary>What a screenshot shows, for its file name: the scene (map for a flight's map view) and the craft or world the camera is on.</summary>
+        static string ShotLabel()
+        {
+            string scene = SceneName(HighLogic.LoadedScene), subject = null;
+            try
+            {
+                if (HighLogic.LoadedScene == GameScenes.EDITOR)
+                {
+                    if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null) subject = EditorLogic.fetch.ship.shipName;
+                }
+                else if (HighLogic.LoadedScene == GameScenes.FLIGHT && !MapView.MapIsEnabled)
+                {
+                    Vessel v = FlightCamera.fetch != null && FlightCamera.fetch.vesselTarget != null ? FlightCamera.fetch.vesselTarget : FlightGlobals.ActiveVessel;
+                    if (v != null) subject = v.GetDisplayName();
+                }
+                else if (HighLogic.LoadedScene == GameScenes.FLIGHT || HighLogic.LoadedScene == GameScenes.TRACKSTATION)
+                {
+                    if (HighLogic.LoadedScene == GameScenes.FLIGHT) scene = "map";
+                    MapObject target = PlanetariumCamera.fetch != null ? PlanetariumCamera.fetch.target : null;
+                    if (target != null) subject = target.vessel != null ? target.vessel.GetDisplayName() : target.celestialBody != null ? Places.Name(target.celestialBody) : null;
+                }
+            }
+            catch (Exception) { }
+            string word = FileWord(subject, 40);
+            return word.Length > 0 ? scene + "_" + word : scene;
+        }
+
+        /// <summary>A name made safe for a file on any system: ASCII letters and digits, anything else one dash.</summary>
+        static string FileWord(string text, int max)
+        {
+            var b = new System.Text.StringBuilder();
+            foreach (char ch in text ?? "")
+            {
+                if (b.Length >= max) break;
+                if (ch < 128 && char.IsLetterOrDigit(ch)) b.Append(ch);
+                else if (b.Length > 0 && b[b.Length - 1] != '-') b.Append('-');
+            }
+            return b.ToString().Trim('-');
         }
 
         static object Message(Args a)
