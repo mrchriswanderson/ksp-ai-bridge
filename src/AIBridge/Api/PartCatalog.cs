@@ -306,7 +306,8 @@ namespace AIBridge.Api
             {
                 var motor = p.FindModuleImplementing<ModuleWheels.ModuleWheelMotor>();
                 var steer = p.FindModuleImplementing<ModuleWheels.ModuleWheelSteering>();
-                o.Add("wheel", new JObj().Add("powered", motor != null).Add("steers", steer != null).Add("retractable", p.FindModuleImplementing<ModuleWheels.ModuleWheelDeployment>() != null));
+                o.Add("wheel", new JObj().Add("powered", motor != null).Add("steers", steer != null).Add("retractable", p.FindModuleImplementing<ModuleWheels.ModuleWheelDeployment>() != null)
+                    .Add("brakes", p.FindModuleImplementing<ModuleWheels.ModuleWheelBrakes>() != null));  // FORK: R4-59 v3 (r4) -- the LY-05 has none
             }
             if (ap.category == PartCategories.Aero && p.FindModuleImplementing<ModuleLiftingSurface>() != null && p.FindModuleImplementing<ModuleControlSurface>() == null) traits.Add("wing");
             if (traits.Count > 0) o.Add("traits", traits);

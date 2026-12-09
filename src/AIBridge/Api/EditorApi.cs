@@ -546,6 +546,15 @@ namespace AIBridge.Api
                 double gearBehind = MainGearBehindMass(ship);
                 if (!double.IsNaN(gearBehind) && gearBehind > 1.8) w.Add("The main wheels are " + Math.Round(gearBehind, 1) + " m behind the centre of mass: it will be hard to lift the nose. Put them just behind it.");
                 else if (!double.IsNaN(gearBehind) && gearBehind < 0) w.Add("The main wheels are ahead of the centre of mass: the aircraft will sit on its tail.");
+                // FORK: R4-59 v3 (r4) -- wheels that cannot brake (a jet on three LY-05 rolled off the end of the runway after landing)
+                Pilot.WheelBrakes.Count(ship.parts, out int wheelCount, out int braked);
+                if (wheelCount > 0 && braked == 0)
+                {
+                    double speed = aero["takeoff_speed_estimate"] is double s ? s : 50;
+                    w.Add("No wheel brakes: none of the " + wheelCount + " wheels has brakes. Landing at about " + Math.Round(speed) + " m/s it rolls about " +
+                          Math.Round(Pilot.WheelBrakes.RollOut(speed, Pilot.WheelBrakes.FrictionDecel) / 100) * 100 + " m on friction alone; the KSC runway is 2,450 m. " +
+                          "Use main wheels with brakes (ksp_parts shows \"brakes\": true on those).");
+                }
             }
 
             // (a rocket with fins: the same check, by the game's own marker; an aeroplane has had its own, above)

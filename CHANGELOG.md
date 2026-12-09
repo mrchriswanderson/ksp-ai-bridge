@@ -96,6 +96,13 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   the brakes come on half a second after the touch (a line says when, or why they are held off); the result gives the
   speed at the touch, the roll and whether it stopped on the runway. The reply gives the ground under the approach
   (`approach_terrain`) and warns, with a glide slope that clears it, when the path passes close to hills.
+- `ksp_fly land`, the roll-out: the nose wheel is lowered after the touch and held down (a jet held nose-up rode on its
+  main wheels with the wing lifting); the brakes wait for the nose wheel; a log line gives the braking measured and
+  where it will stop; when that is past the end it takes off again (touch-and-go) if there is runway for it, else
+  brakes on; the flare goes around only before the first touch and while it can still fly (one bounced off the end
+  of the runway at 36 m/s and "went around" into the hill beyond). The reply's `wheel_brakes` counts the wheels with
+  brakes and warns when none has any; `ksp_build` warns about an aircraft without wheel brakes and `ksp_parts` shows
+  `"brakes"` for each wheel (the LY-05 has none: a jet on three of them rolled off the end of the runway).
 - `ksp_build`: parts on a ring of copies (`count`) are placed the same on every copy: `side`, `right`/`up`/`forward` and
   `orient` turn with each copy, as in the editor (legs given `right` on four girders had been 0.4 m off the craft's axis,
   and the lander fell over after a good touchdown). A craft with landing legs gets `landing_stance` in the reply: its

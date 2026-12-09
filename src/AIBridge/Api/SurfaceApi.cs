@@ -247,6 +247,12 @@ namespace AIBridge.Api
                     status.Add("approach_speed", Math.Round(approach));  // FORK: cs32
                     status.Add("approach_speed_from", approachHow);  // FORK: R4-59 v2 (r4)
                     status.Add("approach_terrain", terrain);  // FORK: R4-64 (r4)
+                    // FORK: R4-59 v3 (r4) -- the wheels and their brakes, and a warning when none brakes (touchdown at about 0.85 x the approach speed)
+                    WheelBrakes.Count(v.parts, out int wheelCount, out int braked);
+                    var brakes = new JObj().Add("wheels", wheelCount).Add("with_brakes", braked);
+                    string noBrakes = WheelBrakes.NoBrakesWarning(wheelCount, braked, 0.85 * approach, strip.Length, strip.Name);
+                    if (noBrakes != null) brakes.Add("warning", noBrakes);
+                    status.Add("wheel_brakes", brakes);
                     if (p.FixedThrottle.HasValue) status.Add("throttle", p.FixedThrottle.Value).Add("note", p.FixedThrottle.Value <= 0 ? "gliding: no engine, and no go-around" : "the throttle is held; no speed hold");
                     return status;
                 }

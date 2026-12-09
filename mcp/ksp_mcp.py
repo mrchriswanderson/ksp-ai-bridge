@@ -1494,9 +1494,12 @@ def t_drive(a):
       land - a full approach and landing: runway "ksc" (default; picks the end to approach from), ksc_09,
         ksc_27, island, island_09, island_27, or your own strip {"lat","lon","heading","altitude_m","length_m"}
         on any flat ground. It flies to a point on the extended centreline, follows the glide slope,
-        flares, touches down and brakes to a stop; it goes around by itself if badly lined up, far below the
-        glide path or low over the ground more than 2 km out, too fast on final with the throttle closed
-        (airbrakes first; the next approach 1° shallower), or still in the air past the touchdown zone. The
+        flares, touches down, lowers the nose wheel and brakes to a stop; it goes around by itself if badly
+        lined up, far below the glide path or low over the ground more than 2 km out, too fast on final with
+        the throttle closed (airbrakes first; the next approach 1° shallower), or still in the air past the
+        touchdown zone; on the runway, if the braking it measures would not stop it before the end, it takes
+        off again (touch-and-go) while there is runway for that, else brakes on. "wheel_brakes" in the reply
+        counts the wheels with brakes and warns when none has any (it then rolls kilometres). The
         approach speed is 1.25 times the slowest speed learned in flight when that is known, else from the
         wings ("approach_speed_from" says which); "approach_terrain" gives the ground under the approach and
         warns when the glide path passes close to it. The result gives the speed at the touch, where it
