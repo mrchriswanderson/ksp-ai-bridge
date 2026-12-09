@@ -7,10 +7,9 @@
 # Changed: 2026-12-06 01:56:13 PM PST
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 # Notes:
-#   The fixed MCP server a Claude session starts (change set cs47,
-#   CustomCodeDoc/change-sets/cs47-mcp-launcher.md). It holds the session (stdin and
-#   stdout, the initialize handshake) and runs the real tool code, ksp_mcp.py, taken
-#   from the game's own folder:
+#   The fixed MCP server a Claude session starts (change set cs47). It holds the session
+#   (stdin and stdout, the initialize handshake) and runs the real tool code, ksp_mcp.py,
+#   taken from the game's own folder:
 #     <KSP_DIR>/GameData/AIBridge/mcp/ksp_mcp.py      when that file exists
 #     ksp_mcp.py beside this launcher                  otherwise (the fallback)
 #   Before a tools/list or tools/call (at most once every 2 s) it looks at that file's
@@ -291,8 +290,8 @@ class Launcher:
             except Exception as e:
                 log("the old copy's shutdown failed: %s: %s" % (type(e).__name__, e))
             self.retired.append(cur.server)
-            # FORK: cs47 -- a running session's client keeps the tool descriptions it had (a developer, 2026-12-06:
-            # VS Code kept the old schema even after /mcp), so the note says what changed, arguments included
+            # FORK: cs47 -- a running session's client keeps the tool descriptions it had (2026-12-06: VS Code
+            # kept the old schema even after /mcp), so the note says what changed, arguments included
             self.add_note("NOTE (KSP MCP launcher): the KSP tools were reloaded with a new release, %s.%s"
                           % (new.short(), changes_note(cur.module, new.module)))
         try:
@@ -444,6 +443,6 @@ if __name__ == "__main__":
 #=====================================================================================\
 # Change Log (oldest first; add new entries at the end)
 #+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-# 2026-12-06 - 1.0.0: First version, r2 plan A9 (the owner: end the .mcp.json edit and /mcp
-#              at every bridge release; the tool code comes from the game's folder).
+# 2026-12-06 - 1.0.0: First version, r2 plan A9 (no more .mcp.json edit and /mcp at
+#              every bridge release; the tool code comes from the game's folder).
 #-------------------------------------------------------------------------------------/

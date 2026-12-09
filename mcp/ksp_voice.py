@@ -196,7 +196,7 @@ class Worker:
         with self.lock:
             self._kill()
 
-    # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (ends the worker without waiting for a request in progress)
+    # FORK: cs47 -- ends the worker without waiting for a request in progress
     def halt(self):
         proc = self.proc
         if proc is not None:
@@ -810,7 +810,7 @@ def narration(on, log=None):
     return STATE["narration"]
 
 
-# FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (ksp_mcp.shutdown() calls it before a newer copy is loaded)
+# FORK: cs47 -- ksp_mcp.shutdown() calls it before a newer copy is loaded
 def shutdown():
     """Stop the narration, the listener and both worker processes; returns {"narrating": ...} for the next copy."""
     current = STATE["narration"]
