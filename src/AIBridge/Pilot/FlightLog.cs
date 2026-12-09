@@ -146,9 +146,11 @@ namespace AIBridge.Pilot
             try
             {
                 if (p == null || p.vessel == null) return;
-                if (!IsActive(p.vessel)) return;
                 if (dying.Count > 100) dying.Clear();
-                dying[p.flightID] = Describe(p);
+                if (IsActive(p.vessel)) { dying[p.flightID] = Describe(p); return; }
+                // a part of a craft just separated: its cause now, while its colliders still stand (at its death they are gone,
+                // and the first part looked at read as touching it: a pod 15 m away "at a gap of 0 m")
+                if (Planetarium.GetUniversalTime() - lastStageUT <= 20) dying[p.flightID] = CauseOf(p, out bool _);
             }
             catch (Exception ex) { BridgeHost.LogWarn("part-lost detail: " + ex.Message); }
         }
@@ -177,8 +179,10 @@ namespace AIBridge.Pilot
                 if (debrisWindowUT != lastStageUT) { debrisWindowUT = lastStageUT; debrisLines = 0; }
                 double d = (p.transform.position - me.CoMD).magnitude;
                 if (d > 200 || ++debrisLines > 8) return;
+                if (!dying.TryGetValue(p.flightID, out string cause)) cause = ": the game reported no cause";
+                dying.Remove(p.flightID);
                 Add("debris destroyed: " + p.partInfo.title + " [id " + p.flightID + "] on '" + p.vessel.GetDisplayName() + "', " + Math.Round(d) + " m from '" +
-                    me.GetDisplayName() + "', " + Math.Round(ut - lastStageUT, 1) + " s after the last staging" + CauseOf(p, out bool _));
+                    me.GetDisplayName() + "', " + Math.Round(ut - lastStageUT, 1) + " s after the last staging" + cause);
             }
             catch (Exception ex) { BridgeHost.LogWarn("part-lost detail: " + ex.Message); }
         }
@@ -225,17 +229,17 @@ namespace AIBridge.Pilot
             if (p.vessel != null && p.gTolerance > 0 && p.vessel.geeForce > p.gTolerance) return ": over its g limit (" + Math.Round(p.vessel.geeForce, 1) + " of " + Math.Round(p.gTolerance) + " g)";
             if (p.maxPressure > 0 && p.staticPressureAtm * 101.325 > p.maxPressure) return ": over its pressure limit";
             string partner = Partner(p);
-            if (partner.Length > 0) return ": probably a collision" + partner;
+            if (partner.Length > 0) return ": the game reported no cause; touching it then" + partner;
             // a part of another craft that reported a collision close by in the last second
             for (int n = causes.Count - 1; n >= 0; n--)
                 if (ut - causes[n].UT < 1.0 && causes[n].Origin != null && causes[n].Origin.vessel != p.vessel && (causes[n].Where - (Vector3d)p.transform.position).magnitude < 8)
-                    return ": probably a collision: " + causes[n].Origin.partInfo.title + " [id " + causes[n].Origin.flightID + "] on '" + causes[n].Origin.vessel?.GetDisplayName() + "' reported one " +
+                    return ": the game reported no cause; " + causes[n].Origin.partInfo.title + " [id " + causes[n].Origin.flightID + "] on '" + causes[n].Origin.vessel?.GetDisplayName() + "' reported a collision " +
                            Math.Round((causes[n].Where - (Vector3d)p.transform.position).magnitude, 1) + " m away";
             known = false;
             return ": the game reported no cause";
         }
 
-        /// <summary>" (the other: X [id] on 'craft', a gap of 0.2 m, closing at 14 m/s)" for the nearest part of another craft within 1.5 m, or "".</summary>
+        /// <summary>" (X [id] on 'craft', 0.2 m apart; relative speed 16 m/s, 1 m/s of it toward each other)" for the nearest part of another craft within 1.5 m, or "".</summary>
         static string Partner(Part p)
         {
             Part best = null;
@@ -253,32 +257,39 @@ namespace AIBridge.Pilot
                 }
             }
             if (best == null) return "";
-            string closing = "";
+            string speeds = "";
             if (p.Rigidbody != null && best.Rigidbody != null)
             {
+                // (toward each other: along the line between the two parts' middles; a booster sliding down the side of a tank has
+                // a high relative speed and next to none of it toward the tank)
                 Vector3 rel = best.Rigidbody.velocity - p.Rigidbody.velocity, toP = (at - best.transform.position).normalized;
-                closing = ", closing at " + Math.Round(Math.Max(0, Vector3.Dot(rel, toP)), 1) + " m/s (" + Math.Round(rel.magnitude, 1) + " m/s apart)";
+                double toward = Vector3.Dot(rel, toP);
+                speeds = "; relative speed " + Math.Round(rel.magnitude, 1) + " m/s, " + Math.Round(Math.Abs(toward), 1) + " m/s of it " + (toward >= 0 ? "toward each other" : "apart");
             }
-            return " (the other: " + best.partInfo.title + " [id " + best.flightID + "] on '" + best.vessel.GetDisplayName() + "', a gap of " + Math.Round(gap, 2) + " m" + closing + ")";
+            return ": " + best.partInfo.title + " [id " + best.flightID + "] on '" + best.vessel.GetDisplayName() + "', " + (gap < 0.05 ? "in contact" : Math.Round(gap, 2) + " m apart") + speeds;
         }
 
-        /// <summary>The gap between two parts' colliders (0 when touching or overlapping).</summary>
+        /// <summary>The gap between two parts' colliders (0 when touching or overlapping; MaxValue when it cannot be told).</summary>
         static double Gap(Part a, Part b)
         {
             double best = double.MaxValue;
+            // (never closer than their bounding spheres allow: a collider that is switched off or on an inactive object gives
+            // back the point it was asked about, which reads as touching)
+            Bounds ba = a.GetPartRendererBound(), bb = b.GetPartRendererBound();
+            double floor = ba.size.sqrMagnitude > 0 && bb.size.sqrMagnitude > 0 ? (ba.center - bb.center).magnitude - ba.extents.magnitude - bb.extents.magnitude : double.MinValue;
             foreach (Collider ca in a.GetComponentsInChildren<Collider>())
             {
-                if (ca == null || !ca.enabled || ca.isTrigger || (ca is MeshCollider ma && !ma.convex)) continue;
+                if (ca == null || !ca.enabled || !ca.gameObject.activeInHierarchy || ca.isTrigger || (ca is MeshCollider ma && !ma.convex)) continue;
                 foreach (Collider cb in b.GetComponentsInChildren<Collider>())
                 {
-                    if (cb == null || !cb.enabled || cb.isTrigger || (cb is MeshCollider mb && !mb.convex)) continue;
+                    if (cb == null || !cb.enabled || !cb.gameObject.activeInHierarchy || cb.isTrigger || (cb is MeshCollider mb && !mb.convex)) continue;
                     Vector3 onB = cb.ClosestPoint(ca.bounds.center), onA = ca.ClosestPoint(onB);
                     best = Math.Min(best, (onA - onB).magnitude);
                 }
             }
+            if (best < floor - 0.5) return double.MaxValue;
             return best;
         }
-
         void OnCrash(EventReport r)
         {
             Remember(r, "crashed into " + (string.IsNullOrEmpty(r?.other) ? "something" : r.other.Split('^')[0]));  // FORK: R4-63 (r4)
