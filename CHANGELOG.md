@@ -5,6 +5,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_science` run names the parts whose doors it left open (Science Jr., Goo) and the event that closes them; status
+  marks them too. Open doors add drag and take heat on entry.
 - `ksp_vessel` (and every orbit in a reply) gives the ascending node and the argument of periapsis, named as a satellite
   contract names them.
 - `ksp_science` status gives each result's `transmit_value` and `transmit_bonus` as the game holds them.

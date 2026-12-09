@@ -74,6 +74,7 @@ namespace AIBridge.Api
                 string needs = UsageMissing(v, exp);  // FORK: R4-31 (r4) -- what stock's own button checks first (crew in the part, a scientist, control)
                 string state = exp.Inoperable ? "inoperable (needs a scientist to restore)" : exp.GetScienceCount() > 0 ? "holding data" : exp.Deployed ? "used (reset to run again)" : needs != null ? "cannot run: " + needs : available ? "ready" : "cannot run in this situation";
                 e.Add("state", state);
+                if (OpenDoors(new List<Part> { exp.part }).Count > 0) e.Add("doors", "open: close them before entry (ksp_part_action)");  // FORK: R4-83 (r4)
                 foreach (ScienceData d in exp.GetData()) e.Add("data", DataInfo(d));
                 list.Add(e);
             }
@@ -142,6 +143,7 @@ namespace AIBridge.Api
             if (gatherData == null) gatherData = typeof(ModuleScienceExperiment).GetMethod("gatherData", BindingFlags.NonPublic | BindingFlags.Instance);
 
             var ran = new List<object>();
+            var ranParts = new List<Part>();  // FORK: R4-83 (r4)
             var skipped = new List<object>();
             foreach (ModuleScienceExperiment exp in new List<ModuleScienceExperiment>(Experiments(v, filter, partSelector)))
             {
@@ -160,6 +162,7 @@ namespace AIBridge.Api
                 if (gatherData != null) exp.StartCoroutine((IEnumerator)gatherData.Invoke(exp, new object[] { false }));
                 else exp.DeployExperiment();
                 ran.Add(title + " [" + exp.part.flightID + "]");  // FORK: R4-60 (r4) -- which part ran it
+                if (!ranParts.Contains(exp.part)) ranParts.Add(exp.part);
                 kindsRun.Add(exp.experimentID);
             }
             if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(!string.IsNullOrEmpty(partSelector) ? "No experiment on the part(s) '" + partSelector + "'" + (string.IsNullOrEmpty(filter) ? "" : " matches '" + filter + "'") + "." :
@@ -168,8 +171,24 @@ namespace AIBridge.Api
             host.Note("ran " + ran.Count + " experiment(s)");
             var o = new JObj().Add("ran", ran);
             if (skipped.Count > 0) o.Add("skipped", skipped);
+            // FORK: R4-83 (r4) -- a run opens doors (Science Jr.) and leaves them open while the part holds data: an open bay on
+            // entry lost the Science Jr. and the chute (a probe's entry test); its part menu has the event that closes it
+            var open = OpenDoors(ranParts);
+            if (open.Count > 0) o.Add("doors_left_open", open).Add("doors_note", "Open doors add drag and take heat on entry. Close them before entry with ksp_part_action (the data stays aboard).");
             o.Add("now", Status(v));
             c.Result = o;
+        }
+
+        /// <summary>FORK: R4-83 (r4) -- parts among these whose animated doors or covers are open or opening (the animation's position
+        /// above 0: stock parts start closed), as "part [id]: 'event that closes them'".</summary>
+        static List<object> OpenDoors(List<Part> parts)
+        {
+            var open = new List<object>();
+            foreach (Part p in parts)
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleAnimateGeneric g && g.GetScalar > 0.05f)
+                        open.Add(p.partInfo.title + " [" + p.flightID + "]: '" + Localizer.Format(g.endEventGUIName ?? "") + "'");
+            return open;
         }
 
         static object Transmit(Args a)

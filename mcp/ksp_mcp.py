@@ -1868,7 +1868,8 @@ def t_universe(a):
       value; run performs every experiment possible in the current situation (or the named one) without
       popups, one copy of each (a second barometer gives the same result again; all=true runs every copy;
       part=<id or name> runs only that part's: ids are part_id in status), and skips one whose needs are not met, saying what is missing (a kerbal in its part, a
-      scientist, control of the craft), as the game's own button does; status shows the same as the
+      scientist, control of the craft), as the game's own button does; doors a run opens (Science Jr., Goo)
+      stay open: the reply names them, close them with ksp_part_action before entry; status shows the same as the
       experiment's state; status's sub_biome, on a named spot (launch pad, runway, a KSC building), is where
       results there are filed in place of the biome; transmit sends stored data home by antenna; reset
       clears used experiments (both take part= too). action=archive (any scene, changes nothing) is the career's science archive: what has been collected
