@@ -33,6 +33,23 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   lost kerbal with the time it is back.
 - Multiplayer: the server block gives this game's LunaMultiplayer fork release (`lmp_release`), the server's build
   (`server_build`) and LunaMultiplayer's warning when the two differ (`version_warning`, also in the summary).
+- `ksp_craft list` works at the main menu too: it reads the craft files of the save last loaded (after a server,
+  LunaMultiplayer's save) from disk, read only, and says which save.
+- `ksp_science status` gives `sub_biome` on the launch pad, the runway or another KSC spot: the place the game files
+  results under in place of the biome ("LaunchPad", not "Shores").
+- Pad and KSC damage in any scene: `ksp_space_center buildings` gives `damaged` ("2 of 5 structures destroyed") and
+  whether the building still works; `ksp_vessels list include_debris=true` adds `destroyed`, the last 10 craft
+  destroyed in this run of the game with when and why.
+- Multiplayer: the warp gate is read from LunaMultiplayer's own copy, so `warp_gate` says open as soon as
+  LunaMultiplayer does (it lagged about 4 s); `ksp_wait` can end on `warp_gate_open`.
+- `ksp_screenshot` keeps the full-size picture in the game's `Screenshots/` folder, named by the time (UTC) and what
+  it shows, and gives the file's name in its reply (`save=false` keeps nothing).
+- A craft in `ksp_screenshot`'s `focus` is framed when no distance is given: in the map and the tracking station
+  close, with its orbit line and the world below it, not the whole planet; in the flight view by its size. The
+  picture waits for the map's camera to arrive; the description gives the map's distance units (6 km; Kerbin's
+  radius is 100).
+- The craft-list picture `ksp_build` saves (`thumbs/`) is no longer blank: it is taken with the whole craft drawn,
+  checked, and taken again once if it came out empty.
 
 ## r3 (pre-release, 2026-12-08)
 
