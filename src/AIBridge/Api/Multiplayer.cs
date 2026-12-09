@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.12.0
-// Changed: 2026-12-08 05:09:05 PM PST
+// Version: 1.13.0
+// Changed: 2026-12-08 05:31:43 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -241,6 +241,13 @@ namespace AIBridge.Api
 
         /// <summary>Whether the server allows cheats; false where it cannot be read.</summary>
         static bool AllowCheats() => ServerSetting("AllowCheats") is bool b && b;
+
+        /// <summary>
+        /// FORK: R4-43 (r4) -- the LMP server's crew respawn rule (GameplaySettings CrewRespawnSeconds, given to every game):
+        /// -1 no respawn, 0 or more the seconds a lost kerbal stays missing; null when not connected, when the server sets
+        /// none (the game's difficulty decides) or when LMP is older than the setting.
+        /// </summary>
+        public static int? CrewRespawnSeconds() => Connected && ServerSetting("CrewRespawnSeconds") is int s ? s : (int?)null;
 
         static object ServerSetting(string name)
         {
@@ -593,7 +600,8 @@ namespace AIBridge.Api
             string line = "LunaMultiplayer server " + (server?["name"] ?? "?") + ": "
                 + (others.Count == 0 ? "no other player online" : others.Count + " other" + (others.Count == 1 ? "" : "s") + " online: " + string.Join(", ", others.ToArray()))
                 + "; time: " + when + "; clock jumps: " + jumpCount
-                + (WarpMode() == 0 ? "; no time warp" : "") + ".";
+                + (WarpMode() == 0 ? "; no time warp" : "")
+                + (CrewRespawnSeconds() is int rule ? "; crew respawn: " + (rule == -1 ? "off (a lost kerbal is dead)" : rule + " s") : "") + ".";  // FORK: R4-43 (r4)
             var o = new JObj().Add("connected", true).Add("summary", line);
             foreach (string key in new[] { "server_chat_waiting", "forced_sync", "hold", "warp_request" })
                 if (all[key] != null) o.Add(key, all[key]);
@@ -727,4 +735,6 @@ namespace AIBridge.Api
 //                     game's block as a summary line plus what needs acting on (chat
 //                     waiting, forced sync, hold, warp request, spectating, a spectator
 //                     role) unless all=true; ksp_multiplayer status and all=true give it all.
+// 2026-12-08 - 1.13.0: R4-43 (r4): CrewRespawnSeconds(), the server's crew respawn rule read
+//                     from LMP's settings; the summary line gives it when the server sets one.
 //-------------------------------------------------------------------------------------/

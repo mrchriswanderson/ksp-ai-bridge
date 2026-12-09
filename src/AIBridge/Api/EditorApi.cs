@@ -984,7 +984,8 @@ namespace AIBridge.Api
                 foreach (ProtoCrewMember k in roster.Crew)
                     if (k.name.Equals(name, StringComparison.OrdinalIgnoreCase) || k.name.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)) { found = k; break; }
                 if (found == null) throw new ApiException("No kerbal named '" + name + "' in the roster.");
-                if (found.rosterStatus != ProtoCrewMember.RosterStatus.Available) throw new ApiException(found.name + " is not available (" + found.rosterStatus + ").");
+                // FORK: R4-43 (r4) -- a lost kerbal with its return time and the respawn rule (was "is not available (Missing)")
+                if (found.rosterStatus != ProtoCrewMember.RosterStatus.Available) throw new ApiException(CrewApi.NotAvailable(found));
                 wanted.Enqueue(found);
             }
             foreach (PartCrewManifest pcm in manifest.GetCrewableParts())

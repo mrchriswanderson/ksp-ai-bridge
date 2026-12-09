@@ -27,6 +27,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   `experiment`, `all_experiments`).
 - `ksp_wait` gives a craft at rest's vessel block once, then "unchanged"; the crew check lists the kerbals that agree
   in one short entry each; the AI's own chat lines come back cut short.
+- A lost kerbal's return: `ksp_crew list` gives each dead or missing kerbal with its return time (game time, seconds
+  from now and the real time) and the crew respawn rule in force; under this fork's LunaMultiplayer that is the
+  server's `CrewRespawnSeconds` when it sets one. `ksp_status` gives the server's rule, and `ksp_launch` refuses a
+  lost kerbal with the time it is back.
 
 ## r3 (pre-release, 2026-12-08)
 

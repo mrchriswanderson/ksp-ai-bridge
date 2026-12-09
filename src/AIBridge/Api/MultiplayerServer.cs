@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.3.0
-// Changed: 2026-12-08 05:13:00 PM PST
+// Version: 1.4.0
+// Changed: 2026-12-08 05:31:43 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
@@ -122,6 +122,7 @@ namespace AIBridge.Api
             if (difficulty != null) o.Add("difficulty", difficulty.ToString().ToLowerInvariant());
             if (ServerSetting("SafetyBubbleDistance") is float bubble) o.Add("safety_bubble_m", Math.Round(bubble));
             if (ServerSetting("MaxVesselParts") is int most && most > 0) o.Add("max_parts_per_craft", most);
+            o.Add("crew_respawn", CrewApi.RespawnRule());  // FORK: R4-43 (r4) -- the server's rule, else the game's difficulty
             bool? control = ModControl();
             o.Add("mod_control", control == null ? (object)"not known" : control.Value);
             if (control == true) o.Add("allowed_parts", AllowedCount("AllowedParts"));
@@ -475,4 +476,6 @@ namespace AIBridge.Api
 // 2026-12-08 - 1.3.0: R4-46 (token diet): this game's own chat line, given back by the
 //                     server, is cut to 60 characters; say replies with the length sent,
 //                     not the text again.
+// 2026-12-08 - 1.4.0: R4-43 (r4): the server block gives crew_respawn, the rule in force (the
+//                     server's CrewRespawnSeconds, else the game's difficulty).
 //-------------------------------------------------------------------------------------/

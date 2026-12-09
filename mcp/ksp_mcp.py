@@ -2004,8 +2004,10 @@ def t_research(a):
       experience the next level needs, what the flight they are on adds when they are recovered at home,
       courage, stupidity, status (available, assigned) and the vessel they are on; how many of each role are
       free; the applicants; how many kerbals are active against the Astronaut Complex's limit, the next
-      hire's cost and whether one can be hired now (why_not says why not). all=true adds the dead and the
-      missing. Roles: a pilot's level gives the SAS modes (0 stability assist only, 1 prograde and
+      hire's cost and whether one can be hired now (why_not says why not). lost: each dead or missing
+      kerbal in short, a missing one with back_at_ut, back_in_s and back_at_utc (the real time while no one
+      warps); crew_respawn: the rule in force (an LMP server's own, else the game's difficulty); a lost
+      kerbal cannot fly until it is back. all=true gives the lost ones in full among the crew. Roles: a pilot's level gives the SAS modes (0 stability assist only, 1 prograde and
       retrograde, 2 normal and radial, 3 and up target and manoeuvre) and more g-tolerance; an engineer
       repairs wheels, parachutes and failed parts and makes drills and converters work better by level; a
       scientist resets experiments and adds 5% science per level. Experience comes from flights to new
@@ -2022,7 +2024,7 @@ def t_research(a):
        "name": desc(STR, "hire: an applicant's name, from list; with new=true, the new recruit's name (optional)."),
        "role": desc(STR, "hire: pilot, engineer or scientist; the applicant of that role with the least stupidity, then the most courage. With new=true, the new recruit's role (default pilot)."),
        "new": desc(BOOL, "hire: make a new recruit and hire it (under LMP there are no applicants); name gives it a name, else KSP picks one."),
-       "all": desc(BOOL, "list: also the dead and the missing.")},
+       "all": desc(BOOL, "list: the dead and the missing in full among the crew (lost gives them in short).")},
       ["action"], title="Crew")
 def t_crew(a):
     if a["action"] == "list":
