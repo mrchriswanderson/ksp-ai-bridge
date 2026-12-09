@@ -113,11 +113,29 @@ namespace AIBridge.Pilot
             return used > 0.001 ? lift * Math.Sqrt(used / density) : double.NaN;
         }
 
-        /// <summary>The landing's approach speed: 1.2 times the speed the wings lift the craft at 8° in the runway's air.</summary>
-        public static double ApproachSpeed(Vessel v, double runwayAltitude)
+        /// <summary>The landing's approach speed: 1.2 times the speed the wings lift the craft at 8° in the runway's air (R4-59 v2: or from what the hold learned, below).</summary>
+        public static double ApproachSpeed(Vessel v, double runwayAltitude) => ApproachSpeed(v, runwayAltitude, Autopilot.I != null ? Autopilot.I.Plane : null, out _);
+
+        /// <summary>
+        /// FORK: R4-59 v2 (r4) -- the approach speed from what is known of the craft, and how it was found: 1.25 times the slowest
+        /// speed it was seen to hold in flight (its elevator's limit, or the wing giving out), counted in the runway's air, when
+        /// that is more than the estimate from the wings at 8°. A nose-heavy jet got 43 m/s from its wings and could not fly
+        /// below about 52 m/s at sea level: its elevator held only 3.8° angle of attack.
+        /// </summary>
+        public static double ApproachSpeed(Vessel v, double runwayAltitude, AircraftHold hold, out string how)
         {
-            double lift = LiftSpeedAt(v, 8, AirDensityAt(v.mainBody, runwayAltitude));
-            return double.IsNaN(lift) ? 65 : OrbitMath.Clamp(1.2 * lift, 30, 140);
+            double density = AirDensityAt(v.mainBody, runwayAltitude);
+            double lift = LiftSpeedAt(v, 8, density);
+            double speed = double.IsNaN(lift) ? 65 : OrbitMath.Clamp(1.2 * lift, 30, 140);
+            how = double.IsNaN(lift) ? "65 m/s: the wings' lift could not be worked out" : "1.2 x " + Math.Round(lift) + " m/s, the speed the wings lift the craft at 8° angle of attack in the runway's air";
+            string why = null;
+            double slowest = hold != null ? hold.SlowestSpeed(v, density, out why) : 0;
+            if (slowest > 0 && 1.25 * slowest > speed)
+            {
+                speed = Math.Min(1.25 * slowest, 160);
+                how = "1.25 x " + Math.Round(slowest) + " m/s, the slowest this craft holds level flight in the runway's air: " + why;
+            }
+            return speed;
         }
 
         /// <summary>

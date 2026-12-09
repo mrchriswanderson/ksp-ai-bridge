@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace AIBridge.Pilot
@@ -253,6 +254,14 @@ namespace AIBridge.Pilot
         double x, y;
         readonly GroundSteering steering = new GroundSteering();
         const double AimPoint = 150;
+        // FORK: R4-59 v2 (r4) -- where the approach speed came from, too fast on final, airbrakes, the brakes on the roll-out; R4-64: the ground under the approach
+        string approachHow, terrainWarning;
+        double fastSince = -1, brakesOffSince = -1, touchdownSpeed;
+        bool hasAirbrakes, airbrakesOut, brakesOnLogged, brakesOffLogged, terrainLogged;
+        /// <summary>How the approach speed was found (given, from the wings, or from what the hold learned of the craft).</summary>
+        public string ApproachHow => approachHow;
+        /// <summary>FORK: R4-64 (r4) -- the ground under the extended centreline and the glide path's height over it (see <see cref="LookAtApproach"/>).</summary>
+        public JObj TerrainProfile { get; private set; }
 
         void Locate(Vessel v)
         {
@@ -272,7 +281,12 @@ namespace AIBridge.Pilot
                 started = true;
                 startAltitude = v.altitude;
                 // FORK: cs32 -- F36: the approach speed for the runway's air, the minimum speed for the air the craft is in, not both from where the landing started
-                approachSpeed = ApproachSpeed ?? WingedFlight.ApproachSpeed(v, Strip.Altitude);
+                // FORK: R4-59 v2 (r4) -- or from what the hold learned of this craft in flight, and say how
+                if (ApproachSpeed.HasValue) { approachSpeed = ApproachSpeed.Value; approachHow = "given"; }
+                else approachSpeed = WingedFlight.ApproachSpeed(v, Strip.Altitude, hold, out approachHow);
+                hasAirbrakes = HasAirbrakes(v);
+                if (TerrainProfile == null) LookAtApproach(v);
+                if (terrainWarning != null && !terrainLogged) { terrainLogged = true; ap.Log.Add("warning: " + terrainWarning); }
                 hold.Engage(v);
                 hold.MinSpeed = WingedFlight.MinSpeedNow(v);
                 minSpeedUT = ut;
@@ -282,10 +296,10 @@ namespace AIBridge.Pilot
             Locate(v);
             if ((state == State.Intercept || state == State.Final || state == State.GoAround) && ut - minSpeedUT > 1.0)
             {
-                hold.MinSpeed = Math.Max(WingedFlight.MinSpeedNow(v), learnedMinSpeed);  // FORK: cs32 -- F36: again every second on the way down; R4-59: never below the speed the wing gave out at
+                hold.MinSpeed = WingedFlight.MinSpeedNow(v);  // FORK: cs32 -- F36: again every second on the way down (R4-59 v2: the hold adds what it learned of the craft)
                 minSpeedUT = ut;
+                if (!ApproachSpeed.HasValue && state != State.GoAround) RaiseApproachSpeed(ap, v, hold);  // FORK: R4-59 v2 (r4)
             }
-            if ((state == State.Intercept || state == State.Final) && hold.AtWingLimit) LearnFromWingLimit(ap, v);  // FORK: R4-59 (r4)
             double tanGs = Math.Tan(Glideslope * Aero.Deg2Rad);
             if (ut - gearAge > 2.0 && gearDown) { gearOffset = LandProgram.LowestPointBelowCoM(v); gearAge = ut; }
             double height = v.altitude - Strip.Altitude - gearOffset;
@@ -302,8 +316,10 @@ namespace AIBridge.Pilot
                     // round the fix, as a pilot coming home high would. Asked to land from 11 km up and 30 km out (a spaceplane home
                     // from orbit), it flew straight at the fix, came over the runway 8 km up, went round twice and spiralled down
                     // for eight minutes.)
-                    double allowed = interceptAltitude + Math.Max(0, toFix - 3000) * 0.10;
-                    if (!circling && v.altitude - allowed > 600 && toFix < 15000)
+                    // FORK: R4-59 v2 (r4) -- down at 8 % (4.6°) to the intercept height 4 km before the fix, then level there to slow to the
+                    // approach speed: a clean jet at idle cannot lose height and speed at once (a jet dived to 113 m/s on 10 %)
+                    double allowed = interceptAltitude + Math.Max(0, toFix - 4000) * 0.08;
+                    if (!circling && v.altitude - allowed > 450 && toFix < 15000)
                     {
                         circling = true;
                         ap.Log.Add("too high for the approach: losing " + Math.Round(v.altitude - interceptAltitude) + " m in a circle round the approach fix first");
@@ -324,8 +340,13 @@ namespace AIBridge.Pilot
                         hold.PitchFloor = null;
                         hold.BankLimit = 30;
                         hold.MaxSink = 40;
+                        hold.EaseDescentWhenFast = true;  // FORK: R4-59 v2 (r4)
                         hold.Heading = Api.SurfaceApi.Bearing(v.latitude, v.longitude, fix.Lat, fix.Lon) + 90 - 60 * off;
-                        hold.VerticalSpeed = -OrbitMath.Clamp((v.altitude - interceptAltitude) / 25, 8, 40);
+                        // FORK: R4-59 v2 (r4) -- the sink capped by the speed it is flown at (a quarter of it: 14°), and none below 300 m over the ground (R4-64)
+                        double sinkWanted = OrbitMath.Clamp((v.altitude - interceptAltitude) / 25, 8, Math.Min(40, Math.Max(8, 0.25 * circling)));
+                        double agl = Aero.HeightAboveSurface(v);
+                        if (agl < 600) sinkWanted = Math.Min(sinkWanted, Math.Max(-5, (agl - 300) * 0.05));
+                        hold.VerticalSpeed = -sinkWanted;
                         SetSpeed(hold, approachSpeed * 1.4);  // FORK: cs32 -- F32
                         Phase = "losing height round the approach fix, " + Math.Round(v.altitude) + " m, down to " + Math.Round(interceptAltitude + 300) + " m";
                         break;
@@ -333,9 +354,11 @@ namespace AIBridge.Pilot
                     hold.WingsLevel = false;
                     hold.VerticalSpeed = null;
                     hold.PitchFloor = null;
-                    hold.Altitude = Math.Max(interceptAltitude, Math.Min(startAltitude, interceptAltitude + Math.Max(0, toFix - 3000) * 0.10));
+                    hold.EaseDescentWhenFast = true;  // FORK: R4-59 v2 (r4)
+                    hold.Altitude = Math.Max(interceptAltitude, Math.Min(startAltitude, allowed));
                     hold.Heading = Api.SurfaceApi.Bearing(v.latitude, v.longitude, fix.Lat, fix.Lon);
-                    SetSpeed(hold, approachSpeed * 1.4);  // FORK: cs32 -- F32
+                    // FORK: R4-59 v2 (r4) -- 1.4 x the approach speed far out, down to 1.1 x by the fix: slowed before the glide path, not on it
+                    SetSpeed(hold, approachSpeed * (1.1 + 0.3 * OrbitMath.Clamp((toFix - 3000) / 6000, 0, 1)));  // FORK: cs32 -- F32
                     Phase = "flying to the approach fix, " + Math.Round(toFix / 1000.0, 1) + " km away";
                     bool inCone = x < -2500 && x > -FinalDistance * 1.5 && Math.Abs(y) < 0.35 * Math.Abs(x) && Math.Abs(Aero.Wrap(hold.Track - Strip.Heading)) < 50;
                     if (toFix < Math.Max(1200, 10 * v.srfSpeed) || inCone)
@@ -348,10 +371,12 @@ namespace AIBridge.Pilot
 
                 case State.Final:
                 {
-                    if (!gearDown && x > -6000) { Gear.Set(v, true); gearDown = true; gearAge = ut - 1.0; v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false); }
+                    double fastBy = Aero.Airspeed(v) - approachSpeed;  // FORK: R4-59 v2 (r4) -- too fast: the gear comes down early for its drag
+                    if (!gearDown && (x > -6000 || fastBy > 5)) { Gear.Set(v, true); gearDown = true; gearAge = ut - 1.0; v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false); airbrakesOut = false; }
                     double lookAhead = OrbitMath.Clamp(0.35 * Math.Abs(x), 350, 2500);
                     hold.Heading = Strip.Heading - Math.Atan2(y, lookAhead) * Aero.Rad2Deg;
                     SetSpeed(hold, approachSpeed);  // FORK: cs32 -- F32
+                    hold.EaseDescentWhenFast = false;  // FORK: R4-59 v2 (r4) -- the glide path first; too fast: airbrakes, then a go-around
                     hold.WingsLevel = false;
                     hold.BankLimit = height < 60 ? 12 : 30;
                     double wanted = Math.Max(0, AimPoint - x) * tanGs;
@@ -363,6 +388,13 @@ namespace AIBridge.Pilot
                         BeginGoAround(ap, v, "far below the glide path: " + Math.Round(height) + " m up " + Math.Round(-x / 1000.0, 1) + " km out, where the path is at " + Math.Round(wanted) + " m");
                         break;
                     }
+                    // FORK: R4-64 (r4) -- low over the ground well before the runway (hills under the approach): go round, not on into them
+                    if (x < -2000 && wheelHeight < Math.Min(150, 0.6 * wanted) && attempts < 3 && CanGoAround(ap, "low over the ground"))
+                    {
+                        BeginGoAround(ap, v, "only " + Math.Round(wheelHeight) + " m above the ground " + Math.Round(-x / 1000.0, 1) + " km out (the glide path is " + Math.Round(wanted) + " m above the runway here)");
+                        break;
+                    }
+                    if (TooFast(ap, v, ut, fastBy)) break;  // FORK: R4-59 v2 (r4)
                     Phase = "final, " + Math.Round(-x) + " m to the threshold, " + Math.Round(height) + " m up, " + Math.Round(y) + " m " + (y >= 0 ? "right" : "left") + " of the centreline";
 
                     if (wheelHeight < 7.0 + 0.5 * Math.Max(0, -v.verticalSpeed) && x > -900)
@@ -378,6 +410,11 @@ namespace AIBridge.Pilot
                 }
 
                 case State.Flare:
+                {
+                    // FORK: R4-59 v2 (r4) -- wheels free to turn at the touch (airbrakes share the brakes' action group)
+                    if (v.ActionGroups[KSPActionGroup.Brakes]) v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
+                    airbrakesOut = false;
+                    double zoneEnd = Math.Min(Math.Max(450, 0.2 * Strip.Length), 0.4 * Strip.Length);
                     Phase = "flare, " + Math.Round(Math.Max(0, wheelHeight), 1) + " m, sinking " + Math.Round(-v.verticalSpeed, 1) + " m/s";
                     hold.WingsLevel = true;
                     hold.Heading = Strip.Heading - OrbitMath.Clamp(y * 0.15, -4, 4);
@@ -386,18 +423,23 @@ namespace AIBridge.Pilot
                     hold.MinSpeed = 0;
                     hold.PitchFloor = 2;
                     hold.MaxPitch = 14;
-                    hold.VerticalSpeed = -OrbitMath.Clamp(wheelHeight * 0.4, 0.6, 5);
+                    // FORK: R4-59 v2 (r4) -- past the aim point a firmer sink, so a fast craft does not float down the runway
+                    hold.VerticalSpeed = -OrbitMath.Clamp(wheelHeight * 0.4, x > AimPoint + 100 ? 1.5 : 0.6, 5);
                     if (v.Landed)
                     {
                         state = State.Rollout;
+                        if (touchdownUT < 0) { touchdownX = x; touchdownSpeed = v.srfSpeed; }  // FORK: R4-59 v2 (r4) -- the first touch counts (a bounce touches again)
                         touchdownUT = ut;
-                        touchdownX = x;
                         ap.Log.Add("touchdown at " + Math.Round(v.srfSpeed) + " m/s, " + Math.Round(x) + " m past the threshold, " + Math.Round(Math.Abs(y)) + " m from the centreline");
                         hold.Disengage();
                     }
                     else if (v.Splashed) { Fail("came down in the water"); return; }
+                    // FORK: R4-59 v2 (r4) -- still in the air past the touchdown zone: go round rather than land long (one touched 855 m in at 60 m/s and ran off the end)
+                    else if (x > zoneEnd && wheelHeight > 0.8 && attempts < 3 && CanGoAround(ap, "floated past the touchdown zone"))
+                        BeginGoAround(ap, v, "still " + Math.Round(wheelHeight, 1) + " m up " + Math.Round(x) + " m past the threshold at " + Math.Round(Aero.Airspeed(v)) + " m/s: the touchdown zone ends at " + Math.Round(zoneEnd) + " m");
                     else if (ut - flareStartUT > 45 && CanGoAround(ap, "floated for 45 s")) { BeginGoAround(ap, v, "floated for 45 s without touching down"); }  // FORK: cs32 -- F32
                     break;
+                }
 
                 case State.Rollout:
                 {
@@ -412,11 +454,24 @@ namespace AIBridge.Pilot
 
                     // Anti-skid: no brakes until the nose wheel has been down for a second, and none whenever
                     // the aircraft starts to swing, dip or lean. Held steady, full braking is safe at any speed.
-                    double bank = Aero.Bank(v);
-                    bool unsteady = Math.Abs(steering.Error) > 3 || Math.Abs(steering.HeadingRate) > 6 || Aero.Pitch(v) < -3 || (!double.IsNaN(bank) && Math.Abs(bank) > 5);
-                    if (unsteady) steadySince = -1; else if (steadySince < 0) steadySince = ut;
-                    bool brake = v.Landed && ut - touchdownUT > 1.0 && steadySince >= 0 && ut - steadySince > 0.4;
+                    // FORK: R4-59 v2 (r4) -- brakes half a second after the touch; the reason they are held off is said (a jet rolled 28 s from
+                    // 60 to 51 m/s without them and ran off the end)
+                    double bank = Aero.Bank(v), pitchNow = Aero.Pitch(v);
+                    string why = !v.Landed ? "the wheels are off the ground"
+                        : Math.Abs(steering.Error) > 4 ? "the nose is " + Math.Round(steering.Error, 1) + "° off the runway's heading"
+                        : Math.Abs(steering.HeadingRate) > 6 ? "the nose swings " + Math.Round(steering.HeadingRate, 1) + "°/s"
+                        : pitchNow < -4 ? "the nose is " + Math.Round(-pitchNow, 1) + "° down"
+                        : (!double.IsNaN(bank) && Math.Abs(bank) > 6) ? "it leans " + Math.Round(bank, 1) + "°" : null;
+                    if (why != null) steadySince = -1; else if (steadySince < 0) steadySince = ut;
+                    bool brake = v.Landed && ut - touchdownUT > 0.5 && steadySince >= 0 && ut - steadySince > 0.3;
                     if (v.ActionGroups[KSPActionGroup.Brakes] != brake) v.ActionGroups.SetGroup(KSPActionGroup.Brakes, brake);
+                    if (brake && !brakesOnLogged) { brakesOnLogged = true; ap.Log.Add("brakes on at " + Math.Round(v.srfSpeed) + " m/s, " + Math.Round(x) + " m past the threshold"); }
+                    if (!brake && v.srfSpeed > 5 && ut - touchdownUT > 0.5) { if (brakesOffSince < 0) brakesOffSince = ut; } else brakesOffSince = -1;
+                    if (brakesOffSince >= 0 && ut - brakesOffSince > 3 && !brakesOffLogged)
+                    {
+                        brakesOffLogged = true;
+                        ap.Log.Add("brakes held off for 3 s at " + Math.Round(v.srfSpeed) + " m/s, " + Math.Round(x) + " m past the threshold: " + (why ?? "steadying") + " (they come on when it is steady)");
+                    }
 
                     if (!v.Landed)
                     {
@@ -434,14 +489,18 @@ namespace AIBridge.Pilot
                     if (v.Landed && v.srfSpeed < 0.15)
                     {
                         v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
-                        Finish("landed at " + Strip.Name + ": touched down " + Math.Round(touchdownX) + " m past the threshold and stopped after " + Math.Round(x - touchdownX) + " m, " +
-                               Math.Round(Math.Abs(y), 1) + " m from the centreline" + (attempts > 1 ? " (attempt " + attempts + ")" : "") + "; brakes are on");
+                        // FORK: R4-59 v2 (r4) -- the roll-out: speed at the touch, how far it rolled, and whether it stopped on the runway
+                        double endLeft = Strip.Length - x;
+                        string where = Math.Abs(y) > Strip.Width * 0.5 ? "off the side of the runway" : endLeft >= 0 ? "on the runway, " + Math.Round(endLeft) + " m before its end" : Math.Round(-endLeft) + " m past the runway's end (off the runway)";
+                        Finish("landed at " + Strip.Name + ": touched down at " + Math.Round(touchdownSpeed) + " m/s " + Math.Round(touchdownX) + " m past the threshold and stopped after " + Math.Round(x - touchdownX) + " m, " +
+                               where + ", " + Math.Round(Math.Abs(y), 1) + " m from the centreline" + (attempts > 1 ? " (attempt " + attempts + ")" : "") + "; brakes are on");
                     }
                     break;
                 }
 
                 case State.GoAround:
                     Phase = "going around, " + Math.Round(height) + " m";
+                    hold.EaseDescentWhenFast = true;  // FORK: R4-59 v2 (r4)
                     hold.WingsLevel = false;
                     hold.PitchFloor = null;
                     hold.MaxPitch = 20;
@@ -461,19 +520,106 @@ namespace AIBridge.Pilot
             }
         }
 
-        // FORK: R4-59 (r4) -- the wing gave out at this speed (at its angle-of-attack limit and still sinking): the approach
-        // is flown faster from now on, and the hold's minimum speed is never below it. The estimate from the wings' lift
-        // can be far too low for a craft (32 m/s for a jet that sank 16 m/s at 63 m/s on idle).
-        double learnedMinSpeed;
-        void LearnFromWingLimit(Autopilot ap, Vessel v)
+        // FORK: R4-59 v2 (r4) -- the approach speed from what the hold learned of the craft (its elevator's limit, the wing giving
+        // out), raised during the approach, never lowered. Replaces R4-59's own learning from the wing limit.
+        void RaiseApproachSpeed(Autopilot ap, Vessel v, AircraftHold hold)
+        {
+            double fromCraft = WingedFlight.ApproachSpeed(v, Strip.Altitude, hold, out string how);
+            if (fromCraft < approachSpeed + 2) return;
+            double before = approachSpeed;
+            approachSpeed = fromCraft;
+            approachHow = how;
+            ap.Log.Add("approach speed raised from " + Math.Round(before) + " to " + Math.Round(approachSpeed) + " m/s: " + how + " (pass approach_speed to set it)");
+        }
+
+        // FORK: R4-59 v2 (r4) -- too fast on final with the throttle closed for 8 s, more than 2 km out: airbrakes if it has them, then a
+        // go-around with a glide path 1° shallower (not below 2.5°, nor so shallow it passes near the ground). A clean jet held 87 m/s
+        // on a 4° path where it was asked for 43.
+        bool TooFast(Autopilot ap, Vessel v, double ut, double fastBy)
         {
             double airspeed = Aero.Airspeed(v);
-            if (airspeed < learnedMinSpeed + 2) return;
-            learnedMinSpeed = airspeed;
-            double before = approachSpeed;
-            approachSpeed = Math.Min(Math.Max(approachSpeed, 1.25 * airspeed), Math.Max(before, 160));
-            if (approachSpeed > before + 1)
-                ap.Log.Add("the wing gave out at " + Math.Round(airspeed) + " m/s: approach speed raised from " + Math.Round(before) + " to " + Math.Round(approachSpeed) + " m/s (pass approach_speed to set it)");
+            if (airbrakesOut && fastBy < 5)
+            {
+                v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
+                airbrakesOut = false;
+                ap.Log.Add("airbrakes in at " + Math.Round(airspeed) + " m/s");
+            }
+            bool idle = FixedThrottle.HasValue ? FixedThrottle.Value <= 0.05 : ap.Plane.ThrottleOut <= 0.05;
+            if (x < -2000 && fastBy > Math.Max(10, 0.15 * approachSpeed) && idle) { if (fastSince < 0) fastSince = ut; }
+            else fastSince = -1;
+            if (fastSince < 0 || ut - fastSince < 8) return false;
+            fastSince = ut;
+            if (hasAirbrakes && !airbrakesOut)
+            {
+                v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
+                airbrakesOut = true;
+                ap.Log.Add("airbrakes out: " + Math.Round(airspeed) + " m/s on final with the throttle closed, where the approach is " + Math.Round(approachSpeed) + " m/s");
+                return false;
+            }
+            if (attempts >= 3 || !CanGoAround(ap, "too fast on final")) return false;
+            double before = Glideslope, shallower = Math.Max(2.5, Glideslope - 1);
+            if (shallower < before && WorstMargin(v, shallower, out _, out _) >= 0) Glideslope = shallower;
+            BeginGoAround(ap, v, "too fast on final: " + Math.Round(airspeed) + " m/s with the throttle closed, where the approach is " + Math.Round(approachSpeed) + " m/s" +
+                (Glideslope < before ? "; the next approach is flown at " + Glideslope.ToString("0.#") + "° (was " + before.ToString("0.#") + "°)" : ""));
+            return true;
+        }
+
+        static bool HasAirbrakes(Vessel v)
+        {
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleAeroSurface) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// FORK: R4-64 (r4) -- the ground under the extended centreline out to 2 km past the approach fix, against the glide path: the
+        /// lowest clearance and where, the height of both every kilometre, and a warning with a glide slope that clears when the path
+        /// passes too close (<see cref="WorstMargin"/>; a jet on runway 09's approach hit hills 240 m high 6.5 km out). Stored in <see cref="TerrainProfile"/>.
+        /// </summary>
+        public JObj LookAtApproach(Vessel v)
+        {
+            double margin = WorstMargin(v, Glideslope, out double atKm, out double clearance);
+            var rows = new List<object>();
+            double tanGs = Math.Tan(Glideslope * Aero.Deg2Rad);
+            for (int km = 1; km * 1000 <= FinalDistance + 2000; km++)
+                rows.Add(new JObj().Add("km", km).Add("ground_m", Math.Round(GroundAboveRunway(v, km * 1000.0))).Add("path_m", Math.Round((AimPoint + km * 1000.0) * tanGs)));
+            terrainWarning = null;
+            if (margin < 0)
+            {
+                double clears = double.NaN;
+                for (double slope = Math.Ceiling(Glideslope * 2) / 2; slope <= 10; slope += 0.5)
+                    if (WorstMargin(v, slope, out _, out _) >= 0) { clears = slope; break; }
+                terrainWarning = "the " + Glideslope.ToString("0.#") + "° glide path passes only " + Math.Round(clearance) + " m above the ground " + atKm.ToString("0.#") + " km out; " +
+                    (double.IsNaN(clears) ? "no glide path up to 10° clears it well: land from the other end" : "glideslope=" + clears.ToString("0.#") + " clears it, or land from the other end");
+            }
+            TerrainProfile = new JObj().Add("lowest_clearance_m", Math.Round(clearance)).Add("at_km", Math.Round(atKm, 1)).Add("heights_above_runway", rows);
+            if (terrainWarning != null) TerrainProfile.Add("warning", terrainWarning);
+            return TerrainProfile;
+        }
+
+        double GroundAboveRunway(Vessel v, double distance)
+        {
+            Api.SurfaceApi.Spot s = Api.SurfaceApi.Offset(v.mainBody, Strip.Lat, Strip.Lon, Strip.Heading + 180, distance);
+            return Math.Max(0, v.mainBody.TerrainAltitude(s.Lat, s.Lon, true)) - Strip.Altitude;
+        }
+
+        /// <summary>
+        /// FORK: R4-64 (r4) -- how well a glide path clears the ground from 1 km out to 2 km past the fix: the least of (height over
+        /// the ground less what is wanted there), wanted being half the path's height above the runway, at most 150 m (80 m of a
+        /// path 1 km out, which is all over flat ground, is fine; 150 m is wanted further out). Negative: too close somewhere.
+        /// Also where the worst point is and the clearance there.
+        /// </summary>
+        double WorstMargin(Vessel v, double slope, out double atKm, out double clearance)
+        {
+            double tanGs = Math.Tan(slope * Aero.Deg2Rad), worst = double.MaxValue;
+            atKm = 0; clearance = 0;
+            for (double d = 1000; d <= FinalDistance + 2000; d += 250)
+            {
+                double path = (AimPoint + d) * tanGs, clear = path - GroundAboveRunway(v, d), margin = clear - Math.Min(150, 0.5 * path);
+                if (margin < worst) { worst = margin; atKm = d / 1000.0; clearance = clear; }
+            }
+            return worst;
         }
 
         // FORK: cs32 -- F32: the speed hold, or the throttle given instead; a glide cannot climb away, so it lands where it can
@@ -495,6 +641,8 @@ namespace AIBridge.Pilot
         void BeginGoAround(Autopilot ap, Vessel v, string why)
         {
             attempts++;
+            if (airbrakesOut || v.ActionGroups[KSPActionGroup.Brakes]) { v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false); airbrakesOut = false; }  // FORK: R4-59 v2 (r4)
+            touchdownUT = -1; fastSince = -1;
             state = State.GoAround;
             ap.Plane.Engage(v);
             ap.Log.Add("going around: " + why);
@@ -506,6 +654,7 @@ namespace AIBridge.Pilot
         {
             GroundSteering.Release(ap);
             ap.Plane.MaxSink = 25;
+            ap.Plane.EaseDescentWhenFast = true;  // FORK: R4-59 v2 (r4)
             Vessel v = FlightGlobals.ActiveVessel;
             if (v != null && v.Landed)
             {
@@ -518,6 +667,7 @@ namespace AIBridge.Pilot
             else if (ap.Plane.Enabled)
             {
                 // Abandoned in the air: stop descending and keep flying.
+                if (airbrakesOut) { v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false); airbrakesOut = false; }  // FORK: R4-59 v2 (r4)
                 ap.Plane.WingsLevel = false;
                 ap.Plane.PitchFloor = null;
                 ap.Plane.VerticalSpeed = null;

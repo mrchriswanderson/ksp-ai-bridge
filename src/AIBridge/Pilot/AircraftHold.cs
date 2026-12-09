@@ -26,6 +26,12 @@ namespace AIBridge.Pilot
         /// <summary>Below this speed the nose is lowered whatever the altitude target says.</summary>
         public double MinSpeed;
         /// <summary>
+        /// FORK: R4-59 v2 (r4) -- far over the speed asked with the throttle already closed, the descent is eased (the nose
+        /// raised toward level) so the craft does not dive faster and faster. Off on a landing's final, where the glide path
+        /// comes first and the landing goes around when too fast instead.
+        /// </summary>
+        public bool EaseDescentWhenFast = true;
+        /// <summary>
         /// Height to keep above the ground ahead. The hold looks along its track and climbs above its
         /// set altitude when the terrain demands it, coming back down afterwards. Zero switches this off.
         /// </summary>
@@ -38,32 +44,55 @@ namespace AIBridge.Pilot
         // What the controller is doing, for telemetry.
         public double Aoa, Bank, PitchCommand, BankCommand, Track;
 
-        double aoaFiltered, throttleIntegral, lastSpeed = double.NaN, accelFiltered;
+        double aoaFiltered, lastSpeed = double.NaN, accelFiltered;
 
-        // FORK: R4-59 (r4) -- power for height: how far the craft falls short of the climb it is asked for, the throttle
-        // that holds its path when the speed hold alone would idle, and the wing at its limit
+        // FORK: R4-59 (r4) -- the climb the craft falls short of, and the wing at its limit
         /// <summary>Metres a second the craft sinks more than the hold asks (negative: it climbs more).</summary>
         public double ClimbShortfall { get; private set; }
         /// <summary>The nose at the hold's angle-of-attack limit for 2 s while the craft still sinks more than asked: the wing can give no more at this speed.</summary>
         public bool AtWingLimit { get; private set; }
-        /// <summary>The throttle the hold gives for height (0 when the speed hold alone is enough).</summary>
-        public double PowerForHeight { get; private set; }
-        double vsLast = double.NaN, vsAccel, powerIntegral, wingLimitSince = -1;
-        bool powerLogged, wingLimitLogged, belowPath;
-        double powerLogUT = -1e9;
+        double vsLast = double.NaN, vsAccel, wingLimitSince = -1;
+        bool wingLimitLogged, belowPath;
+
+        // FORK: R4-59 v2 (r4) -- the throttle from the craft's energy (height and speed together, as a "total energy" autopilot
+        // flies). The first R4-59 build gave height its own throttle beside the speed hold's, each with its own memory: in a
+        // cruise at 60 m/s they took turns, the throttle went 0 / 0.3 / 1 and the craft swung 200 m and 35 m/s every 45 s.
+        /// <summary>Metres a second of climb the craft's energy falls short of what the hold asks, its speed counted as height (negative: too much energy).</summary>
+        public double EnergyShortfall { get; private set; }
+        /// <summary>The throttle the hold gives now (with a speed to hold).</summary>
+        public double ThrottleOut { get; private set; }
+        double energyTrim, climbPerThrottle = double.NaN, fullPowerSince = -1, fullPowerLogUT = -1e9;
+        bool fullPowerLogged;
+
+        // FORK: R4-59 v2 (r4) -- what this craft can fly, learned in flight. A nose-heavy jet held its nose 9° below the hold's
+        // command at 60 m/s with the elevator at full up and only 3.8° angle of attack: the elevator, not the wing, set its
+        // slowest speed, and the estimate from the wings (36 m/s at 8°) was far too low for its approach.
+        Guid learnedFor;
+        /// <summary>Dynamic pressure (Pa, at 1 g) at which the wing or the elevator gave out; 0 while none has been seen.</summary>
+        double limitQ;
+        string limitWhat;
+        double limitSince = -1, lastPitch = double.NaN, pitchRateFiltered;
+        // The elevator against the angle of attack in steady flight: a straight line, forgotten over about 5 minutes.
+        double fitW, fitX, fitY, fitXX, fitXY, fitUT = -1;
+        /// <summary>The angle of attack the elevator can hold at full deflection, from the line above (NaN: not known, or beyond the wing's own limit).</summary>
+        public double ElevatorLimitAoA { get; private set; } = double.NaN;
+        /// <summary>The elevator's line: stick at zero angle of attack and per degree (NaN until measured).</summary>
+        public double ElevatorAtZero { get; private set; } = double.NaN;
+        public double ElevatorPerDegree { get; private set; } = double.NaN;
+        bool fitLogged;
 
         public void Engage(Vessel v)
         {
             if (!Enabled)
             {
                 aoaFiltered = Aero.AngleOfAttack(v);
-                throttleIntegral = v.ctrlState != null ? v.ctrlState.mainThrottle : 0.5;
+                energyTrim = v.ctrlState != null ? v.ctrlState.mainThrottle : 0.5;  // FORK: R4-59 v2 (r4)
                 lastSpeed = double.NaN;
                 accelFiltered = 0;
-                vsLast = double.NaN; vsAccel = 0; powerIntegral = 0; wingLimitSince = -1;  // FORK: R4-59 (r4)
-                powerLogged = wingLimitLogged = false;
+                vsLast = double.NaN; vsAccel = 0; wingLimitSince = -1;  // FORK: R4-59 (r4)
+                wingLimitLogged = false;
                 AtWingLimit = false;
-                PowerForHeight = 0;
+                fullPowerSince = -1; fullPowerLogged = false; limitSince = -1;  // FORK: R4-59 v2 (r4)
             }
             Enabled = true;
             Autopilot.I.UseTrim = true;
@@ -80,12 +109,48 @@ namespace AIBridge.Pilot
             MinSpeed = 0;
             BankLimit = 30;
             TerrainFloor = 0;
+            EaseDescentWhenFast = true;  // FORK: R4-59 v2 (r4)
             terrainLogged = steepLogged = false;
         }
+
+        /// <summary>
+        /// FORK: R4-59 v2 (r4) -- the slowest speed this craft holds level flight at in air of the given density, from what was
+        /// learned in flight (the wing or the elevator giving out, or the elevator's line); 0 while nothing is known. Says why.
+        /// </summary>
+        public double SlowestSpeed(Vessel v, double density, out string why)
+        {
+            why = null;
+            if (v == null || v.id != learnedFor || density <= 0.001) return 0;
+            double slowest = 0;
+            if (limitQ > 0)
+            {
+                slowest = Math.Sqrt(2 * limitQ / density);
+                why = limitWhat;
+            }
+            if (!double.IsNaN(ElevatorLimitAoA))
+            {
+                double lift = WingedFlight.LiftSpeedAt(v, ElevatorLimitAoA, density);
+                if (!double.IsNaN(lift) && lift > slowest)
+                {
+                    slowest = lift;
+                    why = "its elevator at full up holds only " + Math.Round(ElevatorLimitAoA, 1) + "° angle of attack (measured in flight: stick " +
+                          Math.Round(ElevatorAtZero, 2) + " + " + Math.Round(ElevatorPerDegree, 3) + " a degree), where the wings lift it at " + Math.Round(lift) + " m/s";
+                }
+            }
+            return slowest;
+        }
+
+        /// <summary>FORK: R4-59 v2 (r4) -- <see cref="SlowestSpeed"/> in the air the craft is in now.</summary>
+        public double SlowestSpeedHere(Vessel v) => v.atmDensity > 0.01 ? SlowestSpeed(v, v.atmDensity, out _) : 0;
+
+        /// <summary>FORK: R4-59 v2 (r4) -- the speed the throttle aims at: the speed asked, but never below 1.15 times the slowest the craft can fly here.</summary>
+        public double SpeedTarget(Vessel v) => Speed.HasValue ? Math.Max(Speed.Value, 1.15 * SlowestSpeedHere(v)) : double.NaN;
 
         public void Tick(Autopilot ap, Vessel v)
         {
             double dt = Math.Max(0.005, TimeWarp.fixedDeltaTime);
+            double ut = Planetarium.GetUniversalTime();
+            if (v.id != learnedFor) ForgetCraft(v);  // FORK: R4-59 v2 (r4)
             // Flown by the air, not the ground: speed is airspeed, and the climb angle the one through the air
             // (they are the same without a weather mod's wind).
             Vector3d air = Aero.AirVelocity(v);
@@ -97,6 +162,8 @@ namespace AIBridge.Pilot
             Track = Aero.Track(v);
             double bank = Aero.Bank(v);
             Bank = double.IsNaN(bank) ? 0 : bank;
+            if (!double.IsNaN(lastSpeed)) accelFiltered += ((speed - lastSpeed) / dt - accelFiltered) * Math.Min(1.0, dt / 0.6);
+            lastSpeed = speed;
 
             // Vertical: turn the wanted climb rate into a flight-path angle, then aim the nose at that angle
             // plus the angle of attack the wing is flying at.
@@ -109,7 +176,7 @@ namespace AIBridge.Pilot
                 LookAtTerrain(ap, v);
                 double target = Math.Max(Altitude, TerrainFloor);
                 vsWanted = OrbitMath.Clamp(0.10 * (target - v.altitude), -sink, climb);
-                belowPath = v.altitude < target - 30;  // FORK: R4-59 (r4) -- at or above the set altitude there is height to spare: no power for it
+                belowPath = v.altitude < target - 30;  // FORK: R4-59 (r4)
                 // Start the climb in time: the hill has to be cleared by the time the aircraft reaches it.
                 if (terrainClimbRate > 0) vsWanted = Math.Max(vsWanted, Math.Min(climb, terrainClimbRate * 1.3));
             }
@@ -120,14 +187,20 @@ namespace AIBridge.Pilot
             double gammaWanted = Math.Asin(OrbitMath.Clamp((vsWanted - rising) / Math.Max(speed, 25.0), -0.5, 0.5)) * Aero.Rad2Deg;
             double pitch = gammaWanted + aoaFiltered + 1.0 * (gammaWanted - gamma);
             pitch = Math.Min(pitch, gamma + MaxAoA);
-            if (MinSpeed > 0 && speed < MinSpeed)
-                pitch = Math.Min(pitch, gamma + aoaFiltered - (MinSpeed - speed) * 0.6);   // too slow: give up height for speed
+            // FORK: R4-59 v2 (r4) -- never below what the craft was seen to need; a minimum speed of 0 (the flare) has no floor at all
+            double slowestHere = SlowestSpeedHere(v);
+            double floor = MinSpeed > 0 ? Math.Max(MinSpeed, slowestHere) : 0;
+            if (floor > 0 && speed < floor)
+                pitch = Math.Min(pitch, gamma + aoaFiltered - (floor - speed) * 0.6);   // too slow: give up height for speed
+            // FORK: R4-59 v2 (r4) -- far too fast with the throttle closed: ease the descent (never past level), as speed is energy too
+            double speedTarget = Speed.HasValue ? Math.Max(Speed.Value, 1.15 * slowestHere) : double.NaN;
+            if (EaseDescentWhenFast && Speed.HasValue && ThrottleOut <= 0.02 && speed > speedTarget + 10)
+                pitch = Math.Max(pitch, Math.Min(gamma + aoaFiltered + 0.5 * (speed - speedTarget - 10), aoaFiltered + 1.0));
             pitch = OrbitMath.Clamp(pitch, MinPitch, MaxPitch);
             if (PitchFloor.HasValue) pitch = Math.Max(pitch, PitchFloor.Value);
             PitchCommand = pitch;
 
             // FORK: R4-59 (r4) -- the wing at its limit: nose at the angle-of-attack cap, still sinking more than asked, not pulling out
-            double ut = Planetarium.GetUniversalTime();
             bool limited = belowPath && Aoa >= MaxAoA - 1.5 && ClimbShortfall > 2 && vsAccel < 0.5 && speed > 12;
             if (!limited) wingLimitSince = -1; else if (wingLimitSince < 0) wingLimitSince = ut;
             AtWingLimit = wingLimitSince >= 0 && ut - wingLimitSince > 2.0;
@@ -135,9 +208,11 @@ namespace AIBridge.Pilot
             {
                 wingLimitLogged = true;
                 ap.Log.Add("the wing is at its limit at " + Math.Round(speed) + " m/s (angle of attack " + Math.Round(Aoa, 1) + "°) and the craft still sinks " +
-                           Math.Round(-v.verticalSpeed, 1) + " m/s: full power" + (Speed.HasValue ? "" : " is not given (the throttle is held at " + Math.Round(ThrottleSetting * 100) + "%)"));
+                           Math.Round(-v.verticalSpeed, 1) + " m/s" + (Speed.HasValue ? "" : " (the throttle is held at " + Math.Round(ThrottleSetting * 100) + "%)"));
+                Learn(ap, v, speed, "the wing gave out at " + Math.Round(speed) + " m/s at " + Math.Round(v.altitude) + " m (angle of attack " + Math.Round(Aoa, 1) + "°)");
             }
             else if (!AtWingLimit && wingLimitSince < 0 && ClimbShortfall < 0) wingLimitLogged = false;
+            WatchElevator(ap, v, dt, ut, speed);  // FORK: R4-59 v2 (r4)
 
             // Lateral: bank toward the wanted track over the ground, and keep the nose in line with the airflow
             // (in a crosswind that is off the track: the aircraft crabs into the wind).
@@ -151,56 +226,149 @@ namespace AIBridge.Pilot
             if (Speed.HasValue && WingedFlight.MonopropEngineLit(ap, v))
             {
                 // FORK: cs32 -- F32: the speed hold never burns the RCS's fuel; a throttle given instead of a speed is still obeyed
-                lastSpeed = speed;
+                ThrottleOut = 0;
                 ap.SetThrottle(0);
             }
             else if (Speed.HasValue)
             {
-                if (!double.IsNaN(lastSpeed)) accelFiltered += ((speed - lastSpeed) / dt - accelFiltered) * Math.Min(1.0, dt / 0.6);
-                lastSpeed = speed;
-                double error = Speed.Value - speed;
-                throttleIntegral = OrbitMath.Clamp(throttleIntegral + error * 0.006 * dt, 0, 1);
-                double forSpeed = OrbitMath.Clamp(0.08 * error + throttleIntegral - 0.12 * accelFiltered, 0, 1);
-                // FORK: R4-59 (r4) -- height counts too: a craft below its path keeps power even when it is faster than the speed asked
-                double forHeight = HeightPower(ap, v, dt, forSpeed, speed);
-                ap.SetThrottle(Math.Max(forSpeed, forHeight));
+                ThrottleOut = EnergyThrottle(ap, v, dt, ut, speed, speedTarget, vsWanted, v.verticalSpeed - rising);  // FORK: R4-59 v2 (r4)
+                ap.SetThrottle(ThrottleOut);
             }
-            else { PowerForHeight = 0; powerIntegral = 0; ap.SetThrottle(ThrottleSetting); }
+            else { EnergyShortfall = 0; ThrottleOut = ThrottleSetting; ap.SetThrottle(ThrottleSetting); }
         }
 
         /// <summary>
-        /// FORK: R4-59 (r4) -- the throttle the hold needs for height. The speed hold alone cut the throttle to idle whenever
-        /// the craft was faster than asked, also while it sank far below its path (a jet 7.9 km short of the runway glided at
-        /// idle from 285 m, stalled and dived into the sea; a cruise at 3,000 m sank 12 m/s at idle). Here the craft sinking
-        /// more than 2 m/s faster than the hold asks, and not already pulling out, gets power in proportion, plus an integral
-        /// that finds the throttle that holds the path; at the wing's limit, full power. The integral never stays above the
-        /// speed hold's throttle once the speed hold is in charge, so a climb at full power does not leave it wound up.
+        /// FORK: R4-59 v2 (r4) -- the throttle for the craft's energy. Height and speed are one store of energy: the shortfall is
+        /// the climb wanted less the climb flown, plus the acceleration wanted less the acceleration flown times speed over g
+        /// (the climb the same change of speed would buy). The throttle is a remembered setting that holds the energy plus a
+        /// part in proportion to the shortfall, both scaled by the climb full throttle adds at this speed (speed x thrust /
+        /// weight), so a light jet and a heavy spaceplane get the same response. A craft too fast on a descent closes the
+        /// throttle; one sinking below its path at its speed gets power; neither part fights the other.
         /// </summary>
-        double HeightPower(Autopilot ap, Vessel v, double dt, double forSpeed, double speed)
+        double EnergyThrottle(Autopilot ap, Vessel v, double dt, double ut, double speed, double target, double vsWanted, double climbNow)
         {
-            double excess = belowPath ? ClimbShortfall - 2.0 : Math.Min(0, ClimbShortfall);
-            bool pullingOut = vsAccel > 1.5;
-            double power = powerIntegral;
-            if (excess > 0 && !pullingOut)
+            double g = Math.Max(0.1, Guidance.LocalGravity(v));
+            double accelWanted = OrbitMath.Clamp(0.1 * (target - speed), -1.0, 1.0);
+            EnergyShortfall = (vsWanted - climbNow) + speed / g * (accelWanted - accelFiltered);
+            double capability = ClimbPerThrottle(v, speed, g);
+            climbPerThrottle = double.IsNaN(climbPerThrottle) ? capability : climbPerThrottle + (capability - climbPerThrottle) * Math.Min(1.0, dt / 2.0);
+            double scale = Math.Max(5.0, climbPerThrottle);
+            double throttle = energyTrim + 0.7 * EnergyShortfall / scale;
+            bool pinnedHigh = throttle >= 1 && EnergyShortfall > 0, pinnedLow = throttle <= 0 && EnergyShortfall < 0;
+            if (!pinnedHigh && !pinnedLow) energyTrim = OrbitMath.Clamp(energyTrim + 0.12 * EnergyShortfall / scale * dt, 0, 1);
+            throttle = OrbitMath.Clamp(throttle, 0, 1);
+
+            // Say once when full power is not enough: sinking more than asked at full throttle for 3 s.
+            if (throttle >= 0.98 && ClimbShortfall > 3) { if (fullPowerSince < 0) fullPowerSince = ut; }
+            else { fullPowerSince = -1; if (throttle < 0.8) fullPowerLogged = false; }
+            if (fullPowerSince >= 0 && ut - fullPowerSince > 3 && !fullPowerLogged && ut - fullPowerLogUT > 30)
             {
-                power += 0.07 * excess;
-                if (power < 1) powerIntegral = Math.Min(1, powerIntegral + 0.01 * excess * dt);
+                fullPowerLogged = true;
+                fullPowerLogUT = ut;
+                ap.Log.Add("full power and still sinking " + Math.Round(-v.verticalSpeed, 1) + " m/s (" + Math.Round(ClimbShortfall, 1) + " m/s more than wanted) at " + Math.Round(speed) + " m/s");
             }
-            else if (ClimbShortfall < 0) powerIntegral = Math.Max(0, powerIntegral + 0.02 * ClimbShortfall * dt);
-            if (AtWingLimit) power = 1;
-            power = OrbitMath.Clamp(power, 0, 1);
-            if (forSpeed >= power) powerIntegral = Math.Min(powerIntegral, forSpeed);
-            PowerForHeight = power > forSpeed ? power : 0;
-            double ut = Planetarium.GetUniversalTime();
-            if (PowerForHeight > 0.05 && !powerLogged && ut - powerLogUT > 30)
+            return throttle;
+        }
+
+        /// <summary>FORK: R4-59 v2 (r4) -- metres a second of climb full throttle adds at this speed: speed x the engines' full thrust here / weight.</summary>
+        static double ClimbPerThrottle(Vessel v, double speed, double g)
+        {
+            double thrust = 0;
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || !e.EngineIgnited || !e.isEnabled || e.flameout) continue;
+                    // The thrust it gives now over the throttle it runs at (a jet's spooled throttle) is its full thrust in this air and at
+                    // this speed; an engine near idle has nothing to divide, so its rated thrust stands in.
+                    thrust += e.currentThrottle > 0.05f ? e.finalThrust / e.currentThrottle : e.maxThrust * e.thrustPercentage / 100.0;
+                }
+            double weight = v.totalMass * g;
+            return weight > 0 ? Math.Max(1, speed) * thrust / weight : 0;
+        }
+
+        /// <summary>FORK: R4-59 v2 (r4) -- another craft: what was learned about the last one does not apply.</summary>
+        void ForgetCraft(Vessel v)
+        {
+            learnedFor = v.id;
+            limitQ = 0; limitWhat = null; limitSince = -1;
+            fitW = fitX = fitY = fitXX = fitXY = 0; fitUT = -1;
+            ElevatorLimitAoA = ElevatorAtZero = ElevatorPerDegree = double.NaN;
+            climbPerThrottle = double.NaN;
+            fitLogged = false;
+        }
+
+        /// <summary>
+        /// FORK: R4-59 v2 (r4) -- the elevator. In steady flight the stick it takes against the angle of attack is close to a
+        /// straight line (more nose-up stick for more angle); where that line reaches full deflection is the most angle of
+        /// attack the elevator can hold, and the wings' lift there gives the slowest speed. And when the stick sits at full up
+        /// while the nose stays well under the command for 2 s, the craft is at that limit now: the speed it happened at,
+        /// counted at 1 g, is learned.
+        /// </summary>
+        void WatchElevator(Autopilot ap, Vessel v, double dt, double ut, double speed)
+        {
+            if (v.LandedOrSplashed || speed < 12 || v.dynamicPressurekPa < 0.3) { limitSince = -1; lastPitch = double.NaN; pitchRateFiltered = 0; return; }
+            double stick = ap.PitchOutput;
+            double pitchNow = Aero.Pitch(v);
+            // degrees a second, nose up positive, from the pitch angle itself (no axis sign to get wrong)
+            if (!double.IsNaN(lastPitch)) pitchRateFiltered += ((pitchNow - lastPitch) / dt - pitchRateFiltered) * Math.Min(1.0, dt / 0.5);
+            lastPitch = pitchNow;
+            double pitchRate = pitchRateFiltered;
+            double short_ = PitchCommand - pitchNow;
+            double gees = Math.Max(1.0, v.geeForce);
+
+            // The line, from steady moments only: nose where it is wanted, not turning much, wings nearly level, stick not at a stop.
+            double keep = Math.Exp(-dt / 300.0);
+            fitW *= keep; fitX *= keep; fitY *= keep; fitXX *= keep; fitXY *= keep;
+            if (Math.Abs(short_) < 2.0 && Math.Abs(pitchRate) < 1.0 && Math.Abs(Bank) < 15 && Math.Abs(stick) < 0.95 && v.dynamicPressurekPa > 1.0)
             {
-                powerLogged = true;
-                powerLogUT = ut;
-                ap.Log.Add("sinking " + Math.Round(-v.verticalSpeed, 1) + " m/s (" + Math.Round(ClimbShortfall, 1) + " m/s more than wanted) at " + Math.Round(speed) +
-                           " m/s: power for height " + Math.Round(power * 100) + "%, where the speed hold alone gives " + Math.Round(forSpeed * 100) + "%");
+                fitW += dt; fitX += Aoa * dt; fitY += stick * dt; fitXX += Aoa * Aoa * dt; fitXY += Aoa * stick * dt;
             }
-            else if (PowerForHeight <= 0 && powerIntegral <= 0) powerLogged = false;
-            return power;
+            if (ut - fitUT > 1.0)
+            {
+                fitUT = ut;
+                double spread = fitW > 0 ? fitXX / fitW - (fitX / fitW) * (fitX / fitW) : 0;
+                if (fitW > 10 && spread > 0.25)
+                {
+                    double slope = (fitW * fitXY - fitX * fitY) / (fitW * fitXX - fitX * fitX);
+                    double zero = (fitY - slope * fitX) / fitW;
+                    ElevatorPerDegree = slope; ElevatorAtZero = zero;
+                    double limit = slope > 0.02 ? (0.95 - zero) / slope : double.NaN;
+                    ElevatorLimitAoA = !double.IsNaN(limit) && limit < Math.Min(MaxAoA, 8.0) ? Math.Max(1.0, limit) : double.NaN;
+                    if (!double.IsNaN(ElevatorLimitAoA) && !fitLogged)
+                    {
+                        fitLogged = true;
+                        double slowest = SlowestSpeed(v, v.atmDensity, out _);
+                        ap.Log.Add("the elevator can hold at most " + Math.Round(ElevatorLimitAoA, 1) + "° angle of attack (stick " + Math.Round(zero, 2) + " + " + Math.Round(slope, 3) +
+                                   " a degree, measured in flight)" + (slowest > 0 ? ": the slowest level flight here is about " + Math.Round(slowest) + " m/s" : ""));
+                    }
+                }
+            }
+
+            // At the stop now: full up stick, the nose 3° or more under the command and not coming up.
+            bool atStop = stick >= 0.95 && short_ > 3 && pitchRate < 0.5 && Math.Abs(Bank) < 30;
+            if (!atStop) limitSince = -1;
+            else if (limitSince < 0) limitSince = ut;
+            else if (ut - limitSince > 2.0)
+            {
+                limitSince = -1;
+                double q1 = v.dynamicPressurekPa * 1000.0 / gees;
+                if (q1 > limitQ * 1.03)
+                    Learn(ap, v, speed / Math.Sqrt(gees), "the elevator was at full up with the nose " + Math.Round(short_, 1) + "° under the " + Math.Round(PitchCommand, 1) + "° asked at " +
+                        Math.Round(speed) + " m/s and " + Math.Round(v.altitude) + " m (angle of attack " + Math.Round(Aoa, 1) + "°" + (gees > 1.1 ? ", " + Math.Round(gees, 1) + " g" : "") + ")");
+            }
+        }
+
+        /// <summary>FORK: R4-59 v2 (r4) -- the craft cannot fly slower than this here (1 g): remember it as a dynamic pressure, so it holds at any height.</summary>
+        void Learn(Autopilot ap, Vessel v, double speed1g, string what)
+        {
+            if (v.atmDensity <= 0.001) return;
+            double q = 0.5 * v.atmDensity * speed1g * speed1g;
+            if (q <= limitQ) return;
+            limitQ = q;
+            limitWhat = what;
+            string line = what + ": this craft cannot hold level flight much below " + Math.Round(speed1g) + " m/s at this height";
+            if (Speed.HasValue && 1.15 * speed1g > Speed.Value) line += "; the speed hold keeps at least " + Math.Round(1.15 * speed1g) + " m/s from now on (" + Math.Round(Speed.Value) + " asked)";
+            ap.Log.Add(line);
         }
 
         /// <summary>Sample the ground along the track for the next minute or so of flight and work out how high the aircraft has to be.</summary>
@@ -255,8 +423,18 @@ namespace AIBridge.Pilot
             o.Add("heading", Math.Round(Heading, 1));
             if (VerticalSpeed.HasValue) o.Add("vertical_speed", Math.Round(VerticalSpeed.Value, 1)); else o.Add("altitude_m", Math.Round(Altitude));
             if (Speed.HasValue) o.Add("speed", Math.Round(Speed.Value, 1)); else o.Add("throttle", Math.Round(ThrottleSetting, 2));
+            // FORK: R4-59 v2 (r4) -- the speed really aimed at, the craft's slowest here and why, and the throttle's energy reading
+            if (Speed.HasValue)
+            {
+                double target = SpeedTarget(v);
+                if (target > Speed.Value + 0.5) o.Add("speed_target", Math.Round(target, 1));
+                o.Add("energy", new JObj().Add("short_m_s", Math.Round(EnergyShortfall, 1)).Add("throttle", Math.Round(ThrottleOut, 2)).Add("throttle_trim", Math.Round(energyTrim, 2)));
+            }
+            string why = null;
+            double slowest = v.atmDensity > 0.01 ? SlowestSpeed(v, v.atmDensity, out why) : 0;
+            if (slowest > 0) o.Add("slowest_here", new JObj().Add("speed", Math.Round(slowest)).Add("why", why));
+            else if (!double.IsNaN(ElevatorPerDegree)) o.Add("elevator", new JObj().Add("stick_at_zero_aoa", Math.Round(ElevatorAtZero, 2)).Add("stick_per_degree", Math.Round(ElevatorPerDegree, 3)));
             if (TerrainFloor > 0 && !VerticalSpeed.HasValue) o.Add("terrain_floor_m", Math.Round(TerrainFloor));
-            if (PowerForHeight > 0) o.Add("power_for_height", Math.Round(PowerForHeight, 2));  // FORK: R4-59 (r4)
             if (AtWingLimit) o.Add("wing_limit", "the wing is at its angle-of-attack limit and the craft still sinks: more speed is needed");
             if (v.radarAltitude < 20000) o.Add("height_above_ground_m", Math.Round(v.radarAltitude));
             o.Add("now", new JObj().Add("track", Math.Round(Track, 1)).Add("altitude_m", Math.Round(v.altitude)).Add("speed", Math.Round(Aero.Airspeed(v), 1)).Add("ground_speed", Math.Round(v.srfSpeed, 1)).Add("vertical_speed", Math.Round(v.verticalSpeed, 1))

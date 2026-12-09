@@ -94,6 +94,8 @@ namespace AIBridge.Pilot
         Vector3 torque = Vector3.one;
         int torqueAge = 1000;
         Vector3 lastCmd;
+        // FORK: R4-59 v2 (r4) -- the pitch stick the attitude controller gives now, trim included (positive: nose up), for the aircraft hold's elevator limit
+        public float PitchOutput => lastCmd.x;
         FlightInputCallback hook;
 
         public bool IsEngaged => Mode != AttitudeMode.Off || Throttle.HasValue || Program != null || Stager.Enabled || Plane.Enabled || Translation.HasValue || Time.realtimeSinceStartup < inputUntil;

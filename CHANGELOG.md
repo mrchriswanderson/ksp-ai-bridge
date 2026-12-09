@@ -81,12 +81,21 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   sideways speed is under 0.3 m/s and the craft within 4° of upright (up to 20 s), then descends slowly
   (`null_drift=false` for the old way). Its result gives the touchdown's vertical and sideways speed and the tilt,
   then and 2.5 s later: a tall lander had touched down drifting 1.5 m/s and 10° off upright, and fell over.
-- `ksp_fly`: height comes before speed. Under a speed hold a craft sinking more than 2 m/s past what the hold wants
-  (below its set altitude, or below the landing's glide path) gets power even when it is faster than the speed asked,
-  and full power when its wing is at its limit; the status gives `power_for_height` and `wing_limit`. The landing goes
-  around when far below the glide path more than 1.5 km out, and when the wing gives out at a speed it flies the rest
-  of the approach at 1.25 times that speed. A jet had glided at idle from 285 m, 7.9 km short of the runway, stalled
-  and dived into the sea; a cruise at 3,000 m had sunk 12 m/s at idle.
+- `ksp_fly`: the throttle under a speed hold works from height and speed together, as one store of energy: a craft
+  below its path gets power even when it is faster than asked, one too fast on a descent idles and eases the descent
+  (the status gives `energy`). A jet had glided at idle from 285 m, 7.9 km short of the runway, and dived into the sea;
+  a first fix with a separate throttle for height made a cruise swing 200 m and 35 m/s every 45 s.
+- `ksp_fly` learns the slowest speed a craft can fly: from its elevator (the stick it needs against the angle of
+  attack, measured in steady flight, gives the angle full up can hold) or from the wing or the elevator giving out, and
+  then holds at least 1.15 times that (`slowest_here`, `speed_target` in the status). A nose-heavy jet could hold only
+  3.8° at full up elevator and sank at 60 m/s, where its wings promised 36.
+- `ksp_fly land`: the approach speed is 1.25 times that slowest speed in the runway's air when known
+  (`approach_speed_from` says how it was found); the craft slows before the glide path, not on it; too fast on final
+  with the throttle closed it puts out airbrakes, then goes around for a glide path 1° shallower; it goes around when
+  far below the glide path or low over the ground more than 2 km out, or still in the air past the touchdown zone;
+  the brakes come on half a second after the touch (a line says when, or why they are held off); the result gives the
+  speed at the touch, the roll and whether it stopped on the runway. The reply gives the ground under the approach
+  (`approach_terrain`) and warns, with a glide slope that clears it, when the path passes close to hills.
 - `ksp_science run` runs one copy of each experiment (a craft with three barometers for three places had fired all
   three at the first; `all=true` runs every copy) and says which part ran it; `part` (an id, `part_id` in `status`, or a
   name) picks the part for `run`, `transmit` and `reset`.

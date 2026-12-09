@@ -232,16 +232,21 @@ namespace AIBridge.Api
                     if (a.Has("approach_speed")) p.ApproachSpeed = Math.Max(15, a.Num("approach_speed"));
                     // FORK: cs32 -- F32: a throttle held instead of the speed hold, 0 to glide; F31: a hand-off far too fast for the approach is refused, not flown away from the field
                     if (a.Has("throttle")) p.FixedThrottle = OrbitMath.Clamp(a.Num("throttle"), 0, 1);
-                    double approach = p.ApproachSpeed ?? WingedFlight.ApproachSpeed(v, strip.Altitude), airspeed = Aero.Airspeed(v), limit = WingedFlight.MaxHandOffSpeed(approach);
+                    // FORK: R4-59 v2 (r4) -- the approach speed from what the aircraft hold learned of this craft too, and how it was found
+                    string approachHow = "given";
+                    double approach = p.ApproachSpeed ?? WingedFlight.ApproachSpeed(v, strip.Altitude, ap.Plane, out approachHow), airspeed = Aero.Airspeed(v), limit = WingedFlight.MaxHandOffSpeed(approach);
                     if (airspeed > limit)
                         throw new ApiException("Too fast to land from here: " + Math.Round(airspeed) + " m/s airspeed (Mach " + Math.Round(v.mach, 1) + "), and the landing flies its approach at about " +
                             Math.Round(approach) + " m/s. It can lose height in a circle near the field but not this much speed. Slow down first (ksp_fly goto toward the runway with throttle 0, " +
                             "or cruise), then land below " + Math.Round(limit) + " m/s.");
+                    JObj terrain = p.LookAtApproach(v);  // FORK: R4-64 (r4) -- the ground under the approach, before the first tick needs it
                     ap.Start(p);
                     JObj status = ap.Status();
                     status.Add("runway", new JObj().Add("name", strip.Name).Add("lat", strip.Lat).Add("lon", strip.Lon).Add("heading", strip.Heading).Add("altitude_m", Math.Round(strip.Altitude)).Add("length_m", strip.Length));
                     status.Add("distance_m", Math.Round(GroundDistance(v.mainBody, v.latitude, v.longitude, strip.Lat, strip.Lon)));
                     status.Add("approach_speed", Math.Round(approach));  // FORK: cs32
+                    status.Add("approach_speed_from", approachHow);  // FORK: R4-59 v2 (r4)
+                    status.Add("approach_terrain", terrain);  // FORK: R4-64 (r4)
                     if (p.FixedThrottle.HasValue) status.Add("throttle", p.FixedThrottle.Value).Add("note", p.FixedThrottle.Value <= 0 ? "gliding: no engine, and no go-around" : "the throttle is held; no speed hold");
                     return status;
                 }
