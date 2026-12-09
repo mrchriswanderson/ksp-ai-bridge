@@ -1128,7 +1128,8 @@ namespace AIBridge.Api
             int quality = Math.Max(20, Math.Min(95, c.Args.Int("quality", 70)));
             bool save = c.Args.Bool("save", true);   // FORK: R4-5 (r4) -- the full-size picture kept in Screenshots/ unless save=false
             // Optional camera move first, then give it a few frames to settle before capturing.
-            if (CameraApi.Apply(c.Args)) for (int n = 0; n < 20; n++) yield return null;
+            // FORK: R4-6 (r4) -- and in the map until its camera has arrived, 3 s at most (upstream: 20 frames)
+            if (CameraApi.Apply(c.Args)) yield return CameraApi.Settle(20);
             // (the picture without the game's interface, as F2 does it: put back straight after. Where it is put away already, by the
             // player or by a mod such as Cinema Camera's viewfinder, it is left so: bringing it back would be taken for the player's F2)
             bool clean = c.Args.Bool("hide_ui", false) && !BridgeHost.InterfaceIsHidden;

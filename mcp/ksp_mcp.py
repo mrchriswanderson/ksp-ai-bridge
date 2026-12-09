@@ -682,14 +682,15 @@ def t_goto(a):
     return text(slow_rpc("goto", {"scene": a["scene"]}))
 
 
+# FORK: R4-6 (r4) -- the map's distance units; a craft in focus framed; focus in the flight view
 CAMERA_PROPS = {
     "view": desc(enum("flight", "map"), "In flight: the normal chase view or the orbital map."),
-    "fit": desc(BOOL, "Frame the whole craft (editor and flight view)."),
-    "distance": desc(NUM, "Camera distance in metres (map view: larger numbers, e.g. 5000 shows a low orbit, 100000 the Mun's orbit)."),
+    "fit": desc(BOOL, "Frame the whole craft (editor and flight view; map: the craft it is on)."),
+    "distance": desc(NUM, "Camera distance: metres in the flight view; in the map its own units of 6 km (Kerbin's radius is 100): a few hundred shows Kerbin whole, 5000 the Mun's orbit. Leave it out with a craft in focus: it is framed."),
     "pitch": desc(NUM, "Camera elevation in degrees."),
     "heading": desc(NUM, "Camera compass direction in degrees."),
     # FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (any vessel by name or id; upstream: "Map view: a body name or 'vessel' to centre on.")
-    "focus": desc(STR, "Map view and the tracking station: a body name, 'vessel' (the active one), or any vessel's name or id from ksp_vessels list to centre on (in the tracking station it is selected too)."),
+    "focus": desc(STR, "Map view and the tracking station: a body name, 'vessel' (the active one), or any vessel's name or id from ksp_vessels list to centre on (in the tracking station it is selected too); a craft is framed close, with the world below it. Flight view: 'vessel' or a craft near enough to be drawn, framed by its size."),
 }
 
 
