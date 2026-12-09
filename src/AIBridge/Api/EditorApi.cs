@@ -494,6 +494,12 @@ namespace AIBridge.Api
             // (how well it will hold together, as far as that can be told before it flies)
             JObj structure = StructureApi.Brief(ship);
             if (structure != null) o.Add("structure", structure);
+            // FORK: R4-90 (r4) -- a rocket: does the air keep it pointed into the airflow, stage by stage, up to Mach 2
+            if (aero == null)
+            {
+                JObj stability = AeroEstimate.Brief(ship);
+                if (stability != null) o.Add("aero_stability", stability);
+            }
             return o;
         }
 

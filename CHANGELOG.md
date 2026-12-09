@@ -5,6 +5,14 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- A rocket's build reply says whether the air keeps it pointed into the airflow (`aero_stability`): where the air's push
+  acts against the centre of mass, stage by stage at the start and the end of each burn, Mach 0.5 to 2, from the game's
+  own drag cubes, body lift and fin curves, with what to change when it is unstable. A satellite with radial payload on
+  its top tank had turned over at Mach 0.92 to 0.97 on every try, with or without extra fins and nose cones.
+- `ksp_ascent` notices when the air turns the craft more than 10° away from the airflow: it says so, points the craft
+  into the airflow and holds below that Mach number until the air is thinner; still tumbling after 2 s, it ends saying
+  why ("aerodynamically unstable" and where), not "out of propellant" as before. It also says when the craft rolled 20°
+  or more before the turn.
 - Auto-staging drops burned-out boosters beside a burning core even when no engine waits to be lit above them (a probe
   with no engine of its own on a core with two side boosters carried the empty boosters to burnout and fell short of orbit).
 - A maneuver burn that takes more than one stage is timed across them: each stage's own thrust, Isp and mass from the

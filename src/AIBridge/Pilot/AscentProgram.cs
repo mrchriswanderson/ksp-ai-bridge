@@ -30,6 +30,11 @@ namespace AIBridge.Pilot
         int liftoffStagings;
         double noThrustSince = -1;
         bool warping;
+        // FORK: R4-90 (r4) -- the air turning the craft away (aerodynamically unstable): since when, the Mach number held
+        // below and the air's push when it began, and the craft's sideways direction at lift-off (to report its roll)
+        double upsetSince = -1, tumblingSince = -1, machCap = double.NaN, capPressure;
+        Vector3d liftoffRight;
+        bool rollReported;
 
         public override void Tick(Autopilot ap, Vessel v)
         {
@@ -91,6 +96,7 @@ namespace AIBridge.Pilot
                     ap.SetThrottle(ThrottleFor(v, orbit, 1.0));
                     if (v.srfSpeed >= TurnStartSpeed || (!body.atmosphere && alt - turnStartAltitude > 50))
                     {
+                        ReportRoll(ap, v);   // FORK: R4-90 (r4)
                         turnStartAltitude = alt;
                         Enter(State.Turn, ut);
                     }
@@ -116,6 +122,9 @@ namespace AIBridge.Pilot
                     bool separating = hasAir && v.dynamicPressurekPa > 3.0 && v.srfSpeed > 40 &&
                                       (ap.Stager.Pending || ap.Stager.SecondsSinceStaging < 1.5 || AutoStager.TimeToBurnout(v) < 1.5);
                     if (separating) wanted = (v.srf_velocity - Api.WeatherApi.WindOn(v)).normalized;
+                    // FORK: R4-90 (r4) -- the air turning the craft away: into the airflow, and slower than where it began
+                    if (Unstable(ap, v, ut, hasAir)) wanted = (v.srf_velocity - Api.WeatherApi.WindOn(v)).normalized;
+                    if (Done) break;
                     ap.FixedDirection = wanted;
                     ap.SetAttitude(AttitudeMode.Fixed);
 
@@ -127,7 +136,7 @@ namespace AIBridge.Pilot
                     }
                     double timeToTarget = (TargetAltitude - orbit.ApA) / Math.Max(apRate, 1.0);
                     double throttle = OrbitMath.Clamp(timeToTarget / 2.5, 0.05, 1.0);
-                    ap.SetThrottle(separating ? throttle : ThrottleFor(v, orbit, throttle));
+                    ap.SetThrottle(separating ? throttle : MachHold(v, ThrottleFor(v, orbit, throttle)));
                     CheckPropulsion(ap, v, ut, "during the gravity turn");
                     break;
                 }
@@ -229,6 +238,7 @@ namespace AIBridge.Pilot
                 TurnEndAltitude = body.atmosphere ? body.atmosphereDepth * 0.72 : Math.Min(TargetAltitude * 0.6, Math.Max(6000, body.Radius * 0.04));
             if (!body.atmosphere) TurnStartSpeed = Math.Min(TurnStartSpeed, 15);
             heading = LaunchHeading(v, Inclination, TargetAltitude);
+            if (v.ReferenceTransform != null) liftoffRight = v.ReferenceTransform.right;   // FORK: R4-90 (r4)
             ap.Stager.Enabled = true;
             if (v.situation != Vessel.Situations.PRELAUNCH && v.situation != Vessel.Situations.LANDED && v.situation != Vessel.Situations.SPLASHED)
             {
@@ -260,6 +270,63 @@ namespace AIBridge.Pilot
             double north = orbitSpeed * Math.Cos(beta);
             double h = Math.Atan2(east, north) * 180.0 / Math.PI;
             return (h + 360.0) % 360.0;
+        }
+
+        /// <summary>
+        /// FORK: R4-90 (r4) -- a rocket whose air pushes ahead of its centre of mass turns away from the airflow however it
+        /// steers, typically near Mach 1 where the forward faces' drag rises (a test craft went at Mach 0.92 to 0.97 every
+        /// time and tumbled; the ascent kept pressing on until it reported "out of propellant"). More than 10 degrees off
+        /// the airflow (or 5 more than the steering allows) for half a second in thick air: said once, the craft is pointed
+        /// into the airflow and held below the Mach number where it began until the air's push is a third of what it was
+        /// then. Still more than 30 degrees off after 2 s: the ascent ends, saying why. True while the craft is upset.
+        /// </summary>
+        bool Unstable(Autopilot ap, Vessel v, double ut, bool hasAir)
+        {
+            if (!hasAir || v.srfSpeed < 40 || v.dynamicPressurekPa < 3.0 || v.ReferenceTransform == null) { upsetSince = tumblingSince = -1; return false; }
+            Vector3d air = (v.srf_velocity - Api.WeatherApi.WindOn(v)).normalized;
+            double off = Vector3d.Angle(v.ReferenceTransform.up, air);
+            double allowed = MaxAoA * OrbitMath.Clamp(15.0 / v.dynamicPressurekPa, 1.0, 9.0);
+            bool upset = off > Math.Max(10.0, allowed + 5.0);
+            if (!upset) { upsetSince = tumblingSince = -1; return false; }
+            if (upsetSince < 0) upsetSince = ut;
+            if (off > 30.0) { if (tumblingSince < 0) tumblingSince = ut; } else tumblingSince = -1;
+            if (ut - upsetSince < 0.5) return false;
+            if (double.IsNaN(machCap))
+            {
+                machCap = Math.Max(0.5, v.mach - 0.07);
+                capPressure = v.dynamicPressurekPa;
+                ap.Log.Add("aerodynamically unstable: the craft turned " + Math.Round(off) + "° away from the airflow at Mach " + Math.Round(v.mach, 2) + " (air push " + Math.Round(v.dynamicPressurekPa, 1)
+                    + " kPa) although steered into it; pointing it into the airflow and holding below Mach " + Math.Round(machCap, 2) + " until the air is thinner. Next build: fins at the bottom, nose cones on blunt tops, radial payload lower or in a fairing (ksp_build's aero_stability says where it stands)");
+            }
+            if (tumblingSince >= 0 && ut - tumblingSince > 2.0)
+                Fail("aerodynamically unstable: the craft turned " + Math.Round(off) + "° away from the airflow at Mach " + Math.Round(v.mach, 2) + ", " + Math.Round(v.altitude) + " m, air push " + Math.Round(v.dynamicPressurekPa, 1)
+                    + " kPa, and could not be brought back (the air pushes ahead of its centre of mass at this speed). Fins at the bottom, nose cones on blunt tops, radial payload lower or in a fairing; ksp_build's aero_stability says where it stands; or climb slower (ksp_ascent max_q_kpa) through Mach 0.9 to 1.1");
+            return true;
+        }
+
+        /// <summary>FORK: R4-90 (r4) -- after an upset, the throttle keeps the craft below the Mach number held until the air thins.</summary>
+        double MachHold(Vessel v, double wanted)
+        {
+            if (double.IsNaN(machCap)) return wanted;
+            if (v.dynamicPressurekPa < capPressure / 3.0 || !v.mainBody.atmosphere || v.altitude > v.mainBody.atmosphereDepth * 0.4)
+            {
+                machCap = double.NaN;
+                Autopilot.I?.Log.Add("the air is thin enough (push " + Math.Round(v.dynamicPressurekPa, 1) + " kPa at Mach " + Math.Round(v.mach, 2) + "): full ascent again");
+                return wanted;
+            }
+            return Math.Min(wanted, OrbitMath.Clamp(0.5 + (machCap - v.mach) * 10.0, 0.0, 1.0));
+        }
+
+        /// <summary>FORK: R4-90 (r4) -- how far the craft rolled between lift-off and the start of the turn, when it is more than a little.</summary>
+        void ReportRoll(Autopilot ap, Vessel v)
+        {
+            if (rollReported || v.ReferenceTransform == null || liftoffRight.sqrMagnitude < 0.5) return;
+            rollReported = true;
+            Vector3d up = v.ReferenceTransform.up;
+            Vector3d a = Vector3d.Exclude(up, liftoffRight), b = Vector3d.Exclude(up, (Vector3d)v.ReferenceTransform.right);
+            if (a.sqrMagnitude < 1e-6 || b.sqrMagnitude < 1e-6) return;
+            double roll = Vector3d.Angle(a, b) * Math.Sign(Vector3d.Dot(Vector3d.Cross(a, b), up));
+            if (Math.Abs(roll) >= 20) ap.Log.Add("the craft rolled " + Math.Round(roll) + "° between lift-off and the start of the turn (turned to fly the launch heading " + Math.Round(heading) + "°)");
         }
 
         double ThrottleFor(Vessel v, Orbit orbit, double wanted)

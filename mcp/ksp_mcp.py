@@ -1352,7 +1352,11 @@ def t_autopilot(a):
       it with ksp_wait until={"program_done": true}. Needs roughly 3400 m/s of vacuum delta-v from Kerbin
       and a lift-off TWR above about 1.2. A craft on the ground more than 45° from upright is refused
       (anyway=true flies it); at lift-off it stages only while no engine runs or to release launch clamps,
-      never a stage with a parachute, and says why it could not lift off.""",
+      never a stage with a parachute, and says why it could not lift off. If the air turns the craft more
+      than 10° away from the airflow (an aerodynamically unstable rocket, often near Mach 1), it says so as
+      an event, points the craft into the airflow and holds below that Mach number until the air is
+      thinner; still tumbling after 2 s, it ends saying why. It also says when the craft rolled 20° or
+      more before the turn.""",
       {"altitude_km": desc(NUM, "Orbit altitude; default is just above the atmosphere (80 km for Kerbin)."),
        "inclination": desc(NUM, "Orbit inclination in degrees; 0 is equatorial eastward, negative launches southward."),
        "turn_start_speed": desc(NUM, "Speed in m/s at which to start pitching over (default 60). Raise for low-TWR rockets."),
@@ -2578,6 +2582,10 @@ Designing rockets (ksp_parts, ksp_build)
   ("strutConnector" from one part to another), or "autostrut" on the parts beyond it. Struts and autostruts
   are counted in the estimate, so build again and read it. ksp_structure lists every joint, and in flight
   it measures the real strain (read worst_so_far after lift-off and after maximum dynamic pressure).
+- A rocket's build reply also has "aero_stability": where the air's push acts against the centre of mass,
+  stage by stage, Mach 0.5 to 2. "unstable" (push ahead of the centre of mass) tumbles in thick air however
+  it steers, often only near Mach 1: fins at the very bottom, nose cones on blunt tops, radial payload lower
+  or in a fairing, then build again and read it.
 - A probe that is to go further than the Mun needs a real aerial: ksp_comms in the editor says which
   worlds it would still be heard from. Fins belong at the bottom of a rocket (ksp_air in the editor says
   where the lift acts against the centre of mass, full and empty).

@@ -73,7 +73,7 @@ namespace AIBridge.Api
             public readonly List<int> Sign = new List<int>();
         }
 
-        sealed class Phase
+        internal sealed class Phase   // FORK: R4-90 (r4) -- internal: AeroEstimate takes the same stages
         {
             public int Stage, Order;
             public HashSet<Part> Present, Firing;
@@ -110,7 +110,8 @@ namespace AIBridge.Api
             catch (Exception ex) { BridgeHost.LogWarn("structure estimate failed: " + ex); return null; }
         }
 
-        static Result Work(ShipConstruct ship, int limit, string only)
+        /// <summary>FORK: R4-90 (r4) -- the game's delta-v figures per part (null while they are not ready).</summary>
+        internal static Dictionary<Part, DeltaVPartInfo> PartInfo(ShipConstruct ship)
         {
             Dictionary<Part, DeltaVPartInfo> info = null;
             VesselDeltaV dv = ship.vesselDeltaV;
@@ -123,6 +124,13 @@ namespace AIBridge.Api
                 }
             }
             catch (Exception) { info = null; }
+            return info;
+        }
+
+        static Result Work(ShipConstruct ship, int limit, string only)
+        {
+            Dictionary<Part, DeltaVPartInfo> info = PartInfo(ship);
+            VesselDeltaV dv = ship.vesselDeltaV;
 
             List<Phase> phases = Phases(ship, info, dv);
             var cases = new List<Case>();
@@ -345,7 +353,7 @@ namespace AIBridge.Api
         /// The craft as it is after each stage that lights an engine or drops something has fired: the parts still on it and the
         /// engines burning. (KSP's stages count down: the highest number fires first.)
         /// </summary>
-        static List<Phase> Phases(ShipConstruct ship, Dictionary<Part, DeltaVPartInfo> info, VesselDeltaV dv)
+        internal static List<Phase> Phases(ShipConstruct ship, Dictionary<Part, DeltaVPartInfo> info, VesselDeltaV dv)
         {
             int highest = -1;
             foreach (Part p in ship.parts) highest = Math.Max(highest, p.inverseStage);
