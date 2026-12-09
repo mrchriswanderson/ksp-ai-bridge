@@ -5,6 +5,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_warp` from above the air stops 30 s before the craft enters an atmosphere on the way, as the game stops at a
+  sphere-of-influence change (`into_atmosphere=true` warps on); a warp by seconds had carried a probe into the air at
+  3,000 m/s.
 - `ksp_plan` circularize, set_apoapsis and set_periapsis replace the nodes already there, as the other plans do, and list
   them (`replaced`); an old node left in the past had made the new plan's result nonsense.
 - `ksp_execute_node` refusing a node that comes after the craft dips into the atmosphere names the ways round it: a node

@@ -25,7 +25,7 @@ namespace AIBridge.Api
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
             Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
-            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s}", WarpCmd);
+            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 30 s before an atmosphere entry unless true)}", WarpCmd);
             Rpc.Async("set_time", "Set the game's clock straight to a later time, without a warp: craft are held on rails for the moment it takes, as a warp holds them (landed ones stay where they stand, orbiting ones go on along their orbits). Forward only. params: {ut, seconds or hours (on from now), sun: degrees above the horizon at the craft (at the space centre outside flight), rising: true (morning, as given) or false (evening)}. On a world whose day is long (Venus's 117 days) the sun reached is a few degrees off the one asked for; the result's sun_deg says where it stands.", SetTimeCmd);
 
             Rpc.Sync("bodies", "Planets and moons with the numbers needed for planning. params: {name}", Bodies).AlwaysAllowed = true;
@@ -403,6 +403,24 @@ namespace AIBridge.Api
                 while (solver.maneuverNodes.Count > 0) solver.maneuverNodes[0].RemoveSelf();
             solver.UpdateFlightPlan();
             return Nodes(v);
+        }
+
+        /// <summary>FORK: R4-72 (r4) -- when an orbit now above a body's atmosphere first enters it, between now and until (NaN if not):
+        /// the inbound leg to the next periapsis, where the radius only falls, searched by halving.</summary>
+        internal static double AtmosphereEntryUT(Orbit o, double now, double until)
+        {
+            CelestialBody b = o.referenceBody;
+            if (b == null || !b.atmosphere) return double.NaN;
+            double top = b.Radius + b.atmosphereDepth;
+            if (o.PeR >= top || OrbitMath.Radius(o, now) < top) return double.NaN;
+            double pe = o.eccentricity < 1.0 ? o.GetNextPeriapsisTime(now) : now + o.timeToPe;
+            if (double.IsNaN(pe) || pe <= now) return double.NaN;
+            double lo = now;
+            if (o.eccentricity < 1.0) { double ap = o.GetNextApoapsisTime(now); if (ap < pe) lo = ap; }  // outbound now: the fall starts at apoapsis
+            if (lo >= until) return double.NaN;
+            double hi = pe;
+            for (int i = 0; i < 60; i++) { double mid = 0.5 * (lo + hi); if (OrbitMath.Radius(o, mid) > top) lo = mid; else hi = mid; }
+            return hi <= until ? hi : double.NaN;
         }
 
         public static object PlanSimple(Args a)
@@ -979,6 +997,18 @@ namespace AIBridge.Api
                 }
             }
             target -= lead;
+            // FORK: R4-72 (r4) -- a warp by time (seconds, ut, apoapsis) stops 30 s before the craft enters the atmosphere on the way,
+            // as the game stops at a sphere-of-influence change: warp seconds=149000 carried a probe into the air at 3,015 m/s
+            string airStop = null;
+            if (v != null && !v.LandedOrSplashed && !a.Bool("into_atmosphere", false))
+            {
+                double entry = AtmosphereEntryUT(v.orbit, now, target);
+                if (!double.IsNaN(entry) && entry - 30 < target)
+                {
+                    target = Math.Max(now + 1, entry - 30);
+                    airStop = "stopped 30 s before the craft enters " + Places.Name(v.orbit.referenceBody) + "'s atmosphere (UT " + R(entry, 0) + "); into_atmosphere=true warps on";
+                }
+            }
             if (target - now < 1.0)
             {
                 c.Result = new JObj().Add("warped_s", 0).Add("note", "already at or past that time");
@@ -1068,6 +1098,7 @@ namespace AIBridge.Api
             if (!leaveRunning) yield return FlightFixes.WaitWarpDown();
             for (int n = 0; n < 5; n++) yield return null;
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
+            if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
             if (stopped == "still warping")
                 o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("next", leaveRunning ? "The warp is still running and will stop by itself; call warp again with the same arguments to keep waiting." : "Call warp again with the same arguments to continue.");
             // FORK: cs14 -- F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp"

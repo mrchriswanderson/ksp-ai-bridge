@@ -1712,12 +1712,15 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (to, 
       is normal speed). Warping to a node stops a minute before it by default (lead_s). It returns when the
       time is reached or a flight event occurs; a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again with the same arguments until it says
-      "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.""" + WARP_TRAPS,
+      "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.
+      A warp from above the air stops 30 s before the craft enters an atmosphere on the way (the reply's
+      "atmosphere" says so); into_atmosphere=true warps on.""" + WARP_TRAPS,
       # FORK: cs18 -- the warp's traps, above
-      {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM},
+      {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM,
+       "into_atmosphere": BOOL},
       title="Time warp")
 def t_warp(a):
-    params = clean(a, "to", "seconds", "ut", "lead_s", "rate")
+    params = clean(a, "to", "seconds", "ut", "lead_s", "rate", "into_atmosphere")
     c = ctx()
     budget = LIMITS.budget()
     result = None
