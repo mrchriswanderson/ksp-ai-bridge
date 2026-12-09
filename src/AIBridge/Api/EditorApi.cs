@@ -159,7 +159,7 @@ namespace AIBridge.Api
             ship.shipName = builder.Name;
             ship.shipDescription = builder.Description;
             EditorLogic.fetch.SetBackup();
-            ShipConstruction.SaveShip(ship, fileName);
+            yield return SaveWithThumbnail(ship, fileName);   // FORK: R4-7 (r4) -- the thumbnail drawn whole and checked (upstream: ShipConstruction.SaveShip)
 #if DEV
             float t2 = Time.realtimeSinceStartup;
 #endif
@@ -784,6 +784,58 @@ namespace AIBridge.Api
             c.Result = result;
         }
 
+        /// <summary>
+        /// Save the craft in the editor as the game does (ShipConstruction.SaveShip: the craft file and its picture for the craft list,
+        /// thumbs/[save]_[VAB|SPH]_[name].png), with the parts hidden for the build's show drawn for the picture, and the picture
+        /// checked: one with nothing in it (every pixel transparent) is taken again once, a few frames later. Both are in the log.
+        /// </summary>
+        // FORK: R4-7 (r4) -- ksp_build's thumbnail came out blank (all transparent) in some games, mostly the first build after a
+        // game start: the game took it while the build's show had hidden the parts it found at load, and a first picture may come
+        // before the game can draw one (which of the two it was is not known: both are covered)
+        static IEnumerator SaveWithThumbnail(ShipConstruct ship, string fileName, Action<string> saved = null)
+        {
+            byte[] png = null;
+            EventData<ShipConstruct, string, byte[]>.OnEvent seen = (s, file, bytes) => { if (s == ship) png = bytes; };
+            string path = null;
+            int drawn;
+            CraftThumbnail.OnSnapshotCapture.Add(seen);
+            try { drawn = BuildShow.WhileDrawn(() => path = ShipConstruction.SaveShip(ship, fileName)); }
+            finally { CraftThumbnail.OnSnapshotCapture.Remove(seen); }
+            saved?.Invoke(path);
+            if (drawn > 0) BridgeHost.Log("thumbnail of " + fileName + ": " + drawn + " meshes hidden for the build's show drawn for it");
+            if (png == null || !Blank(png)) yield break;   // (no picture written: the game's own error is in its log)
+
+            BridgeHost.Log("thumbnail of " + fileName + " came out empty: taking it again in 3 frames");
+            for (int n = 0; n < 3; n++) yield return null;
+            if (HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null || EditorLogic.fetch.ship != ship)
+            {
+                BridgeHost.LogWarn("thumbnail of " + fileName + " not taken again: the craft has left the editor");
+                yield break;
+            }
+            png = null;
+            string name = HighLogic.SaveFolder + "_" + ShipConstruction.GetShipsSubfolderFor(EditorDriver.editorFacility) + "_" + fileName;
+            CraftThumbnail.OnSnapshotCapture.Add(seen);
+            try { BuildShow.WhileDrawn(() => ShipConstruction.CaptureThumbnail(ship, "thumbs", name)); }
+            finally { CraftThumbnail.OnSnapshotCapture.Remove(seen); }
+            if (png != null && !Blank(png)) BridgeHost.Log("thumbnail of " + fileName + " taken again: drawn");
+            else BridgeHost.LogWarn("thumbnail of " + fileName + " taken again: " + (png == null ? "not written" : "still empty"));
+        }
+
+        /// <summary>A PNG with nothing in it: every pixel fully transparent (the thumbnail camera's background). False when it cannot be read.</summary>
+        // FORK: R4-7 (r4) -- the thumbnail's check
+        static bool Blank(byte[] png)
+        {
+            var picture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                if (!picture.LoadImage(png, false)) return false;
+                foreach (Color32 c in picture.GetPixels32()) if (c.a != 0) return false;
+                return true;
+            }
+            catch (Exception) { return false; }
+            finally { UnityEngine.Object.Destroy(picture); }
+        }
+
         /// <summary>Do something once the next frame's updates are over, where a coroutine that waits for nothing goes on.</summary>
         internal static IEnumerator AfterUpdates(Action then)
         {
@@ -805,7 +857,10 @@ namespace AIBridge.Api
                 ShipConstruct ship = EditorLogic.fetch.ship;
                 facility = EditorDriver.editorFacility;
                 EditorLogic.fetch.SetBackup();
-                path = ShipConstruction.SaveShip(ship, FileNameFor(string.IsNullOrEmpty(ship.shipName) ? "Untitled Space Craft" : ship.shipName));
+                // FORK: R4-7 (r4) -- the thumbnail checked as the build's is (upstream: ShipConstruction.SaveShip)
+                string saved = null;
+                yield return SaveWithThumbnail(ship, FileNameFor(string.IsNullOrEmpty(ship.shipName) ? "Untitled Space Craft" : ship.shipName), p => saved = p);
+                path = saved;
             }
             if (!File.Exists(path)) throw new ApiException("Craft file not found: " + path);
 
