@@ -5,6 +5,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_execute_node` refusing a node that comes after the craft dips into the atmosphere names the ways round it: a node
+  before the periapsis, or a low-throttle flight-plan step that ends on the new periapsis.
 - `ksp_science` run names the parts whose doors it left open (Science Jr., Goo) and the event that closes them; status
   marks them too. Open doors add drag and take heat on entry.
 - `ksp_vessel` (and every orbit in a reply) gives the ascending node and the argument of periapsis, named as a satellite

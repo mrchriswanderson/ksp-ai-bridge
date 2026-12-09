@@ -222,8 +222,13 @@ namespace AIBridge.Pilot
             if (!b.atmosphere) return null;
             bool inAirNow = v.altitude < b.atmosphereDepth;
             if (!inAirNow && o.PeA < b.atmosphereDepth && o.timeToPe > 0 && now + o.timeToPe < node.UT)
+                // FORK: R4-84 (r4) -- the refusal stands (the warp to the node would carry the craft into the air), and it names the ways
+                // round it: a 0.7 m/s trim at apoapsis, refused so, was flown by hand with a low-throttle flight-plan step
                 return "The craft dips into " + Places.Name(b) + "'s atmosphere (periapsis " + Math.Round(o.PeA / 1000.0, 1) + " km) in about " + KSPUtil.PrintTimeCompact(o.timeToPe, false)
-                    + ", before the node (in " + KSPUtil.PrintTimeCompact(node.UT - now, false) + ").";
+                    + ", before the node (in " + KSPUtil.PrintTimeCompact(node.UT - now, false) + ")."
+                    + " To change the orbit before that: put the node earlier (ksp_node add with in_seconds less than the time to periapsis), or for a"
+                    + " small change burn now with a ksp_flight_plan step at low throttle that ends on the result, e.g. throttle 0.05 prograde until"
+                    + " periapsis_above " + Math.Round(b.atmosphereDepth + 5000) + ".";
             Orbit at = node.patch ?? o;
             double nodeAlt = at.getRelativePositionAtUT(node.UT).magnitude - b.Radius;
             if (!inAirNow && at.referenceBody == b && nodeAlt < b.atmosphereDepth)
