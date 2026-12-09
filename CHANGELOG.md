@@ -5,6 +5,11 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- A maneuver burn that takes more than one stage is timed across them: each stage's own thrust, Isp and mass from the
+  game's stage figures, and the burn starts so that half its delta-v is given by the node. Before, the engines lit at
+  the start carried the whole burn: a 430 m/s burn was timed at 42 s on a stage with 16 m/s left, the next stage then
+  burned 120 s, and the Mun periapsis came out at 425 km instead of 40. The node's reply gives `starts_before_node_s`,
+  and for a burn across stages `burn_stages` and what the stage firing now has; `dv_short` when the stages lack some.
 - Heat is told as it rises: a flight event "heat" when the hottest part passes 80% and again 95% of the temperature that
   destroys it (both its temperatures, how fast it rises), which ends a wait; `heat` is a value `ksp_wait` can watch and stop
   on and a flight-plan step can abort on (`heat_above`); `ksp_structure` says when it measured (`measured_at`) and names the

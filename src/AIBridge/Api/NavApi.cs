@@ -278,8 +278,18 @@ namespace AIBridge.Api
             o.Add("radial", R(node.DeltaV.x, 2));
             if (index == 0)
             {
-                double burn = Guidance.BurnTime(v, node.GetBurnVector(v.orbit).magnitude);
+                double need = node.GetBurnVector(v.orbit).magnitude;
+                double burn = Guidance.BurnTime(v, need);
                 if (!double.IsNaN(burn)) o.Add("burn_s", R(burn, 1));
+                // FORK: R4-75 (r4) -- the burn across stages: when it starts before the node, how many stages it takes, what is short
+                if (Guidance.StagedBurn(v, need, out double _, out double half, out int stages, out double firstDv, out double shortDv))
+                {
+                    o.Add("starts_before_node_s", R(half, 1));
+                    if (stages > 1)
+                        o.Add("burn_stages", stages).Add("burn_note", "This burn takes " + stages + " stages: the stage firing now has " + Math.Round(firstDv)
+                            + " m/s of the " + Math.Round(need) + "; ksp_execute_node stages on (autostage) and times the burn for every stage's own thrust.");
+                    if (shortDv > 0.5) o.Add("dv_short", R(shortDv, 0));
+                }
             }
             if (node.nextPatch != null)
             {

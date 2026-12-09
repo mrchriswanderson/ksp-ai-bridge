@@ -147,13 +147,70 @@ namespace AIBridge.Pilot
         }
 
         /// <summary>Seconds of full-throttle burn needed for a velocity change, from the rocket equation.</summary>
+        // FORK: R4-75 (r4) -- across stages where the game's stage figures have them (StagedBurn); upstream: the engines lit now
+        // carried the whole burn (a 430 m/s burn timed at 42 s on a Reliant stage with 16 m/s left; the Terrier then flew 120 s)
         public static double BurnTime(Vessel v, double deltaV)
+        {
+            if (StagedBurn(v, deltaV, out double total, out double _, out int _, out double _, out double _)) return total;
+            return LitBurnTime(v, deltaV);
+        }
+
+        /// <summary>R4-75: upstream's burn time, on the engines lit now and the craft's whole mass.</summary>
+        public static double LitBurnTime(Vessel v, double deltaV)
         {
             EngineStats(v, out double thrust, out double _, out double isp, out int _, out int _);
             if (thrust <= 0 || isp <= 0) return double.NaN;
             double ve = isp * G0;
             double m0 = v.totalMass;
             return m0 * ve / thrust * (1.0 - Math.Exp(-deltaV / ve));
+        }
+
+        /// <summary>
+        /// R4-75: a burn across the stages it will take, from the game's own stage figures (vacuum: a node's burn is above the air):
+        /// the stage now firing first (from the craft's mass now), then each next one that has delta-v, by its own thrust, Isp and
+        /// mass, each burning what it has until the burn is done. total: seconds at full throttle; half: seconds until half the
+        /// delta-v is given (the lead before the node, so the burn's delta-v is centred on it: later than half the time, as the
+        /// craft gets lighter and, after a staging, often much lighter); stages: how many stages burn; firstStageDv: what the stage
+        /// now firing has; short: delta-v the craft's stages lack (0 if they cover it; the time then counts the rest at the last
+        /// stage's rate). False when the game has no whole figures now (it is working them out again) or no stage gives thrust.
+        /// </summary>
+        public static bool StagedBurn(Vessel v, double deltaV, out double total, out double half, out int stages, out double firstStageDv, out double short_)
+        {
+            total = half = double.NaN; stages = 0; firstStageDv = 0; short_ = 0;
+            VesselDeltaV dv = v != null ? v.VesselDeltaV : null;
+            if (dv == null || !dv.IsReady || dv.SimulationRunning || deltaV <= 0) return false;
+            var list = new System.Collections.Generic.List<DeltaVStageInfo>();
+            foreach (DeltaVStageInfo s in dv.OperatingStageInfo)
+                if (s != null && s.stage <= v.currentStage) list.Add(s);
+            if (list.Count == 0) return false;
+            list.Sort((x, y) => y.stage.CompareTo(x.stage));   // firing order: the highest number fires first
+            double left = deltaV, done = 0, t = 0, lastRate = double.NaN;
+            bool firstWithDv = true;
+            foreach (DeltaVStageInfo s in list)
+            {
+                if (s.deltaVinVac < 0.1f || s.thrustVac <= 0f || s.ispVac <= 0f) continue;
+                double ve = s.ispVac * G0, f = s.thrustVac;
+                double m0 = firstWithDv && s.stage == v.currentStage ? v.totalMass : s.startMass;
+                if (firstWithDv) firstStageDv = s.stage == v.currentStage ? s.deltaVinVac : 0;
+                firstWithDv = false;
+                double use = Math.Min(left, s.deltaVinVac);
+                if (double.IsNaN(half) && done + use >= deltaV / 2.0)
+                    half = t + m0 * ve / f * (1.0 - Math.Exp(-(deltaV / 2.0 - done) / ve));
+                t += m0 * ve / f * (1.0 - Math.Exp(-use / ve));
+                done += use; left -= use; stages++;
+                lastRate = f / (m0 * Math.Exp(-use / ve));   // the acceleration at the end of this stage's part, m/s per s
+                if (left <= 0.01) break;
+            }
+            if (stages == 0) return false;
+            if (left > 0.01)
+            {
+                short_ = left;
+                double more = left / lastRate;
+                if (double.IsNaN(half)) half = t + (deltaV / 2.0 - done) / lastRate;
+                t += more;
+            }
+            total = t;
+            return true;
         }
     }
 }

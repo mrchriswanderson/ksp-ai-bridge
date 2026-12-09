@@ -25,6 +25,9 @@ namespace AIBridge.Pilot
         CelestialBody startBody;
         double burnedDv, lastBurnUT = -1;
         bool startedInAir;
+        // FORK: R4-75 (r4) -- the burn across stages (Guidance.StagedBurn), kept while the game works its stage figures out again
+        double stagedTotal = double.NaN, stagedHalf = double.NaN, stagedFirstDv, stagedShort;
+        int stagedStages;
 
         ManeuverNode Node(Vessel v)
         {
@@ -59,7 +62,11 @@ namespace AIBridge.Pilot
                 if (AutoStage) ap.Stager.Enabled = true;
             }
 
-            double burnTime = Guidance.BurnTime(v, remaining);
+            // FORK: R4-75 (r4) -- the burn's time and lead across the stages it takes; upstream: the engines lit now, half the time
+            if (state != State.Burn && Guidance.StagedBurn(v, remaining, out double sTotal, out double sHalf, out int sStages, out double sFirst, out double sShort))
+            { stagedTotal = sTotal; stagedHalf = sHalf; stagedStages = sStages; stagedFirstDv = sFirst; stagedShort = sShort; }
+            // (NaN with no engine burning now: what the staging below goes by, as upstream's)
+            double burnTime = Guidance.LitBurnTime(v, remaining);
             if (double.IsNaN(burnTime))
             {
                 // Nothing lit yet. The stager ignites the next stage if it can; otherwise give up after a while.
@@ -83,8 +90,9 @@ namespace AIBridge.Pilot
                 burnTime = 0;
             }
             else noThrustSince = -1;
+            if (!double.IsNaN(stagedTotal)) burnTime = stagedTotal;
 
-            double startUT = node.UT - burnTime / 2.0;
+            double startUT = node.UT - (!double.IsNaN(stagedHalf) ? stagedHalf : burnTime / 2.0);
 
             // FORK: R4-52 (r4) -- a sphere-of-influence change before the burn (an encounter on the way to the node) leaves a
             // node planned around another body: its burn vector no longer means what was planned. Stop, don't burn.
@@ -109,7 +117,7 @@ namespace AIBridge.Pilot
                 case State.Wait:
                 {
                     double wait = startUT - ut;
-                    Phase = "waiting for burn start, " + Math.Round(wait) + " s";
+                    Phase = "waiting for burn start, " + Math.Round(wait) + " s" + (stagedStages > 1 ? " (a " + Math.Round(burnTime) + " s burn across " + stagedStages + " stages)" : "");
                     ap.SetAttitude(AttitudeMode.Maneuver);
                     ap.SetThrottle(0);
                     // FORK: R4-52 (r4) -- in the air while waiting (it started above it): stop the warp, burn nothing
@@ -252,10 +260,24 @@ namespace AIBridge.Pilot
             Vessel v = FlightGlobals.ActiveVessel;
             ManeuverNode node = v != null ? Node(v) : null;
             if (node == null) return null;
-            return new JObj()
+            var d = new JObj()
                 .Add("remaining_dv", Math.Round(node.GetBurnVector(v.orbit).magnitude, 1))
                 .Add("total_dv", Math.Round(totalDv, 1))
                 .Add("node_in_s", Math.Round(node.UT - Planetarium.GetUniversalTime(), 1));
+            // FORK: R4-75 (r4) -- the burn as planned across the stages
+            JObj staged = StagedText();
+            if (staged != null) d.Add("burn", staged);
+            return d;
+        }
+
+        /// <summary>R4-75: the burn as timed, for the program's detail: its length, the lead before the node, the stages it takes.</summary>
+        JObj StagedText()
+        {
+            if (double.IsNaN(stagedTotal)) return null;
+            var o = new JObj().Add("burn_s", Math.Round(stagedTotal, 1)).Add("starts_before_node_s", Math.Round(stagedHalf, 1)).Add("stages", stagedStages);
+            if (stagedStages > 1) o.Add("current_stage_dv", Math.Round(stagedFirstDv, 0));
+            if (stagedShort > 0.5) o.Add("stages_short_by_dv", Math.Round(stagedShort, 0));
+            return o;
         }
 
         public override void OnEnd(Autopilot ap)

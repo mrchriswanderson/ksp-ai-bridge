@@ -1409,9 +1409,11 @@ def t_node(a):
     return text(rpc("remove_nodes", clean(a, "index")))
 
 
+# FORK: R4-75 (r4) -- a burn across stages, timed per stage
 @tool("ksp_execute_node",
       """Autopilot: fly the next maneuver node. Turns to the burn direction, time-warps to the start, burns
-      (staging if a stage runs dry) and removes the node. Returns at once; follow it with ksp_wait
+      (staging if a stage runs dry; a burn across stages is timed for each stage's thrust and mass, half its
+      delta-v before the node) and removes the node. Returns at once; follow it with ksp_wait
       until={"program_done": true}. It refuses a node beyond an SOI change, the ground or the atmosphere
       (in its reply, nothing burned), fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.""",
       {"warp": BOOL, "autostage": BOOL}, title="Execute node")
