@@ -50,6 +50,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   radius is 100).
 - The craft-list picture `ksp_build` saves (`thumbs/`) is no longer blank: it is taken with the whole craft drawn,
   checked, and taken again once if it came out empty.
+- `ksp_control` with `stage` and `throttle` together sets the throttle before the stage separates, so an engine
+  dropped with `throttle: 0` no longer keeps burning at the old throttle and pushes the craft.
 
 ## r3 (pre-release, 2026-12-08)
 

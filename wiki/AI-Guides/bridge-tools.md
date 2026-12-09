@@ -116,6 +116,7 @@ game). The wiki's home page names the build it describes; `ksp_status` gives the
 
 | When | What |
 | --- | --- |
+| 2026-12-09 | r4 (R4-48): `ksp_control` `stage` with `throttle` sets the throttle first: an engine staged off with `throttle: 0` no longer burns on at the old throttle (before r4: two calls, the throttle first). |
 | 2026-12-08 | r4 (R4-13): `warp_gate` read from LunaMultiplayer's own gate, at once; `ksp_wait` `warp_gate_open`. |
 | 2026-12-08 | r4 (R4-37): `ksp_space_center buildings` gives `damaged` in any scene; `ksp_vessels list include_debris=true` gives `destroyed`. |
 | 2026-12-08 | r4 (R4-15): `ksp_science status` gives `sub_biome` on a named spot. |

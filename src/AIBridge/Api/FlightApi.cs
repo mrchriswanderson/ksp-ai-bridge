@@ -340,6 +340,11 @@ namespace AIBridge.Api
                 if (v.currentStage <= 0 && !onPad) throw new ApiException("No stages left to activate.");
                 int firing = v.currentStage - 1;
                 bool nothingStaged = v.currentStage <= 0; // FORK: cs51 (N27) -- read before staging: after it the last stage reads 0 too
+                // FORK: R4-48 (r4) -- a throttle given with stage reaches the craft before the split. The game copies the
+                // craft's control state into each part that comes off (Part.decouple), and that state takes a new throttle
+                // only on the next frame: an engine dropped with throttle=0 in the same call kept burning at the old
+                // throttle and pushed the craft from behind (a Terrier at 40% under a retrograde payload).
+                if (a.Has("throttle") && v.ctrlState != null && ap.Throttle.HasValue) v.ctrlState.mainThrottle = (float)ap.Throttle.Value;
                 ap.Stager.Fire(ap, "commanded");
                 done.Add(nothingStaged ? "staged with nothing staged, as the space key does (the launch counts once the craft leaves the pad)" : "activated stage " + firing);
             }
