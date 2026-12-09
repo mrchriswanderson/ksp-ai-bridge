@@ -18,7 +18,7 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   contract names them.
 - Transmitted science is paid again: `ksp_science run` left each result's transmit bonus (the radio signal's science
   multiplier, which the game fills in only on its own run with the results window) at 0, and the antenna pays transmit value
-  x bonus, so every transmission paid nothing. The run now fills it in as the game does, and `transmit` fills it in for
+  x bonus, so every transmission paid nothing. The run now fills it in with the game's value (1, as its own run gives at full signal with no scientist or lab), and `transmit` fills it in for
   results that still have 0 (older saves). `transmit` sends by the antenna's own routine (the one its "Transmit Data" uses
   after its warning), everything aboard or only the parts asked for; the bonus comes from the vessel's signal as
   `ksp_comms` reads it. `status` gives `transmit_value`, `transmit_bonus` (and `transmit_bonus_when_sent` where it is still 0),

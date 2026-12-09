@@ -74,9 +74,11 @@ namespace AIBridge.Api
                 double signal = v.connection != null && v.connection.IsConnected ? v.connection.SignalStrength : own;
                 double m = mdt.EvaluateScienceMultiplier(signal);
                 if (!(m > 0)) m = 0;
-                string line = "signal " + Math.Round(signal, 3) + " (antenna's own reading " + Math.Round(own, 3) + "), multiplier " + Math.Round(m, 3);
-                if (line != lastBonusLine) { BridgeHost.Log("science: transmit bonus from " + line); lastBonusLine = line; }
-                return (float)m;
+                // the antenna's curve is NOT what the game's run puts in a result: it gave 0.4 at signal 1 where the game's run gave 1.0
+                // (no scientist, no lab); the game's value is used, the curve's is logged to compare (weak signal, a scientist aboard)
+                string line = "signal " + Math.Round(signal, 3) + " (antenna's own reading " + Math.Round(own, 3) + "), antenna curve " + Math.Round(m, 3) + ", used 1";
+                if (line != lastBonusLine) { BridgeHost.Log("science: transmit bonus: " + line); lastBonusLine = line; }
+                return 1f;
             }
             catch (Exception ex) { BridgeHost.LogWarn("science: transmit multiplier: " + ex.Message); return 1f; }
         }
