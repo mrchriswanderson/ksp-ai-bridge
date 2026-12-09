@@ -1871,7 +1871,8 @@ def t_universe(a):
       scientist, control of the craft), as the game's own button does; doors a run opens (Science Jr., Goo)
       stay open: the reply names them, close them with ksp_part_action before entry; status shows the same as the
       experiment's state; status's sub_biome, on a named spot (launch pad, runway, a KSC building), is where
-      results there are filed in place of the biome; transmit sends stored data home by antenna; reset
+      results there are filed in place of the biome; transmit sends stored data home by antenna (all of it by
+      the antenna's own Transmit Data; the pay is transmit_value x transmit_bonus, the signal's multiplier); reset
       clears used experiments (both take part= too). action=archive (any scene, changes nothing) is the career's science archive: what has been collected
       and what is left on every world, with the best next results, for planning where to go. With 'body',
       one world: each situation (landed, splashed, flying low or high, in space low or high, with the heights

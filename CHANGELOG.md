@@ -13,9 +13,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   marks them too. Open doors add drag and take heat on entry.
 - `ksp_vessel` (and every orbit in a reply) gives the ascending node and the argument of periapsis, named as a satellite
   contract names them.
-- `ksp_science` status gives each result's `transmit_value` and `transmit_bonus` as the game holds them.
-- `ksp_science transmit` sends the data the way the game's own results dialog does (marked as sent by the player, taken out
-  of its part only after the antenna has it): a whole transmission was credited no science.
+- Transmitted science is paid again: `ksp_science run` left each result's transmit bonus (the radio signal's science
+  multiplier, which the game fills in only on its own run with the results window) at 0, and the antenna pays transmit value
+  x bonus, so every transmission paid nothing. The run now fills it in as the game does, and `transmit` fills it in for
+  results that still have 0 (older saves). `transmit` without `experiment`/`part` sends everything by the antenna's own
+  "Transmit Data". `status` gives `transmit_value`, `transmit_bonus` (and `transmit_bonus_when_sent` where it is still 0),
+  and `value_if_transmitted` counts it.
 - `ksp_science transmit` is refused, with the charge needed and the charge aboard, when the batteries cannot carry the
   whole transmission; nothing is taken out of its part (a flat battery lost the data with no credit).
 - A launch never lets the game pick the crew: named kerbals, a count, or empty seats; a craft that needs a pilot and

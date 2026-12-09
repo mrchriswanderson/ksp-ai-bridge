@@ -38,18 +38,45 @@ namespace AIBridge.Api
                 }
         }
 
-        static JObj DataInfo(ScienceData d)
+        static JObj DataInfo(ScienceData d, float sendBonus)
         {
             var o = new JObj().Add("subject", d.title);
             ScienceSubject subject = ResearchAndDevelopment.GetSubjectByID(d.subjectID);
             if (subject != null && ResearchAndDevelopment.Instance != null)
             {
                 o.Add("value_if_recovered", Math.Round(ResearchAndDevelopment.GetScienceValue(d.dataAmount, subject, 1f), 1));
-                o.Add("value_if_transmitted", Math.Round(ResearchAndDevelopment.GetScienceValue(d.dataAmount, subject, d.baseTransmitValue), 1));
-                // FORK: R4-80 (r4) -- the data's transmit values as the game holds them, to find why a transmission was credited 0 (test-12)
+                // FORK: R4-80 (r4) -- the antenna pays transmit value x the data's transmit bonus; a bonus not filled in yet is filled
+                // at sending from the signal then (sendBonus)
+                float bonus = d.transmitBonus > 0f ? d.transmitBonus : sendBonus;
+                o.Add("value_if_transmitted", Math.Round(ResearchAndDevelopment.GetScienceValue(d.dataAmount, subject, d.baseTransmitValue * bonus), 1));
                 o.Add("transmit_value", Math.Round(d.baseTransmitValue, 3)).Add("transmit_bonus", Math.Round(d.transmitBonus, 3));
+                if (d.transmitBonus <= 0f) o.Add("transmit_bonus_when_sent", Math.Round(sendBonus, 3));
             }
             return o;
+        }
+
+        // FORK: R4-80 (r4) -- the antenna pays a result's transmit value times its transmitBonus, and the game fills that bonus in
+        // (the radio signal's science multiplier, 1 at full signal or with CommNet off) only on its own run path, the one with the
+        // results window. The bridge's run (gatherData without the window) left it 0, so every transmission paid 0 (on a server from
+        // the first transmit, and offline; the pod's own Crew Report event gave bonus 1 and the transmission paid 1.5).
+        /// <summary>The bonus the game's run would give now: the best antenna's science multiplier at the vessel's signal strength,
+        /// 1 with CommNet off; <paramref name="antenna"/> false when the vessel has no antenna that can send science.</summary>
+        static float SendBonus(Vessel v, out bool antenna)
+        {
+            IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
+            antenna = tx != null;
+            if (!(tx is ModuleDataTransmitter mdt) || !CommNet.CommNetScenario.CommNetEnabled) return 1f;
+            try { double m = mdt.EvaluateScienceMultiplier(mdt.GetVesselSignalStrength()); return m > 0 ? (float)m : 0f; }
+            catch (Exception ex) { BridgeHost.LogWarn("science: transmit multiplier: " + ex.Message); return 1f; }
+        }
+
+        /// <summary>FORK: R4-80 (r4) -- fills a bonus the game left 0; how many it filled.</summary>
+        static int FillBonus(IEnumerable<ScienceData> data, float bonus)
+        {
+            int n = 0;
+            if (bonus <= 0f) return 0;
+            foreach (ScienceData d in data) if (d != null && d.transmitBonus <= 0f) { d.transmitBonus = bonus; n++; }
+            return n;
         }
 
         static object Status(Vessel v)
@@ -62,6 +89,7 @@ namespace AIBridge.Api
             string sub = SubBiome(v);   // FORK: R4-15 (r4) -- the KSC spot an experiment's subject uses in place of the biome
             if (sub != null) o.Add("sub_biome", sub);
             if (HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.SANDBOX) o.Add("note", "sandbox save: science points are not tracked");
+            float sendBonus = SendBonus(v, out bool _);  // FORK: R4-80 (r4)
             var list = new List<object>();
             foreach (ModuleScienceExperiment exp in Experiments(v, null))
             {
@@ -75,7 +103,7 @@ namespace AIBridge.Api
                 string state = exp.Inoperable ? "inoperable (needs a scientist to restore)" : exp.GetScienceCount() > 0 ? "holding data" : exp.Deployed ? "used (reset to run again)" : needs != null ? "cannot run: " + needs : available ? "ready" : "cannot run in this situation";
                 e.Add("state", state);
                 if (OpenDoors(new List<Part> { exp.part }).Count > 0) e.Add("doors", "open: close them before entry (ksp_part_action)");  // FORK: R4-83 (r4)
-                foreach (ScienceData d in exp.GetData()) e.Add("data", DataInfo(d));
+                foreach (ScienceData d in exp.GetData()) e.Add("data", DataInfo(d, sendBonus));
                 list.Add(e);
             }
             o.Add("experiments", list);
@@ -83,7 +111,7 @@ namespace AIBridge.Api
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
                     if (m is ModuleScienceContainer c)
-                        foreach (ScienceData d in c.GetData()) stored.Add(DataInfo(d).Add("stored_in", p.partInfo.title));
+                        foreach (ScienceData d in c.GetData()) stored.Add(DataInfo(d, sendBonus).Add("stored_in", p.partInfo.title));
             if (stored.Count > 0) o.Add("stored_data", stored);
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             o.Add("can_transmit", tx != null && tx.CanTransmit());
@@ -168,6 +196,11 @@ namespace AIBridge.Api
             if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(!string.IsNullOrEmpty(partSelector) ? "No experiment on the part(s) '" + partSelector + "'" + (string.IsNullOrEmpty(filter) ? "" : " matches '" + filter + "'") + "." :
                 string.IsNullOrEmpty(filter) ? "This vessel carries no science experiments." : "No experiment matches '" + filter + "'.");
             yield return new WaitSec(1.5f);
+            // FORK: R4-80 (r4) -- the transmit bonus the game's own run gives (with an antenna aboard: its signal now; without one it
+            // is filled when the data is sent)
+            float bonusNow = SendBonus(v, out bool antennaAboard);
+            if (antennaAboard)
+                foreach (Part rp in ranParts) foreach (PartModule m in rp.Modules) if (m is ModuleScienceExperiment re) FillBonus(re.GetData(), bonusNow);
             host.Note("ran " + ran.Count + " experiment(s)");
             var o = new JObj().Add("ran", ran);
             if (skipped.Count > 0) o.Add("skipped", skipped);
@@ -226,11 +259,27 @@ namespace AIBridge.Api
                             foreach (ScienceData d in c.GetData()) { queue.Add(d); from.Add(new KeyValuePair<IScienceDataContainer, ScienceData>(c, d)); }
             if (queue.Count == 0) throw new ApiException("There is no science data aboard to transmit.");
             var titles = new List<object>();
-            foreach (ScienceData d in queue) { titles.Add(d.title); d.triggered = true; }
-            tx.TransmitData(queue);
-            foreach (var kv in from) kv.Key.DumpData(kv.Value);
+            foreach (ScienceData d in queue) titles.Add(d.title);
+            // FORK: R4-80 (r4) -- a bonus the game left 0 (every result the bridge ran before this fix, saves included) is filled from
+            // the signal now, as the game's run would have
+            int filled = FillBonus(queue, SendBonus(v, out bool _));
+            if (filled > 0) BridgeHost.Log("science: transmit bonus filled in for " + filled + " result(s) the game had left at 0");
+            var o = new JObj().Add("transmitting", titles);
+            if (string.IsNullOrEmpty(filter) && string.IsNullOrEmpty(partSelector) && tx is ModuleDataTransmitter antenna)
+            {
+                // FORK: R4-80 (r4) -- everything aboard goes by the antenna's own "Transmit Data" event, the path that reached R&D
+                // (handing the list to TransmitData ran the antenna to the end without an R&D entry)
+                antenna.StartTransmission();
+                o.Add("via", antenna.part.partInfo.title + ": Transmit Data");
+            }
+            else
+            {
+                foreach (ScienceData d in queue) d.triggered = true;
+                tx.TransmitData(queue);
+                foreach (var kv in from) kv.Key.DumpData(kv.Value);
+            }
             host.Note("transmitting " + queue.Count + " science result(s)");
-            return new JObj().Add("transmitting", titles);
+            return o;
         }
 
         static object Reset(Args a)
