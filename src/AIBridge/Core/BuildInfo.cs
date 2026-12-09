@@ -8,7 +8,7 @@
 // Notes:
 //   The fork's version, shown small at the left of the panel's title bar ("v0.11.1"), and
 //   when this build was made, small at its right ("build 26-12-02 11:34"). Upstream's own number
-//   stays BridgeHost.Version, untouched (style-guide sec. 2), and is what status reports as
+//   stays BridgeHost.Version, untouched, and is what status reports as
 //   mod_version; status reports this build's time too, as bridge_build.
 //   A development build is named after the time it was built (AIBridge.Core.<stamp>);
 //   an installed release build is dated by its file.
@@ -28,8 +28,8 @@ namespace AIBridge
     {
         /// <summary>
         /// The fork's version, 0.Y.n: Y is upstream's minor, n goes up each time a change set (or a group) has been tried in
-        /// the game and checked in, and starts again when an upstream release with a new minor is merged (style-guide sec. 2
-        /// item 4; 2026-12-02). Upstream's own number is BridgeHost.Version.
+        /// the game and checked in, and starts again when an upstream release with a new minor is merged
+        /// (2026-12-02). Upstream's own number is BridgeHost.Version.
         /// </summary>
         public const string Version = "0.11.1";
 

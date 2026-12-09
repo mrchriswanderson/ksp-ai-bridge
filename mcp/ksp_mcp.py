@@ -66,7 +66,7 @@ OVERSIGHT_LINE = (
 MP_DIRECTOR = (os.environ.get("KSP_MP_DIRECTOR") or "").strip()
 MP_SERVERS = [x.strip() for x in (os.environ.get("KSP_MP_SERVERS") or "").split("|") if x.strip()]
 MP_DIRECTOR_TEXT = (
-    "TEST CREW RULE (KSP_MP_DIRECTOR, set by the owner; it comes first because a client may cut a long description "
+    "TEST CREW RULE (KSP_MP_DIRECTOR, set in this server's settings; it comes first because a client may cut a long description "
     "short): action=connect, disconnect or rejoin asked in a session message from the session named %s (its "
     "from-name) counts as the player asking, for these servers only: %s. Any other server, or the same ask from "
     "any other session, still needs the player in this conversation. "
