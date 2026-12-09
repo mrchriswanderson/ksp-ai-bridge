@@ -16,6 +16,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 - LunaMultiplayer's window set to start hidden is hidden at the main menu too, not only after joining a server.
 - KSP's "What's New" panel is listed with the open dialogs, and `dialog_click button=Close` closes it.
 - Installing: how an update reaches an AI conversation that is already running.
+- A world first another game in a shared LunaMultiplayer server achieved is in the flight's events too when it
+  arrives without a game event of its own ("from another game, received"), such as a first under a world already reached.
 
 ## r3 (pre-release, 2026-12-08)
 
