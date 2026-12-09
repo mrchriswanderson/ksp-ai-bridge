@@ -289,7 +289,7 @@ namespace AIBridge.Api
                 pn = DefaultNode(parent, out AttachNode back);
                 if (back != null)
                     throw new ApiException(where + ": no \"node\" is named for '" + id + "' on '" + parent.Id + "' (" + parent.Info.title + "), and the free node that would be taken, '" + back.id + "', points "
-                        + Way(parent, back) + ", back into '" + parent.Parent.Id + "' (" + parent.Info.title + " sits on '" + parent.Parent.Id + "' node '" + parent.ParentNodeId + "' by its '" + parent.UsedNode.id + "'): a part hung there would sit inside '" + parent.Parent.Id + "'. "
+                        + Way(parent, back) + ", back into '" + parent.Parent.Id + "' ('" + parent.Id + "' sits on '" + parent.Parent.Id + "' node '" + parent.ParentNodeId + "' by its '" + parent.UsedNode.id + "'): a part hung there would sit inside '" + parent.Parent.Id + "'. "
                         + (pn != null ? "Name the node: \"node\": \"" + pn.id + "\" continues the stack away from '" + parent.Parent.Id + "' (" + Way(parent, pn) + "); or give '" + parent.Id + "' a \"my_node\" that turns it the other way. " : "Give '" + parent.Id + "' a \"my_node\" that turns it the other way, or name a node. ")
                         + "Nodes of '" + parent.Id + "': " + NodeList(parent));
                 if (pn == null) throw new ApiException(where + ": '" + parent.Id + "' (" + parent.Info.title + ") has no free stack node. Its stack nodes: " + NodeList(parent) + ". Attach to the side with \"radial\": {} instead?");
