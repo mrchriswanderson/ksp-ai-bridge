@@ -8,7 +8,7 @@ With [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP)
 
 When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game is connected to the LunaMultiplayer server ... and shares one universe with N other players online", naming each player and the craft they fly. Beside it:
 
-* `server`: its name (from this game's list of servers), never its address (since cs35, the name only), LMP's version (a game joins only a server of its own version), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
+* `server`: its name (from this game's list of servers), never its address (since cs35, the name only), LMP's version (a game joins only a server of its own version), the fork's release in this game (`lmp_release`, such as `0.30.0r4-pre`) and the server's build (`server_build`), with `version_warning` when this game's release or build is not the server's (also in `ksp_status`'s summary: tell the player, who installs the server's release), the game mode and difficulty, the safety bubble around the space centre, the most parts a craft may have at launch (`max_parts_per_craft`), and whether mod control is on.
 * `players_online`: each player, the craft they fly and what they are doing; yours is marked.
 * `server_chat_waiting`: lines in the server's chat not yet given to the AI.
 

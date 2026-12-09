@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.13.0
-// Changed: 2026-12-08 05:31:43 PM PST
+// Version: 1.14.0
+// Changed: 2026-12-08 05:46:24 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -607,6 +607,7 @@ namespace AIBridge.Api
                 if (all[key] != null) o.Add(key, all[key]);
             if (all["spectating"] is bool watching && watching) o.Add("spectating", true);
             if (all["role"] is string role && role != "full") o.Add("role", role);
+            if (server?["version_warning"] is string versionWarning) o.Add("version_warning", versionWarning); // FORK: R4-30 (r4)
             return o.Add("more", "ksp_multiplayer status (players, time, warp gate), ksp_status all=true (everything)");
         }
 
@@ -737,4 +738,6 @@ namespace AIBridge.Api
 //                     role) unless all=true; ksp_multiplayer status and all=true give it all.
 // 2026-12-08 - 1.13.0: R4-43 (r4): CrewRespawnSeconds(), the server's crew respawn rule read
 //                     from LMP's settings; the summary line gives it when the server sets one.
+// 2026-12-08 - 1.14.0: R4-30 (r4): the summary block also gives version_warning, LMP's note
+//                     when this game's release or build is not the server's.
 //-------------------------------------------------------------------------------------/

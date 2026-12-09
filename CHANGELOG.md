@@ -31,6 +31,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   from now and the real time) and the crew respawn rule in force; under this fork's LunaMultiplayer that is the
   server's `CrewRespawnSeconds` when it sets one. `ksp_status` gives the server's rule, and `ksp_launch` refuses a
   lost kerbal with the time it is back.
+- Multiplayer: the server block gives this game's LunaMultiplayer fork release (`lmp_release`), the server's build
+  (`server_build`) and LunaMultiplayer's warning when the two differ (`version_warning`, also in the summary).
 
 ## r3 (pre-release, 2026-12-08)
 

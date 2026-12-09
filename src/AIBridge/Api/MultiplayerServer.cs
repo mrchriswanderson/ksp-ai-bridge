@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.4.0
-// Changed: 2026-12-08 05:31:43 PM PST
+// Version: 1.5.0
+// Changed: 2026-12-08 05:46:24 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
@@ -123,6 +123,12 @@ namespace AIBridge.Api
             if (ServerSetting("SafetyBubbleDistance") is float bubble) o.Add("safety_bubble_m", Math.Round(bubble));
             if (ServerSetting("MaxVesselParts") is int most && most > 0) o.Add("max_parts_per_craft", most);
             o.Add("crew_respawn", CrewApi.RespawnRule());  // FORK: R4-43 (r4) -- the server's rule, else the game's difficulty
+            // FORK: R4-27, R4-30 (r4) -- the fork's release in this game, the server's build, and LMP's warning when they differ
+            Type connected = lmp?.GetType("LmpClient.Network.ConnectedServer");
+            if (common != null && StaticValue(common.GetType("LmpCommon.ForkInfo"), "Version") is string release && release.Length > 0)
+                o.Add("lmp_release", release);
+            if (connected != null && StaticValue(connected, "Build") is string build && build.Length > 0) o.Add("server_build", build);
+            if (connected != null && StaticValue(connected, "VersionNote") is string note && note.Length > 0) o.Add("version_warning", note);
             bool? control = ModControl();
             o.Add("mod_control", control == null ? (object)"not known" : control.Value);
             if (control == true) o.Add("allowed_parts", AllowedCount("AllowedParts"));
@@ -478,4 +484,8 @@ namespace AIBridge.Api
 //                     not the text again.
 // 2026-12-08 - 1.4.0: R4-43 (r4): the server block gives crew_respawn, the rule in force (the
 //                     server's CrewRespawnSeconds, else the game's difficulty).
+// 2026-12-08 - 1.5.0: R4-27, R4-30 (r4): the server block gives lmp_release (this game's
+//                     fork version, "0.30.0r4-pre"), server_build (the server's build line)
+//                     and version_warning (LMP's note when the game's release or build is not
+//                     the server's), each when LMP has it.
 //-------------------------------------------------------------------------------------/
