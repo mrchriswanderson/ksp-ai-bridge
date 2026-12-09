@@ -207,9 +207,10 @@ namespace AIBridge.Pilot
             try { node.RemoveSelf(); } catch { }
         }
 
+        // FORK: R4-55 (r4) -- also checked by execute_node before the program starts, so the refusal is its reply
         // FORK: R4-52 (r4) -- what lies between now and the node on the craft's path: a sphere-of-influence change, the ground, the
         // atmosphere (the next periapsis inside it before the node, or the node itself inside it); null when the path is clear
-        static string PathProblem(Vessel v, ManeuverNode node, double now)
+        internal static string PathProblem(Vessel v, ManeuverNode node, double now)
         {
             Orbit o = v.orbit;
             if (o == null) return null;

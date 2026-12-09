@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PlanGuards.cs
-// Version: 1.2.0
-// Changed: 2026-12-03 09:20:25 PM PST
+// Version: 1.3.0
+// Changed: 2026-12-08 09:37:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 part C (sec. 3.2): a flight plan's checks, so the game acts in the frame a value
@@ -14,7 +14,9 @@
 //     abort_if: {...}  on a step, checked every frame while it runs (its command, a warp
 //                      above all, its program, its until, a pause), and on the plan, checked
 //                      all through every step: any one condition met is the safe stop, and
-//                      the plan ends as failed, optional or not.
+//                      the plan ends as failed, optional or not. R4-54 (r4): "body" beside
+//                      conditions on the flight qualifies them (Conditions.BodyQualifies), and a
+//                      plan whose own abort_if already holds is refused before it starts.
 //   The safe stop (also for any plan that fails): the warp to 1x (a "warp to" withdrawn), a running program stopped (its
 //   throttle would push back), the throttle held at 0, the attitude hold kept so the ship
 //   keeps pointing where it was. What fired, the value read and what was done are one
@@ -95,6 +97,19 @@ namespace AIBridge.Api
         static string Any(Args conditions, Vessel v)
         {
             if (conditions == null) return null;
+            // R4-54: body beside conditions on the flight qualifies them; the others stay "any of"
+            if (Conditions.BodyQualifies(conditions, out Args free, out Args flight))
+            {
+                string r = Each(free, v);
+                if (r != null || !Conditions.AtBody(conditions, v)) return r;
+                r = Each(flight, v);
+                return r != null ? r + " (at " + Places.Name(v.mainBody) + ")" : null;
+            }
+            return Each(conditions, v);
+        }
+
+        static string Each(Args conditions, Vessel v)
+        {
             foreach (KeyValuePair<string, object> kv in conditions.Map)
             {
                 string held = Conditions.Holds(kv.Key, kv.Value, v);

@@ -63,6 +63,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   delta-v given.
 - Parachutes are never staged automatically: neither the autostager nor `ksp_execute_node` fires a stage that holds
   one, and `ksp_execute_node` fires a stage only when it lights an engine.
+- `ksp_execute_node` refuses a node beyond a sphere-of-influence change, the ground or the atmosphere in its own
+  reply (it said "engaged" and failed a moment later).
+- `body` beside other conditions on the flight qualifies them: `{"altitude_below": 60000, "body": "Kerbin"}` in a
+  wait's `until` or an `abort_if` means "below 60 km at Kerbin". It was one more "any of" condition, so a plan
+  started at Kerbin with that `abort_if` stopped at once. A flight plan whose own `abort_if` already holds is not
+  started.
 
 ## r3 (pre-release, 2026-12-08)
 

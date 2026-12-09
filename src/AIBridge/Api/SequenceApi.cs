@@ -81,6 +81,9 @@ namespace AIBridge.Api
             var plan = new Plan { Id = nextId++, Name = a.Str("name", "flight plan") };
             // FORK: cs18 -- C: the plan's abort_if
             plan.AbortIf = PlanGuards.Read(a, "abort_if", "the plan");
+            // FORK: R4-54 (r4) -- a plan whose own abort_if already holds is refused here (it failed at step 1 a moment later)
+            string holdsNow = PlanGuards.Tripped(plan.AbortIf, null, PlanGuards.Flown());
+            if (holdsNow != null) throw new ApiException("Not started: " + holdsNow + " holds already, before step 1. abort_if is \"any of\": conditions that must hold together go in \"all\": {...} (\"body\" beside conditions on the flight qualifies them).");
             for (int n = 0; n < raw.Count; n++)
             {
                 var s = new Args(raw[n]);

@@ -75,6 +75,9 @@ namespace AIBridge.Api
             Vessel v = FlightApi.Active();
             if (v.patchedConicSolver == null || v.patchedConicSolver.maneuverNodes.Count == 0) throw new ApiException("There is no maneuver node. Create one with plan or add_node.");
             if (!v.IsControllable) throw new ApiException("The vessel is not controllable.");
+            // FORK: R4-55 (r4) -- the path to the node checked here, so the refusal is the reply (it came one tick after "engaged")
+            string path = NodeProgram.PathProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime());
+            if (path != null) throw new ApiException(path + " Nothing was burned: plan a node before that point.");
             var p = new NodeProgram { UseWarp = a.Bool("warp", true), AutoStage = a.Bool("autostage", true), Tolerance = OrbitMath.Clamp(a.Num("tolerance", 0.02), 0.005, 5) };
             Autopilot.I.Start(p);
             return Autopilot.I.Status();
@@ -485,6 +488,14 @@ namespace AIBridge.Api
         public static string Met(Args u, Vessel v)
         {
             if (u == null) return null;
+            // FORK: R4-54 (r4) -- body beside conditions on the flight qualifies them ("altitude_below 60000 at Kerbin"); upstream: one more "any of"
+            if (Conditions.BodyQualifies(u, out Args free, out Args flight))
+            {
+                string r = Met(free, v);
+                if (r != null || !Conditions.AtBody(u, v)) return r;
+                r = Met(flight, v);
+                return r != null ? r + " (at " + Places.Name(v.mainBody) + ")" : null;
+            }
             Autopilot ap = Autopilot.I;
             if (u.Bool("sequence_done", false) && !SequenceApi.Running) return SequenceApi.Summary() ?? "no flight plan was running";
             if (u.Has("scene") && GameApi.SceneName(HighLogic.LoadedScene).Equals(u.Str("scene"), StringComparison.OrdinalIgnoreCase) && SceneWatch.Ready) return "scene is " + u.Str("scene");

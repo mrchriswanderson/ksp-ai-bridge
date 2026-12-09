@@ -1390,8 +1390,8 @@ def t_node(a):
 @tool("ksp_execute_node",
       """Autopilot: fly the next maneuver node. Turns to the burn direction, time-warps to the start, burns
       (staging if a stage runs dry) and removes the node. Returns at once; follow it with ksp_wait
-      until={"program_done": true}. It refuses a node beyond an SOI change, the ground or the atmosphere,
-      fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.""",
+      until={"program_done": true}. It refuses a node beyond an SOI change, the ground or the atmosphere
+      (in its reply, nothing burned), fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.""",
       {"warp": BOOL, "autostage": BOOL}, title="Execute node")
 def t_execute(a):
     return text(rpc("execute_node", clean(a, "warp", "autostage")))
@@ -1580,10 +1580,14 @@ that came in up to chat_since_s real seconds before the wait counts too, default
 to you in an earlier reply is not missed), warp_gate_open (true: LunaMultiplayer's warp gate lets this game warp:
 no hold, no no-warp window, no other player warping)."""
 # FORK: cs18 -- A: any watched value as a condition, "all" groups; F07: "any of" said
+# FORK: R4-54 (r4) -- body beside conditions on the flight qualifies them
 WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.
 dv_left_below, stage_dv_left_below, mach_above, g_force_above, warp_rate_above; each met says the value read.
 The conditions of one 'until' are "any of": the first that holds ends it. "all": {...} holds only when every
 condition inside it does, e.g. {"all": {"altitude_above": 10000, "surface_speed_above": 300}}.
+"body" beside conditions on the flight qualifies them: {"altitude_below": 60000, "body": "Kerbin"} is "below
+60 km at Kerbin" (alone, or beside only ut, scene, program_done, sequence_done, chat_says or warp_gate_open,
+it is a condition of its own: the craft is in that body's sphere of influence).
 A burn moves the apsides: a stop on time_to_apoapsis_below or time_to_periapsis_below during a burn may never
 come (the burn pushes that apsis away). End a burn on dv_left_below, the other apsis (e.g. periapsis_above) or
 program_done."""
@@ -2341,7 +2345,7 @@ before it runs, and every condition in it must hold, or the step fails saying wh
 command, a warp, its program, its until), and on the plan itself (beside 'steps') all through every step:
 any one met is the safe stop (warp to 1x, the running program stopped, the throttle held at 0, the attitude
 hold kept) and the plan ends as failed, optional or not, with what fired, the value read and what was
-done, as a flight event that ends your ksp_wait; set the warp again yourself if you still want it. Before a burn or a warp, say where it ends (until or
+done, as a flight event that ends your ksp_wait (a plan whose own abort_if already holds is not started); set the warp again yourself if you still want it. Before a burn or a warp, say where it ends (until or
 abort_if) and check the fuel with require: then it stops on time even while you think. Example burn:
 [{"do":"attitude","mode":"retrograde"},{"do":"control","throttle":0.3,"require":{"dv_left_above":400},
  "until":{"periapsis_below":30000},"abort_if":{"stage_dv_left_below":20}},{"do":"control","throttle":0}]
@@ -2378,7 +2382,7 @@ Then ksp_wait until={"sequence_done": true}. action=status shows each step's res
        "name": STR,
        "steps": {"type": "array", "items": {"type": "object"}, "description": "Steps for action=start."},
        # FORK: cs18 -- C: the plan's own abort_if
-       "abort_if": {"type": "object", "description": "Conditions checked every frame all through the plan: any one met is the safe stop and the plan ends as failed."},
+       "abort_if": {"type": "object", "description": "Conditions checked every frame all through the plan: any one met is the safe stop and the plan ends as failed (\"body\" beside others qualifies them: {\"altitude_below\": 60000, \"body\": \"Kerbin\"}). One that already holds refuses the plan."},
        # FORK: cs61
        "all": desc(BOOL, "action=status: list every step (by default a plan of more than 40 steps shows the counts, the last finished steps, the current one and the next ten).")},
       ["action"], title="Flight plan")

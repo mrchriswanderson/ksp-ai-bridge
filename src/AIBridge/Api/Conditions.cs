@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Conditions.cs
-// Version: 1.0.0
-// Changed: 2026-12-03 09:26:43 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-08 09:37:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 part A (sec. 3.1): any value
@@ -19,6 +19,11 @@
 //   PlanGuards.cs). A value the game does not have now (no target, an escape orbit's
 //   apoapsis, the delta-v while the game works it out again) is NaN, and a condition on it
 //   does not hold.
+//   R4-54 (r4): "body" beside conditions on the craft's flight qualifies them: {"altitude_below": 60000,
+//   "body": "Kerbin"} is "below 60 km at Kerbin", in an until and in an abort_if (BodyQualifies). It was one
+//   more "any of", so a plan started at Kerbin with that abort_if failed at once. Alone, or beside only
+//   conditions not on the flight (ut, scene, program_done, sequence_done, chat_says, warp_gate_open), body
+//   is a condition as before; inside "all" it already had to hold with the rest.
 //   NavApi.cs (upstream's) carries the calls: CheckConditions and Met hand on what they do not
 //   know, and the watcher's reader is reachable (cs18 markers).
 //-------------------------------------------------------------------------------------/
@@ -61,10 +66,35 @@ namespace AIBridge.Api
             return ValueCondition(key, until);
         }
 
+        /// <summary>R4-54: the conditions that are not on the craft's flight; "body" does not qualify them.</summary>
+        static readonly HashSet<string> notOnFlight = new HashSet<string> { "ut", "scene", "program_done", "sequence_done", "chat_says", "chat_since_s", "warp_gate_open" };
+
+        /// <summary>
+        /// R4-54: whether "body" qualifies the conditions on the flight beside it ("altitude_below 60000 at Kerbin") rather than
+        /// being one more "any of". False when there is no body, or nothing beside it but conditions not on the flight. Else
+        /// free: the conditions not on the flight (still "any of" on their own); flight: the rest, without body.
+        /// </summary>
+        public static bool BodyQualifies(Args u, out Args free, out Args flight)
+        {
+            free = flight = null;
+            if (u == null || !u.Has("body")) return false;
+            var f = new Dictionary<string, object>();
+            var g = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, object> kv in u.Map)
+                if (kv.Key != "body") (notOnFlight.Contains(kv.Key) ? f : g)[kv.Key] = kv.Value;
+            if (g.Count == 0) return false;
+            free = new Args(f);
+            flight = new Args(g);
+            return true;
+        }
+
+        /// <summary>R4-54: the craft is at the body an until or abort_if names.</summary>
+        public static bool AtBody(Args u, Vessel v) => v != null && v.mainBody == Places.Body(u.Str("body"));
+
         /// <summary>The text listing our conditions, after upstream's own list.</summary>
         public static string Available() =>
             "Also <value>_above or <value>_below for any of: " + string.Join(", ", NavApi.WatchedNames) +
-            "; and \"all\": {...}, which holds only when every condition inside it does.";
+            "; and \"all\": {...}, which holds only when every condition inside it does. \"body\" beside conditions on the flight qualifies them (\"altitude_below\": 60000, \"body\": \"Kerbin\" = below 60 km at Kerbin).";
 
         static bool ValueCondition(string key, Args where)
         {
