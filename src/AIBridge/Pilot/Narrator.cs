@@ -179,7 +179,11 @@ namespace AIBridge.Pilot
                 lostParts++;
                 // One warning per mishap: a crash, the break-up and the loss of a part are the same piece of
                 // news, and each new warning would cut off the one before it.
-                if (lostParts == 1) Say("Warning. " + t.Substring(16) + " destroyed.", 3, Quiet, 10f, "damage", 4f);
+                // FORK: R4-63 (r4) -- the part's name only (the event goes on with its id, place and cause)
+                string part = t.Substring(16);
+                int cut = part.IndexOf(" [id ", StringComparison.Ordinal);
+                if (cut > 0) part = part.Substring(0, cut);
+                if (lostParts == 1) Say("Warning. " + part + " destroyed.", 3, Quiet, 10f, "damage", 4f);
             }
             else if (t.StartsWith("crash: ", StringComparison.Ordinal)) Say("Warning. Collision.", 3, Quiet, 8f, "damage", 4f);
             else if (t.StartsWith("crew member killed: ", StringComparison.Ordinal)) Say("Warning. We have lost " + t.Substring(20) + ".", 3, Quiet, 30f);

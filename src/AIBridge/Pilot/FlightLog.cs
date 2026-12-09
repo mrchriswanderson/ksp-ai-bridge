@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AIBridge.Api;
+using UnityEngine;
 
 namespace AIBridge.Pilot
 {
@@ -73,6 +74,12 @@ namespace AIBridge.Pilot
             GameEvents.onVesselChange.Add(OnVesselChange);
             GameEvents.onLaunch.Add(OnLaunch);
             GameEvents.onVesselGoOffRails.Add(OnOffRails); // FORK: R4-57 (r4)
+            // FORK: R4-63 (r4) -- what the game says broke a part, kept for its "part destroyed" line; instance methods (EventData.Add throws on a static handler)
+            GameEvents.onPartWillDie.Add(OnPartWillDie);
+            GameEvents.onCollision.Add(OnCollisionReport);
+            GameEvents.onOverheat.Add(OnOverheatReport);
+            GameEvents.onOverPressure.Add(OnOverPressureReport);
+            GameEvents.onOverG.Add(OnOverGReport);
         }
 
         public void Unhook()
@@ -91,6 +98,11 @@ namespace AIBridge.Pilot
             GameEvents.onVesselChange.Remove(OnVesselChange);
             GameEvents.onLaunch.Remove(OnLaunch);
             GameEvents.onVesselGoOffRails.Remove(OnOffRails); // FORK: R4-57 (r4)
+            GameEvents.onPartWillDie.Remove(OnPartWillDie);  // FORK: R4-63 (r4)
+            GameEvents.onCollision.Remove(OnCollisionReport);
+            GameEvents.onOverheat.Remove(OnOverheatReport);
+            GameEvents.onOverPressure.Remove(OnOverPressureReport);
+            GameEvents.onOverG.Remove(OnOverGReport);
         }
 
         static bool IsActive(Vessel v) => v != null && v == FlightGlobals.ActiveVessel;
@@ -101,13 +113,175 @@ namespace AIBridge.Pilot
             Add("stage " + stage + " activated");
         }
 
+        // FORK: R4-63 (r4) -- a lost part said which part, where on the craft and why. "part destroyed: FL-T400 Fuel Tank" with
+        // a craft of six such tanks, the debris gone from the vessel list and no cause left nobody able to tell which tank
+        // went 1.1 s after the boosters separated, or what hit it. Upstream: "part destroyed: <title>".
+        struct Cause { public double UT; public string Text; public Vector3d Where; public Part Origin; }
+        readonly List<Cause> causes = new List<Cause>();
+        readonly Dictionary<uint, string> dying = new Dictionary<uint, string>();
+        double debrisWindowUT = -100;
+        int debrisLines;
+
+        void Remember(EventReport r, string what)
+        {
+            try
+            {
+                if (r?.origin == null) return;
+                double ut = Planetarium.GetUniversalTime();
+                causes.RemoveAll(c => ut - c.UT > 3.0 || c.Origin == null);
+                if (causes.Count > 60) causes.RemoveRange(0, causes.Count - 60);
+                string other = string.IsNullOrEmpty(r.other) ? null : r.other.Split('^')[0];
+                causes.Add(new Cause { UT = ut, Origin = r.origin, Where = r.origin.transform.position, Text = what + (other != null && what.StartsWith("collision", StringComparison.Ordinal) ? " with " + other : "") });
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("part-lost cause: " + ex.Message); }
+        }
+
+        void OnCollisionReport(EventReport r) => Remember(r, "collision");
+        void OnOverheatReport(EventReport r) => Remember(r, "overheated");
+        void OnOverPressureReport(EventReport r) => Remember(r, "over its pressure limit");
+        void OnOverGReport(EventReport r) => Remember(r, "over its g limit");
+
+        void OnPartWillDie(Part p)
+        {
+            try
+            {
+                if (p == null || p.vessel == null) return;
+                if (!IsActive(p.vessel)) return;
+                if (dying.Count > 100) dying.Clear();
+                dying[p.flightID] = Describe(p);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("part-lost detail: " + ex.Message); }
+        }
+
         void OnPartDie(Part p)
         {
-            if (p != null && IsActive(p.vessel)) Add("part destroyed: " + p.partInfo.title);
+            if (p == null) return;
+            if (IsActive(p.vessel))
+            {
+                string text;
+                if (!dying.TryGetValue(p.flightID, out text))
+                {
+                    try { text = Describe(p); } catch (Exception) { text = "part destroyed: " + p.partInfo.title + " [id " + p.flightID + "]"; }
+                }
+                dying.Remove(p.flightID);
+                Add(text);
+                return;
+            }
+            // Parts of a craft just separated from this one (boosters, a dropped stage) going within 200 m: named, so a
+            // booster coming back into the craft shows. At most eight lines in the 20 s after a staging.
+            try
+            {
+                Vessel me = FlightGlobals.ActiveVessel;
+                double ut = Planetarium.GetUniversalTime();
+                if (me == null || p.vessel == null || !p.vessel.loaded || ut - lastStageUT > 20) return;
+                if (debrisWindowUT != lastStageUT) { debrisWindowUT = lastStageUT; debrisLines = 0; }
+                double d = (p.transform.position - me.CoMD).magnitude;
+                if (d > 200 || ++debrisLines > 8) return;
+                Add("debris destroyed: " + p.partInfo.title + " [id " + p.flightID + "] on '" + p.vessel.GetDisplayName() + "', " + Math.Round(d) + " m from '" +
+                    me.GetDisplayName() + "', " + Math.Round(ut - lastStageUT, 1) + " s after the last staging" + CauseOf(p, out bool _));
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("part-lost detail: " + ex.Message); }
+        }
+
+        /// <summary>The "part destroyed" line for a part of the flown craft, taken while it is still attached.</summary>
+        string Describe(Part p)
+        {
+            Vessel v = p.vessel;
+            var sb = new System.Text.StringBuilder("part destroyed: " + p.partInfo.title + " [id " + p.flightID + "] on '" + v.GetDisplayName() + "'");
+            var where = new List<string>();
+            if (p.parent != null) where.Add((p.parent.children.Count > 1 && p.attachMode == AttachModes.SRF_ATTACH ? "on the side of " : "on ") + p.parent.partInfo.title + " [id " + p.parent.flightID + "]");
+            int depth = 0;
+            for (Part q = p; q.parent != null && depth < 500; q = q.parent) depth++;
+            Part root = v.rootPart;
+            if (root != null && root != p)
+            {
+                Vector3d axis = root.transform.up, d = p.transform.position - root.transform.position;
+                double along = Vector3d.Dot(d, axis), off = (d - axis * along).magnitude;
+                where.Add(depth + (depth == 1 ? " joint" : " joints") + " from the root (" + root.partInfo.title + "), " + Math.Round(Math.Abs(along), 1) + " m " + (along >= 0 ? "above" : "below") +
+                          " it along its axis and " + Math.Round(off, 1) + " m off it");
+            }
+            else if (root == p) where.Add("the root part");
+            if (where.Count > 0) sb.Append(" (" + string.Join("; ", where.ToArray()) + ")");
+            sb.Append(CauseOf(p, out bool _));
+            sb.Append("; at " + Math.Round(v.altitude) + " m, " + Math.Round(v.srfSpeed) + " m/s, q " + Math.Round(v.dynamicPressurekPa, 1) + " kPa, " + Math.Round(v.geeForce, 1) + " g");
+            double sinceStage = Planetarium.GetUniversalTime() - lastStageUT;
+            if (sinceStage < 20) sb.Append(", " + Math.Round(sinceStage, 1) + " s after the last staging");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// ": cause" for a part going now: what the game reported for it in the last second (a collision, a crash, heat,
+        /// pressure, g); else its own temperature, g or pressure past the limit; else the nearest part of another craft
+        /// touching it, with how fast they closed. Empty when nothing is known.
+        /// </summary>
+        string CauseOf(Part p, out bool known)
+        {
+            known = true;
+            double ut = Planetarium.GetUniversalTime();
+            for (int n = causes.Count - 1; n >= 0; n--)
+                if (causes[n].Origin == p && ut - causes[n].UT < 1.0) return ": " + causes[n].Text + Partner(p);
+            if (p.maxTemp > 0 && p.temperature >= 0.97 * p.maxTemp) return ": overheated (" + Math.Round(p.temperature) + " of " + Math.Round(p.maxTemp) + " K)";
+            if (p.skinMaxTemp > 0 && p.skinTemperature >= 0.97 * p.skinMaxTemp) return ": its skin overheated (" + Math.Round(p.skinTemperature) + " of " + Math.Round(p.skinMaxTemp) + " K)";
+            if (p.vessel != null && p.gTolerance > 0 && p.vessel.geeForce > p.gTolerance) return ": over its g limit (" + Math.Round(p.vessel.geeForce, 1) + " of " + Math.Round(p.gTolerance) + " g)";
+            if (p.maxPressure > 0 && p.staticPressureAtm * 101.325 > p.maxPressure) return ": over its pressure limit";
+            string partner = Partner(p);
+            if (partner.Length > 0) return ": probably a collision" + partner;
+            // a part of another craft that reported a collision close by in the last second
+            for (int n = causes.Count - 1; n >= 0; n--)
+                if (ut - causes[n].UT < 1.0 && causes[n].Origin != null && causes[n].Origin.vessel != p.vessel && (causes[n].Where - (Vector3d)p.transform.position).magnitude < 8)
+                    return ": probably a collision: " + causes[n].Origin.partInfo.title + " [id " + causes[n].Origin.flightID + "] on '" + causes[n].Origin.vessel?.GetDisplayName() + "' reported one " +
+                           Math.Round((causes[n].Where - (Vector3d)p.transform.position).magnitude, 1) + " m away";
+            known = false;
+            return ": the game reported no cause";
+        }
+
+        /// <summary>" (the other: X [id] on 'craft', a gap of 0.2 m, closing at 14 m/s)" for the nearest part of another craft within 1.5 m, or "".</summary>
+        static string Partner(Part p)
+        {
+            Part best = null;
+            double gap = 1.5;
+            Vector3 at = p.transform.position;
+            foreach (Vessel o in FlightGlobals.VesselsLoaded)
+            {
+                if (o == null || o == p.vessel || o.parts == null) continue;
+                if ((o.CoMD - (Vector3d)at).magnitude > 60 + o.vesselSize.magnitude) continue;
+                foreach (Part q in o.parts)
+                {
+                    if (q == null || (q.transform.position - at).magnitude > 25) continue;
+                    double g = Gap(p, q);
+                    if (g < gap) { gap = g; best = q; }
+                }
+            }
+            if (best == null) return "";
+            string closing = "";
+            if (p.Rigidbody != null && best.Rigidbody != null)
+            {
+                Vector3 rel = best.Rigidbody.velocity - p.Rigidbody.velocity, toP = (at - best.transform.position).normalized;
+                closing = ", closing at " + Math.Round(Math.Max(0, Vector3.Dot(rel, toP)), 1) + " m/s (" + Math.Round(rel.magnitude, 1) + " m/s apart)";
+            }
+            return " (the other: " + best.partInfo.title + " [id " + best.flightID + "] on '" + best.vessel.GetDisplayName() + "', a gap of " + Math.Round(gap, 2) + " m" + closing + ")";
+        }
+
+        /// <summary>The gap between two parts' colliders (0 when touching or overlapping).</summary>
+        static double Gap(Part a, Part b)
+        {
+            double best = double.MaxValue;
+            foreach (Collider ca in a.GetComponentsInChildren<Collider>())
+            {
+                if (ca == null || !ca.enabled || ca.isTrigger || (ca is MeshCollider ma && !ma.convex)) continue;
+                foreach (Collider cb in b.GetComponentsInChildren<Collider>())
+                {
+                    if (cb == null || !cb.enabled || cb.isTrigger || (cb is MeshCollider mb && !mb.convex)) continue;
+                    Vector3 onB = cb.ClosestPoint(ca.bounds.center), onA = ca.ClosestPoint(onB);
+                    best = Math.Min(best, (onA - onB).magnitude);
+                }
+            }
+            return best;
         }
 
         void OnCrash(EventReport r)
         {
+            Remember(r, "crashed into " + (string.IsNullOrEmpty(r?.other) ? "something" : r.other.Split('^')[0]));  // FORK: R4-63 (r4)
             if (r?.origin == null || !IsActive(r.origin.vessel)) return;
             // Names of planets arrive with a grammar tag on the end ("Kerbin^N"); drop it.
             string other = string.IsNullOrEmpty(r.other) ? "something" : r.other.Split('^')[0];

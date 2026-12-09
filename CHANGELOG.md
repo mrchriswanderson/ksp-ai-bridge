@@ -90,6 +90,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 - `ksp_science run` runs one copy of each experiment (a craft with three barometers for three places had fired all
   three at the first; `all=true` runs every copy) and says which part ran it; `part` (an id, `part_id` in `status`, or a
   name) picks the part for `run`, `transmit` and `reset`.
+- A lost part's flight event says which part and why: its id, the part it was on, its place on the craft (joints from the
+  root, metres along and off the root's axis), the cause the game reported (a collision and with what, a crash, heat,
+  pressure, g) or else the nearest part of another craft touching it with how fast they closed, and the altitude,
+  speed, dynamic pressure and g then. Parts of a craft just separated going within 200 m in the 20 s after a staging
+  are listed too ("debris destroyed: ..."). One of six identical tanks had gone 1.1 s after the boosters separated,
+  reported as "part destroyed: FL-T400 Fuel Tank" only. A refused quicksave says how to replay such a moment.
 
 ## r3 (pre-release, 2026-12-08)
 

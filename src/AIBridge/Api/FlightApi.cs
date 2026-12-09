@@ -473,7 +473,9 @@ namespace AIBridge.Api
                 clear = FlightGlobals.ClearToSave();
             }
             if (clear != ClearToSaveStatus.CLEAR)
-                throw new ApiException("KSP cannot save right now (" + clear + "). It refuses while under acceleration, moving fast in atmosphere or about to hit the ground.");
+                // FORK: R4-63 (r4) -- how to replay such a moment anyway
+                throw new ApiException("KSP cannot save right now (" + clear + "). It refuses while under acceleration, moving fast in atmosphere or about to hit the ground. " +
+                    "To replay a moment like this (a staging in the climb), save before it, on the pad or coasting in a steady orbit, or start again with ksp_flight_save action=revert_to_launch.");
             string file = SaveFile(c.Args);
             GameEvents.onGameAboutToQuicksave.Fire();
             Game game = HighLogic.CurrentGame.Updated();
