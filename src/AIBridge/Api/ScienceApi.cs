@@ -45,7 +45,10 @@ namespace AIBridge.Api
             if (subject != null && ResearchAndDevelopment.Instance != null)
             {
                 o.Add("value_if_recovered", Math.Round(ResearchAndDevelopment.GetScienceValue(d.dataAmount, subject, 1f), 1));
-                o.Add("value_if_transmitted", Math.Round(ResearchAndDevelopment.GetScienceValue(d.dataAmount, subject, d.baseTransmitValue), 1));
+                // FORK: R4-80 (r4) -- a transmission is worth the transmit value times the data's transmit bonus; the bonus alone was left
+                // out, and data whose bonus was 0 read 17.5 here and was credited 0 when sent (test-12)
+                o.Add("value_if_transmitted", Math.Round(ResearchAndDevelopment.GetScienceValue(d.dataAmount, subject, d.baseTransmitValue * d.transmitBonus), 1));
+                if (Math.Abs(d.transmitBonus - 1f) > 0.001f) o.Add("transmit_bonus", Math.Round(d.transmitBonus, 2));
             }
             return o;
         }
@@ -187,8 +190,21 @@ namespace AIBridge.Api
                             foreach (ScienceData d in c.GetData()) { queue.Add(d); c.DumpData(d); }
             if (queue.Count == 0) throw new ApiException("There is no science data aboard to transmit.");
             var titles = new List<object>();
-            foreach (ScienceData d in queue) titles.Add(d.title);
+            // FORK: R4-80 (r4) -- data with a transmit bonus of 0 (the craft's science-return value not yet set when it ran, just after a
+            // switch to it) is sent with a bonus of 1, and the reply says so; sent as it was, it was credited nothing
+            var mended = new List<object>();
+            foreach (ScienceData d in queue)
+            {
+                titles.Add(d.title);
+                if (d.transmitBonus <= 0f) { d.transmitBonus = 1f; mended.Add(d.title); }
+            }
             tx.TransmitData(queue);
+            if (mended.Count > 0)
+            {
+                BridgeHost.Log("science transmit: transmit bonus 0 set to 1 on " + mended.Count + " result(s)");
+                host.Note("transmitting " + queue.Count + " science result(s)");
+                return new JObj().Add("transmitting", titles).Add("note", "these had a transmit bonus of 0 (they would have been worth nothing sent): sent with 1: " + string.Join(", ", mended.ConvertAll(x => (string)x).ToArray()));
+            }
             host.Note("transmitting " + queue.Count + " science result(s)");
             return new JObj().Add("transmitting", titles);
         }
