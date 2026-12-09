@@ -55,8 +55,8 @@ namespace AIBridge.Api
             if (s.Equals("all", StringComparison.OrdinalIgnoreCase) || s == "*") { result.AddRange(parts); return result; }
             if (uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id))
             {
-                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (F67: in flight the part's persistent id
-                // is taken too, the id LMP and the save keep when a game reloads the craft and its flight ids change)
+                // FORK: cs40 -- F67: in flight the part's persistent id
+                // is taken too, the id LMP and the save keep when a game reloads the craft and its flight ids change
                 foreach (Part p in parts) if (IdOf(p) == id || (!InEditor && p.persistentId == id)) result.Add(p);
                 if (result.Count > 0) return result;
             }
@@ -272,7 +272,7 @@ namespace AIBridge.Api
                         {
                             if (!Usable(e) || !Matches(e.guiName, e.name, want, exact)) continue;
                             string label = Loc(e.guiName);
-                            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (under LunaMultiplayer the press reaches the other players, as a click does)
+                            // FORK: cs27 -- under LunaMultiplayer the press reaches the other players, as a click does
                             Multiplayer.PartButton(m, e.name);
                             e.Invoke();
                             done.Add(p.partInfo.title + ": " + label);

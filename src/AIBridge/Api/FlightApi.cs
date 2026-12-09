@@ -25,7 +25,7 @@ namespace AIBridge.Api
             }).AlwaysAllowed = true;
             Rpc.Sync("vessel", "Telemetry for the active vessel. params: {full}", a => VesselSummary(Active(), a.Bool("full", false))).AlwaysAllowed = true;
             Rpc.Sync("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z, wheel_steer, wheel_throttle, seconds}", Control);
-            Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, aoa, max_turn_rate}", Attitude);  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (aoa)
+            Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, aoa, max_turn_rate}", Attitude);  // FORK: cs32 -- aoa
             Rpc.Sync("autostage", "Automatic staging when engines burn out. params: {on, stop_at_stage}", AutoStage);
             Rpc.Sync("events", "Flight events since an id (staging, explosions, SOI changes...). params: {since}", Events).AlwaysAllowed = true;
             Rpc.Sync("pilot_status", "What the autopilot is doing right now.", a => Autopilot.I.Status()).AlwaysAllowed = true;
@@ -62,7 +62,7 @@ namespace AIBridge.Api
 
         // ---------------------------------------------------------------- telemetry
 
-        // FORK: R4-23 (r4) -- full-testing-r3/r4-prep.md R4-23 (sessions repo)
+        // FORK: R4-23 (r4)
         public const string NoControlSourceNote = "No control source: no kerbal in a command pod and no probe core aboard, so the craft cannot be steered (not a matter of signal).";
 
         /// <summary>A part that can command the craft: a probe core (minimumCrew 0), or a command pod with enough kerbals in it.</summary>
@@ -87,7 +87,7 @@ namespace AIBridge.Api
             o.Add("ut", R(Planetarium.GetUniversalTime(), 1));
             o.Add("met_s", R(v.missionTime, 1));
             o.Add("controllable", v.IsControllable);
-            // FORK: cs22 -- CustomCodeDoc/change-sets/cs22-radio-in-the-status.md (how much control, and the signal where the save needs one, in every reply; upstream: the signal with full only)
+            // FORK: cs22 -- how much control, and the signal where the save needs one, in every reply; upstream: the signal with full only
             Vessel.ControlLevel level = v.CurrentControlLevel;
             o.Add("control_level", level == Vessel.ControlLevel.FULL ? "full" : level == Vessel.ControlLevel.NONE ? "none" : "partial");
             bool radio = v.connection != null && CommNet.CommNetScenario.CommNetEnabled;
@@ -127,7 +127,7 @@ namespace AIBridge.Api
             double g = Guidance.LocalGravity(v);
             var prop = new JObj();
             prop.Add("mass_t", R(v.totalMass, 3));
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 5.1, batch 3: the throttle as set, as the wait's snapshot; upstream: the control state)
+            // FORK: cs18 -- sec. 5.1, batch 3: the throttle as set, as the wait's snapshot; upstream: the control state
             prop.Add("throttle", FlightFixes.ThrottleSet(v));
             prop.Add("thrust_kn", R(thrust, 1));
             prop.Add("max_thrust_kn", R(maxThrust, 1));
@@ -139,7 +139,7 @@ namespace AIBridge.Api
             VesselDeltaV dv = v.VesselDeltaV;
             if (dv != null && dv.IsReady)
             {
-                // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: the totals as last whole, never mid-simulation; upstream read TotalDeltaVActual and TotalDeltaVVac)
+                // FORK: cs14 -- F12: the totals as last whole, never mid-simulation; upstream read TotalDeltaVActual and TotalDeltaVVac
                 FlightFixes.DeltaV(v, out double dvActual, out double dvVac);
                 prop.Add("dv_total", R(dvActual, 0));
                 prop.Add("dv_total_vac", R(dvVac, 0));
@@ -149,7 +149,7 @@ namespace AIBridge.Api
                 infos.Sort((x, y) => y.stage.CompareTo(x.stage));
                 foreach (DeltaVStageInfo s in infos)
                     if (s.deltaVActual > 0.5f || s.deltaVinVac > 0.5f)
-                        // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F12: above the air the vacuum figure; upstream: s.deltaVActual, 0 on rails with the throttle held)
+                        // FORK: cs14 -- F12: above the air the vacuum figure; upstream: s.deltaVActual, 0 on rails with the throttle held
                         stages.Add(new JObj().Add("stage", s.stage).Add("dv", R(FlightFixes.StageDv(v, s), 0)).Add("dv_vac", R(s.deltaVinVac, 0)).Add("twr", R(s.TWRActual, 2)).Add("burn_s", R(s.stageBurnTime, 0)));
                 if (stages.Count > 0) prop.Add("stages", stages);
             }
@@ -190,7 +190,7 @@ namespace AIBridge.Api
                 foreach (ProtoCrewMember k in v.GetVesselCrew()) names.Add(k.name + " (" + k.trait + ")");
                 if (names.Count > 0) o.Add("crew_names", names);
                 o.Add("biome", ScienceUtil.GetExperimentBiome(body, v.latitude, v.longitude));
-                // FORK: cs22 -- CustomCodeDoc/change-sets/cs22-radio-in-the-status.md (given above already when the save needs a signal)
+                // FORK: cs22 -- given above already when the save needs a signal
                 if (v.connection != null && !radio) o.Add("comms", new JObj().Add("connected", v.connection.IsConnected).Add("signal", R(v.connection.SignalStrength, 2)));
                 o.Add("part_count", v.parts.Count);
                 o.Add("terrain_altitude_m", R(v.terrainAltitude, 0));
@@ -334,8 +334,8 @@ namespace AIBridge.Api
             {
                 if (TimeWarp.CurrentRate > 1.01f && TimeWarp.WarpMode == TimeWarp.Modes.HIGH) throw new ApiException("Cannot stage during on-rails time warp. Set warp to 1x first.");
                 if (StageManager.Instance == null || !StageManager.CanSeparate) throw new ApiException("Staging is locked right now (cool-down after the last stage, or locked by the player). Try again in a second.");
-                // FORK: cs51 -- CustomCodeDoc/change-sets/cs51-launch-with-nothing-staged.md (on the pad a craft with nothing
-                // staged may still be staged, as the space key does: the game's own ActivateNextStage)
+                // FORK: cs51 -- on the pad a craft with nothing
+                // staged may still be staged, as the space key does: the game's own ActivateNextStage
                 bool onPad = v.situation == Vessel.Situations.PRELAUNCH;
                 if (v.currentStage <= 0 && !onPad) throw new ApiException("No stages left to activate.");
                 int firing = v.currentStage - 1;
@@ -346,7 +346,7 @@ namespace AIBridge.Api
 
             if (done.Count == 0) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");
             host.Note(string.Join(", ", done.ToArray()));
-            // FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md (F11: the throttle as set; upstream read v.ctrlState.mainThrottle, which the game updates a frame later)
+            // FORK: cs14 -- F11: the throttle as set; upstream read v.ctrlState.mainThrottle, which the game updates a frame later
             return new JObj().Add("done", done).Add("current_stage", v.currentStage).Add("throttle", FlightFixes.Throttle(v));
         }
 
@@ -379,7 +379,7 @@ namespace AIBridge.Api
             }
             else if (mode == AttitudeMode.AngleOfAttack)
             {
-                // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold: aoa above the airflow, wings level unless a bank is given as roll)
+                // FORK: cs32 -- the re-entry hold: aoa above the airflow, wings level unless a bank is given as roll
                 if (!a.Has("roll")) ap.RollTarget = 0;
                 ap.SetAngleOfAttack(a.Num("aoa", Aero.AngleOfAttack(v)));
             }
@@ -391,7 +391,7 @@ namespace AIBridge.Api
                     throw new ApiException("There is no maneuver node to point at.");
                 ap.SetAttitude(mode);
             }
-            ap.TrimInAir = mode == AttitudeMode.PitchHeading || mode == AttitudeMode.AngleOfAttack;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37: trim while in the air)
+            ap.TrimInAir = mode == AttitudeMode.PitchHeading || mode == AttitudeMode.AngleOfAttack;  // FORK: cs32 -- F37: trim while in the air
             host.Note("attitude: " + Autopilot.ModeName(ap.Mode));
             return ap.Status();
         }
@@ -409,7 +409,7 @@ namespace AIBridge.Api
         static object Events(Args a)
         {
             int since = a.Int("since", Math.Max(0, Autopilot.I.Log.LastId - 30));
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 1: how many events after since were not given, beyond the 100 or gone from the log)
+            // FORK: cs18 -- sec. 3.10: how many events after since were not given, beyond the 100 or gone from the log
             List<object> events = Autopilot.I.Log.Since(since, 100);
             var o = new JObj().Add("events", events).Add("last_event_id", Autopilot.I.Log.LastId);
             int notShown = Autopilot.I.Log.NotShown(since, events.Count);

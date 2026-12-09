@@ -4,11 +4,11 @@ using System.Reflection;
 
 namespace AIBridge.Api
 {
-    // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (the whole file; upstream: no such command)
+    // FORK: cs62 -- the whole file; upstream: no such command
     /// <summary>
     /// Clean views: hide or show the game's whole interface (the game's own F2), the AI Bridge panel and
     /// LunaMultiplayer's window, from an AI. LunaMultiplayer does not follow F2, so putting the interface away
-    /// puts its window away too, and bringing the interface back brings it back. A player (or a bot) can ask for
+    /// puts its window away too, and bringing the interface back brings it back. A player (or an AI) can ask for
     /// LunaMultiplayer's window to start hidden: PluginData/lmp_window.txt holding "hidden" (remember=true writes it).
     /// </summary>
     public static class WindowsApi

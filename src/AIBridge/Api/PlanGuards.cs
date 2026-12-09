@@ -6,9 +6,8 @@
 // Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs18 part C (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.2): a flight
-//   plan's checks, so the game acts in the frame a value crosses its mark, at any warp,
-//   while the AI thinks.
+//   cs18 part C (sec. 3.2): a flight plan's checks, so the game acts in the frame a value
+//   crosses its mark, at any warp, while the AI thinks.
 //     require: {...}   on a step, checked once before it runs: every condition in it must
 //                      hold, or the step fails with what was asked and what was read
 //                      ("require dv_left_above 900: dv_left is 640"); optional skips it.
@@ -16,19 +15,18 @@
 //                      above all, its program, its until, a pause), and on the plan, checked
 //                      all through every step: any one condition met is the safe stop, and
 //                      the plan ends as failed, optional or not.
-//   The safe stop (also for any plan that fails, the owner's choice): the warp to 1x (a "warp to" withdrawn), a running program stopped (its
+//   The safe stop (also for any plan that fails): the warp to 1x (a "warp to" withdrawn), a running program stopped (its
 //   throttle would push back), the throttle held at 0, the attitude hold kept so the ship
 //   keeps pointing where it was. What fired, the value read and what was done are one
-//   flight event (the owner: "we need to Alert the AI this happen with details"): it ends the
-//   AI's ksp_wait and is in the flight recorder.
-//   And three of upstream's flight-plan bugs (the owner's choice):
+//   flight event (the AI is alerted, with details): it ends the AI's ksp_wait and is in the
+//   flight recorder.
+//   And three of upstream's flight-plan bugs:
 //     F05  a staging step straight after another waits out the game's staging cool-down
 //          (StageManager.CanSeparate), up to 5 s, instead of failing the plan;
 //     F06  a quickload or a revert under a running plan ends it and its autopilot program,
 //          and says so (PlanLoadWatch); a load the plan's own step makes is its own;
 //     F07  in ksp_mcp.py's descriptions.
-//   And three found in the two-game flights (the owner: "Also work on fixing the bugs and next
-//   items ion the list"):
+//   And three found in the two-game flights:
 //     F24  a staging step also waits out a warp still easing down to 1x (the warp's own wait
 //          is cs14's, FlightFixes.WaitWarpDown);
 //     F25  a plan flies the craft it started with (PlanCraft). It follows the changes that
@@ -260,16 +258,13 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-03 - 1.0.0: First version, change set cs18 part C with F05 and F06 (the owner, form
-//                     a review: "Yes - A and C"; the safe stop: "Yes, but we need to Alert
-//                     the AI this happen with details"; the owner's choice: F05 to F07 with C).
-// 2026-12-03 - 1.1.0: The safe stop for any failed plan too (SequenceApi; the owner, form
-//                     a review, answer 3: "Yes"): NothingRunning, so a plan failing with
-//                     nothing to stop says nothing more; the program stopped "by a flight
-//                     plan's safe stop".
-// 2026-12-03 - 1.2.0: F24, F25, F26 (the owner: "Also work on fixing the bugs and next items ion the
-//                     list"): StagingLocked also while a warp eases down; PlanCraft, the craft a
-//                     plan flies, with LastSeparatedAt from staging and decoupling (PlanLoadWatch)
-//                     and ChangesCraft; StopWarp out of SafeStop, and WarpOnlyStop for a craft
-//                     change.
+// 2026-12-03 - 1.0.0: First version, change set cs18 part C with F05 and F06 (the safe stop
+//                     alerts the AI, with details; F05 to F07 with C).
+// 2026-12-03 - 1.1.0: The safe stop for any failed plan too (SequenceApi): NothingRunning, so a
+//                     plan failing with nothing to stop says nothing more; the program stopped
+//                     "by a flight plan's safe stop".
+// 2026-12-03 - 1.2.0: F24, F25, F26: StagingLocked also while a warp eases down; PlanCraft, the
+//                     craft a plan flies, with LastSeparatedAt from staging and decoupling
+//                     (PlanLoadWatch) and ChangesCraft; StopWarp out of SafeStop, and
+//                     WarpOnlyStop for a craft change.
 //-------------------------------------------------------------------------------------/

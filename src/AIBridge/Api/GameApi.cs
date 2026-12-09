@@ -397,7 +397,7 @@ namespace AIBridge.Api
             });
             Rpc.Sync("dev_timescale", "Development build only: slow the game down or speed it up (1 is normal). params: {scale}", a =>
             {
-                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (slowing refused while Realtime AI is on, as ksp_time's slow motion; upstream: any scale)
+                // FORK: cs15 -- slowing refused while Realtime AI is on, as ksp_time's slow motion; upstream: any scale
                 if (a.Num("scale", 1) < 1) RealtimeAi.RefuseWhileOn("slow motion (dev_timescale)");
                 Time.timeScale = (float)Pilot.OrbitMath.Clamp(a.Num("scale", 1), 0.01, 4);
                 return new JObj().Add("time_scale", Time.timeScale);
@@ -816,8 +816,8 @@ namespace AIBridge.Api
         {
             var o = new JObj();
             o.Add("mod_version", BridgeHost.Version);
-            o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1" (CustomCodeDoc/change-sets/cs06-version-in-the-panel.md)
-            o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin)
+            o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1"
+            o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin
             // FORK: R4-1 (r4) -- the loaded dll's hash; R4-8 (r4) -- the real time in UTC and when this game started
             if (BuildInfo.Sha256 != null) o.Add("bridge_sha256", BuildInfo.Sha256);
             DateTime nowUtc = DateTime.UtcNow;
@@ -854,7 +854,7 @@ namespace AIBridge.Api
                 string weather = WeatherApi.Brief();
                 if (!string.IsNullOrEmpty(weather)) o.Add("weather", weather);
             }
-            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (where LunaMultiplayer is installed: connected or not, and what is not supported then)
+            // FORK: cs27 -- where LunaMultiplayer is installed: connected or not, and what is not supported then
             JObj multiplayer = Multiplayer.Status(a != null && a.Bool("all")); // FORK: R4-46 (r4) -- one line unless all=true
             if (multiplayer != null) o.Add("multiplayer", multiplayer);
             return o;
@@ -1244,7 +1244,7 @@ namespace AIBridge.Api
         {
             if (HighLogic.LoadedScene != GameScenes.FLIGHT) throw new ApiException("Pause only applies in flight.");
             bool on = a.Bool("on", !FlightDriver.Pause);
-            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (refused while Realtime AI is on, as ksp_time's pause; going on always allowed; upstream: any time)
+            // FORK: cs15 -- refused while Realtime AI is on, as ksp_time's pause; going on always allowed; upstream: any time
             if (on) RealtimeAi.RefuseWhileOn("pause (the pause command)");
             FlightDriver.SetPause(on, true);
             return new JObj().Add("paused", FlightDriver.Pause);

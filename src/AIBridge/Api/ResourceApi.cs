@@ -6,10 +6,8 @@
 // Changed: 2026-12-06 01:05:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs34 (CustomCodeDoc/change-sets/cs34-resource-transfer.md; the owner: "So can we create a
-//   new cs for refueling in KSP AI Bridge?", then "Please code now and deploy"). Moving a
-//   resource between the tanks of the craft flown, as the game's own In/Out buttons do,
-//   read in the game's code (UIPartActionResourceTransfer.UpdateItem): each frame each
+//   cs34, refueling. Moving a resource between the tanks of the craft flown, as the game's own
+//   In/Out buttons do, read in the game's code (UIPartActionResourceTransfer.UpdateItem): each frame each
 //   receiving tank takes at most a twentieth of its capacity per game second, limited by
 //   what the givers have and by its room; Part.TransferResource puts it into the receiver
 //   and drains it from the giver. The buttons' rules (UIPartActionController.ShowTransfers,
@@ -22,19 +20,19 @@
 //                         with resource, each tank.
 //     resource_transfer   starts a transfer of one or more resources, run each frame by
 //                         Tick (from RealtimeAi.Tick); a flight event at its end. leave keeps
-//                         a reserve in the givers (a test player's note for the station's rules).
+//                         a reserve in the givers (a tester's note for the station's rules).
 //     resource_stop       ends it.
 //   A tank whose flow the player switched off in its window neither gives nor takes.
 //   Under LunaMultiplayer the game flying the craft sends its resources every 2.5 s
 //   (VesselResourceSystem); resource_transfer is refused while spectating (Multiplayer's
 //   FliesTheShip).
-// 2026-12-05 - 1.0.1: The LunaMultiplayer note corrected (lmp-time-and-subspaces.md, read in LMP's
-//                     code): the server keeps at most one resource update per craft every 2.5 s, so
-//                     stay docked about 6 s; a player behind in time sees the amounts only later.
-// 2026-12-05 - 1.0.2: The "transfer done" line printed once in the panel, not twice (a test player,
+// 2026-12-05 - 1.0.1: The LunaMultiplayer note corrected (read in LMP's code): the server keeps
+//                     at most one resource update per craft every 2.5 s, so stay docked about
+//                     6 s; a player behind in time sees the amounts only later.
+// 2026-12-05 - 1.0.2: The "transfer done" line printed once in the panel, not twice (test
 //                     flight 008): the flight log's line is shown there already; the note kept
 //                     in the bridge's activity record only.
-// 2026-12-06 - 1.1.0: resource_flow, the flow lock (r2 plan A1, cs39 #13; the owner's rule: no kerbal
+// 2026-12-06 - 1.1.0: resource_flow, the flow lock (r2 plan A1, cs39 #13; the rule: no kerbal
 //                     dies, so a docked lifeboat's batteries are kept full): a resource's flow switched
 //                     off or on in parts or a whole craft, as the green toggle in the part's window;
 //                     LunaMultiplayer sends the flow state with the craft's resources.
@@ -522,7 +520,7 @@ namespace AIBridge.Api
             List<Part> parts = a.Strings("parts").Count == 0 && string.IsNullOrEmpty(a.Str("craft"))
                 ? new List<Part>(v.parts) : Side(v, groups, a, "parts", "craft", crafts);
 
-            // FORK: r2 (a test player's A1 finding) -- locking every ElectricCharge tank leaves the probe cores and SAS without
+            // FORK: r2 (review finding A1) -- locking every ElectricCharge tank leaves the probe cores and SAS without
             // power (the craft not controllable, no signal); refuse it unless force=true
             if (!on && !a.Bool("force", false))
                 foreach (string name in names)
@@ -582,15 +580,15 @@ namespace AIBridge.Api
             string text = (why == null ? "transfer done: " : "transfer " + why + ": ") + string.Join(", ", bits.ToArray()) + " from " + j.FromName + " to " + j.ToName;
             if (Multiplayer.Connected) text += "; the other players at your time see the new amounts within a few seconds: stay docked about 6 s";
             // (the flight log's line is the panel's: it shows every flight-log line as the game's news, so a panel note too
-            // printed it twice, a test player's flight 008. Kept in the bridge's activity record only.)
+            // printed it twice, test flight 008. Kept in the bridge's activity record only.)
             try { Autopilot.I.Log.Add(text); } catch (Exception) { }
             BridgeHost.Instance?.Note(text, false);
         }
     }
 }
 
-// 2026-12-05 - 1.0.0: First version, change set cs34 (the owner: "Please code now and deploy";
-//                     leave from a test player's note for the station's reserve rules).
+// 2026-12-05 - 1.0.0: First version, change set cs34 (leave from a tester's note for the
+//                     station's reserve rules).
 // 2026-12-06 - 1.1.0: resource_flow, the flow lock (r2 plan A1, cs39 #13).
 // 2026-12-06 - 1.1.1: flow refuses to lock the last charged ElectricCharge tank without
-//                     force=true (a test player's A1 test: the depot lost control and signal).
+//                     force=true (review finding A1's test: the depot lost control and signal).

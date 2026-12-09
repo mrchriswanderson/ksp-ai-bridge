@@ -6,32 +6,31 @@
 // Changed: 2026-12-06 01:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs42 (CustomCodeDoc/change-sets/cs42-universe-inventory.md; the owner: "the AI can ask for
-//   an inventory of all the parts ... the list of all the debris and everything that's in
-//   space and its current status"; "clarity about location, direction, and also altitude,
-//   velocity"; "what's changed"). ksp_universe, any scene, reads only, never switches craft
-//   (so the master may call it: cs36 sec. 4.1):
+//   cs42 (asked for: an inventory the AI can read of all the parts, all the debris and
+//   everything in space with its current status; clearly where each is, which way it goes,
+//   its altitude and speed; and what changed). ksp_universe, any scene, reads only, never
+//   switches craft (so the master may call it: cs36 sec. 4.1):
 //     list      every object: where it is, where it is going, how fast, owner under LMP;
 //               short rows with the same keys for every object, so logs diff cleanly;
-//               asteroids and flags hidden unless kinds asks for them (a test player).
+//               asteroids and flags hidden unless kinds asks for them (a tester's request).
 //     snapshot  the inventory kept in the save (saves/<save>/AIBridge/universe/), the
 //               last 50; cs41 takes one before and after a forced sync.
 //     delta     two snapshots (or one and now): appeared, removed, docked, undocked,
 //               orbit_changed, situation_changed, renamed, owner_changed, parts_changed,
 //               and moved_only, the count of objects that only moved along their orbits.
 //     history   the snapshots kept.
-//     parts     (1.1.0, r2, a test player's request) one craft's parts with each part's resources
+//     parts     (1.1.0, r2, a tester's request) one craft's parts with each part's resources
 //               (amount, max, flow on or locked), live when loaded, else from its saved
 //               snapshot; never switches (T13's tank check, Lifeboat 2's charge, the master).
-//   fields=full (1.2.0, r2, a test player's request for T4): nodes, each maneuver node's UT,
+//   fields=full (1.2.0, r2, a tester's request for T4): nodes, each maneuver node's UT,
 //   seconds to go and delta-v (prograde, normal, radial, total), from the saved flight plan.
-//   sum (1.3.0, r2, a test player's A1 finding): counts each resource's flow-locked tanks when
+//   sum (1.3.0, r2, review finding A1): counts each resource's flow-locked tanks when
 //   there are any, so a lock that did not reach another game shows as a different sum.
 //   universe_server (1.4.0, r2 A19): the LMP server's own record (lmp-cs24), by
 //   MultiplayerUniverse.cs; ksp_universe source=server.
 //   Rows are keyed on the vessel's GUID (Vessel.id: the id LunaMultiplayer and the server's
 //   Universe/Vessels file use; the persistent id changes when a game reloads a craft under
-//   LMP: a test player's review, F44). Each row has "sum", a short hash of what should agree
+//   LMP: a review, F44). Each row has "sum", a short hash of what should agree
 //   between copies (orbit rounded, parts, crew, resource amounts), for four-copy checks.
 //-------------------------------------------------------------------------------------/
 using System;
@@ -72,7 +71,7 @@ namespace AIBridge.Api
             throw new ApiException("action must be one of: list, snapshot, delta, history, parts.");
         }
 
-        // FORK: r2 (a test player's request) -- one craft's parts and their resources without switching to it: the live
+        // FORK: r2 (a tester's request) -- one craft's parts and their resources without switching to it: the live
         // parts when the craft is loaded, otherwise its saved snapshot (protoPartSnapshots)
         static object PartsOf(Args a)
         {
@@ -124,7 +123,7 @@ namespace AIBridge.Api
                 || (title != null && title.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
-        // FORK: r2 (a test player's request, T4) -- a craft's maneuver nodes without switching to it: from its patched-conic
+        // FORK: r2 (a tester's request, T4) -- a craft's maneuver nodes without switching to it: from its patched-conic
         // solver when it has one (the flown craft), else from its saved flight plan (which LMP keeps current: lmp-cs22).
         // KSP's node delta-v is (radial, normal, prograde)
         static List<object> Nodes(Vessel v)
@@ -211,7 +210,7 @@ namespace AIBridge.Api
         static SortedDictionary<string, double[]> Resources(Vessel v)
         {
             var r = new SortedDictionary<string, double[]>(StringComparer.Ordinal);
-            // x[2]: tanks whose flow is switched off (FORK: r2, a test player's A1 finding; counted in the sum when not 0)
+            // x[2]: tanks whose flow is switched off (FORK: r2, review finding A1; counted in the sum when not 0)
             void Add(string name, double amount, double max, bool flow)
             {
                 if (max <= 0) return;

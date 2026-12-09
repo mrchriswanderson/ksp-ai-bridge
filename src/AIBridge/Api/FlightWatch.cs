@@ -6,8 +6,7 @@
 // Changed: 2026-12-03 11:08:38 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs18 (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.10; the owner, form
-//   a review, answer 1: "yes"): two flight events the AI was not told before.
+//   cs18 (sec. 3.10): two flight events the AI was not told before.
 //     no thrust   the throttle up and the engines giving nothing for 3 s of real time while
 //                 the game runs: one event, with why (on rails in time warp, where nothing
 //                 burns; no engine lit; every lit engine flamed out; or none of those), and
@@ -108,8 +107,8 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-03 - 1.0.0: First version, change set cs18 (the owner's choice, answer 1:
-//                     "yes"): the "no thrust" event and each engine's flameout.
+// 2026-12-03 - 1.0.0: First version, change set cs18: the "no thrust" event and each engine's
+//                     flameout.
 // 2026-12-03 - 1.1.0: From the test bench's batch 3, 4a (FAIL): on rails at 50x with the AI's hold at
 //                     10%, no event, since the craft's control state reads 0 on rails. The throttle
 //                     wanted is now the highest of the control state, the game's input and the

@@ -101,7 +101,7 @@ namespace AIBridge.Api
             catch (Exception) { return null; }
         }
 
-        // FORK: R4-31 (r4) -- full-testing-r3/r4-prep.md R4-31 (sessions repo)
+        // FORK: R4-31 (r4)
         /// <summary>
         /// Null when the experiment's own usage needs are met here (stock's check before it runs one:
         /// ScienceUtil.RequiredUsageInternalAvailable with the module's usageReqMaskInternal); otherwise what is missing,

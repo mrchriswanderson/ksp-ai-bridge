@@ -16,7 +16,7 @@
 //   dialog. A failed test the game lets the player launch past (it offers a "proceed"
 //   button) is a warning; one it does not is a stop. The launch site's own test
 //   (LaunchSiteClear) is left to the bridge's launch, which recovers what stands there.
-//   FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md
+//   FORK: cs11
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -201,16 +201,14 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs11 (F10; the owner: "Add fix for F10 as we
-//                     should have a preflight check and also check wehn building").
+// 2026-12-02 - 1.0.0: First version, change set cs11 (F10: a pre-flight check, and a check when
+//                     building).
 // 2026-12-04 - 1.1.0: cs33: a stop for parts or resources the LunaMultiplayer server's mod
 //                     control refuses (multiplayer_parts), for a craft in the editor or, with
-//                     the names from its file, one launched (the owner: "Bridge: check allowed
-//                     parts").
+//                     the names from its file, one launched.
 // 2026-12-04 - 1.2.0: cs33: a stop for a craft with more parts than the LunaMultiplayer
 //                     server lets a craft have at launch (multiplayer_part_count,
-//                     MaxVesselParts), with or without its mod control (the owner: "Yes please
-//                     add 200-part from cs33").
+//                     MaxVesselParts, 200 by default), with or without its mod control.
 // 2026-12-08 - 1.3.0: R4-14 (r3 test-9, test-10): the report says which crew the control-source
 //                     test was run with (control_checked_with); CrewWords for ksp_launch's
 //                     check_only, which now runs that test with the crew asked for.

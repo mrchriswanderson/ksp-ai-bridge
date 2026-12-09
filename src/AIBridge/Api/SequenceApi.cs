@@ -23,7 +23,7 @@ namespace AIBridge.Api
             public bool Optional;
             public string State = "pending";
             public string Note = "";
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: checked once before the step; every frame while it runs)
+            // FORK: cs18 -- C: checked once before the step; every frame while it runs
             public Args Require, AbortIf;
         }
 
@@ -38,17 +38,17 @@ namespace AIBridge.Api
             public bool AbortRequested;
             public float StartedReal;
             public double StartedUT;
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's own abort_if, and what fired with what was done; F06: why a load ended it)
+            // FORK: cs18 -- C: the plan's own abort_if, and what fired with what was done; F06: why a load ended it
             public Args AbortIf;
             public string Tripped, EndedBy;
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F25: the craft the plan flies)
+            // FORK: cs18 -- F25: the craft the plan flies
             public PlanCraft Craft;
         }
 
         static BridgeHost host;
         static Plan current;
         static int nextId = 1;
-        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if are the plan's, not the command's)
+        // FORK: cs18 -- C: require and abort_if are the plan's, not the command's
         static readonly HashSet<string> reserved = new HashSet<string> { "do", "until", "timeout_s", "optional", "require", "abort_if" };
         static readonly HashSet<string> forbidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "sequence_start", "sequence_abort", "quit" };
 
@@ -57,16 +57,16 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: require and abort_if in the description; F06: the load watch on the host; sec. 3.10: the flight watch, "no thrust" and flameouts)
+            // FORK: cs18 -- C: require and abort_if in the description; F06: the load watch on the host; sec. 3.10: the flight watch, "no thrust" and flameouts
             Rpc.Sync("sequence_start", "Run a flight plan: a list of steps carried out in order inside the game. params: {name, abort_if, steps:[{do, ...params, require, until, abort_if, timeout_s, optional}]}", Start);
             if (h.GetComponent<PlanLoadWatch>() == null) h.gameObject.AddComponent<PlanLoadWatch>();
             if (h.GetComponent<FlightWatch>() == null) h.gameObject.AddComponent<FlightWatch>();
-            // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (all: every step; otherwise a window once a plan is long)
+            // FORK: cs61 -- all: every step; otherwise a window once a plan is long
             Rpc.Sync("sequence_status", "Progress of the current or last flight plan. params: {all: bool (every step; by default a plan of more than " + StatusWindowAbove + " steps shows the counts, the last finished steps, the current one and the next ones)}", a => Status(a.Bool("all", false))).AlwaysAllowed = true;
             Rpc.Sync("sequence_abort", "Stop the running flight plan and its autopilot program.", Abort);
         }
 
-        // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (the owner 2026-12-07: 600 steps, for building and refining long programs)
+        // FORK: cs61 -- 2026-12-07: 600 steps, for building and refining long programs
         public const int MaxSteps = 600;
         const int StatusWindowAbove = 40, StatusLastDone = 5, StatusNext = 10;
 
@@ -75,11 +75,11 @@ namespace AIBridge.Api
             if (Running) throw new ApiException("A flight plan is already running (step " + (current.Index + 1) + " of " + current.Steps.Count + ": " + current.Steps[current.Index].Do + "). Abort it first or wait for it.");
             List<object> raw = a.List("steps");
             if (raw == null || raw.Count == 0) throw new ApiException("Give 'steps': a list like [{\"do\": \"ascent\", \"altitude_km\": 80}, {\"do\": \"plan\", \"maneuver\": \"circularize\"}, {\"do\": \"execute_node\"}].");
-            // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (upstream: at most 60 steps, no count given)
+            // FORK: cs61 -- upstream: at most 60 steps, no count given
             if (raw.Count > MaxSteps) throw new ApiException("A flight plan can have at most " + MaxSteps + " steps; this one has " + raw.Count + ". Split it into plans run one after another (start the next after sequence_done), or shorten repeated abort branches.");
 
             var plan = new Plan { Id = nextId++, Name = a.Str("name", "flight plan") };
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's abort_if)
+            // FORK: cs18 -- C: the plan's abort_if
             plan.AbortIf = PlanGuards.Read(a, "abort_if", "the plan");
             for (int n = 0; n < raw.Count; n++)
             {
@@ -91,21 +91,21 @@ namespace AIBridge.Api
                 var p = new Dictionary<string, object>();
                 foreach (KeyValuePair<string, object> kv in s.Map) if (!reserved.Contains(kv.Key)) p[kv.Key] = kv.Value;
                 var step = new Step { Do = what, Params = new Args(p), Until = s.Obj("until"), Optional = s.Bool("optional", false) };
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F26: as short as 0.1 s, a timed burn: 1.46 s ran 4.9 s; upstream: at least 5)
+                // FORK: cs18 -- F26: as short as 0.1 s, a timed burn: 1.46 s ran 4.9 s; upstream: at least 5
                 step.TimeoutS = (float)OrbitMath.Clamp(s.Num("timeout_s", 1800), 0.1, 6 * 3600);
                 if (what == "wait" && step.Until == null && !s.Has("timeout_s")) throw new ApiException("steps[" + n + "]: a wait step needs \"until\": {...} conditions (or timeout_s for a plain pause).");
                 if (step.Until != null) NavApi.CheckConditions(step.Until);
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the step's require and abort_if)
+                // FORK: cs18 -- C: the step's require and abort_if
                 step.Require = PlanGuards.Read(s, "require", "steps[" + n + "]");
                 step.AbortIf = PlanGuards.Read(s, "abort_if", "steps[" + n + "]");
-                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (a step LunaMultiplayer does not support refuses the plan before it starts)
+                // FORK: cs27 -- a step LunaMultiplayer does not support refuses the plan before it starts
                 string notInMultiplayer = what == "wait" ? null : Multiplayer.Refusal(what, step.Params);
                 if (notInMultiplayer != null) throw new ApiException("steps[" + n + "]: " + notInMultiplayer);
                 plan.Steps.Add(step);
             }
             plan.StartedReal = Time.realtimeSinceStartup;
             plan.StartedUT = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F25: the craft flown when the plan starts, none outside a flight)
+            // FORK: cs18 -- F25: the craft flown when the plan starts, none outside a flight
             plan.Craft = new PlanCraft(PlanGuards.Flown());
             current = plan;
             host.Note("flight plan '" + plan.Name + "' started (" + plan.Steps.Count + " steps)");
@@ -123,7 +123,7 @@ namespace AIBridge.Api
 
         public static JObj Status() { return Status(false); }
 
-        // FORK: cs61 -- CustomCodeDoc/change-sets/cs61-flight-plans-600-steps.md (the window for long plans; all lists every step as upstream)
+        // FORK: cs61 -- the window for long plans; all lists every step as upstream
         public static JObj Status(bool all)
         {
             var o = new JObj();
@@ -185,7 +185,7 @@ namespace AIBridge.Api
                 string programBefore = Autopilot.I.LastProgramSummary;
                 int programsBefore = Autopilot.I.ProgramsFinished;
 
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F26: the settling waits up to 5 s or the timeout, whichever is longer, and the step's own time counts from after it; before the step: upstream's settling moved up from the block below; F05: a staging step waits out the game's staging cool-down, up to 5 s; F06: nothing more is sent once a load or an abort has ended the plan; C: the abort_if's, then the require, every condition of which must hold)
+                // FORK: cs18 -- F26: the settling waits up to 5 s or the timeout, whichever is longer, and the step's own time counts from after it; before the step: upstream's settling moved up from the block below; F05: a staging step waits out the game's staging cool-down, up to 5 s; F06: nothing more is sent once a load or an abort has ended the plan; C: the abort_if's, then the require, every condition of which must hold
                 if (step.Do != "wait")
                 {
                     // Let scene changes and vessel loading settle before issuing the next command.
@@ -197,10 +197,10 @@ namespace AIBridge.Api
                 }
                 if (plan.AbortRequested) { step.State = "aborted"; Finish(plan, "aborted", (plan.EndedBy != null ? plan.EndedBy + "; " : "") + "stopped before " + label); yield break; }
                 call.Error = Guard(plan, step) ?? PlanGuards.Require(step.Require, PlanGuards.Flown());
-                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (and again as the step runs: the connection may have begun since the plan started)
+                // FORK: cs27 -- and again as the step runs: the connection may have begun since the plan started
                 if (call.Error == null && step.Do != "wait") call.Error = Multiplayer.Refusal(step.Do, step.Params);
 
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: no command once the require or an abort_if has failed; upstream: if (step.Do != "wait"), the settling above)
+                // FORK: cs18 -- C: no command once the require or an abort_if has failed; upstream: if (step.Do != "wait"), the settling above
                 if (call.Error == null && step.Do != "wait")
                 {
                     RpcEntry entry = Rpc.Find(step.Do);
@@ -211,7 +211,7 @@ namespace AIBridge.Api
                         catch (ApiException ex) { call.Error = ex.Message; }
                         catch (Exception ex) { call.Error = ex.GetType().Name + ": " + ex.Message; BridgeHost.LogWarn("flight plan step failed: " + ex); }
                     }
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the abort_if's each frame of a command that takes time, a warp above all; on one, the command is told it is abandoned and given 3 s to end itself, as a warp does at 1x; upstream: yield return Guarded(entry.Async(call), call))
+                    // FORK: cs18 -- C: the abort_if's each frame of a command that takes time, a warp above all; on one, the command is told it is abandoned and given 3 s to end itself, as a warp does at 1x; upstream: yield return Guarded(entry.Async(call), call)
                     else
                     {
                         IEnumerator run = Guarded(entry.Async(call), call);
@@ -228,7 +228,7 @@ namespace AIBridge.Api
                     // A command that starts an autopilot program is only finished when the program is.
                     while (call.Error == null && Autopilot.I.Program != null)
                     {
-                        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the abort_if's each frame of the program; the safe stop keeps the attitude hold)
+                        // FORK: cs18 -- C: the abort_if's each frame of the program; the safe stop keeps the attitude hold
                         if ((call.Error = Guard(plan, step)) != null) break;
                         if (Interrupted(plan, deadline, out string why)) { call.Error = why; Autopilot.I.Release("flight plan: " + why, true); break; }
                         yield return null;
@@ -245,7 +245,7 @@ namespace AIBridge.Api
                     {
                         Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
                         met = NavApi.Met(step.Until, v);
-                        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the abort_if's each frame of the until)
+                        // FORK: cs18 -- C: the abort_if's each frame of the until
                         if (met == null && (call.Error = Guard(plan, step)) != null) break;
                         if (met == null && Interrupted(plan, deadline, out string why)) { call.Error = "waiting for " + string.Join("/", new List<string>(step.Until.Map.Keys).ToArray()) + ": " + why; break; }
                         if (met == null) yield return null;
@@ -254,22 +254,22 @@ namespace AIBridge.Api
                 }
                 else if (call.Error == null && step.Do == "wait")
                 {
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the abort_if's each frame of a pause)
+                    // FORK: cs18 -- C: the abort_if's each frame of a pause
                     while (Time.realtimeSinceStartup < deadline && !plan.AbortRequested && host.AiEnabled && (call.Error = Guard(plan, step)) == null) yield return null;
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F26: a short pause as given, 1.46 s not "1 s"; upstream: Math.Round(step.TimeoutS))
+                    // FORK: cs18 -- F26: a short pause as given, 1.46 s not "1 s"; upstream: Math.Round(step.TimeoutS)
                     step.Note = "paused " + Math.Round(step.TimeoutS, step.TimeoutS < 10f ? 2 : 0) + " s";
                 }
 
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F06: why, when a load ended it)
+                // FORK: cs18 -- F06: why, when a load ended it
                 if (plan.AbortRequested) { step.State = "aborted"; Finish(plan, "aborted", (plan.EndedBy != null ? plan.EndedBy + "; " : "") + "stopped at " + label); yield break; }
                 if (call.Error != null)
                 {
                     step.Note = call.Error;
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: an abort_if ends the plan, optional or not, with what fired, the value read and what the safe stop did)
+                    // FORK: cs18 -- C: an abort_if ends the plan, optional or not, with what fired, the value read and what the safe stop did
                     if (plan.Tripped != null) { step.State = "failed"; Finish(plan, "failed", label + ": " + plan.Tripped); yield break; }
                     if (step.Optional) { step.State = "skipped"; Autopilot.I.Log.Add("flight plan " + label + " failed but is optional: " + call.Error); continue; }
                     step.State = "failed";
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (any failed plan does the safe stop too, and says what it did: the owner's choice, answer 3; T1 left a 10% throttle and a warp running; upstream: the holds left as they were)
+                    // FORK: cs18 -- any failed plan does the safe stop too, and says what it did: T1 left a 10% throttle and a warp running; upstream: the holds left as they were
                     string stopped = PlanGuards.SafeStop();
                     Finish(plan, "failed", label + ": " + call.Error + (stopped != PlanGuards.NothingRunning ? "; the safe stop: " + stopped : ""));
                     yield break;
@@ -290,11 +290,11 @@ namespace AIBridge.Api
             return why != null;
         }
 
-        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (C: the plan's and the step's abort_if, checked for the craft flown: on one, the safe stop once, and what fired with what was done kept for the plan's end)
+        // FORK: cs18 -- C: the plan's and the step's abort_if, checked for the craft flown: on one, the safe stop once, and what fired with what was done kept for the plan's end
         static string Guard(Plan plan, Step step)
         {
             if (plan.Tripped != null) return plan.Tripped;
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F25: the craft flown changed, not by the plan: the plan ends in that frame, before a step acts on the other craft; the warp to 1x, nothing more)
+            // FORK: cs18 -- F25: the craft flown changed, not by the plan: the plan ends in that frame, before a step acts on the other craft; the warp to 1x, nothing more
             string moved = plan.Craft != null ? plan.Craft.Changed(step.Do) : null;
             if (moved != null)
             {
@@ -311,7 +311,7 @@ namespace AIBridge.Api
             return plan.Tripped;
         }
 
-        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (F06: a saved game loaded under a running plan ends it and its autopilot program, leaving the loaded craft's controls as saved; a load the plan's own step makes is its own)
+        // FORK: cs18 -- F06: a saved game loaded under a running plan ends it and its autopilot program, leaving the loaded craft's controls as saved; a load the plan's own step makes is its own
         public static void EndForLoad(string why)
         {
             if (!Running || current.EndedBy != null || PlanGuards.LoadsItself(current.Steps[current.Index].Do)) return;

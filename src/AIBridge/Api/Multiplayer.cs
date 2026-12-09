@@ -6,10 +6,9 @@
 // Changed: 2026-12-08 05:46:24 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
-//   for Luna and multiplay, and have a check for this mod and can stop those events that are
-//   not supported. ksp_flight_save"). LunaMultiplayer (LMP) keeps one universe on a server
-//   for every player. Its own patches refuse the game's pause and quickload while connected,
+//   cs27 (a check for LunaMultiplayer that stops what it does not support, such as
+//   ksp_flight_save). LunaMultiplayer (LMP) keeps one universe on a server for every
+//   player. Its own patches refuse the game's pause and quickload while connected,
 //   allow a revert only of the craft launched in the flight, and check every time warp
 //   against the server's settings. Its clock sync also sets the game's speed back to 1. The
 //   bridge's own quickload, revert, pause and slow motion do not go through the menus LMP
@@ -25,9 +24,8 @@
 //     Status      the "multiplayer" part of the status command, where LMP is loaded.
 //     Tick        each frame (RealtimeAi.Tick): a note in the panel when the connection
 //                 begins or ends. AI Freeze is not held while connected (RealtimeAi.WhyNot).
-//   Spectating (the owner's choice, answer 3: "Yes"): while the player watches a craft
-//   another player flies, the commands that fly or change the ship are refused; reading,
-//   planning and switching to another craft are not.
+//   Spectating: while the player watches a craft another player flies, the commands that fly
+//   or change the ship are refused; reading, planning and switching to another craft are not.
 //   Where LMP is loaded and its state cannot be read (a later LMP that renamed it), the
 //   bridge counts it as connected, and says so: refusing a quickload is safer than
 //   rewinding a shared universe.
@@ -58,7 +56,7 @@ namespace AIBridge.Api
         /// <summary>LunaMultiplayer's client is installed (its assembly loaded by the game).</summary>
         public static bool Loaded { get { Look(); return lmp != null; } }
 
-        // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (LMP's assembly for WindowsApi)
+        // FORK: cs62 -- LMP's assembly for WindowsApi
         /// <summary>LunaMultiplayer's client assembly, or null where it is not loaded.</summary>
         internal static Assembly LmpAssembly { get { Look(); return lmp; } }
 
@@ -289,7 +287,6 @@ namespace AIBridge.Api
         /// LunaMultiplayer, tell LMP as its own click hook does (Harmony/UIPartActionButton_OnClick: a prefix that fires
         /// PartModuleEvent.onPartModuleMethodCalling when the module's PartSync XML lists that method), so the other
         /// players' copies of the part do the same. Nothing when not connected, or for a button LMP does not relay.
-        /// (the owner's choice, answer 2: "Yes code it".)
         /// </summary>
         public static void PartButton(PartModule m, string method)
         {
@@ -338,7 +335,7 @@ namespace AIBridge.Api
             return p != null ? p.GetValue(o, null) : null;
         }
 
-        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 5: no repair on a craft another player controls)
+        // FORK: cs40 -- sec. 5: no repair on a craft another player controls
         /// <summary>The player holding a craft's Control lock, when it is another player; null when not connected, when
         /// nobody or this game holds it, or when LMP's locks cannot be read.</summary>
         public static string ControlHeldByOther(Vessel v)
@@ -355,7 +352,7 @@ namespace AIBridge.Api
             catch (Exception) { return null; }
         }
 
-        // FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (a craft's owner in ksp_universe)
+        // FORK: cs42 -- a craft's owner in ksp_universe
         /// <summary>The player holding a craft's Control lock (this game's player too), or null when none or not connected.</summary>
         public static string ControlOwner(Vessel v)
         {
@@ -413,7 +410,7 @@ namespace AIBridge.Api
             if (warp == null) return null;
             List<Place> places = Places(warp, out int mine);
             // FORK: cs50 (1.9.1) -- not yet placed in time (a join still loading: LMP's subspace is int.MinValue and the clock
-            //   near 0): no times and no sync advice, which would read as a huge gap (a test player, 2026-12-07 rejoin)
+            //   near 0): no times and no sync advice, which would read as a huge gap (a test rejoin, 2026-12-07)
             if (mine == int.MinValue)
                 return new JObj().Add("you", MyName()).Add("subspace", "joining")
                     .Add("joining", "LunaMultiplayer is still placing this game in time (the join is loading). The players' times, and whether this game is behind, come once it is placed, in a few seconds; don't sync or connect again meanwhile.");
@@ -454,7 +451,7 @@ namespace AIBridge.Api
             if (Planetarium.fetch == null) { lastUT = double.NaN; loadedAt = real; return; }
             double ut = Planetarium.GetUniversalTime();
             float rate = TimeWarp.fetch != null ? TimeWarp.CurrentRate : 1f;
-            // (F41: a time warp's last frames still step the clock by seconds after the rate reads 1 again; a test player's flight
+            // (F41: a time warp's last frames still step the clock by seconds after the rate reads 1 again; test flight
             // 007 had one counted as a LunaMultiplayer jump of +4 s. Not counted until half a second after any warp.)
             if (rate > 1.01f || lastWarpRate > 1.01f) warpSettledAt = real + 0.5;
             lastWarpRate = rate;
@@ -475,7 +472,7 @@ namespace AIBridge.Api
             lastJumpS = jump;
             lastJumpUT = ut;
             bool big = Math.Abs(jump) >= 30;
-            // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (a forced sync's jump is told by Told, with what it broke)
+            // FORK: cs41 -- a forced sync's jump is told by Told, with what it broke
             if (big && ForcedSyncJustApplied()) return;
             if (!big && jumps > 1 && real < quietUntil) { jumpsUntold++; return; }
             string line = big
@@ -637,7 +634,7 @@ namespace AIBridge.Api
             JObj time = null;
             try { time = TimeStatus(); } catch (Exception ex) { BridgeHost.LogWarn("multiplayer: " + ex.Message); }
             if (time != null) o.Add("time", time);
-            // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (lmp-cs16's forced sync: waiting, why, the last)
+            // FORK: cs41 -- lmp-cs16's forced sync: waiting, why, the last
             JObj forced = ForcedSyncStatus();
             if (forced != null) o.Add("forced_sync", forced);
             // FORK: r2 A13 -- the server's incident hold
@@ -663,32 +660,32 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-03 - 1.0.0: First version, change set cs27 (the owner: "have a check for this mod and
-//                     can stop those events that are not supported. ksp_flight_save"):
+// 2026-12-03 - 1.0.0: First version, change set cs27 (a check for LunaMultiplayer that stops
+//                     what it does not support, such as ksp_flight_save):
 //                     LunaMultiplayer seen by reflection; quickload, quicksave, another game,
 //                     pause, slow motion, AI Freeze and set_time refused while connected;
 //                     a revert as LunaMultiplayer allows it; warp and cheats as the server
 //                     allows them; the status command's "multiplayer".
-// 2026-12-03 - 1.1.0: Spectating (the owner's choice, answer 3: "Yes"): the commands that
-//                     fly or change the craft refused while the player watches another player's.
-// 2026-12-03 - 1.1.1: LMP never seen in the game (the playing session, first flight on the
-//                     trial server: no "multiplayer" in status while connected). The game sets a
-//                     loaded assembly's name from its KSPAssembly attribute, and LMP's is "LMP",
+// 2026-12-03 - 1.1.0: Spectating: the commands that fly or change the craft refused while the
+//                     player watches another player's.
+// 2026-12-03 - 1.1.1: LMP never seen in the game (the first test flight on the trial server: no
+//                     "multiplayer" in status while connected). The game sets a loaded
+//                     assembly's name from its KSPAssembly attribute, and LMP's is "LMP",
 //                     so the match on la.name "LmpClient" failed; now the file's name (dllName)
 //                     or the assembly's own name.
-// 2026-12-03 - 1.2.0: Realtime AI on by itself while connected (RealtimeAi.cs 1.7.0; the owner, after
-//                     the first two-player flight); realtime_ai on:false refused while connected;
+// 2026-12-03 - 1.2.0: Realtime AI on by itself while connected (RealtimeAi.cs 1.7.0; after the
+//                     first two-player flight); realtime_ai on:false refused while connected;
 //                     the connect note says so.
-// 2026-12-03 - 1.3.0: Time (the owner: "code the sync button if available then the two AI can chat
-//                     and request that they sync"; the log review): status's multiplayer.time,
-//                     each player's subspace and ahead_s, behind_by_s; the multiplayer command
+// 2026-12-03 - 1.3.0: Time (LunaMultiplayer's sync button, so two AIs can agree to sync; the
+//                     log review): status's multiplayer.time, each player's subspace and
+//                     ahead_s, behind_by_s; the multiplayer command
 //                     (ksp_multiplayer) with sync, LunaMultiplayer's Sync button forward only,
 //                     refused while spectating, in the air, suborbital, an orbit into the
 //                     atmosphere, the throttle open, or a program or plan running; the clock's
 //                     jumps counted and told (WatchClock); the autopilot let go when spectating
 //                     begins with it engaged.
 // 2026-12-03 - 1.4.0: The bridge's part button presses relayed to the other players as LMP's own
-//                     click hook relays them (PartButton; the owner's choice, answer 2);
+//                     click hook relays them (PartButton);
 //                     rename_vessel (cs30) refused while spectating.
 // 2026-12-04 - 1.5.0: cs33 (MultiplayerServer.cs, a partial of this class): status's note,
 //                     server and players_online; the multiplayer command's chat, say and
@@ -698,16 +695,16 @@ namespace AIBridge.Api
 //                     command's servers; multiplayer_connect registered; status gives the
 //                     connection and the saved servers' names while not connected; the
 //                     server's address no longer in the command's description.
-// 2026-12-05 - 1.7.1: F41 (a test player's flight 007 try 01): a time warp's last frames, which still step
+// 2026-12-05 - 1.7.1: F41 (test flight 007): a time warp's last frames, which still step
 //                     the clock after the rate reads 1, are no longer counted as LunaMultiplayer
 //                     clock jumps (none counted until half a second after any warp). The
-//                     behind-in-time advice corrected from LMP's code (lmp-time-and-subspaces.md):
+//                     behind-in-time advice corrected from LMP's code:
 //                     waiting never closes the gap; never fly or dock to a craft changed ahead.
 // 2026-12-05 - 1.7.2: cs35 review: Tick forgets the joined server's name once the connection
 //                     is gone (MultiplayerConnect.ForgetJoined).
 // 2026-12-05 - 1.7.3: The clock-jump and sync lines once in the panel, not twice: the panel
 //                     shows each flight-log line already (found with cs34's doubled "transfer
-//                     done", a test player's flight 008); their notes kept out of the panel.
+//                     done", test flight 008); their notes kept out of the panel.
 // 2026-12-06 - 1.7.4: cs40 (EVA repair): ControlHeldByOther, the player holding a craft's
 //                     Control lock when it is another player (LMP's LockQuery, by reflection),
 //                     for the repair's refusal.
@@ -721,11 +718,11 @@ namespace AIBridge.Api
 // 2026-12-07 - 1.9.1: cs45 R4/R5 (109b6ac, recorded here late): a spectator's changing commands
 //                     refused (MultiplayerRole.SpectatorRefusal) and status's role. cs50:
 //                     TimeStatus says "joining" while LMP has not yet placed this game in
-//                     time, instead of a sync gap measured from a clock near 0 (a test player's
-//                     rejoin, reported by a developer). The Change Log's footer moved to its end.
+//                     time, instead of a sync gap measured from a clock near 0 (found in a test
+//                     rejoin). The Change Log's footer moved to its end.
 // 2026-12-07 - 1.10.0: cs53: Tick runs the auto join (MultiplayerAutoJoin.cs).
 // 2026-12-07 - 1.10.1: status gives auto_join (the server named in auto_join.txt, or off);
-//                     cs53, asked by a developer in r3 Test 3.
+//                     cs53, asked for in r3 Test 3.
 // 2026-12-08 - 1.10.2: R4-33: status's auto_join says "paused (left by hand): <server>" after
 //                     a deliberate disconnect.
 // 2026-12-08 - 1.11.0: R4-12: a forward jump under 30 s within 20 s of a scene load (or a

@@ -12,7 +12,7 @@
 //   unlocks a node (UnlockProtoTechNode, then the tree refreshed and the
 //   technology-researched event fired); a part bought as the editor's purchase button
 //   buys it (the part-purchased event, on which the game takes the entry cost).
-//   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+//   FORK: cs03
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -332,8 +332,7 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs03 (the owner: "please write up CS03 and code
-//                     it").
+// 2026-12-02 - 1.0.0: First version, change set cs03.
 // 2026-12-02 - 1.0.1: Each node of the tree once: with the R&D building open the game's
 //                     list holds every node twice, the copies without parents, and research
 //                     listed all 63 unresearched nodes as next (bridge_check, cs10's try).

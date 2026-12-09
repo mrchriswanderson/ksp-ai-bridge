@@ -24,7 +24,7 @@
 //   (they earn over time, from parts of another kind). The game's recovery science (a craft
 //   brought home after it flew, orbited or landed somewhere) is counted in what a world has
 //   given, and named apart.
-//   FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md
+//   FORK: cs13
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -421,8 +421,8 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs13 (the owner: "Let us go with 1 and 2": the
-//                     science archive, then the autopilot's fixes).
+// 2026-12-02 - 1.0.0: First version, change set cs13 (the science archive first, then the
+//                     autopilot's fixes).
 // 2026-12-08 - 1.1.0: R4-46 (token diet): with body, each situation in one line (what is left
 //                     now, its three best next results) and no experiment list, unless
 //                     detail=true, experiment or all_experiments is given.

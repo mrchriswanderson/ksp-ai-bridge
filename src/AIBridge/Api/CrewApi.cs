@@ -12,7 +12,7 @@
 //   button hires: KerbalRoster.HireApplicant, whose OnCrewmemberHired event the game's
 //   Funding answers by taking the cost, read from the game's code). The roster's news (a
 //   hire, a promotion, a dismissal, a missing kerbal back) goes into the flight's event log.
-//   FORK: cs09 -- CustomCodeDoc/change-sets/cs09-crew-roster-and-hiring.md
+//   FORK: cs09
 //   1.1.0 (r2 A4, cs44 way c): crew_hire new=true makes a new applicant through KSP's roster
 //   (GetNewKerbal, with the role and name asked for) and hires it as the Astronaut Complex
 //   does; the Applicant-to-Crew change is what LMP sends to the server (KerbalEvents.TypeChange),
@@ -384,15 +384,13 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs09 (the owner: "Let us design and code the
-//                     cs09, 'crew roster and hiring', so the AI can review what might be
-//                     needed for Astronauts to keep the plan going").
+// 2026-12-02 - 1.0.0: First version, change set cs09, crew roster and hiring: the AI can
+//                     review what the astronauts need to keep the plan going.
 // 2026-12-02 - 1.0.1: The Astronaut Complex's level right away from the space centre too: the
 //                     game's count of upgrades is -1 where the buildings are not loaded (read
 //                     for cs10); the stock count then.
 // 2026-12-03 - 1.0.2: Where each kerbal is, by the craft's shown name, not a stock craft's
-//                     "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next
-//                     items ion the list")).
+//                     "#autoLOC_" tag.
 // 2026-12-07 - 1.1.1: hire new=true with no role makes a pilot, as the tool says; the default
 //                     was the game's "Pilot", which the role check refused (N25, r3 Test 2).
 // 2026-12-08 - 1.2.0: R4-43 (r4): a lost kerbal's return. list gives each dead or missing

@@ -23,7 +23,7 @@ namespace AIBridge.Api
             // FORK: R4-4 (r4) -- at the main menu: the last save's craft files, read only
             Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones; with no game loaded (the main menu), those of the save last loaded, read from disk (save, offline, crafts).", ListCrafts).AlwaysAllowed = true;
             Rpc.Async("load_craft", "Open a saved craft in the editor. params: {name}", LoadCraft);
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the help: the checks, check_only, anyway)
+            // FORK: cs11 -- the help: the checks, check_only, anyway
             Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew: names, a count, or 'none'/[] for empty seats (not given: empty seats when a probe core flies it, else refused; the game never picks the crew), clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
         }
 
@@ -180,7 +180,7 @@ namespace AIBridge.Api
             result.Add("dev_seconds", new JObj().Add("opening", Math.Round(t1 - t0, 2)).Add("tweaks_and_saving", Math.Round(t2 - t1, 2)).Add("showing", Math.Round(t3 - t2, 2)).Add("delta_v", Math.Round(Time.realtimeSinceStartup - t3, 2)));
 #endif
             result.Add("staging", builder.StagingReport());
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks, before any launch)
+            // FORK: cs11 -- the pre-flight checks, before any launch
             result.Add("preflight", PreflightApi.Report(ship, builder.Facility));
             if (builder.Fairings.Count > 0) result.Add("fairings", builder.Fairings);
             result.Add("ids", IdMap(builder));
@@ -413,7 +413,7 @@ namespace AIBridge.Api
             if (c.Args.Bool("breakdown", false)) result.Add("breakdown", Breakdown(ship));
             List<string> warnings = DesignWarnings(ship);
             if (warnings.Count > 0) result.Add("warnings", warnings);
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks, before any launch)
+            // FORK: cs11 -- the pre-flight checks, before any launch
             result.Add("preflight", PreflightApi.Report(ship, EditorDriver.editorFacility));
             c.Result = result;
         }
@@ -460,7 +460,7 @@ namespace AIBridge.Api
             float mass = ship.GetShipMass(out float dryMass, out float fuelMass);
             float cost = ship.GetShipCosts(out float dryCost, out float fuelCost);
             // FORK: N41 (r3 Test 5) -- the crew counted, as the stage table, the pre-flight checks and the launch count it:
-            //   GetShipMass leaves the kerbals out (a test player's Hammer hop: 2.346 t here, 2.44 t everywhere else)
+            //   GetShipMass leaves the kerbals out (a test flight's Hammer hop: 2.346 t here, 2.44 t everywhere else)
             float crewMass = Math.Max(0f, ship.GetTotalMass() - mass);
             o.Add("mass_t", Math.Round(mass + crewMass, 3));
             o.Add("dry_mass_t", Math.Round(dryMass + crewMass, 3));
@@ -884,8 +884,8 @@ namespace AIBridge.Api
                 if (total > Funding.Instance.Funds) throw new ApiException("Not enough funds: craft costs " + Math.Round(total) + ", you have " + Math.Round(Funding.Instance.Funds) + ".");
             }
 
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the game's pre-flight checks, before anything is done)
-            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the craft file's parts and resources, for the check against the LunaMultiplayer server's mod control)
+            // FORK: cs11 -- the game's pre-flight checks, before anything is done
+            // FORK: cs33 -- the craft file's parts and resources, for the check against the LunaMultiplayer server's mod control
             var lmpParts = new List<string>();
             var lmpResources = new List<string>();
             foreach (ConfigNode pn in craftNode.GetNodes("PART"))
@@ -921,7 +921,7 @@ namespace AIBridge.Api
             else GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
 
             List<ProtoVessel> blocking = ShipConstruction.FindVesselsLandedAt(HighLogic.CurrentGame.flightState, site);
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below)
+            // FORK: cs11 -- F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below
             if (blocking != null && blocking.Count > 0)
             {
                 if (!c.Args.Bool("clear_site", true))
@@ -942,7 +942,7 @@ namespace AIBridge.Api
             else manifest = VesselCrewManifest.FromConfigNode(craftNode);
             List<object> aboard = NamesIn(manifest);
 
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (a control source aboard, with the crew going)
+            // FORK: cs11 -- a control source aboard, with the crew going
             string noControl = PreflightApi.Control(site, manifest).Refusal(c.Args.Bool("anyway"));
             if (noControl != null) throw new ApiException(noControl);
 

@@ -19,7 +19,7 @@
 //   Strategy.Activate, which takes the setup cost) and strategy_end (its Cancel). A
 //   building's upgrade, a collapsed building and the AI's strategy changes go into the
 //   flight's event log.
-//   FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+//   FORK: cs10
 //   1.2.0 (R4-37, r4): in every scene, each building's destroyed structures from the save's
 //   record (ScenarioDestructibles), so a wrecked pad shows away from the space centre too.
 //-------------------------------------------------------------------------------------/
@@ -637,10 +637,9 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs10, read-only (the owner: "Yes move forward
-//                     with cs10, 'Space Center buildings and strategies'"; the playing
-//                     session's request: "each one's level, its next upgrade's cost, and what
-//                     that level unlocks").
+// 2026-12-02 - 1.0.0: First version, change set cs10, Space Center buildings and strategies,
+//                     read-only (asked for: each one's level, its next upgrade's cost, and what
+//                     that level unlocks).
 // 2026-12-02 - 1.0.1: Tried in the game: the buildings found by their ids (the enum's
 //                     names), not by the names shown, so every upgrade's cost and words come
 //                     through (1.0.0 found only the Runway's); a strategy's durations in
@@ -649,9 +648,8 @@ namespace AIBridge.Api
 // 2026-12-02 - 1.0.2: The durations are 0 in this game (fields nothing sets): the reply says
 //                     "durations": none when no strategy has one, rather than leaving the
 //                     AI to guess.
-// 2026-12-02 - 1.1.0: The player's choices, on the player's word (the owner: "cs10: should the
-//                     AI be able to upgrade buildings and activate strategies on your word
-//                     please build so I can coninute on with the game"): building_upgrade,
+// 2026-12-02 - 1.1.0: The player's choices, on the player's word (the AI upgrades buildings
+//                     and activates strategies when the player says so): building_upgrade,
 //                     strategy_activate (the Administration building opened first if need be),
 //                     strategy_end, each through the game's own path; the AI's strategy
 //                     changes in the event log.
@@ -659,7 +657,7 @@ namespace AIBridge.Api
 //                     space centre, and elsewhere says so (the note). In the VAB some buildings
 //                     are loaded too, and one was enough for the reply to call itself the space
 //                     centre's: it left out the note and gave some costs and not others
-//                     (bridge_check's FAIL since 2026-12-02). the owner: "fix any issues we see".
+//                     (bridge_check's FAIL since 2026-12-02).
 // 2026-12-08 - 1.2.0: R4-37 (r4): buildings gives damaged ("2 of 5 structures destroyed") in
 //                     every scene the save's destructibles are kept in, from ScenarioDestructibles,
 //                     and away from the space centre damage_percent and working as the game's

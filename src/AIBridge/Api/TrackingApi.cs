@@ -17,7 +17,7 @@
 //   autopilot or a flight plan flies, and when the game would not let the flight be left);
 //   from the space centre the game saved and the station loaded, as the bridge's goto does,
 //   then the vessel selected (the game's call reads the active vessel, and there is none).
-//   FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md
+//   FORK: cs12
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -222,8 +222,7 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs12 items 1 to 4 (the owner: "Ok go forward
-//                     with 1 through 4").
+// 2026-12-02 - 1.0.0: First version, change set cs12 items 1 to 4.
 // 2026-12-02 - 1.0.1: show_vessel from the space centre: the game's GoToAndFocusVessel threw
 //                     there (it reads the active vessel, none at the space centre); now the
 //                     game saved, the station loaded, the vessel selected. From a flight as

@@ -6,18 +6,17 @@
 // Changed: 2026-12-06 06:37:00 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs41 phase A (CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md; the owner: "We
-//   have to inform the AI bridge that this force of a warp happened, which will cause all
-//   of the events to be different"). The LMP fork's lmp-cs16 moves a game's clock forward
+//   cs41 phase A (the bridge is told of a forced warp, which changes all of the events after
+//   it). The LMP fork's lmp-cs16 moves a game's clock forward
 //   when the server orders it, at the game's next safe moment (LmpClient.Systems.Warp.
 //   ForcedSync). The bridge, by reflection as cs27 reads LMP:
 //     Veto      added once to ForcedSync.Vetoes: given the jump's seconds, the bridge's
 //               own reasons not to move now -- an open throttle, an autopilot program, a
 //               flight plan, a manoeuvre node or a ksp_wait target inside the jump (a
 //               stable orbit with the engines off passes LMP's physical rules, so only
-//               the bridge sees these: a test player's review); and (1.1.0) a rendezvous coast
+//               the bridge sees these: a review); and (1.1.0) a rendezvous coast
 //               with no node yet: the set target's closest approach inside the jump plus
-//               2 min, under 10 km (a test player's review A1).
+//               2 min, under 10 km (review finding A1).
 //     Watch     each frame (Multiplayer.Tick): an order seen arriving keeps what the jump
 //               may break (the nodes, the target's distance, the wait's time); an order
 //               applied (AppliedCount up) of 60 s or more is told to the agent, in the
@@ -37,9 +36,9 @@ namespace AIBridge.Api
 {
     public static partial class Multiplayer
     {
-        // FORK: cs41 -- CustomCodeDoc/change-sets/cs41-forced-sync-in-the-bridge.md (phase A: the forced sync told to the agent; the bridge's veto)
+        // FORK: cs41 -- phase A: the forced sync told to the agent; the bridge's veto
 
-        /// <summary>Jumps smaller than this are LMP's clock catching up, not news (a test player: 36 steps of 3 to 4 s in one night).</summary>
+        /// <summary>Jumps smaller than this are LMP's clock catching up, not news (a test: 36 steps of 3 to 4 s in one night).</summary>
         const double ForcedSyncNewsS = 60;
         static Type forcedSyncType;
         static bool forcedSyncLooked, vetoAdded;
@@ -130,13 +129,13 @@ namespace AIBridge.Api
             return null;
         }
 
-        /// <summary>The margin after the jump for a closest approach (a test player's review A1: the jump plus 2 minutes).</summary>
+        /// <summary>The margin after the jump for a closest approach (review finding A1: the jump plus 2 minutes).</summary>
         const double ApproachLeadS = 120;
         /// <summary>A closest approach farther than this is not a rendezvous worth keeping.</summary>
         const double ApproachKeepM = 10000;
 
         /// <summary>
-        /// A rendezvous coast with no node placed yet (a test player's review A1, flight 015: the coast between the transfer burn and
+        /// A rendezvous coast with no node placed yet (review finding A1, test flight 015: the coast between the transfer burn and
         /// the match): the set target, a craft around the same body, comes closest within [now, untilUT], under 10 km and
         /// nearer than it is now. Null when not.
         /// </summary>

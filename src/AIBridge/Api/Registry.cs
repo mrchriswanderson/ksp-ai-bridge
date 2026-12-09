@@ -14,38 +14,38 @@ namespace AIBridge.Api
             PlannerApi.Register(host);
             PartApi.Register(host);
             ScienceApi.Register(host);
-            // FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
+            // FORK: cs02
             ContractApi.Register(host);
-            // FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+            // FORK: cs03
             ResearchApi.Register(host);
             MilestoneApi.Register(host);
-            // FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
+            // FORK: cs04
             DiagnosticsApi.Register(host);
-            // FORK: cs09 -- CustomCodeDoc/change-sets/cs09-crew-roster-and-hiring.md
+            // FORK: cs09
             CrewApi.Register(host);
-            // FORK: cs10 -- CustomCodeDoc/change-sets/cs10-space-center-buildings-and-strategies.md
+            // FORK: cs10
             SpaceCenterApi.Register(host);
-            // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md
+            // FORK: cs12
             TrackingApi.Register(host);
-            // FORK: cs48 -- CustomCodeDoc/change-sets/cs48-terminate-and-recover.md
+            // FORK: cs48
             VesselRemoveApi.Register(host);
-            // FORK: cs13 -- CustomCodeDoc/change-sets/cs13-science-archive.md
+            // FORK: cs13
             ScienceArchiveApi.Register(host);
-            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (Realtime AI and AI Freeze)
+            // FORK: cs15 -- Realtime AI and AI Freeze
             RealtimeAi.Register(host);
-            // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder, AI Freeze %, flight_data)
+            // FORK: cs17 -- the flight recorder, AI Freeze %, flight_data
             FlightRecorder.Register(host);
-            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (ksp_multiplayer: each player's time, LunaMultiplayer's Sync)
+            // FORK: cs27 -- ksp_multiplayer: each player's time, LunaMultiplayer's Sync
             Multiplayer.Register(host);
-            // FORK: cs42 -- CustomCodeDoc/change-sets/cs42-universe-inventory.md (ksp_universe: everything in the game, snapshots, the delta)
+            // FORK: cs42 -- ksp_universe: everything in the game, snapshots, the delta
             UniverseApi.Register(host);
-            // FORK: cs30 -- CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md (rename_vessel: a craft's name and type)
+            // FORK: cs30 -- rename_vessel: a craft's name and type
             VesselNameApi.Register(host);
-            // FORK: cs34 -- CustomCodeDoc/change-sets/cs34-resource-transfer.md (resources, resource_transfer, resource_stop: refueling between a craft's tanks)
+            // FORK: cs34 -- resources, resource_transfer, resource_stop: refueling between a craft's tanks
             ResourceApi.Register(host);
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
+            // FORK: cs05
             PanelLook.Register();
-            // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md
+            // FORK: cs08
             AiStatus.Register();
             SequenceApi.Register(host);
             SurfaceApi.Register(host);
@@ -57,7 +57,7 @@ namespace AIBridge.Api
             StructureApi.Register(host);
             AirApi.Register(host);
             WeatherApi.Register(host);
-            // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (ui_windows: the interface, the panel, LMP's window)
+            // FORK: cs62 -- ui_windows: the interface, the panel, LMP's window
             WindowsApi.Register(host);
 #if DEV
             DevRecorder.Register(host);

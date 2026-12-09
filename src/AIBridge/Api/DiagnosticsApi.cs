@@ -10,9 +10,9 @@
 //   input_locks_clear (KSP's InputLockManager: every lock, what it blocks, clear one or all,
 //   as the window's own button does) and game_log (the lines Unity logs, kept by a
 //   listener from the time the bridge started, or the end of Player.log).
-//   FORK: cs04 -- CustomCodeDoc/change-sets/cs04-input-locks-and-game-log.md
+//   FORK: cs04
 //   game_log's lines have every saved LunaMultiplayer server's host and anything shaped like
-//   an IP address taken out (cs35, CustomCodeDoc/change-sets/cs35-multiplayer-connect.md):
+//   an IP address taken out (cs35):
 //   LMP logs the address it connects to, and these lines reach the AI and its transcript.
 //-------------------------------------------------------------------------------------/
 using System;
@@ -204,9 +204,9 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs04 (the owner: "Is there a way our MOD can
-//                     enable things like that?", and "Does the AI Bridge have access to the
-//                     same message/log window to review if issues?").
+// 2026-12-02 - 1.0.0: First version, change set cs04 (asked for: the input locks cleared
+//                     from the mod, and the same message and log window readable by the AI
+//                     to review issues).
 // 2026-12-05 - 1.0.1: cs35 review: game_log's lines (the listener's and Player.log's) with the
 //                     LunaMultiplayer server's address taken out (Multiplayer.ScrubAll).
 //-------------------------------------------------------------------------------------/

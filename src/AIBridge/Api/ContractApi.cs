@@ -11,8 +11,8 @@
 //   Targets are read from each objective by the type of what it holds (a body, a part, an
 //   orbit, a waypoint, a situation, a world-first milestone), so a mod's contract types
 //   are described too.
-//   FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
-//   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md (the milestone)
+//   FORK: cs02
+//   FORK: cs03 -- the milestone
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -401,19 +401,17 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-01 - 1.0.0: First version, change set cs02 (the owner: "Is there any way to change
-//                     the code to allow for it to pick contracts?").
+// 2026-12-01 - 1.0.0: First version, change set cs02: the AI can pick contracts.
 // 2026-12-02 - 1.1.0: A world-first contract's objective names its milestone (the goal, the
 //                     world, crewed or not) where it read only "Achieve goal"; change set
-//                     cs03 (the owner: "Does the MCP have access to the 'World First
-//                     Milestones'?").
+//                     cs03 (the world-first milestones readable through the MCP server).
 // 2026-12-02 - 1.2.0: Objectives reported both ways, "now met" and "no longer met", where
 //                     only "done" was (a part test's windows were reported done again at each
-//                     entry, and never left); change set cs02 (the owner: "Yes make the change").
+//                     entry, and never left); change set cs02.
 // 2026-12-07 - 1.3.0: Each objective's own reward ("reward": funds, science, reputation and the
 //                     failure values) and the contract's "if_all_done" total; change set cs54
 //                     (N21: a world-first contract paid 6400 for its goal on top of its
-//                     completion, which the list did not show; a test player, via a developer).
+//                     completion, which the list did not show; a tester's finding).
 // 2026-12-07 - 1.3.1: A contract event applied from another game (LunaMultiplayer's receive)
 //                     says "(by another game, received)", so this game's AI does not read
 //                     it as its own (N29, r3 Test 3 C4-P2).

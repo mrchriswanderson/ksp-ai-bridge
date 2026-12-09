@@ -6,12 +6,10 @@
 // Changed: 2026-12-08 03:35:14 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs35 (CustomCodeDoc/change-sets/cs35-multiplayer-connect.md; the owner: "The a test player and
-//   a test player do not have access to connect into the LMP server. Can we write that up as a cs
-//   feature."; then "I will go with all the recommendations suggested"). LunaMultiplayer's
-//   connection window is drawn with Unity's IMGUI, which ksp_ui cannot press, so the AI
-//   could not join a server. This partial of Multiplayer calls the methods LMP's own buttons
-//   call, by reflection like the rest of cs27:
+//   cs35 (the AI players could not connect to the LMP server; the review's recommendations
+//   taken). LunaMultiplayer's connection window is drawn with Unity's IMGUI, which ksp_ui
+//   cannot press, so the AI could not join a server. This partial of Multiplayer calls the
+//   methods LMP's own buttons call, by reflection like the rest of cs27:
 //     servers     the servers saved in LMP's window, by name only, the selected one marked;
 //                 LMP's own status line (address taken out) while not running.
 //     connect     LmpClient.Network.NetworkConnection.ConnectToServer(address, port,
@@ -452,13 +450,12 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-05 - 1.0.0: First version, change set cs35 (the owner: "Can we write that up as a cs
-//                     feature."; "I will go with all the recommendations suggested"): the
+// 2026-12-05 - 1.0.0: First version, change set cs35 (with the review's recommendations): the
 //                     servers saved in LMP's window by name; connect, disconnect and rejoin
 //                     through LMP's own methods; refused in a flight or an editor; the
 //                     address and the password never shown.
-// 2026-12-05 - 1.0.1: The cs35 review's findings (the owner: "put a higher priority on bugs that
-//                     you created during this code change"): a join is watched to its end
+// 2026-12-05 - 1.0.1: The cs35 review's findings (the bugs this change brought in, fixed
+//                     first): a join is watched to its end
 //                     even after the HTTP call gives up, and running counts in any scene but
 //                     the main menu; the name kept from the connect call and forgotten when
 //                     the connection ends; a server must be named when several are saved; no
@@ -468,7 +465,7 @@ namespace AIBridge.Api
 //                     gives LMP's status line while not running; "rejoined" only on a join.
 // 2026-12-05 - 1.0.2: Joined, left and could-not-join as one panel line each: a note only,
 //                     not the flight log too, which the panel shows as well (the doubled line
-//                     a test player found with cs34 in flight 008).
+//                     found with cs34 in test flight 008).
 // 2026-12-08 - 1.1.0: R4-33: a disconnect (not a rejoin) pauses this game's auto join until a
 //                     connect or a game restart, and its reply says so.
 // 2026-12-08 - 1.2.0: R4-39: servers the host offers in PluginData/mp_servers.json (its

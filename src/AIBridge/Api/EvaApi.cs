@@ -36,7 +36,7 @@ namespace AIBridge.Api
             {
                 o.Add("on_eva", false);
                 var crew = new List<object>();
-                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.1: who can repair, and the kits carried, before going out)
+                // FORK: cs40 -- sec. 3.1: who can repair, and the kits carried, before going out
                 foreach (ProtoCrewMember k in v.GetVesselCrew())
                 {
                     int kits = KitsIn(k.InventoryNode);
@@ -60,7 +60,7 @@ namespace AIBridge.Api
             EvaControl ctl = EvaControl.For(eva);
             o.Add("on_eva", true);
             o.Add("kerbal", v.GetDisplayName());
-            // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.1: can this kerbal repair, with what, and what is broken near by)
+            // FORK: cs40 -- sec. 3.1: can this kerbal repair, with what, and what is broken near by
             List<ProtoCrewMember> me = v.GetVesselCrew();
             if (me.Count > 0) o.Add("trait", me[0].experienceTrait.Title).Add("level", me[0].experienceLevel);
             o.Add("repair_skill", RepairSkill(v));
@@ -151,11 +151,11 @@ namespace AIBridge.Api
 #endif
 
         // ---------------------------------------------------------------- cs40: buttons on other craft, and repair
-        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (secs. 2, 3.2, 3.3: the game's EventRepairExternal on
+        // FORK: cs40 -- secs. 2, 3.2, 3.3: the game's EventRepairExternal on
         // ModuleDeployablePart and ModuleWheelDamage wants a repair skill above 0 (with kerbal experience on or off), a kerbal
         // on EVA, and the module's repairKitsNecessary evaRepairKits, which it uses up. It does not check the range: only the
         // right-click menu does, by the event's unfocusedRange from the flown kerbal to the part. The bridge checks all four
-        // before pressing, so that a refusal says why and nothing is used up.)
+        // before pressing, so that a refusal says why and nothing is used up.
 
         const string RepairEvent = "EventRepairExternal", RepairKit = "evaRepairKit";
         static readonly FieldInfo kitsNeededDeploy = typeof(ModuleDeployablePart).GetField("repairKitsNecessary", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
@@ -333,7 +333,7 @@ namespace AIBridge.Api
             string before = StateOf(it.Module);
             int kitsBefore = Kits(eva.ModuleInventoryPartReference);
             host.Note(v.GetDisplayName() + " is repairing " + it.Part.partInfo.title + " of " + it.Part.vessel.GetDisplayName());
-            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (under LunaMultiplayer the press reaches the other players, as a click does)
+            // FORK: cs27 -- under LunaMultiplayer the press reaches the other players, as a click does
             Multiplayer.PartButton(it.Module, RepairEvent);
             it.Event.Invoke();
             yield return new WaitSec(1.0f);
@@ -486,8 +486,8 @@ namespace AIBridge.Api
                 {
                     Vessel ship = ResolveShip(a, v, false);
                     Part goal = PickPart(ship, a.Str("part"), eva.transform.position);
-                    // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.4, F67: to a named part that has no hatch,
-                    // stop within reach of its EVA buttons and hold there, reporting the distance to that part)
+                    // FORK: cs40 -- sec. 3.4, F67: to a named part that has no hatch,
+                    // stop within reach of its EVA buttons and hold there, reporting the distance to that part
                     bool toPart = !string.IsNullOrEmpty(a.Str("part")) && goal.airlock == null;
                     double reach = toPart ? EvaReach(goal) : 0;
                     double standOff = a.Has("distance_m") ? a.Num("distance_m") : reach > 0 ? Math.Min(1.5, reach * 0.5) : 1.5;
@@ -502,7 +502,7 @@ namespace AIBridge.Api
                     yield break;
                 }
 
-                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.2: the EVA-only buttons within reach, and whether each is ready)
+                // FORK: cs40 -- sec. 3.2: the EVA-only buttons within reach, and whether each is ready
                 case "parts": case "buttons":
                 {
                     Vessel only = a.Has("target") ? ResolveShip(a, v, false) : null;
@@ -512,7 +512,7 @@ namespace AIBridge.Api
                     yield break;
                 }
 
-                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.3: one part per call, the game's own repair)
+                // FORK: cs40 -- sec. 3.3: one part per call, the game's own repair
                 case "repair": case "fix":
                     yield return Repair(c, a, v, eva);
                     yield break;
@@ -661,7 +661,7 @@ namespace AIBridge.Api
             if (!string.IsNullOrEmpty(selector))
             {
                 List<Part> found = PartApi.Select(ship.parts, selector);
-                // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (F67: of several that match, the nearest)
+                // FORK: cs40 -- F67: of several that match, the nearest
                 Part nearest = found[0];
                 foreach (Part p in found) if ((p.transform.position - from).sqrMagnitude < (nearest.transform.position - from).sqrMagnitude) nearest = p;
                 return nearest;

@@ -6,15 +6,15 @@
 // Changed: 2026-12-02 11:07:58 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   The dump API (the owner: "Can we have a dump API documented so the data can be extracted if
-//   needed?"): flight_data reads the flight recorder's missions (FlightRecorder) for the
+//   The dump API, documented, so the data can be extracted when needed: flight_data reads
+//   the flight recorder's missions (FlightRecorder) for the
 //   loaded game: list (every mission and the game's totals), summary, samples and events
 //   (inline, thinned or the last ones), export (files cut to a mission and a range of game
 //   time, written only inside the save's own AIBridge/exports/ folder, their paths given:
 //   the MCP tool ksp_flight_data copies them out where asked), settings (the sample
 //   interval). Nothing in the game changes. Never touches PluginData/bridge.json or the
 //   bridge's token, nor any file outside the save's AIBridge/ folder.
-//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md
+//   FORK: cs17
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -256,9 +256,8 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs17 (the owner: "Can we have a dump API
-//                     documented so the data can be extracted if needed?", "Can you start
-//                     coding?").
+// 2026-12-02 - 1.0.0: First version, change set cs17 (asked for: a documented dump API, so
+//                     the data can be extracted when needed).
 // 2026-12-02 - 1.1.0: A mission by its key, "12" or "12-2" (the second try of launch 12, after
 //                     a revert to launch); "mission" in every reply (Flight 14).
 //-------------------------------------------------------------------------------------/

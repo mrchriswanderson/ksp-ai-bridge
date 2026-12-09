@@ -6,7 +6,7 @@
 // Changed: 2026-12-03 09:26:43 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs18 part A (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.1): any value
+//   cs18 part A (sec. 3.1): any value
 //   ksp_wait's "watch" knows is a condition too, as <value>_above and <value>_below
 //   (dv_left_below, mach_above, g_force_above ...), and "all": {...} holds only when every
 //   condition inside it does; the rest of an "until" stays "any of", as upstream's. Upstream's
@@ -261,6 +261,6 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-03 - 1.0.0: First version, change set cs18 part A (the owner's choice: "Yes - A
-//                     and C"; delta-v: "Both", the craft's and the current stage's).
+// 2026-12-03 - 1.0.0: First version, change set cs18 part A (parts A and C chosen; delta-v:
+//                     both, the craft's and the current stage's).
 //-------------------------------------------------------------------------------------/

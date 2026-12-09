@@ -6,8 +6,8 @@
 // Changed: 2026-12-07 11:02:15 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   r2 A19 (the owner: "any of the requests from a KSP AI Bridge can also make a request to the
-//   master KSP universe information"; the owner's choice: the LMP server's record).
+//   r2 A19 (any KSP AI Bridge can also ask for the master KSP universe information: the LMP
+//   server's record).
 //   The LMP fork's lmp-cs24 (LmpClient.Systems.UniverseQuery.UniverseQuerySystem) asks the
 //   server for its record over the LMP connection; the bridge reads it by reflection, as
 //   cs27 reads LMP: ServerAnswers, Request(sections) -> id, TryTake(id, out json).

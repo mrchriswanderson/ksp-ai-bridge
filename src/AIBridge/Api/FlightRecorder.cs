@@ -7,10 +7,9 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
-//   AI is waiting on it, and its AI Freeze % (the owner: "The stat for each flight would be called
-//   "AI Freeze %" ... So 100 minutes / 120 minutes is AI Freeze 83%"; "We would track this by
-//   each mission"; "Can we have a dump API documented so the data can be extracted if
-//   needed?"). A mission is the active craft's root part's missionID (the game gives every
+//   AI is waiting on it, and its AI Freeze % (flight time over real time: 100 minutes of
+//   flight in 120 minutes is AI Freeze 83%), tracked by mission, with a documented dump API to
+//   take the data out. A mission is the active craft's root part's missionID (the game gives every
 //   part of a launch the same one, and an EVA kerbal its craft's); a revert to launch keeps
 //   it, so the flight after one is the launch's next try ("12-2"). Each frame in flight after
 //   lift-off adds
@@ -27,7 +26,7 @@
 //   <ship>/samples.csv, events.jsonl, game-log.txt, summary.json, appended as the flight goes.
 //   A component on the bridge's object, so a hot-swap's teardown unhooks it. Read and exported
 //   by FlightDataApi (flight_data). The panel's line (PanelStatus) asks PanelLine.
-//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md
+//   FORK: cs17
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -71,8 +70,7 @@ namespace AIBridge.Api
                 + (Try > 1 ? "-" + Try.ToString(CultureInfo.InvariantCulture) : "");
             public double RealS, FlightS, PadRealS, GameS;
             /// <summary>AI Warp: the game time covered in time warp (any warp, faster than 1x), and the highest rate. Its real time is
-            /// Clock[1] + Clock[2] (the owner: "the amount of time the AI doex greater than 1x the time"; "Any warp of time we can record
-            /// as AI Warp").</summary>
+            /// Clock[1] + Clock[2] (the time the AI spends faster than 1x: any warp counts as AI Warp).</summary>
             public double WarpGameS, WarpMaxRate;
             public double WarpRealS => Clock[1] + Clock[2];
             public double[] Clock = new double[6], By = new double[5], Ai = new double[4];
@@ -82,9 +80,9 @@ namespace AIBridge.Api
             public List<string> Crew = new List<string>();
 
             /// <summary>
-            /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: the owner, "during the planning on the
-            /// lauch pad the AI does not need to pause the system"), the player's own pauses (the Esc menu) left out of both (the owner:
-            /// "Only the AI's freezes"), one decimal; 100 before any time.
+            /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: the AI needs no pause while it
+            /// plans on the pad), the player's own pauses (the Esc menu) left out of both (only the AI's freezes count), one decimal;
+            /// 100 before any time.
             /// </summary>
             public double Pct => Freeze(RealS, FlightS, Clock[5]);
         }
@@ -548,10 +546,10 @@ namespace AIBridge.Api
             lastRep = Reputation.Instance != null ? Reputation.CurrentRep : double.NaN;
         }
 
-        // FORK: R4-18 (r4) -- full-testing-r3/r4-prep.md R4-18 (sessions repo). Under LunaMultiplayer a change with no reason
+        // FORK: R4-18 (r4) -- Under LunaMultiplayer a change with no reason
         // (TransactionReasons.None) is the server setting the total: another game's change, or this game's own sent back. In
-        // flight it is marked so; after the mission has ended it is left out (a test bot's record logged a test bot's rollout, -1,400,
-        // two minutes after its own recovery; a test bot's records ended with an echoed -2.4/+2.4 science).
+        // flight it is marked so; after the mission has ended it is left out (one test game's record logged another game's
+        // rollout, -1,400, two minutes after its own recovery; a third game's records ended with an echoed -2.4/+2.4 science).
         static bool FromServer(TransactionReasons why) => why == TransactionReasons.None && Multiplayer.Connected;
 
         static string Why(TransactionReasons why) => FromServer(why) ? "from the server: another game's change or this game's sent back" : why.ToString();
@@ -1090,23 +1088,20 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs17 (the owner: "The stat for each flight would
-//                     be called "AI Freeze %" ...", "We would track this by each mission",
-//                     "Can we have a dump API documented so the data can be extracted if
-//                     needed?", "we want in the saved data area", "Can you start coding?").
+// 2026-12-02 - 1.0.0: First version, change set cs17 (each flight's "AI Freeze %", tracked by
+//                     mission, a documented dump API to take the data out, kept in the save's
+//                     data area).
 // 2026-12-02 - 1.0.1: Minutes and seconds under 10 minutes in the panel's line (Flight 14's
 //                     "5 min of flight in 5 min" beside 88%).
-// 2026-12-02 - 1.1.0: From Flight 14 (the owner: "the AI Freeze did not reset for this flight ... I
-//                     think that is a bug"): a revert to launch keeps the game's ids and stays in
+// 2026-12-02 - 1.1.0: From Flight 14 (the AI Freeze did not reset for the new flight): a revert
+//                     to launch keeps the game's ids and stays in
 //                     flight, so the flight after it was added to the reverted mission; now it is
 //                     the launch's next try ("12-2"), its own mission. A revert no longer also
 //                     counted as a quickload (the game fires its post-load event first). The
-//                     clocks and AI Freeze % from lift-off, the pad's time apart (the owner: "during
-//                     the planning on the lauch pad the AI does not need to pause the system").
-// 2026-12-02 - 1.2.0: AI Warp, any time warp (the owner: "Maybe we can also record the stat for AI
-//                     Warp, which is the amount of time the AI doex greater than 1x the time",
-//                     "Could be a stat to track for the log", "Any warp of time we can record as
-//                     AI Warp"): ai_warp_min, ai_warp_game_min, the mean and highest rate, in the
+//                     clocks and AI Freeze % from lift-off, the pad's time apart (the AI needs no
+//                     pause while it plans on the pad).
+// 2026-12-02 - 1.2.0: AI Warp, any time warp (the time the AI spends faster than 1x, as a stat
+//                     for the log): ai_warp_min, ai_warp_game_min, the mean and highest rate, in the
 //                     summary and the game's totals; each warp's event at its end says how long
 //                     and how far, at its start the rate asked for (it said "1x on rails").
 // 2026-12-02 - 1.2.1: From Flight 14-2: funds, science and reputation measured from the values
@@ -1120,19 +1115,18 @@ namespace AIBridge.Api
 //                     wrote the career's open mission (Flight 14, "Orbiter 2") and its list into
 //                     the test save's folder.
 // 2026-12-03 - 1.2.4: A recovered mission's last event by the craft's shown name, not a stock
-//                     craft's "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next
-//                     items ion the list")).
+//                     craft's "#autoLOC_" tag.
 // 2026-12-04 - 1.3.0: aoa_deg and sideslip_deg in samples.csv, once a second, as the attitude
-//                     hold measures them (the owner chose "Now, before the tries" for a test player's
-//                     recommendation; cs32's test 2 reads the angle held from here). Added after
-//                     "event"; a mission's file begun by an older build gets the full header once.
-//                     With them, on the owner's word for the players' requests: hold_deg, the angle
-//                     the attitude hold is set to, and rho_kgm3, the air's density (a test player).
-// 2026-12-05 - 1.3.1: F40 (a test player's flight 007 try 01): each flight-log line in events.jsonl with the
+//                     hold measures them (a tester's recommendation, added before the tries;
+//                     cs32's test 2 reads the angle held from here). Added after "event"; a
+//                     mission's file begun by an older build gets the full header once. With
+//                     them, on the testers' requests: hold_deg, the angle the attitude hold is
+//                     set to, and rho_kgm3, the air's density.
+// 2026-12-05 - 1.3.1: F40 (test flight 007): each flight-log line in events.jsonl with the
 //                     game time and mission time it happened at (FlightLog.ForEachSince), not the
 //                     time the recorder read it; lines from before the flight was ready no longer
 //                     all carry its start time.
-// 2026-12-07 - 1.4.0: N13 (r3's install, both Mac games' bridge_check "missions unique" failed): under
+// 2026-12-07 - 1.4.0: N13 (r3's install, both test games' bridge_check "missions unique" failed): under
 //                     LunaMultiplayer every game counts launches from 1 and craft from other games keep
 //                     their launch IDs, so many missions were "1" ("0001 Station Core", "0001 Testy Pod").
 //                     A mission now also has Dup: the second craft with a launch ID is "1.2" (folder

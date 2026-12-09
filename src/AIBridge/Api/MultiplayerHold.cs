@@ -6,9 +6,9 @@
 // Changed: 2026-12-08 06:14:24 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
-//   server's console only). The LMP fork's lmp-cs25 server keeps a hold ("/hold <reason>",
-//   "/hold off") and gives it in every universe query reply (lmp-cs24). The bridge asks
+//   r2 A13, cs45 (the incident hold is set from the server's console only). The LMP fork's
+//   lmp-cs25 server keeps a hold ("/hold <reason>", "/hold off") and gives it in every
+//   universe query reply (lmp-cs24). The bridge asks
 //   every few seconds while connected and, while the hold is on, refuses the commands that
 //   change the universe's state in a way an incident must stop: scene changes, launches,
 //   recoveries, crew changes, warps, joining, and the dev cheats. Flying, docking, EVA
@@ -115,8 +115,8 @@ namespace AIBridge.Api
             catch (Exception ex) { BridgeHost.LogWarn("hold: " + ex.Message); }
         }
 
-        // FORK: cs49 -- the time keeper. the owner: "Now that we have a KSP in the server, we can request a Warp there ... and
-        // will need for other schedule tasks like launch windows." The server's console sets a target UT (/warp, lmp-cs26);
+        // FORK: cs49 -- the time keeper: with a KSP at the server, a warp can be requested there, as scheduled tasks such
+        // as launch windows need. The server's console sets a target UT (/warp, lmp-cs26);
         // the game whose player is the keeper (the master by default) warps to it from the space centre or the tracking
         // station, never in a flight and never under the incident hold; the others are told and sync when ready. A target,
         // not a length: a restart or a second read never warps twice.
@@ -177,10 +177,10 @@ namespace AIBridge.Api
         {
             if (!holdOn) return null;
             // (a warp's stop, ksp_warp rate=0, always passes: under the hold the bridge must still be able to stop a warp
-            // if the game's own stop failed; a test player's G2, 8801, 2026-12-06)
+            // if the game's own stop failed; test G2, 8801, 2026-12-06)
             if (WarpStop(command, a)) return null;
             // (LunaMultiplayer's Sync moves this game's clock: held too. It is the multiplayer command's action=sync,
-            // which the name list cannot see; the master found it, T21, 2026-12-06)
+            // which the name list cannot see; found in test T21, 2026-12-06)
             bool sync = command == "multiplayer" && a != null && string.Equals(a.Str("action"), "sync", StringComparison.OrdinalIgnoreCase);
             if (!sync && !HeldCommands.Contains(command)) return null;
             if (sync) command = "multiplayer sync";
@@ -199,8 +199,8 @@ namespace AIBridge.Api
             return o;
         }
 
-        // FORK: cs50 -- the warp gate (lmp-cs27): no-warp windows, one warp at a time, the hold. the owner (2026-12-06):
-        // "Nobody warps" during a window; "nothing should have worked if there was a window requested". LunaMultiplayer
+        // FORK: cs50 -- the warp gate (lmp-cs27): no-warp windows, one warp at a time, the hold (2026-12-06): nobody
+        // warps during a window, and nothing that warps works while a window is requested. LunaMultiplayer
         // refuses the warp in the game itself; the bridge refuses it first, with the reason, and opens windows for the AI.
         static void ReadWarpGate(Dictionary<string, object> root)
         {
@@ -386,7 +386,7 @@ namespace AIBridge.Api
 // 2026-12-06 - 1.2.1: the gate's note only when the reason changes, not its time left (8801 G3:
 //                     one note a minute through a window).
 // 2026-12-06 - 1.2.2: a warp's stop (ksp_warp rate=0) is never refused, under the hold or a
-//                     shut gate (8801 G2: a test player's stop was refused under the hold).
+//                     shut gate (8801 G2: a tester's stop was refused under the hold).
 // 2026-12-08 - 1.2.3: R4-24 (r3 test-10 step 4): stay refused here for a spectator, as the
 //                     server refuses it, instead of sending "/stay" to be refused there.
 // 2026-12-08 - 1.3.0: R4-13 (r4): the warp gate read from LunaMultiplayer's own copy

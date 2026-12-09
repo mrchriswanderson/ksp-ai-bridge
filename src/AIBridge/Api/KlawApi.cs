@@ -6,8 +6,7 @@
 // Changed: 2026-12-03 07:05:48 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs29 (CustomCodeDoc/change-sets/cs29-klaw.md; the owner's choice, "A"). The Klaw
-//   in upstream's docking commands (DockApi.cs, three marked lines call in here):
+//   cs29. The Klaw in upstream's docking commands (DockApi.cs, three marked lines call in here):
 //     List     ports: this vessel's Klaws, with their state (Disabled until armed, Ready,
 //              Grappled) and what each holds.
 //     Dock     dock: a Klaw is used when my_port names one, or when this vessel has a Klaw
@@ -181,4 +180,4 @@ namespace AIBridge.Api
     }
 }
 
-// 2026-12-03 - 1.0.0: First version, change set cs29 (the owner's choice, "A").
+// 2026-12-03 - 1.0.0: First version, change set cs29.

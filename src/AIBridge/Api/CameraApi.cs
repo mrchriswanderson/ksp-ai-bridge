@@ -152,7 +152,7 @@ namespace AIBridge.Api
                     cam.SetTarget(FlightGlobals.ActiveVessel.mapObject);
                     framed = FlightGlobals.ActiveVessel;
                 }
-                // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (any vessel by its name or id; in the tracking station also selected; upstream: "Map focus must be a body name or 'vessel'.")
+                // FORK: cs12 -- any vessel by its name or id; in the tracking station also selected; upstream: "Map focus must be a body name or 'vessel'."
                 else if (TrackingApi.FocusMap(cam, focus)) framed = NavApi.FindVessel(focus);
                 else throw new ApiException("Map focus must be a body name, 'vessel', or a vessel's name or id from vessels.");
             }

@@ -7,10 +7,7 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Realtime AI, and AI Freeze: the game paused while the AI thinks unless Realtime AI is on,
-//   and every such gap logged (the owner: "Is
-//   the MOD mcp able to pause while waiting for it to finish thinking", "For thinking", then
-//   "Let us also log realtime states on the waiting / pause of the game or now. We will call
-//   this switch Realtime AI"). The AI is slow beside a rocket: between one of its commands
+//   and every such gap logged. The AI is slow beside a rocket: between one of its commands
 //   ending and the next beginning, the flight runs on. The MCP server already tells the
 //   game when each of the AI's tools begins and ends (chat_work, Company). With Realtime AI
 //   off (AI Freeze; a new game's default), once the last one has ended and none has begun for
@@ -24,8 +21,8 @@
 //   a minute (the AI may have finished and be talking to the player, which the game cannot
 //   see); the player can go on at any time with the game's own Esc menu. With Realtime AI on
 //   (the panel's toggle "Realtime AI", beside "AI Update 20s", green when on) the game runs on
-//   in real time and never pauses for the AI (the owner: "Note that the Realtime AI is turn on so
-//   that mean no AI Freeze happens when green"; until then the switch meant the pause).
+//   in real time and never pauses for the AI (no AI Freeze while green; until then the switch
+//   meant the pause).
 //   Logged, on or off: each gap of the AI's thinking in flight while something of
 //   its flies the ship, longer than 1.5 s: paused (and how it went on, after how long) or
 //   ran on (and why not paused, and how far the ship went meanwhile); in the panel's middle,
@@ -33,11 +30,9 @@
 //   realtime_ai command's reply (the last 30). The panel's heading says when the game is held.
 //   The switch and the log are each game's own, in its save's folder (SaveData:
 //   KSP/saves/<save>/AIBridge/): Realtime AI off (AI Freeze) in a new game, on where switched
-//   on (the owner: "This is off by default, but turned on for the game"). Each line is also given
-//   to Recorded (the flight recorder, cs17).
-//   The AI's own pause and slow motion (time_control, the MCP server's ksp_time; the owner: "Can
-//   we add a pause and slow down outside of the ksp_raw for the AI mcp and error if AI
-//   Realtime is on letting the AI know it can not pause or slow down"): in flight, the game's
+//   on for that game. Each line is also given to Recorded (the flight recorder, cs17).
+//   The AI's own pause and slow motion (time_control, the MCP server's ksp_time; outside
+//   ksp_raw, and an error that tells the AI while Realtime AI is on): in flight, the game's
 //   own pause until the AI goes on (or Esc), and slow motion at 0.1 to 1 (Time.timeScale).
 //   Refused while Realtime AI is on, here and in upstream's pause and dev_timescale
 //   (RefuseWhileOn), so no way in passes it; going on and normal speed always allowed. The
@@ -45,19 +40,14 @@
 //   calls TimeWarp.SetRate), so slow motion is put back each frame; it ends with a time
 //   warp, Realtime AI switched on, or the flight's end.
 //   And the AI's say over AI Freeze for the flight (auto_pause, the MCP server's
-//   ksp_auto_pause; the owner: "Can we add the command auto_pause, so the AI can conrol the rate
-//   and if it should auto pause", "Speed while it thinks", "Until the flight ends", "It would
-//   be able to set the pause rate from 0.5s to 15s"): whether it happens, the game's speed
-//   while the AI thinks (0, paused, as before; or slow motion, 0.1 to 1), and the response
-//   time, after the AI's last command, before that rate begins (0.5 to 15 s, 1.5 by default;
-//   the owner: "the auto pause can also set a response time, so from 0.5s to 15s before the rate
-//   kicks in"); and the cap, the longest hold (10 to 300 s, the game's 60 by default; the owner:
-//   "Yes, for its flight"). The rules themselves (the pad, warp, a coast, a flight plan) are not
-//   the AI's to change (the owner: "Keep with the current rule and do not pause"). Back to the
+//   ksp_auto_pause, until the flight ends): whether it happens, the game's speed while the AI
+//   thinks (0, paused, as before; or slow motion, 0.1 to 1), and the response time, after the
+//   AI's last command, before that rate begins (0.5 to 15 s, 1.5 by default); and the cap, the
+//   longest hold (10 to 300 s, the game's 60 by default), for its flight. The rules themselves
+//   (the pad, warp, a coast, a flight plan) are not the AI's to change: they stay. Back to the
 //   defaults when the flight ends (a scene load: leaving flight, a revert, a quickload).
 //   With Realtime AI on, the AI cannot turn it on: the player's switch wins.
-//   And cs18's warp guard (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.4; the owner,
-//   the owner's choice, answer 1: "Yes"): AI Freeze never holds a warp, so a burn in warp ran
+//   And cs18's warp guard (sec. 3.4): AI Freeze never holds a warp, so a burn in warp ran
 //   on while the AI thought (Flight 14-1's overshoot). Once a gap, after the response time:
 //   a warp with an engine burning while one of the AI's holds flies the ship, and nothing set
 //   to end the burn (no flight plan, whose until and abort_if do; no program, which ends its
@@ -65,12 +55,12 @@
 //   other hold (if the AI has not turned it off for the flight). Realtime AI on: the warp
 //   left alone (never slower than real time). Either way the AI is told with details, as a
 //   flight event, and may warp again.
-//   And cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md): connected to a
-//   LunaMultiplayer server, the game is never held while the AI thinks, as with Realtime AI
-//   on (LunaMultiplayer refuses the game's pause and its clock sync undoes slow motion); the
-//   AI's slow motion ends; the AI's own pause, slow motion and auto_pause are refused before
-//   they get here (Multiplayer.Refusal). Multiplayer.Tick runs from Tick.
-//   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md
+//   And cs27: connected to a LunaMultiplayer server, the game is never held while the AI
+//   thinks, as with Realtime AI on (LunaMultiplayer refuses the game's pause and its clock sync
+//   undoes slow motion); the AI's slow motion ends; the AI's own pause, slow motion and
+//   auto_pause are refused before they get here (Multiplayer.Refusal). Multiplayer.Tick runs
+//   from Tick.
+//   FORK: cs15
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -348,7 +338,7 @@ namespace AIBridge.Api
         {
             if (host == null) return;
             // (F68: at the game's first start, before the main menu, there is no game yet and nothing here to do; this ran
-            // every frame of loading and threw a null reference each time, 8,210 lines in a test player's Player.log)
+            // every frame of loading and threw a null reference each time, 8,210 lines in a tester's Player.log)
             if (HighLogic.LoadedScene == GameScenes.LOADING) return;
             // (cs35 review: a throw in the multiplayer watch must not stop the transfer below or the rest of this frame)
             try { Multiplayer.Tick(); }
@@ -356,8 +346,8 @@ namespace AIBridge.Api
             try { ResourceApi.Tick(); }   // (cs34: a running resource transfer, ResourceApi.cs)
             catch (Exception) { }
             Load();
-            // (connected to a LunaMultiplayer server: the switch itself on, and kept for that game, the owner: "turn on the
-            // real-time AI so that it is automatically turned on and there is no pausing")
+            // (connected to a LunaMultiplayer server: the switch itself on, and kept for that game, so that it is on by
+            // itself and there is no pausing)
             if (Multiplayer.Connected && !On) Set(true, CapS, "by itself: connected to a LunaMultiplayer server, where the game is never held");
             KeepSlow();
             float now = Now;
@@ -399,8 +389,8 @@ namespace AIBridge.Api
         static bool Flying() =>
             host.AiEnabled && HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null
             && !SceneWatch.Loading && AiStatus.Present && (Autopilot.Engaged || SequenceApi.Running)
-            // (never on the pad, before lift-off: the AI plans there, and nothing flies yet. the owner: "during the planning on the
-            // lauch pad the AI does not need to pause the system. It is better that it does not so the AI Freeze is not recorded.")
+            // (never on the pad, before lift-off: the AI plans there, and nothing flies yet; no pause there, so the planning
+            // on the pad is not recorded as AI Freeze)
             && FlightGlobals.ActiveVessel.situation != Vessel.Situations.PRELAUNCH;
 
         /// <summary>Why a gap was not held, or null when it may be.</summary>
@@ -557,56 +547,47 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs15 (the owner: "Is the MOD mcp able to pause
-//                     while waiting for it o finish thjbkong also or slow down the flight?",
-//                     "For thinking"; its switch off unless switched on, beside "Update every
-//                     20 seconds"; "Let us also log realtime states on the waiting / pause of
-//                     the game or now. We will call this aitch Realtime AI").
+// 2026-12-02 - 1.0.0: First version, change set cs15 (the game paused while the AI thinks;
+//                     its switch off unless switched on, beside "Update every 20 seconds";
+//                     the waits and pauses logged; the switch called Realtime AI).
 // 2026-12-02 - 1.1.0: The switch and the log each game's own, in its save's folder
-//                     (SaveData), off in a new game (the owner: "This is off by default, but
-//                     turned on for the game"); realtime_ai says which game. The switch's
-//                     sense turned round: on, real time, no pause; off, AI Freeze (the owner:
-//                     "Note that the Realtime AI is turn on so that mean no AI Freeze happens
-//                     when green"). Each line given to Recorded (cs17).
+//                     (SaveData), off in a new game, on where turned on for that game;
+//                     realtime_ai says which game. The switch's sense turned round: on, real
+//                     time, no pause (no AI Freeze while green); off, AI Freeze. Each line
+//                     given to Recorded (cs17).
 // 2026-12-02 - 1.1.1: The log says who switched it: "in the panel" or "by the realtime_ai
 //                     command" (in Flight 14 it was found off, switched off at 10:42:20 PM by
 //                     one or the other, and the log could not say which).
 // 2026-12-02 - 1.2.0: Never on the pad: no freeze, nothing watched or logged before lift-off
-//                     (the owner: "during the planning on the lauch pad the AI does not need to pause
-//                     the system. It is better that it does not so the AI Freeze is not
-//                     recorded").
+//                     (the AI plans on the pad, and that time is not recorded as AI Freeze).
 // 2026-12-02 - 1.3.0: The AI's own pause and slow motion, refused while Realtime AI is on
-//                     (the owner: "Can we add a pause and slow down outside of the ksp_raw for the AI
-//                     mcp and error if AI Realtime is on letting the AI know it can not pause or
-//                     slow down"): time_control (ksp_time), RefuseWhileOn (also in upstream's
+//                     (outside ksp_raw, with an error that tells the AI it cannot pause or slow
+//                     down): time_control (ksp_time), RefuseWhileOn (also in upstream's
 //                     pause and dev_timescale), slow motion kept through a pause (KeepSlow),
 //                     both ended when Realtime AI is switched on; AiPaused for the stats.
-// 2026-12-03 - 1.4.0: auto_pause, the AI's say over AI Freeze for its flight (the owner: "Can we add
-//                     the command auto_pause, so the AI can conrol the rate and if it should auto
-//                     pause", "Speed while it thinks", "Until the flight ends", "It would be able
-//                     to set the pause rate from 0.5s to 15s"): on or off, paused or slowed to
+// 2026-12-03 - 1.4.0: auto_pause, the AI's say over AI Freeze for its flight (the rate and
+//                     whether it pauses, until the flight ends): on or off, paused or slowed to
 //                     0.1 to 1 while it thinks (a slow hold: Time.timeScale), the response time
-//                     0.5 to 15 s ("the auto pause can also set a response time");
-//                     the defaults again when the flight ends; HoldWords for the panel.
-// 2026-12-03 - 1.4.1: auto_pause's cap_s, the longest hold, the AI's for its flight (the owner: "Yes,
-//                     for its flight"); the rules themselves stay (the owner: "Keep with the current
-//                     rule and do not pause").
-// 2026-12-03 - 1.5.0: cs18's warp guard (the owner's choice, answer 1: "Yes"): WarpGuard,
-//                     once a gap after the response time; Realtime AI off, the warp to 1x then
-//                     AI Freeze; on, the warp left alone; the AI told with details either way.
-// 2026-12-03 - 1.6.0: cs27 (the owner: "have a check for this mod and can stop those events that are
-//                     not supported"): connected to a LunaMultiplayer server, AI Freeze never
-//                     holds (WhyNot), the AI's slow motion ends, and time_control and auto_pause
-//                     say so; Multiplayer.Tick each frame.
-// 2026-12-03 - 1.7.0: cs27 (the owner, after the first two-player flight: "turn on the real-time AI so
-//                     that it is automatically turned on and there is no pausing"): connected to a
-//                     LunaMultiplayer server, the switch itself is put on (and kept for that game),
+//                     0.5 to 15 s; the defaults again when the flight ends; HoldWords for the
+//                     panel.
+// 2026-12-03 - 1.4.1: auto_pause's cap_s, the longest hold, the AI's for its flight; the rules
+//                     themselves stay.
+// 2026-12-03 - 1.5.0: cs18's warp guard: WarpGuard, once a gap after the response time; Realtime
+//                     AI off, the warp to 1x then AI Freeze; on, the warp left alone; the AI told
+//                     with details either way.
+// 2026-12-03 - 1.6.0: cs27 (a check for LunaMultiplayer that stops what it does not support):
+//                     connected to a LunaMultiplayer server, AI Freeze never holds (WhyNot), the
+//                     AI's slow motion ends, and time_control and auto_pause say so;
+//                     Multiplayer.Tick each frame.
+// 2026-12-03 - 1.7.0: cs27 (after the first two-player flight: Realtime AI on by itself, so there
+//                     is no pausing): connected to a LunaMultiplayer server, the switch itself is
+//                     put on (and kept for that game),
 //                     so the panel and the AI see what the game does; switching it off there is
 //                     refused (Multiplayer.Refusal, the panel).
 // 2026-12-05 - 1.8.0: cs34: a running resource transfer moved on each frame (ResourceApi.Tick).
 // 2026-12-05 - 1.8.1: cs35 review: Multiplayer.Tick in its own try, warned once, so a throw there
 //                     cannot stop the resource transfer or the rest of the frame.
 // 2026-12-06 - 1.8.2: F68: nothing done during the game's first loading (before the main
-//                     menu), where Tick threw a null reference every frame (a developer,
-//                     a test player's log of 06:56).
+//                     menu), where Tick threw a null reference every frame (a tester's log
+//                     of 06:56).
 //-------------------------------------------------------------------------------------/

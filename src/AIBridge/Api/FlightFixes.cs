@@ -49,7 +49,7 @@
 //   reads curr_rate), and the bridge refuses staging while it is above 1x on rails. Now the
 //   warp's reply waits until the rate is 1x and the craft is off rails (WaitWarpDown, at most
 //   5 s), and a plan's staging step waits out a warp that still slows (PlanGuards).
-//   FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md
+//   FORK: cs14
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -302,28 +302,26 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs14, F11 and F12 (the owner: "Let us go with 1
-//                     and 2": the science archive, then the autopilot's fixes).
+// 2026-12-02 - 1.0.0: First version, change set cs14, F11 and F12 (the science archive first,
+//                     then the autopilot's fixes).
 // 2026-12-02 - 1.1.0: From Flight 13's report: the vacuum delta-v above the air (StageDv, in
 //                     DeltaV); F14, physics warp that runs (PhysicsWarp, Burning,
 //                     RateInPhysics, WhyRate, ModeName); WhyPhysics says how fast game time ran.
-// 2026-12-02 - 1.2.0: From Flights 14 and 14-2 (the owner: "Yes fix the cs14 warp mode", "Please
-//                     move forward with the changes and fixes"): StopAutoWarp (F17, two "warp
-//                     to" routines at once and the game's error); InPhysicsWarp, for the warp by
-//                     rate's note whenever it is physics warp; SettleAfterBurn waits for the
-//                     craft's control state after a throttle cut (CutJustNow); PhysicsWarp
-//                     withdraws a "warp to" not yet begun.
-// 2026-12-03 - 1.3.0: From the test bench's T1 and T1b (the owner: "Yes let us fix and review the
-//                     warp bug and code"): a warp by rate under thrust went on rails and the burn
-//                     stopped, since Burning was read after the game had put the craft on rails
-//                     (NavApi now reads it before, and goes to physics warp at once). RateSet: the
-//                     rate set, for the reply (the game's rate eases to it). PhysicsSteps: for the
-//                     wait's snapshot after a guard's safe stop.
+// 2026-12-02 - 1.2.0: From Flights 14 and 14-2 (the cs14 warp mode fixed): StopAutoWarp (F17,
+//                     two "warp to" routines at once and the game's error); InPhysicsWarp, for
+//                     the warp by rate's note whenever it is physics warp; SettleAfterBurn waits
+//                     for the craft's control state after a throttle cut (CutJustNow);
+//                     PhysicsWarp withdraws a "warp to" not yet begun.
+// 2026-12-03 - 1.3.0: From the test bench's T1 and T1b (the warp bug fixed and reviewed): a warp
+//                     by rate under thrust went on rails and the burn stopped, since Burning was
+//                     read after the game had put the craft on rails (NavApi now reads it before,
+//                     and goes to physics warp at once). RateSet: the rate set, for the reply (the
+//                     game's rate eases to it). PhysicsSteps: for the wait's snapshot after a
+//                     guard's safe stop.
 // 2026-12-03 - 1.4.0: From the test bench's batch 3 (4a, 4e): ThrottleSet, the throttle as set for
 //                     the wait's snapshot, the watched value and the vessel's summary (on rails
 //                     the craft's control state reads 0 although the AI holds 10%; after a plan's
 //                     last step it read the frame before's 100%).
-// 2026-12-03 - 1.5.0: F24 (8c's flight LMP-001; the owner: "Also work on fixing the bugs and next
-//                     items ion the list"): WarpEasing and WaitWarpDown, so a warp's reply waits
-//                     for the game's rate to ease to 1x and the craft to come off rails.
+// 2026-12-03 - 1.5.0: F24 (test flight LMP-001): WarpEasing and WaitWarpDown, so a warp's reply
+//                     waits for the game's rate to ease to 1x and the craft to come off rails.
 //-------------------------------------------------------------------------------------/

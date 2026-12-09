@@ -6,13 +6,11 @@
 // Changed: 2026-12-08 05:46:24 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
-//   them know they are running in multiplayer mode. And so they need to know who is online,
-//   and do we have chat on the server of LMP that can be use to talk, to the server as a
-//   whole or to other Players"; "Also the status to tell them what Multiplayer server it is
-//   and maybe version of multiplayer"; "Bridge: check allowed parts"). What an AI needs to
-//   know of the LunaMultiplayer server it shares, read from LMP's client by reflection as
-//   cs27's Multiplayer.cs reads it (the bridge does not depend on LMP to build or run):
+//   cs33 (the AIs told they are in multiplayer: who is online, the server's chat to talk to
+//   the server as a whole or to other players, which server and version it is, and a check of
+//   the parts the server allows). What an AI needs to know of the LunaMultiplayer server it
+//   shares, read from LMP's client by reflection as cs27's Multiplayer.cs reads it (the
+//   bridge does not depend on LMP to build or run):
 //     Server   the server (the name this game keeps for it; never its address: cs35), LunaMultiplayer's
 //              version (LMP lets a game join only a server of its own version), the
 //              server's game mode, difficulty, safety bubble, most parts a craft may have,
@@ -31,7 +29,7 @@
 //              server would send back to the space centre at launch. Also the most parts
 //              a craft may have at launch (MaxVesselParts, 200 by default; the server
 //              checks it whether or not mod control is on), with its own stop.
-//   FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md
+//   FORK: cs33
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -113,7 +111,7 @@ namespace AIBridge.Api
         static JObj ServerInfo()
         {
             string address = ServerAddress();
-            // (cs35, the owner's yes to a test player's point: the name only, so no address reaches a journal or the wiki by copy and paste)
+            // (cs35, a review point: the name only, so no address reaches a journal or the wiki by copy and paste)
             var o = new JObj().Add("name", ServerName(address) ?? "(not in this game's list of servers)")
                 .Add("lunamultiplayer", LmpVersion());
             object mode = ServerSetting("GameMode");
@@ -196,7 +194,7 @@ namespace AIBridge.Api
             public float At = Time.realtimeSinceStartup;   // FORK: R4-26 (r4) -- when the bridge saw it, for chat_says
         }
 
-        // FORK: R4-26 (r4) -- a wait on a chat line: also the lines that came before the wait (r3: a bot waited for a
+        // FORK: R4-26 (r4) -- a wait on a chat line: also the lines that came before the wait (r3: an AI waited for a
         // leave line that had already arrived in an earlier reply, and never stopped)
         /// <summary>
         /// The newest line from another player, seen in the last sinceS seconds (real time), whose "from: text" contains
@@ -460,20 +458,16 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-04 - 1.0.0: First version, change set cs33 (the owner: "let them know they are running
-//                     in multiplayer mode ... who is online, and do we have chat on the server
-//                     of LMP"; "Also the status to tell them what Multiplayer server it is and
-//                     maybe version of multiplayer"; "Bridge: check allowed parts"): the server,
-//                     the players online, the server's chat (read, say), the parts check and
-//                     the pre-flight stop.
+// 2026-12-04 - 1.0.0: First version, change set cs33 (the AIs told they are in multiplayer:
+//                     who is online, the server's chat, which server and version, a check of
+//                     the parts the server allows): the server, the players online, the
+//                     server's chat (read, say), the parts check and the pre-flight stop.
 // 2026-12-04 - 1.1.0: The most parts a craft may have at launch (MaxVesselParts): the
 //                     pre-flight stop multiplayer_part_count, with or without mod control,
 //                     and the parts action's max_parts_per_craft, craft_parts and
-//                     craft_within_part_limit (a test player's note; the owner: "Yes please add
-//                     200-part from cs33").
-// 2026-12-05 - 1.2.0: cs35 (the owner: "I will go with all the recommendations suggested";
-//                     a test player's point): the server's address out of status's server and
-//                     note; its name only.
+//                     craft_within_part_limit (a tester's note: the 200-part limit from cs33).
+// 2026-12-05 - 1.2.0: cs35 (the review's recommendations, one of them: no address): the
+//                     server's address out of status's server and note; its name only.
 // 2026-12-05 - 1.2.1: cs35 review: ServerAddress from the IPEndPoint itself (an IPv4-mapped
 //                     address as IPv4, IPv6 without brackets), and a saved "localhost" matched
 //                     to ::1 as well as 127.0.0.1, so the server's name is found over IPv6 too.

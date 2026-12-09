@@ -12,7 +12,7 @@
 //   again (altitude, speed, distance, depth) are not news: they come many to an ascent.
 //   The player's own research in the R&D building is news there too, named as the
 //   player's (the AI's own is noted by ResearchApi).
-//   FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+//   FORK: cs03
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -212,24 +212,22 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs03 (the owner: "Does the MCP have access to the
-//                     'World First Milestones'?", then "please write up CS03 and code it").
+// 2026-12-02 - 1.0.0: First version, change set cs03 (the world-first milestones readable
+//                     through the MCP server).
 // 2026-12-02 - 1.1.0: The player's research in the R&D building in the event log too,
-//                     "researched by the player: ..." (for the AI panel's career news, cs05,
-//                     the owner's choice answer 6).
+//                     "researched by the player: ..." (for the AI panel's career news, cs05).
 // 2026-12-03 - 1.1.1: The refusal no longer says the world firsts are only in a career or
 //                     science game: a sandbox game keeps them too (seen in the test save
 //                     aibridge-test, bridge_check.py 1.21.0).
 // 2026-12-03 - 1.2.0: CelestialBodyTransfer shown as CrewTransfer, and its news says what it is
 //                     (a kerbal moved into a craft from another launch): read as it stood, it
 //                     looked like a change of sphere of influence (the review of the two-game
-//                     flights' KSP logs; the owner: "Also work on fixing the bugs and next items
-//                     ion the list").
+//                     flights' KSP logs).
 // 2026-12-07 - 1.2.1: The AI's own research (cs55's stand-in host) is not reported as the
 //                     player's.
 // 2026-12-07 - 1.2.2: N38 (r3 Test 4 C5c): a world first or world reached applied from another
 //                     game (LunaMultiplayer's receive, its IgnoreEvents on) says "(from another game,
-//                     received)": a test player's log named a test player's FirstLaunch as if its own (not paid).
+//                     received)": one tester's log named the other's FirstLaunch as if its own (not paid).
 // 2026-12-08 - 1.3.0: R4-17: a world first received from another game without a game event
 //                     (LunaMultiplayer loads the nodes under a received top node, so SurfaceEVA at
 //                     Kerbin was paid and listed but never in ksp_events) is noted too: while

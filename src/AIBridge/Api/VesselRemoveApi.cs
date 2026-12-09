@@ -6,8 +6,7 @@
 // Changed: 2026-12-06 03:40:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs48 (the owner, 2026-12-06 3:10 PM, in a test player's conversation: "Can we add the capability
-//   to do this inside of the KSPAI Bridge as we do not want to do manual things like this").
+//   cs48 (2026-12-06, asked for: done inside the KSP AI Bridge, with no manual steps).
 //   The tracking station's Delete (terminate) and Recover for any craft but the one flown,
 //   by its name or id: vessel_terminate and vessel_recover. The bridge opens the station on
 //   the craft (show_vessel's own way), selects it, and runs the game's own confirm step

@@ -6,9 +6,9 @@
 // Changed: 2026-12-08 09:32:09 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs53 (CustomCodeDoc/change-sets/cs53-master-auto-join.md). The master's game joins a
-//   server by itself, so a lost master session no longer keeps the players out (lmp-cs15
-//   S11 refuses them while the master is away). Set by one file in the game's folder:
+//   cs53. The master's game joins a server by itself, so the players are no longer kept
+//   out while nobody brings the master back (lmp-cs15 S11 refuses them while the master is
+//   away). Set by one file in the game's folder:
 //   GameData/AIBridge/PluginData/auto_join.txt, its first line the name of a server saved
 //   in LunaMultiplayer's window ("KSP Career"); no file, an empty line or "off": nothing
 //   happens. At the main menu, 20 s after the game is up, with no connection: it joins
@@ -40,7 +40,7 @@ namespace AIBridge.Api
         /// <summary>The server auto-join is set to, or null (for status).</summary>
         public static string AutoJoinServer => autoServer;
 
-        // FORK: R4-33 (r4) -- full-testing-r3/r4-prep.md R4-33 (sessions repo): Master rejoined 24 s after a deliberate disconnect (r3 test-11 C11)
+        // FORK: R4-33 (r4) -- the master game rejoined 24 s after a deliberate disconnect (r3 test-11 C11)
         /// <summary>For status: the server, "off", or "paused (left by hand): &lt;server&gt;".</summary>
         public static string AutoJoinState => autoServer == null ? "off" : autoPaused ? "paused (left by hand): " + autoServer : autoServer;
 
@@ -120,6 +120,6 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-07 - 1.0.0: cs53, the master's game joins its server by itself (auto_join.txt).
 // 2026-12-08 - 1.1.0: R4-33 (r3 test-11 C11): a ksp_multiplayer disconnect pauses auto-join
-//                     until a connect or a game restart (Master had rejoined 24 s after a
-//                     deliberate leave); status says "paused (left by hand): <server>".
+//                     until a connect or a game restart (the master game had rejoined 24 s
+//                     after a deliberate leave); status says "paused (left by hand): <server>".
 //-------------------------------------------------------------------------------------/
