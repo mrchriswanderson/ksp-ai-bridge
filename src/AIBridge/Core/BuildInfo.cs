@@ -35,7 +35,7 @@ namespace AIBridge
 
         /// <summary>
         /// The project's release, "r1", "r2" ...: the same tag in this repository and the LunaMultiplayer fork, shown beside
-        /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release (the owner's choice Q4).
+        /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release (the owner's choice).
         /// </summary>
         public const string Release = "r3-pre";
 
@@ -112,7 +112,7 @@ namespace AIBridge
 // 2026-12-04 - 1.3.0: Stamp, the build's time as its file is named, for ksp_status's
 //                     bridge_build (a test player's request; the owner chose it for the build after cs32).
 // 2026-12-06 - 1.4.0: Release ("r1") and Label ("v0.11.1 r1"), in the title bar, the start
-//                     line and ksp_status (the owner's choice Q4: "making sure all
+//                     line and ksp_status (the owner's choice: "making sure all
 //                     of the releases for this fork (as R1) are seen clearly").
 // 2026-12-06 - 1.5.0: Release "r2-pre" while r2 is being built and tested.
 // 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (a developer's N16 question).

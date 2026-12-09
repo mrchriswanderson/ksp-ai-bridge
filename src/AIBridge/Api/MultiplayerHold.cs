@@ -6,7 +6,7 @@
 // Changed: 2026-12-06 10:24:56 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   r2 A13, cs45 (the owner's choice Q1 "a": the incident hold is set from the
+//   r2 A13, cs45 (the owner's choice: the incident hold is set from the
 //   server's console only). The LMP fork's lmp-cs25 server keeps a hold ("/hold <reason>",
 //   "/hold off") and gives it in every universe query reply (lmp-cs24). The bridge asks
 //   every few seconds while connected and, while the hold is on, refuses the commands that
