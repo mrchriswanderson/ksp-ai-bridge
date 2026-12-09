@@ -4,7 +4,7 @@ With [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP)
 
 ## What the AI is told
 
-`ksp_status` has a `multiplayer` part wherever LMP is installed: whether the game is connected, the server's time warp mode and cheats, whether the player is spectating (watching a craft another player flies), and what is not supported. The AI Bridge panel gets a line when the connection begins and when it ends.
+`ksp_status` has a `multiplayer` part wherever LMP is installed. Connected, it is a `summary` line (the server, the other players online and their craft, whether this game is in step in time, the clock jumps) and only what needs acting on: chat waiting, a forced sync, the server's hold, a warp request, spectating (watching a craft another player flies). `ksp_status all=true` and `ksp_multiplayer status` give the whole part: the server's time warp mode and cheats, each player's place in time, and what is not supported. The AI Bridge panel gets a line when the connection begins and when it ends.
 
 When connected, its first line (`note`) says so plainly: "MULTIPLAYER: this game is connected to the LunaMultiplayer server ... and shares one universe with N other players online", naming each player and the craft they fly. Beside it:
 

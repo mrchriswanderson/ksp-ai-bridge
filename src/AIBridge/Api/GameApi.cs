@@ -854,7 +854,7 @@ namespace AIBridge.Api
                 if (!string.IsNullOrEmpty(weather)) o.Add("weather", weather);
             }
             // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (where LunaMultiplayer is installed: connected or not, and what is not supported then)
-            JObj multiplayer = Multiplayer.Status();
+            JObj multiplayer = Multiplayer.Status(a != null && a.Bool("all")); // FORK: R4-46 (r4) -- one line unless all=true
             if (multiplayer != null) o.Add("multiplayer", multiplayer);
             return o;
         }

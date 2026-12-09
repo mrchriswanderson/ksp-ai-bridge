@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.11.0
-// Changed: 2026-12-08 05:06:01 PM PST
+// Version: 1.12.0
+// Changed: 2026-12-08 05:09:05 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md; the owner: "Let us document the CS
@@ -565,7 +565,44 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------ status
 
         /// <summary>The status command's "multiplayer" part, or null where LunaMultiplayer is not installed.</summary>
-        public static JObj Status()
+        public static JObj Status() => Status(true);
+
+        // FORK: R4-46 (r4) -- ksp_status gives the connected game's multiplayer block as one line and what needs acting on
+        //   (chat waiting, a hold, a forced sync, spectating) unless all=true: the whole block was ~1,500 characters a call.
+        /// <summary>The multiplayer block: whole (full), or a summary line with what needs acting on.</summary>
+        public static JObj Status(bool full)
+        {
+            JObj o = FullStatus();
+            return full || o == null || !Connected ? o : Lean(o);
+        }
+
+        static JObj Lean(JObj all)
+        {
+            var server = all["server"] as JObj;
+            var others = new List<string>();
+            if (all["players_online"] is List<object> online)
+                foreach (object p in online)
+                    if (p is JObj j && !(j["you"] is bool y && y))
+                        others.Add(j["player"] + (j["craft"] is string craft ? " (" + craft + ")" : j["doing"] is string doing ? " (" + doing + ")" : ""));
+            var time = all["time"] as JObj;
+            string when = time == null ? "not known"
+                : time["joining"] != null ? "joining (being placed in time)"
+                : time["behind_by_s"] is double behind ? "BEHIND by " + behind + " s (sync before touching a craft another player changed)"
+                : time["sync"] != null ? "another player is behind you" : "in step";
+            int jumpCount = time?["clock_jumps"] is JObj cj && cj["count"] is int n ? n : 0;
+            string line = "LunaMultiplayer server " + (server?["name"] ?? "?") + ": "
+                + (others.Count == 0 ? "no other player online" : others.Count + " other" + (others.Count == 1 ? "" : "s") + " online: " + string.Join(", ", others.ToArray()))
+                + "; time: " + when + "; clock jumps: " + jumpCount
+                + (WarpMode() == 0 ? "; no time warp" : "") + ".";
+            var o = new JObj().Add("connected", true).Add("summary", line);
+            foreach (string key in new[] { "server_chat_waiting", "forced_sync", "hold", "warp_request" })
+                if (all[key] != null) o.Add(key, all[key]);
+            if (all["spectating"] is bool watching && watching) o.Add("spectating", true);
+            if (all["role"] is string role && role != "full") o.Add("role", role);
+            return o.Add("more", "ksp_multiplayer status (players, time, warp gate), ksp_status all=true (everything)");
+        }
+
+        static JObj FullStatus()
         {
             if (!Loaded) return null;
             var o = new JObj().Add("mod", "LunaMultiplayer").Add("connected", Connected).Add("state", state);
@@ -686,4 +723,8 @@ namespace AIBridge.Api
 //                     frame over a second) is the clock catching up on the load, not a
 //                     fault: counted apart (status clock_catch_ups_after_load), in the
 //                     bridge's log only, no flight event; clock_jumps keeps the rest.
+// 2026-12-08 - 1.12.0: R4-46 (token diet): Status(full): ksp_status gives the connected
+//                     game's block as a summary line plus what needs acting on (chat
+//                     waiting, forced sync, hold, warp request, spectating, a spectator
+//                     role) unless all=true; ksp_multiplayer status and all=true give it all.
 //-------------------------------------------------------------------------------------/

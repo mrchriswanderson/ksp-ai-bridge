@@ -45,6 +45,7 @@ def _loaded_info():
 
 
 MCP_LOADED = _loaded_info()   # (ksp_mcp_launcher.py puts in its own hash and source after loading this file)
+_MCP_TOLD = False             # FORK: R4-46 (r4) -- MCP_LOADED given in ksp_status once a session (a reload gives it again)
 
 # FORK: cs52 -- CustomCodeDoc/change-sets/cs52-oversight.md (who must be asked: a human, or nobody in an automated
 # test). Set in this MCP server's entry: "env": {"KSP_OVERSIGHT": "automated"}; changed by editing the entry and /mcp.
@@ -568,9 +569,10 @@ def desc(schema, description):
       shows the same value). utc_now: the real time in UTC (also when the game is not running); game_started:
       when this game was started, in UTC. clock: game_time_rate (game s per real s over the last 10 s; below
       0.95 the frame rate is too low for game time to keep up, see the flight event), fps, frame_cap,
-      physics_frame_dt_limit. all=true also gives, in the same reply, the flown
-      vessel's telemetry (as ksp_vessel) and the whole weather report (as ksp_weather): everything at once.
-      mcp_release, mcp_hash, mcp_loaded, mcp_from: the MCP tool script this session runs.""",
+      physics_frame_dt_limit. multiplayer: a summary line and what needs acting on. all=true also gives,
+      in the same reply, the whole multiplayer block, the flown vessel's telemetry (as ksp_vessel) and the
+      whole weather report (as ksp_weather): everything at once. mcp_release, mcp_hash, mcp_loaded, mcp_from:
+      the MCP tool script this session runs (in the first reply, and with all=true).""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
     if not game_running():
@@ -580,9 +582,13 @@ def t_status(a):
         # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md (the MCP script's release beside the game's)
         return text(dict({"ksp_running": False, "ksp_dir": d, "utc_now": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                           "next": "Call ksp_start_game to launch KSP (takes one to two minutes)."}, **MCP_LOADED))
-    status = note_events(rpc("status"))
+    global _MCP_TOLD
+    status = note_events(rpc("status", {"all": True} if a.get("all") else None))  # FORK: R4-46 (r4) -- the whole multiplayer block with all=true
     if isinstance(status, dict):
-        status = dict(status, **MCP_LOADED)  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
+        # FORK: R4-46 (r4) -- the script's release once a session (and with all=true), not in every status
+        if a.get("all") or not _MCP_TOLD:
+            status = dict(status, **MCP_LOADED)  # FORK: cs47 -- CustomCodeDoc/change-sets/cs47-mcp-launcher.md
+            _MCP_TOLD = True
         status["oversight"] = OVERSIGHT  # FORK: cs52
         if MP_DIRECTOR_TEXT:  # FORK: cs65
             status["mp_director"] = {"session": MP_DIRECTOR, "servers": MP_SERVERS}

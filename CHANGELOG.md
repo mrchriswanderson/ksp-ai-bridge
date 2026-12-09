@@ -20,6 +20,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   arrives without a game event of its own ("from another game, received"), such as a first under a world already reached.
 - Multiplayer: the clock catching up just after a scene load is counted apart from LunaMultiplayer's other clock jumps
   and is not a flight event.
+- Shorter replies: `ksp_status` gives the multiplayer state as a summary line plus what needs acting on (`all=true` for
+  everything), and the MCP script's release only in its first reply.
 
 ## r3 (pre-release, 2026-12-08)
 
