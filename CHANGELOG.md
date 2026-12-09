@@ -75,7 +75,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   (`anyway=true` flies it), and "could not lift off" says why nothing was staged.
 - A joint that breaks on the flown craft names the craft and says whether a part came off ("structural failure at
   ... (it came off ...)") or only a strut or an autostrut gave way ("nothing came off"); only the first is spoken as
-  a warning and counted as damage.
+  a warning and counted as damage. An autostrut snapping in the first seconds after a warp ends (the craft coming off
+  rails) is not reported: the game makes it again.
 
 ## r3 (pre-release, 2026-12-08)
 

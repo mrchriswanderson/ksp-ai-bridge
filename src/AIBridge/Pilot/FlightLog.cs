@@ -16,6 +16,8 @@ namespace AIBridge.Pilot
         int nextId = 1;
         bool hooked;
         double lastJointBreakUT = -100, lastStageUT = -100;
+        // FORK: R4-57 (r4) -- when the flown craft last came off rails (the end of a warp)
+        double lastOffRailsUT = -100;
 
         public int LastId => nextId - 1;
 
@@ -70,6 +72,7 @@ namespace AIBridge.Pilot
             GameEvents.onPartJointBreak.Add(OnJointBreak);
             GameEvents.onVesselChange.Add(OnVesselChange);
             GameEvents.onLaunch.Add(OnLaunch);
+            GameEvents.onVesselGoOffRails.Add(OnOffRails); // FORK: R4-57 (r4)
         }
 
         public void Unhook()
@@ -87,6 +90,7 @@ namespace AIBridge.Pilot
             GameEvents.onPartJointBreak.Remove(OnJointBreak);
             GameEvents.onVesselChange.Remove(OnVesselChange);
             GameEvents.onLaunch.Remove(OnLaunch);
+            GameEvents.onVesselGoOffRails.Remove(OnOffRails); // FORK: R4-57 (r4)
         }
 
         static bool IsActive(Vessel v) => v != null && v == FlightGlobals.ActiveVessel;
@@ -151,9 +155,17 @@ namespace AIBridge.Pilot
             bool comesOff = joint == joint.Host.attachJoint || (joint.Target != null && joint == joint.Target.attachJoint);
             if (comesOff)
                 Add("structural failure at " + joint.Host.partInfo.title + craft + (joint.Target != null ? " (it came off " + joint.Target.partInfo.title + ")" : ""));
+            else if (!(joint.Host is CompoundPart) && ut - lastOffRailsUT < 3.0)
+                return; // an autostrut snapping in the first physics frames after a warp: the game makes it again (seen at every warp-out)
             else
                 Add((joint.Host is CompoundPart ? "a strut broke at " : "an autostrut gave way at ") + joint.Host.partInfo.title + craft
                     + (joint.Target != null ? " (to " + joint.Target.partInfo.title + ")" : "") + ": nothing came off");
+        }
+
+        // FORK: R4-57 (r4) -- the flown craft off rails; an instance method (EventData.Add throws on a static handler)
+        void OnOffRails(Vessel v)
+        {
+            if (IsActive(v)) lastOffRailsUT = Planetarium.GetUniversalTime();
         }
 
         static bool IsSeparator(Part p) =>
