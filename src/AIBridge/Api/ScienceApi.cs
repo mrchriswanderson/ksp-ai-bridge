@@ -180,6 +180,20 @@ namespace AIBridge.Api
             if (!tx.CanTransmit()) throw new ApiException("The antenna cannot transmit right now (no connection to Kerbin, or not enough electric charge).");
             string filter = a.Str("experiment"), partSelector = a.Str("part");  // FORK: R4-60 (r4)
             var queue = new List<ScienceData>();
+            // FORK: R4-81 (r4) -- the charge the antenna needs for all of it, checked before any data is taken out of its part: a
+            // transmission that ran the battery flat lost the data with no credit and no word (runway test, 16-S on a Mk1 pod)
+            if (tx is ModuleDataTransmitter mdt && mdt.packetSize > 0f)
+            {
+                double mits = 0;
+                foreach (ModuleScienceExperiment exp in Experiments(v, filter, partSelector)) foreach (ScienceData d in exp.GetData()) mits += d.dataAmount;
+                if (string.IsNullOrEmpty(filter) && string.IsNullOrEmpty(partSelector))
+                    foreach (Part p in v.parts) foreach (PartModule m in p.Modules) if (m is ModuleScienceContainer box) foreach (ScienceData d in box.GetData()) mits += d.dataAmount;
+                double need = Math.Ceiling(mits / mdt.packetSize) * mdt.packetResourceCost, have = 0;
+                foreach (Part p in v.parts) if (p.Resources.Contains("ElectricCharge")) have += p.Resources["ElectricCharge"].amount;
+                if (mits > 0 && need > have * 0.95)
+                    throw new ApiException("Not enough electric charge to transmit: " + Math.Round(mits, 1) + " Mits need about " + Math.Round(need, 1) + " EC with the " + mdt.part.partInfo.title
+                        + ", and the craft has " + Math.Round(have, 1) + " EC. Nothing was sent and the data stays where it is: charge the batteries (solar panels toward the sun) or carry the data home.");
+            }
             foreach (ModuleScienceExperiment exp in Experiments(v, filter, partSelector))
                 foreach (ScienceData d in exp.GetData()) { queue.Add(d); exp.DumpData(d); }
             if (string.IsNullOrEmpty(filter) && string.IsNullOrEmpty(partSelector))

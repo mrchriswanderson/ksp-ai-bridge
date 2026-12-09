@@ -6,6 +6,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 ## r4 (in work)
 
 - `ksp_science` status gives each result's `transmit_value` and `transmit_bonus` as the game holds them.
+- `ksp_science transmit` is refused, with the charge needed and the charge aboard, when the batteries cannot carry the
+  whole transmission; nothing is taken out of its part (a flat battery lost the data with no credit).
 - A launch never lets the game pick the crew: named kerbals, a count, or empty seats; a craft that needs a pilot and
   names none is refused. The reply lists who is really aboard.
 - `ksp_status` gives the real time in UTC, when the game was started, and a hash of the bridge build.
