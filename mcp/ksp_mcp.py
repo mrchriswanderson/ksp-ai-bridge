@@ -1620,7 +1620,28 @@ def t_wait(a):
     if result.get("stopped_because") == "timeout" and allowed < wanted - 1:
         result["call_budget_s"] = round(budget)
         result["note"] = "Returned at this client's current call budget, not at your timeout. Call again to keep waiting."
+    global _LAST_WAIT_VESSEL
+    v = result.get("vessel")
+    if isinstance(v, dict):
+        if wait_vessel_unchanged(_LAST_WAIT_VESSEL, v):
+            result["vessel"] = "unchanged since the last ksp_wait (%s, %s)" % (v.get("situation"), v.get("body"))
+        else:
+            _LAST_WAIT_VESSEL = v
     return text(result)
+
+
+# FORK: R4-46 (r4) -- a craft at rest gives its vessel block once, not at every wait
+_LAST_WAIT_VESSEL = None
+
+
+def wait_vessel_unchanged(before, now):
+    """The craft still at rest where the last wait left it: nothing in its vessel block but the mission clock moved."""
+    if not before or now.get("situation") not in ("LANDED", "SPLASHED", "PRELAUNCH"):
+        return False
+    keys = ("situation", "body", "stage", "throttle", "thrust_kn", "engines_flamed_out", "autopilot", "last_program", "flight_plan", "dv_left")
+    return (all(before.get(k) == now.get(k) for k in keys)
+            and abs((before.get("altitude_m") or 0) - (now.get("altitude_m") or 0)) <= 2
+            and abs(now.get("surface_speed") or 0) < 0.5)
 
 
 # FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (the owner's choice, answer 3: the warp's traps said where the AI reads)
@@ -2047,7 +2068,8 @@ def crew_check(a):
                    "%d kerbal(s) differ from the server: see differences. A Missing or Assigned that differs after a join is lmp-F10's pattern; tell the team before flying." % len(differ))
     if differ:
         out["differences"] = differ
-    out["same"] = same
+    # FORK: R4-46 (r4) -- the kerbals that agree, one short entry each
+    out["same"] = ["%s: %s%s" % (r["name"], r.get("game"), " (on %s)" % r["on"] if r.get("on") else "") for r in same]
     return out
 
 

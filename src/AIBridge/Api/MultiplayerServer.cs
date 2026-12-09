@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.2.2
-// Changed: 2026-12-06 10:14:35 PM PST
+// Version: 1.3.0
+// Changed: 2026-12-08 05:13:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
@@ -234,7 +234,9 @@ namespace AIBridge.Api
 
         static JObj ChatJson(ChatLine l)
         {
-            var o = new JObj().Add("id", l.Id).Add("from", l.From).Add("text", l.Text).Add("local_time", l.Local);
+            // FORK: R4-46 (r4) -- this game's own line comes back cut short: the AI wrote it
+            string text = l.Mine && l.Text != null && l.Text.Length > 60 ? l.Text.Substring(0, 57) + "..." : l.Text;
+            var o = new JObj().Add("id", l.Id).Add("from", l.From).Add("text", text).Add("local_time", l.Local);
             if (l.Mine) o.Add("you", true);
             if (l.To != null) o.Add("to", l.To);
             return o;
@@ -314,7 +316,7 @@ namespace AIBridge.Api
             if (to == "server")   // (the server does not send it back; kept here so that chat shows it)
                 chatLines.Add(new ChatLine { Id = chatNextId++, From = MyName() ?? "", Text = text, Mine = true, To = "server", Local = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) });
             BridgeHost.Instance?.Note("AI in the server chat" + (to == "server" ? " (to the server only)" : "") + ": " + text, false);
-            var o = new JObj().Add("sent", true).Add("to", to == "all" ? "every player on the server" : "the server's console only").Add("text", text);
+            var o = new JObj().Add("sent", true).Add("to", to == "all" ? "every player on the server" : "the server's console only").Add("chars", text.Length); // FORK: R4-46 (r4) -- not the text again
             if (cut) o.Add("note", "Cut to " + SayMost + " characters.");
             return o;
         }
@@ -470,4 +472,7 @@ namespace AIBridge.Api
 //                     to ::1 as well as 127.0.0.1, so the server's name is found over IPv6 too.
 // 2026-12-06 - 1.2.2: the first chat line after a join with an empty chat is new, not history
 //                     (8801: the server's first line never reached the AI nor ended a ksp_wait).
+// 2026-12-08 - 1.3.0: R4-46 (token diet): this game's own chat line, given back by the
+//                     server, is cut to 60 characters; say replies with the length sent,
+//                     not the text again.
 //-------------------------------------------------------------------------------------/

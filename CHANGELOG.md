@@ -25,6 +25,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 - `ksp_contracts list` gives each offer in one line (`id` or `detail=true` for the full offer).
 - `ksp_science archive` gives a world's situations one line each and the experiment list only with `detail=true` (or
   `experiment`, `all_experiments`).
+- `ksp_wait` gives a craft at rest's vessel block once, then "unchanged"; the crew check lists the kerbals that agree
+  in one short entry each; the AI's own chat lines come back cut short.
 
 ## r3 (pre-release, 2026-12-08)
 
