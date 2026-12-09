@@ -6,6 +6,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 ## r4 (in work)
 
 - `ksp_science` status gives each result's `transmit_value` and `transmit_bonus` as the game holds them.
+- `ksp_science transmit` sends the data the way the game's own results dialog does (marked as sent by the player, taken out
+  of its part only after the antenna has it): a whole transmission was credited no science.
 - `ksp_science transmit` is refused, with the charge needed and the charge aboard, when the batteries cannot carry the
   whole transmission; nothing is taken out of its part (a flat battery lost the data with no credit).
 - A launch never lets the game pick the crew: named kerbals, a count, or empty seats; a craft that needs a pilot and

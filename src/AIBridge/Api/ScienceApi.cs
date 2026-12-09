@@ -194,17 +194,22 @@ namespace AIBridge.Api
                     throw new ApiException("Not enough electric charge to transmit: " + Math.Round(mits, 1) + " Mits need about " + Math.Round(need, 1) + " EC with the " + mdt.part.partInfo.title
                         + ", and the craft has " + Math.Round(have, 1) + " EC. Nothing was sent and the data stays where it is: charge the batteries (solar panels toward the sun) or carry the data home.");
             }
+            // FORK: R4-80 (r4) -- sent the way the game's own results dialog sends it: marked as sent by the player ("triggered"), handed
+            // to the antenna, and only then taken out of its part. Dumped first and unmarked, a whole transmission (36 EC, to the end)
+            // was credited nothing (test-12, and offline on the runway)
+            var from = new List<KeyValuePair<IScienceDataContainer, ScienceData>>();
             foreach (ModuleScienceExperiment exp in Experiments(v, filter, partSelector))
-                foreach (ScienceData d in exp.GetData()) { queue.Add(d); exp.DumpData(d); }
+                foreach (ScienceData d in exp.GetData()) { queue.Add(d); from.Add(new KeyValuePair<IScienceDataContainer, ScienceData>(exp, d)); }
             if (string.IsNullOrEmpty(filter) && string.IsNullOrEmpty(partSelector))
                 foreach (Part p in v.parts)
                     foreach (PartModule m in p.Modules)
                         if (m is ModuleScienceContainer c)
-                            foreach (ScienceData d in c.GetData()) { queue.Add(d); c.DumpData(d); }
+                            foreach (ScienceData d in c.GetData()) { queue.Add(d); from.Add(new KeyValuePair<IScienceDataContainer, ScienceData>(c, d)); }
             if (queue.Count == 0) throw new ApiException("There is no science data aboard to transmit.");
             var titles = new List<object>();
-            foreach (ScienceData d in queue) titles.Add(d.title);
+            foreach (ScienceData d in queue) { titles.Add(d.title); d.triggered = true; }
             tx.TransmitData(queue);
+            foreach (var kv in from) kv.Key.DumpData(kv.Value);
             host.Note("transmitting " + queue.Count + " science result(s)");
             return new JObj().Add("transmitting", titles);
         }
