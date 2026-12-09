@@ -22,6 +22,7 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   and is not a flight event.
 - Shorter replies: `ksp_status` gives the multiplayer state as a summary line plus what needs acting on (`all=true` for
   everything), and the MCP script's release only in its first reply.
+- `ksp_contracts list` gives each offer in one line (`id` or `detail=true` for the full offer).
 
 ## r3 (pre-release, 2026-12-08)
 

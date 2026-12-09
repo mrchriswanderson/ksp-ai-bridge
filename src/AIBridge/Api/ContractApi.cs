@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ContractApi.cs
-// Version: 1.3.1
-// Changed: 2026-12-02 07:25:37 AM PST
+// Version: 1.4.0
+// Changed: 2026-12-08 05:10:16 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Career contracts for the AI: the commands contracts, contract_accept, contract_decline
@@ -30,7 +30,7 @@ namespace AIBridge.Api
     {
         public static void Register(BridgeHost host)
         {
-            Rpc.Sync("contracts", "Career contracts on offer and active: pay, deadlines, every objective with its state and target. params: {finished: also the finished ones, id: one contract in full}", List).AlwaysAllowed = true;
+            Rpc.Sync("contracts", "Career contracts on offer and active: pay, deadlines, every objective with its state and target. params: {finished: also the finished ones, id: one contract in full, detail: the offers in full too}", List).AlwaysAllowed = true;
             Rpc.Sync("contract_accept", "Accept an offered contract (Mission Control's limit on active contracts applies). params: {id} (from contracts, or a unique part of the title)", Accept);
             Rpc.Sync("contract_decline", "Decline an offered contract. params: {id}", Decline);
             Rpc.Sync("contract_cancel", "Cancel an active contract, which costs its failure penalties. params: {id, confirm: true}", Cancel);
@@ -58,7 +58,7 @@ namespace AIBridge.Api
             {
                 if (c == null) continue;
                 if (c.ContractState == Contract.State.Active) active.Add(Describe(c, false));
-                else if (c.ContractState == Contract.State.Offered) offered.Add(Describe(c, false));
+                else if (c.ContractState == Contract.State.Offered) offered.Add(a.Bool("detail") ? (object)Describe(c, false) : OneLine(c)); // FORK: R4-46 (r4)
             }
             JObj o = Totals(system).Add("active", active).Add("offered", offered);
             if (a.Bool("finished"))
@@ -197,6 +197,19 @@ namespace AIBridge.Api
             JObj targets = Targets(c);
             if (targets.Count > 0) o.Add("targets", targets);
             return o;
+        }
+
+        // FORK: R4-46 (r4) -- an offer in one line unless detail=true: a list of ten offers in full was ~6,700 characters
+        /// <summary>An offer in one line: id, title, what it pays in all, when the offer ends.</summary>
+        static string OneLine(Contract c)
+        {
+            double pf = 0, ps = 0, pr = 0;
+            for (int i = 0; i < c.ParameterCount; i++) SumRewards(c.GetParameter(i), ref pf, ref ps, ref pr);
+            string line = Id(c) + ": " + Plain(c.Title) + " -- advance " + Math.Round(c.FundsAdvance) + "; all done " + Math.Round(c.FundsAdvance + c.FundsCompletion + pf) + " funds";
+            if (c.ScienceCompletion + ps > 0) line += ", " + Math.Round(c.ScienceCompletion + ps, 1) + " science";
+            if (c.ReputationCompletion + pr > 0) line += ", " + Math.Round(c.ReputationCompletion + pr, 1) + " reputation";
+            if (c.DateExpire > 0) line += "; offer ends in " + Days(c.DateExpire - Planetarium.GetUniversalTime()) + " days";
+            return line;
         }
 
         static JObj Objective(ContractParameter p)
@@ -404,4 +417,7 @@ namespace AIBridge.Api
 // 2026-12-07 - 1.3.1: A contract event applied from another game (LunaMultiplayer's receive)
 //                     says "(by another game, received)", so this game's AI does not read
 //                     it as its own (N29, r3 Test 3 C4-P2).
+// 2026-12-08 - 1.4.0: R4-46 (token diet): the offers in list as one line each (id, title,
+//                     what all of it pays, when the offer ends) unless detail=true; id
+//                     gives one contract in full as before.
 //-------------------------------------------------------------------------------------/

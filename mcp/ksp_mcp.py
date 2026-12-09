@@ -1920,10 +1920,11 @@ def t_auto_pause(a):
 
 # FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
 @tool("ksp_contracts",
-      """Career contracts. action=list shows the contracts on offer and the active ones: what each pays (advance,
-      on completion, on failure), its deadline, and every objective with its state and, where the game holds
-      one, the exact target (the body, the part to test, the orbit, a waypoint's coordinates); altitude and
-      speed windows are in the objectives' titles. accept takes an offered contract (Mission Control's limit
+      """Career contracts. action=list shows the active contracts in full: what each pays (advance, on
+      completion, on failure), its deadline, and every objective with its state and, where the game holds one,
+      the exact target (the body, the part to test, the orbit, a waypoint's coordinates); altitude and speed
+      windows are in the objectives' titles. The offers come one line each (id, title, pay, when the offer
+      ends): id=<that id> gives one in full, detail=true all of them. accept takes an offered contract (Mission Control's limit
       on active contracts applies); decline turns one down; cancel ends an active one and costs its failure
       penalties (confirm=true). Accept a contract only when the mission in hand will complete it, and say which
       and why with ksp_chat reply; decline or cancel only when the player asks. ksp_events reports each
@@ -1934,12 +1935,13 @@ def t_auto_pause(a):
       {"action": enum("list", "accept", "decline", "cancel"),
        "id": desc(STR, "The contract: its id from list, or a unique part of its title. With list: that one contract in full."),
        "finished": desc(BOOL, "list: also the contracts already finished."),
+       "detail": desc(BOOL, "list: the offers in full too (objectives, targets), not one line each."),
        "confirm": desc(BOOL, "cancel: must be true, after the player has agreed.")},
       ["action"], title="Contracts")
 def t_contracts(a):
     action = a["action"]
     if action == "list":
-        return text(rpc("contracts", clean(a, "id", "finished")))
+        return text(rpc("contracts", clean(a, "id", "finished", "detail")))  # FORK: R4-46 (r4) -- detail
     if action == "cancel":
         params = clean(a, "id", "confirm")
         if AUTOMATED:
