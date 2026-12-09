@@ -921,6 +921,8 @@ namespace AIBridge.Api
 
             double target = double.NaN;
             double lead = a.Num("lead_s", 0);
+            // FORK: R4-51 (r4) -- warp to soi: the body it leaves, to check at the end that the craft really left it
+            CelestialBody soiFrom = null;
             if (a.Has("ut")) target = a.Num("ut");
             else if (a.Has("seconds")) target = now + a.Num("seconds");
             else
@@ -939,6 +941,7 @@ namespace AIBridge.Api
                     case "soi": case "soi_change":
                         if (orbit.patchEndTransition == Orbit.PatchTransitionType.FINAL) throw new ApiException("This trajectory never leaves " + Places.Name(orbit.referenceBody) + "'s sphere of influence.");
                         target = orbit.EndUT + 5;
+                        soiFrom = orbit.referenceBody;
                         break;
                     default: throw new ApiException("Give one of: to (apoapsis|periapsis|node|soi), seconds, ut, or rate (0-7).");
                 }
@@ -984,7 +987,8 @@ namespace AIBridge.Api
                 if (c.Abandoned) { stopped = "abandoned"; break; }
                 if (Autopilot.I.Log.LastId > firstEvent && a.Bool("stop_on_event", true)) { stopped = "flight event"; break; }
                 // (the player has said something: the AI is given it now, and a warp on rails goes on by itself meanwhile)
-                if (ChatApi.Waiting > 0) { stopped = "still warping"; break; }
+                // FORK: R4-51 (r4) -- stop_on_chat false (a flight plan's warp step): the plan goes on, the AI reads the chat in its own wait
+                if (ChatApi.Waiting > 0 && a.Bool("stop_on_chat", true)) { stopped = "still warping"; break; }
                 if (Time.realtimeSinceStartup - lastProgressCheck > 3f)
                 {
                     // KSP refuses on-rails warp in atmosphere or under thrust; fall back to 4x physics warp.
@@ -1047,6 +1051,12 @@ namespace AIBridge.Api
             if (notShown > 0) o.Add("events_not_shown", notShown);
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ActiveVessel != null) o.Add("vessel", Brief(FlightGlobals.ActiveVessel));
             c.Result = o;
+            // FORK: R4-51 (r4) -- arrived at the predicted change but still in the same sphere of influence (the trajectory changed on
+            // the way): an error, so a flight plan stops here instead of flying its next steps around the wrong body
+            Vessel after = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+            if (soiFrom != null && lead < 5 && stopped == "arrived" && after != null && after == v && after.mainBody == soiFrom)
+                c.Error = "warp to soi: reached the predicted sphere-of-influence change (UT " + R(target + lead, 0) + ") but the craft is still in "
+                    + Places.Name(soiFrom) + "'s sphere of influence; the trajectory changed on the way. Check the orbit (ksp_vessel), then plan again.";
         }
 
         // ---------------------------------------------------------------- bodies, vessels, targets

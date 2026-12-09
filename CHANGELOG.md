@@ -52,6 +52,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   checked, and taken again once if it came out empty.
 - `ksp_control` with `stage` and `throttle` together sets the throttle before the stage separates, so an engine
   dropped with `throttle: 0` no longer keeps burning at the old throttle and pushes the craft.
+- A flight plan's `warp` step runs until it arrives: a flight event or a chat line no longer ends it early and counts
+  it done, and a long warp is continued. `warp to=soi` fails if the craft is still in the same sphere of influence
+  at the predicted change, so the plan stops instead of flying its next steps around the wrong body.
+- `ksp_execute_node` no longer chases a node that moved: it stops without burning when the craft changed sphere of
+  influence on the way or the node's delta-v changed while waiting, and stops burning at the node's delta-v plus a
+  margin (25 % and 15 m/s), each time saying why.
 
 ## r3 (pre-release, 2026-12-08)
 

@@ -1390,7 +1390,8 @@ def t_node(a):
 @tool("ksp_execute_node",
       """Autopilot: fly the next maneuver node. Turns to the burn direction, time-warps to the start, burns
       (staging if a stage runs dry) and removes the node. Returns at once; follow it with ksp_wait
-      until={"program_done": true}.""",
+      until={"program_done": true}. It fails rather than burn a node that moved (a sphere-of-influence change
+      on the way, the node's dv changed) and stops at the node's dv plus a margin: plan again then.""",
       {"warp": BOOL, "autostage": BOOL}, title="Execute node")
 def t_execute(a):
     return text(rpc("execute_node", clean(a, "warp", "autostage")))
@@ -2347,7 +2348,8 @@ abort_if) and check the fuel with require: then it stops on time even while you 
 A "wait" step whose until is not met within its timeout_s (real seconds) fails, and so ends the plan unless
 it is optional. timeout_s may be as short as 0.1 s; for a small burn stop on a measured value (until) rather
 than a time. A staging step waits out the game's staging cool-down and a warp still slowing (up to 5 s); a
-warp step ends once the warp is back to 1x. A quickload or a revert ends a running plan and its autopilot
+warp step runs until it arrives (events and chat don't end it) and ends once the warp is back to 1x;
+warp to=soi fails if the craft is still in the same sphere of influence. A quickload or a revert ends a running plan and its autopilot
 program; start a new one for the loaded flight. A plan flies the craft it started with (through staging, a
 dock, and steps that switch, such as eva or switch_vessel): if another craft is taken some other way (a
 click in the game, a kerbal's EVA), the plan ends before its next step; only the warp is stopped."""

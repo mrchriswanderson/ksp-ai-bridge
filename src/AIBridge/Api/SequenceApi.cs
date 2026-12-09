@@ -205,6 +205,15 @@ namespace AIBridge.Api
                 {
                     RpcEntry entry = Rpc.Find(step.Do);
                     if (step.Do == "warp" && !step.Params.Has("timeout_s")) step.Params.Map["timeout_s"] = (double)Math.Min(step.TimeoutS, 590f);
+                    // FORK: R4-51 (r4) -- a plan's warp step runs to its end: a flight event (a contract line) or the player's chat no
+                    // longer ends it early and counts it done; "seconds" becomes a fixed ut, so a warp started again below ends at the same time
+                    bool warpStep = step.Do == "warp" && !step.Params.Has("rate");
+                    if (warpStep)
+                    {
+                        if (!step.Params.Has("stop_on_event")) step.Params.Map["stop_on_event"] = false;
+                        if (!step.Params.Has("stop_on_chat")) step.Params.Map["stop_on_chat"] = false;
+                        if (step.Params.Has("seconds") && !step.Params.Has("ut")) step.Params.Map["ut"] = Planetarium.GetUniversalTime() + step.Params.Num("seconds", 0);
+                    }
                     if (entry.Sync != null)
                     {
                         try { call.Result = entry.Sync(step.Params); }
@@ -214,15 +223,28 @@ namespace AIBridge.Api
                     // FORK: cs18 -- C: the abort_if's each frame of a command that takes time, a warp above all; on one, the command is told it is abandoned and given 3 s to end itself, as a warp does at 1x; upstream: yield return Guarded(entry.Async(call), call)
                     else
                     {
-                        IEnumerator run = Guarded(entry.Async(call), call);
-                        float stopBy = float.MaxValue;
-                        while (run.MoveNext())
+                        // FORK: R4-51 (r4) -- a warp step that answers "still warping" (its real-time limit) is started again until it
+                        // arrives, the step's time is up, or the plan is stopped; before, the next step ran during the warp
+                        bool again;
+                        do
                         {
-                            if (stopBy == float.MaxValue && (Guard(plan, step) != null || plan.EndedBy != null)) { call.Abandoned = true; stopBy = Time.realtimeSinceStartup + 3f; }
-                            if (Time.realtimeSinceStartup > stopBy) break;
-                            yield return run.Current;
-                        }
-                        if (plan.Tripped != null) call.Error = plan.Tripped;
+                            again = false;
+                            IEnumerator run = Guarded(entry.Async(call), call);
+                            float stopBy = float.MaxValue;
+                            while (run.MoveNext())
+                            {
+                                if (stopBy == float.MaxValue && (Guard(plan, step) != null || plan.EndedBy != null)) { call.Abandoned = true; stopBy = Time.realtimeSinceStartup + 3f; }
+                                if (Time.realtimeSinceStartup > stopBy) break;
+                                yield return run.Current;
+                            }
+                            if (plan.Tripped != null) call.Error = plan.Tripped;
+                            if (warpStep && call.Error == null && !call.Abandoned && !plan.AbortRequested && plan.EndedBy == null
+                                && call.Result is JObj warped && (warped["stopped_because"] as string) == "still warping")
+                            {
+                                if (Time.realtimeSinceStartup < deadline) { again = true; call.Result = null; }
+                                else call.Error = "the warp had not arrived when the step's time was up (timeout_s " + step.TimeoutS + ")";
+                            }
+                        } while (again);
                     }
 
                     // A command that starts an autopilot program is only finished when the program is.

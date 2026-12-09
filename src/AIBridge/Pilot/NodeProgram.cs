@@ -21,6 +21,9 @@ namespace AIBridge.Pilot
         double totalDv = -1, alignSince = -1, minRemaining = double.MaxValue, noThrustSince = -1;
         Vector3d burnDirection;
         bool warpRequested, directionFrozen, stagerWasOn;
+        // FORK: R4-52 (r4) -- the body the node was planned around, and the dv given while burning (thrust / mass over game time)
+        CelestialBody startBody;
+        double burnedDv, lastBurnUT = -1;
 
         ManeuverNode Node(Vessel v)
         {
@@ -41,6 +44,7 @@ namespace AIBridge.Pilot
             {
                 totalDv = remaining;
                 alignSince = ut;
+                startBody = v.mainBody;
                 stagerWasOn = ap.Stager.Enabled;
                 if (AutoStage) ap.Stager.Enabled = true;
                 if (totalDv < Tolerance) { RemoveNode(node); Finish("node needed no burn"); return; }
@@ -69,6 +73,17 @@ namespace AIBridge.Pilot
 
             double startUT = node.UT - burnTime / 2.0;
 
+            // FORK: R4-52 (r4) -- a sphere-of-influence change before the burn (an encounter on the way to the node) leaves a
+            // node planned around another body: its burn vector no longer means what was planned. Stop, don't burn.
+            if (state != State.Burn && startBody != null && v.mainBody != startBody)
+            {
+                CancelWarp();
+                ap.SetThrottle(0);
+                Fail("the craft entered " + Places.Name(v.mainBody) + "'s sphere of influence before the burn, so the node planned around " + Places.Name(startBody)
+                    + " no longer holds (planned " + Math.Round(totalDv, 1) + " m/s, now " + Math.Round(remaining, 1) + " m/s). Nothing was burned; plan the maneuver again. " + Describe(v.orbit));
+                return;
+            }
+
             switch (state)
             {
                 case State.Align:
@@ -87,6 +102,13 @@ namespace AIBridge.Pilot
                     if (wait <= 0)
                     {
                         CancelWarp();
+                        // FORK: R4-52 (r4) -- the node changed while waiting (planned dv vs the dv now): stop before burning
+                        if (Math.Abs(remaining - totalDv) > Math.Max(20.0, totalDv * 0.15))
+                        {
+                            Fail("the node changed while waiting for the burn: planned " + Math.Round(totalDv, 1) + " m/s, now " + Math.Round(remaining, 1)
+                                + " m/s. Nothing was burned; plan the maneuver again. " + Describe(v.orbit));
+                            return;
+                        }
                         state = State.Burn;
                         burnDirection = burn.normalized;
                         break;
@@ -108,8 +130,18 @@ namespace AIBridge.Pilot
                     if (!directionFrozen) ap.SetAttitude(AttitudeMode.Maneuver);
                     else { ap.FixedDirection = burnDirection; ap.SetAttitude(AttitudeMode.Fixed); }
 
-                    Guidance.EngineStats(v, out double maxThrust, out double _, out double _, out int burning, out int _);
+                    Guidance.EngineStats(v, out double maxThrust, out double thrustNow, out double _, out int burning, out int _);
                     double accel = maxThrust / Math.Max(1e-6, v.totalMass);
+                    // FORK: R4-52 (r4) -- at most the planned dv and a margin: a node that keeps moving (its vector swung) is not chased
+                    if (lastBurnUT >= 0) burnedDv += thrustNow / Math.Max(1e-6, v.totalMass) * Math.Max(0, ut - lastBurnUT);
+                    lastBurnUT = ut;
+                    if (burnedDv > totalDv * 1.25 + 15.0)
+                    {
+                        ap.SetThrottle(0);
+                        Fail("stopped after about " + Math.Round(burnedDv) + " m/s for a node of " + Math.Round(totalDv, 1) + " m/s (" + Math.Round(remaining, 1)
+                            + " m/s still shown): the node kept moving. Check the orbit and plan again. " + Describe(v.orbit));
+                        return;
+                    }
                     bool aligned = double.IsNaN(ap.AngleError) || ap.AngleError < (remaining > 20 ? 20 : 45);
                     // Ease off towards the end; the floor keeps a trickle of thrust that is fine enough to stop within centimetres per second.
                     double floor = OrbitMath.Clamp(0.25 / Math.Max(0.1, accel), 0.002, 0.02);
