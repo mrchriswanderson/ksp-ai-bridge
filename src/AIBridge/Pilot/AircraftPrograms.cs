@@ -175,7 +175,7 @@ namespace AIBridge.Pilot
                 v.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
                 v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
                 Guidance.EngineStats(v, out double _, out double _, out double _, out int burning, out int _);
-                if (burning == 0) KSP.UI.Screens.StageManager.ActivateNextStage();
+                if (burning == 0) AutoStager.ActivateNextStage(ap);   // FORK: R4-72 (r4) -- with the throttle as set now
             }
             if (!v.IsControllable) { Fail("lost control of the aircraft"); return; }
             // (rotated by airspeed, which is what lifts: into a headwind that comes sooner over the ground)

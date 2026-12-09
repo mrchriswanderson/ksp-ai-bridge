@@ -1720,8 +1720,9 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (to, 
       time is reached or a flight event occurs; a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again with the same arguments until it says
       "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.
-      A warp from above the air stops 30 s before the craft enters an atmosphere on the way (the reply's
-      "atmosphere" says so); into_atmosphere=true warps on.""" + WARP_TRAPS,
+      A warp from above the air stops 30 s before the craft enters an atmosphere on the way, checked again as it
+      goes (the orbit may change: a dropped engine still burning), and at the latest on reaching the air (the
+      reply's "atmosphere" says so); into_atmosphere=true warps on.""" + WARP_TRAPS,
       # FORK: cs18 -- the warp's traps, above
       {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM,
        "into_atmosphere": BOOL},
@@ -2406,7 +2407,7 @@ abort_if) and check the fuel with require: then it stops on time even while you 
 A "wait" step whose until is not met within its timeout_s (real seconds) fails, and so ends the plan unless
 it is optional. timeout_s may be as short as 0.1 s; for a small burn stop on a measured value (until) rather
 than a time. A staging step waits out the game's staging cool-down and a warp still slowing (up to 5 s); a
-warp step runs until it arrives (events and chat don't end it) and ends once the warp is back to 1x;
+warp step runs until it arrives (events and chat don't end it), or as ksp_warp stops above an atmosphere, and ends once the warp is back to 1x;
 warp to=soi fails if the craft is still in the same sphere of influence. A quickload or a revert ends a running plan and its autopilot
 program; start a new one for the loaded flight. A plan flies the craft it started with (through staging, a
 dock, and steps that switch, such as eva or switch_vessel): if another craft is taken some other way (a

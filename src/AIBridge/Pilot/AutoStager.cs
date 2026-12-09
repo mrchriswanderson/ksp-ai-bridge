@@ -83,6 +83,22 @@ namespace AIBridge.Pilot
         {
             wantSince = -1f;
             lastStagedAt = Time.realtimeSinceStartup;
+            ActivateNextStage(ap);
+        }
+
+        /// <summary>FORK: R4-72 (r4) -- every stage the bridge fires goes through here: the throttle as set now is written into
+        /// the craft's control state first. The game copies that state into each part that comes off (Part.decouple) and
+        /// takes a new throttle into it only on the next frame, so "throttle 0" and "stage" as two flight-plan steps in one
+        /// frame dropped a Swivel still at 20 %: it kept burning behind the probe and pushed it (periapsis +35 to -250 km in a
+        /// minute), and the warp after it ran into the atmosphere. (R4-48 did this only for a throttle given with stage.)</summary>
+        public static void ActivateNextStage(Autopilot ap)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v != null && v.ctrlState != null)
+            {
+                if (ap != null && ap.Throttle.HasValue) v.ctrlState.mainThrottle = (float)ap.Throttle.Value;
+                else if (FlightInputHandler.state != null) v.ctrlState.mainThrottle = FlightInputHandler.state.mainThrottle;
+            }
             StageManager.ActivateNextStage();
         }
 

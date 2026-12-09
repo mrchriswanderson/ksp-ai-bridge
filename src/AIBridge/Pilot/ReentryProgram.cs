@@ -348,7 +348,7 @@ namespace AIBridge.Pilot
             foreach (ModuleParachute c in Chutes(v)) if (c.part.inverseStage > chuteStage) chuteStage = c.part.inverseStage;
             if (chuteStage < 0 || v.currentStage - 1 <= chuteStage) { staged = true; stagingAttitude = false; return; }
             int before = v.parts.Count;
-            KSP.UI.Screens.StageManager.ActivateNextStage();
+            AutoStager.ActivateNextStage(ap);   // FORK: R4-72 (r4) -- the throttle as set now goes with the parts that come off
             lastStageUT = ut;
             ap.Log.Add("staged before entry (stage " + (v.currentStage) + "), " + before + " parts before");
         }

@@ -18,7 +18,13 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   hottest part. A probe's entry had gone from 18% to destroyed inside one wait with no word.
 - `ksp_warp` from above the air stops 30 s before the craft enters an atmosphere on the way, as the game stops at a
   sphere-of-influence change (`into_atmosphere=true` warps on); a warp by seconds had carried a probe into the air at
-  3,000 m/s.
+  3,000 m/s. The entry is checked again as the warp goes, against the orbit of the moment, and a warp (or a flight
+  plan's warp step) that started above the air ends on reaching it at the latest: when the orbit changed during the
+  warp, the game's own stop at the air was taken for "rails refused" and the warp went on in 4x physics warp to the
+  ground.
+- Every stage the bridge fires (`ksp_control` stage, a flight-plan step, auto-staging, the entry and aircraft programs)
+  hands the throttle as set now to the parts that come off: "throttle 0" and "stage" as two flight-plan steps in the same
+  frame dropped an engine still at 20%, which kept burning behind the probe and pushed it into the atmosphere.
 - `ksp_plan` circularize, set_apoapsis and set_periapsis replace the nodes already there, as the other plans do, and list
   them (`replaced`); an old node left in the past had made the new plan's result nonsense.
 - `ksp_execute_node` refusing a node that comes after the craft dips into the atmosphere names the ways round it: a node

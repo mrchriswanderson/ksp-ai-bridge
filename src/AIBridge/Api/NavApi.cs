@@ -1012,7 +1012,15 @@ namespace AIBridge.Api
             // FORK: R4-72 (r4) -- a warp by time (seconds, ut, apoapsis) stops 30 s before the craft enters the atmosphere on the way,
             // as the game stops at a sphere-of-influence change: warp seconds=149000 carried a probe into the air at 3,015 m/s
             string airStop = null;
-            if (v != null && !v.LandedOrSplashed && !a.Bool("into_atmosphere", false))
+            // FORK: R4-72 (r4) -- a warp that starts above the atmosphere never goes on inside it (unless into_atmosphere): the
+            // entry is checked again as the warp goes, against the orbit of the moment (a dropped stage still burning pushed a
+            // probe from periapsis +35 to -250 km during a warp, and the entry came 150 s before the one computed at the start),
+            // and the warp stops at the air at the latest. Before, the game's own stop at 70 km read as "rails refused" and the
+            // warp went on in 4x physics warp to the ground.
+            bool intoAir = a.Bool("into_atmosphere", false);
+            CelestialBody airBody = v != null ? v.orbit.referenceBody : null;
+            bool aboveAir = v != null && !v.LandedOrSplashed && airBody != null && airBody.atmosphere && v.altitude > airBody.atmosphereDepth;
+            if (v != null && !v.LandedOrSplashed && !intoAir)
             {
                 double entry = AtmosphereEntryUT(v.orbit, now, target);
                 if (!double.IsNaN(entry) && entry - 30 < target)
@@ -1063,8 +1071,36 @@ namespace AIBridge.Api
                 // (the player has said something: the AI is given it now, and a warp on rails goes on by itself meanwhile)
                 // FORK: R4-51 (r4) -- stop_on_chat false (a flight plan's warp step): the plan goes on, the AI reads the chat in its own wait
                 if (ChatApi.Waiting > 0 && a.Bool("stop_on_chat", true)) { stopped = "still warping"; break; }
+                // FORK: R4-72 (r4) -- started above the air: stop on reaching it, whatever the target
+                Vessel airCraft = aboveAir && !intoAir ? FlightGlobals.ActiveVessel : null;
+                if (airCraft != null && airCraft.orbit.referenceBody == airBody && airCraft.altitude <= airBody.atmosphereDepth)
+                {
+                    stopped = "atmosphere";
+                    airStop = "stopped on entering " + Places.Name(airBody) + "'s atmosphere at " + R(airCraft.altitude / 1000, 1) + " km (UT " + R(ut, 0) +
+                              "): the orbit changed during the warp and the entry came sooner than computed at the start; into_atmosphere=true warps on";
+                    break;
+                }
                 if (Time.realtimeSinceStartup - lastProgressCheck > 3f)
                 {
+                    // FORK: R4-72 (r4) -- the entry again, from the orbit of the moment: 30 s before it at the latest
+                    if (airCraft != null && airCraft.orbit.referenceBody == airBody)
+                    {
+                        double entryNow = AtmosphereEntryUT(airCraft.orbit, ut, target);
+                        if (!double.IsNaN(entryNow) && entryNow - 30 < target - 1)
+                        {
+                            target = Math.Max(ut + 1, entryNow - 30);
+                            lastWarpTarget = target;
+                            airStop = "stopped 30 s before the craft enters " + Places.Name(airBody) + "'s atmosphere (UT " + R(entryNow, 0) +
+                                      ", found during the warp: the orbit changed after it began); into_atmosphere=true warps on";
+                            if (!physicsFallback && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
+                            {
+                                yield return FlightFixes.StopAutoWarp();
+                                PreferRails();
+                                TimeWarp.fetch.WarpTo(target);
+                            }
+                            if (Planetarium.GetUniversalTime() >= target - 0.5) { stopped = "arrived"; break; }
+                        }
+                    }
                     // KSP refuses on-rails warp in atmosphere or under thrust; fall back to 4x physics warp.
                     if (!physicsFallback && ut - lastUT < 6.0 && TimeWarp.CurrentRateIndex == 0)
                     {
