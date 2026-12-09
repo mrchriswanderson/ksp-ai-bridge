@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ScienceArchiveApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-02 08:50:01 PM PST
+// Version: 1.1.0
+// Changed: 2026-12-08 05:11:23 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The science archive for the AI, read-only: what the career has collected, and what is
@@ -69,6 +69,8 @@ namespace AIBridge.Api
                 throw new ApiException("No science here: the archive is kept in a career or science game.");
             string only = a.Str("body"), expQuery = a.Str("experiment");
             bool all = a.Bool("all_experiments", false);
+            // FORK: R4-46 (r4) -- each situation's experiments and biomes, and the experiment list, only when asked
+            bool detail = a.Bool("detail") || all || !string.IsNullOrEmpty(expQuery);
             CelestialBody body = null;
             if (!string.IsNullOrEmpty(only))
             {
@@ -99,7 +101,7 @@ namespace AIBridge.Api
             if (body != null)
             {
                 reply.Add("body", Places.Name(body));
-                Detail(reply, body, Cells(body, experiments, collected, mult, evaUnlocked), collected, only_ids);
+                Detail(reply, body, Cells(body, experiments, collected, mult, evaUnlocked), collected, only_ids, detail);
             }
             else
             {
@@ -112,8 +114,9 @@ namespace AIBridge.Api
                 }
                 reply.Add("worlds", worlds);
             }
-            reply.Add("experiments", ExperimentList(experiments, evaUnlocked));
-            reply.Add("note", "Values as recovered; transmitting gives less (each experiment's own share). collected includes the game's recovery science (of_it_recovery: craft brought home after they flew, orbited or landed there), which is not counted in left. left_now counts what the experiments available now can still bring; left_later what waits for EVA away from home. Give body for one world's situations and biomes.");
+            if (detail) reply.Add("experiments", ExperimentList(experiments, evaUnlocked));
+            reply.Add("note", "Values as recovered; transmitting gives less (each experiment's own share). collected includes the game's recovery science (of_it_recovery: craft brought home after they flew, orbited or landed there), which is not counted in left. left_now counts what the experiments available now can still bring; left_later what waits for EVA away from home. Give body for one world's situations"
+                + (detail ? " and biomes." : "; detail=true (or experiment) for each situation's experiments and biomes, and the list of experiments."));
             return reply;
         }
 
@@ -302,7 +305,7 @@ namespace AIBridge.Api
             return o;
         }
 
-        static void Detail(JObj reply, CelestialBody body, List<Cell> cells, Dictionary<string, ScienceSubject> collected, HashSet<string> onlyIds)
+        static void Detail(JObj reply, CelestialBody body, List<Cell> cells, Dictionary<string, ScienceSubject> collected, HashSet<string> onlyIds, bool detail)
         {
             JObj sum = Summary(body, cells, collected, onlyIds);
             reply.Add("collected", sum["collected"]);
@@ -314,6 +317,18 @@ namespace AIBridge.Api
             if (body.atmosphere && sv != null) heights.Add("flying_low_below_m", Math.Round(sv.flyingAltitudeThreshold, 0)).Add("atmosphere_top_m", Math.Round(body.atmosphereDepth, 0));
             if (sv != null) heights.Add("in_space_low_below_m", Math.Round(sv.spaceAltitudeThreshold, 0));
             reply.Add("heights", heights);
+            if (!detail)
+            {
+                // FORK: R4-46 (r4) -- one line a situation (what is left, the three best next results) unless detail
+                var lines = new List<object>();
+                foreach (ExperimentSituations sit in Situations)
+                {
+                    List<Cell> here = cells.FindAll(c => c.Situation == sit);
+                    if (here.Count > 0) lines.Add(SituationLine(sit, here));
+                }
+                reply.Add("situations", lines);
+                return;
+            }
 
             var situations = new List<object>();
             foreach (ExperimentSituations sit in Situations)
@@ -350,6 +365,21 @@ namespace AIBridge.Api
                 situations.Add(new JObj().Add("situation", Name(sit)).Add("experiments", exps));
             }
             reply.Add("situations", situations);
+        }
+
+        /// <summary>A situation in one line: what is left now, its three best next results, and whether more waits for EVA.</summary>
+        static string SituationLine(ExperimentSituations sit, List<Cell> here)
+        {
+            double left = 0;
+            bool later = false;
+            foreach (Cell c in here) { if (c.Later) later = true; else left += c.Left; }
+            List<Cell> open = here.FindAll(c => !c.Later && c.Next >= 0.5);
+            open.Sort((p, q) => q.Next.CompareTo(p.Next));
+            var best = new List<string>();
+            for (int i = 0; i < open.Count && i < 3; i++)
+                best.Add(Title(open[i].X.E) + (open[i].Biome != "" ? " at " + open[i].Biome : "") + " " + Math.Round(open[i].Next, 1));
+            return Name(sit) + ": left " + Math.Round(left, 1) + (best.Count > 0 ? "; best next: " + string.Join(", ", best.ToArray()) : "")
+                + (later ? "; more after the Astronaut Complex's EVA upgrade" : "");
         }
 
         static JObj Line(Cell c)
@@ -393,4 +423,7 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-02 - 1.0.0: First version, change set cs13 (the owner: "Let us go with 1 and 2": the
 //                     science archive, then the autopilot's fixes).
+// 2026-12-08 - 1.1.0: R4-46 (token diet): with body, each situation in one line (what is left
+//                     now, its three best next results) and no experiment list, unless
+//                     detail=true, experiment or all_experiments is given.
 //-------------------------------------------------------------------------------------/

@@ -23,6 +23,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 - Shorter replies: `ksp_status` gives the multiplayer state as a summary line plus what needs acting on (`all=true` for
   everything), and the MCP script's release only in its first reply.
 - `ksp_contracts list` gives each offer in one line (`id` or `detail=true` for the full offer).
+- `ksp_science archive` gives a world's situations one line each and the experiment list only with `detail=true` (or
+  `experiment`, `all_experiments`).
 
 ## r3 (pre-release, 2026-12-08)
 

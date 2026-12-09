@@ -1789,16 +1789,19 @@ def t_universe(a):
       experiment's state; transmit sends stored data home by antenna; reset clears used experiments.
       action=archive (any scene, changes nothing) is the career's science archive: what has been collected
       and what is left on every world, with the best next results, for planning where to go. With 'body',
-      one world in detail: each situation (landed, splashed, flying low or high, in space low or high, with
-      the heights where they change) and experiment, the biomes still worth most. 'experiment' narrows it to
-      one experiment (its id or part of its title); all_experiments also lists those not available yet and
-      why (no researched part, the R&D building's level). Values are as recovered; transmitting gives less.""",
+      one world: each situation (landed, splashed, flying low or high, in space low or high, with the heights
+      where they change) in one line, what is left and its best next results; detail=true gives each
+      situation's experiments and the biomes still worth most, and the list of experiments. 'experiment'
+      narrows it to one experiment (its id or part of its title), in full; all_experiments also lists those
+      not available yet and why (no researched part, the R&D building's level). Values are as recovered;
+      transmitting gives less.""",
       {"action": enum("status", "run", "transmit", "reset", "archive"), "experiment": STR, "body": STR,
-       "all_experiments": BOOL}, ["action"], title="Science")
+       "all_experiments": BOOL, "detail": desc(BOOL, "archive: each situation's experiments and biomes, and the experiment list.")},
+      ["action"], title="Science")
 def t_science(a):
     action = a["action"]
     if action == "archive":
-        return text(rpc("science_archive", clean(a, "body", "experiment", "all_experiments")))
+        return text(rpc("science_archive", clean(a, "body", "experiment", "all_experiments", "detail")))  # FORK: R4-46 (r4) -- detail
     params = clean(a, "experiment")
     if action == "status":
         return text(rpc("science"))
