@@ -96,8 +96,20 @@ namespace AIBridge.Pilot
             Vessel v = FlightGlobals.ActiveVessel;
             if (v != null && v.ctrlState != null)
             {
-                if (ap != null && ap.Throttle.HasValue) v.ctrlState.mainThrottle = (float)ap.Throttle.Value;
-                else if (FlightInputHandler.state != null) v.ctrlState.mainThrottle = FlightInputHandler.state.mainThrottle;
+                float t = v.ctrlState.mainThrottle;
+                if (ap != null && ap.Throttle.HasValue) t = (float)ap.Throttle.Value;
+                else if (FlightInputHandler.state != null) t = FlightInputHandler.state.mainThrottle;
+                v.ctrlState.mainThrottle = t;
+                // The engines too: each keeps its own requested throttle, which a part with no control (a dropped stage)
+                // never updates again. A test of the first fix: control state 0, the dropped Swivel still at
+                // 43 kN (its 20 %). Throttle 0: the engine's current throttle goes to 0 at once (no burn on the way off).
+                foreach (Part p in v.parts)
+                    foreach (PartModule m in p.Modules)
+                    {
+                        if (!(m is ModuleEngines e) || e.throttleLocked || e.independentThrottle) continue;
+                        e.requestedThrottle = t;
+                        if (t <= 0f) e.currentThrottle = 0f;
+                    }
             }
             StageManager.ActivateNextStage();
         }
