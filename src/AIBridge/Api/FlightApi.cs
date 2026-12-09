@@ -286,6 +286,7 @@ namespace AIBridge.Api
                 bool on = a.Bool("sas");
                 if (on && ap.Mode != AttitudeMode.Off) ap.Mode = AttitudeMode.Off;
                 v.ActionGroups.SetGroup(KSPActionGroup.SAS, on);
+                ap.SasChosen = on;  // FORK: R4-69 (r4) -- kept when a program running now ends
                 done.Add("SAS " + (on ? "on" : "off"));
             }
             if (a.Has("sas_mode"))

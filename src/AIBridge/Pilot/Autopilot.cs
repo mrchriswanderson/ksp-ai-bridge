@@ -69,6 +69,14 @@ namespace AIBridge.Pilot
         public float InPitch, InYaw, InRoll, InX, InY, InZ, InWheelSteer, InWheelThrottle;
         float inputUntil = -1f;
 
+        /// <summary>
+        /// FORK: R4-69 (r4) -- SAS as ksp_control last set it while the bridge held the attitude (null: not set since the hold began). The
+        /// hand-back at the end of a program keeps an "off": a lander's program turned SAS back on 2 s after the AI had switched it off
+        /// at touchdown, and SAS held the craft upright where it would have tipped.
+        /// </summary>
+        public bool? SasChosen;
+        string sasHandBack;
+
         /// <summary>Set while a program is being stopped for the player, so it leaves the throttle where it is.</summary>
         public bool HandingOver { get; private set; }
 
@@ -213,6 +221,7 @@ namespace AIBridge.Pilot
             {
                 // Stock SAS would fight the bridge's own controller.
                 Vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
+                SasChosen = null;  // FORK: R4-69 (r4) -- a new hold: no choice made during it yet
             }
             if (mode == AttitudeMode.Off && Mode != AttitudeMode.Off) HandBackToSas();
             if (mode == Mode) return;
@@ -292,11 +301,13 @@ namespace AIBridge.Pilot
             Program p = Program;
             Program = null;
             if (p == null) return;
+            sasHandBack = null;  // FORK: R4-69 (r4)
             try { p.OnEnd(this); } catch (Exception ex) { BridgeHost.LogWarn("program cleanup failed: " + ex.Message); }
             // Being replaced by the next program is not a failure of this one, and should not read like one.
             bool replaced = p.Failed && p.Result.StartsWith("aborted (replaced by ", StringComparison.Ordinal);
             LastProgramSummary = replaced ? p.Name + " stopped: " + p.Result.Substring(9).TrimEnd(')')
                                : p.Name + (p.Failed ? " FAILED: " : " finished: ") + p.Result;
+            if (sasHandBack != null) LastProgramSummary += "; " + sasHandBack;  // FORK: R4-69 (r4) -- where the program left SAS
             LastProgramFailed = p.Failed;
             LastProgramVessel = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.id : Guid.Empty; // FORK: N35
             ProgramsFinished++;
@@ -347,13 +358,24 @@ namespace AIBridge.Pilot
         void HandBackToSas()
         {
             if (Vessel == null) return;
+            // FORK: R4-69 (r4) -- SAS switched off with ksp_control during the hold stays off; what was done is said in the program's result
+            bool? chosen = SasChosen;
+            SasChosen = null;
+            if (chosen == false)
+            {
+                Vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
+                sasHandBack = "SAS left off, as ksp_control set it";
+                return;
+            }
             try
             {
                 if (Vessel.Autopilot != null && Vessel.Autopilot.CanSetMode(VesselAutopilot.AutopilotMode.StabilityAssist))
                 {
                     Vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, true);
                     Vessel.Autopilot.SetMode(VesselAutopilot.AutopilotMode.StabilityAssist);
+                    sasHandBack = "SAS on, stability assist (ksp_control sas=false frees it)";
                 }
+                else sasHandBack = "SAS cannot hold this craft: it is left free";
             }
             catch { }
         }

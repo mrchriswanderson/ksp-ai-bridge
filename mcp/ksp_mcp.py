@@ -1295,7 +1295,9 @@ def t_events(a):
       (stock SAS: StabilityAssist, Prograde, Retrograde, Normal, Antinormal, RadialIn, RadialOut, Target,
       AntiTarget, Maneuver), abort=true, action_group (1 to 10), and raw stick input pitch / yaw / roll and
       RCS translation x / y / z or wheel_steer / wheel_throttle (each -1 to 1) held for 'seconds'.
-      Prefer ksp_attitude for pointing and the autopilot tools for whole maneuvers.""",
+      Prefer ksp_attitude for pointing and the autopilot tools for whole maneuvers. A program ending turns
+      SAS on (stability assist) to hold the craft, unless sas=false was sent while it ran; its result says
+      which.""",
       {"throttle": NUM, "stage": BOOL, "sas": BOOL, "sas_mode": STR, "rcs": BOOL, "gear": BOOL, "lights": BOOL, "brakes": BOOL,
        "abort": BOOL, "action_group": NUM, "pitch": NUM, "yaw": NUM, "roll": NUM, "x": NUM, "y": NUM, "z": NUM,
        "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM},
