@@ -122,7 +122,8 @@ namespace AIBridge.Api
                 TouchdownSpeed = OrbitMath.Clamp(a.Num("touchdown_speed", 1.5), 0.5, 6),
                 SafetyFactor = OrbitMath.Clamp(a.Num("safety_factor", 1.2), 1.0, 3.0),
                 UseWarp = warp,
-                AutoStage = autostage
+                AutoStage = autostage,
+                NullDrift = a.Bool("null_drift", true)   // FORK: R4-58 (r4) -- the final hover and straight descent
             };
             JObj plan = null;
             if (SurfaceApi.HasSpot(a))

@@ -16,6 +16,14 @@ namespace AIBridge.Pilot
 
         public double TouchdownSpeed = 1.5;
         public double SafetyFactor = 1.2;
+        // FORK: R4-58 (r4) -- the last metres straight down: below FinalBand the descent stops until the sideways speed is under
+        // 0.3 m/s and the craft within 4 deg of upright (a hover of up to 20 s), then down at TouchdownSpeed + 1 at most; and the
+        // touchdown's speeds and tilt in the result. A 9.7 m lander touched down at 1.4-1.6 m/s sideways and 10 deg off upright
+        // (the drift nulled only by a 0.08 lean) and fell over each time
+        public bool NullDrift = true;
+        const double FinalBand = 15.0, DriftOk = 0.3, TiltOk = 4.0, HoverMaxS = 20.0;
+        bool straightDown, hoverGaveUp;
+        double hoverSince = -1, tdDown = double.NaN, tdSideways, tdTilt;
         public bool UseWarp = true;
         public bool AutoStage = true;
 
@@ -92,6 +100,8 @@ namespace AIBridge.Pilot
 
             if (v.LandedOrSplashed && state != State.Settled)
             {
+                // FORK: R4-58 (r4) -- the touchdown as it was: speeds and tilt, for the result
+                if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle((Vector3d)v.transform.up, up); }
                 ap.SetThrottle(0);
                 state = State.Settled;
                 settledSince = ut;
@@ -239,9 +249,18 @@ namespace AIBridge.Pilot
                     Phase = "final descent, " + Math.Round(Math.Max(0, height), 1) + " m up at " + Math.Round(descentRate, 1) + " m/s";
                     SetPhysicsWarp(false);
                     if (!gearCommanded || !Gear.IsDown(v)) { Gear.Set(v, true); gearCommanded = true; }
+                    // FORK: R4-58 (r4) -- the final band: no drift toward the target in it, a firmer lean against the drift, and a hold
+                    // (descent stopped) until the drift and the tilt are small; then straight down
+                    bool band = NullDrift && !InAtmosphere && height < FinalBand && thrustAccel > gravity * 1.05;
+                    double tilt = Vector3d.Angle((Vector3d)v.transform.up, up);
+                    if (band && !straightDown && horizontalSpeed < DriftOk && tilt < TiltOk) straightDown = true;
+                    if (straightDown && (horizontalSpeed > 2 * DriftOk || tilt > 2 * TiltOk)) straightDown = false;
+                    bool hold = band && !straightDown && !hoverGaveUp;
+                    if (hold) { if (hoverSince < 0) hoverSince = ut; if (ut - hoverSince > HoverMaxS) { hoverGaveUp = true; hold = false; } }
                     // With a target, keep drifting toward it until the last few metres.
-                    Vector3d drift = HasTarget && height > 12 && distance > 2 && distance < 2000 ? toTarget * Math.Min(8.0, 0.12 * distance) : Vector3d.zero;
-                    ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, drift);
+                    Vector3d drift = HasTarget && height > (NullDrift ? FinalBand : 12) && distance > 2 && distance < 2000 ? toTarget * Math.Min(8.0, 0.12 * distance) : Vector3d.zero;
+                    ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, drift, band ? 0.2 : 0.08);
+                    if (hold) Phase = "final hover, " + Math.Round(Math.Max(0, height), 1) + " m up: " + Math.Round(horizontalSpeed, 2) + " m/s sideways, " + Math.Round(tilt, 1) + " deg from upright";
                     ap.SetAttitude(AttitudeMode.Fixed);
                     double net = Math.Max(0.1, planAccel - gravity);
                     // Follow a braking curve: at each height, the fastest descent that 70% of the available
@@ -250,6 +269,8 @@ namespace AIBridge.Pilot
                     const double share = 0.7, flare = 5.0;
                     double room = Math.Max(0.0, height - flare);
                     double allowed = Math.Sqrt(2.0 * share * net * room) + TouchdownSpeed;
+                    if (hold) allowed = 0.0;                                            // FORK: R4-58 (r4) -- the hover
+                    else if (band) allowed = Math.Min(allowed, TouchdownSpeed + 1.0);   // FORK: R4-58 (r4) -- then slowly, straight down
                     // While still moving fast sideways (coming in through air), brake on the whole speed.
                     double falling = (InAtmosphere || ThinAir) && v.srfSpeed > 25.0 ? Math.Max(descentRate, v.srfSpeed) : descentRate;
                     double onCurve = OrbitMath.Clamp((falling - 0.8 * allowed) / Math.Max(0.5, 0.2 * allowed), 0.0, 1.0);
@@ -265,8 +286,12 @@ namespace AIBridge.Pilot
                     if (!v.LandedOrSplashed) { state = State.FinalDescent; break; }
                     if (ut - settledSince > 2.5)
                     {
+                        // FORK: R4-58 (r4) -- the touchdown's speeds and tilt, the tilt now, and a hover that ran out
+                        string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
+                            + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle((Vector3d)v.transform.up, up), 1) + " deg)"
+                            + (hoverGaveUp ? "; the final hover gave up after " + HoverMaxS + " s with the drift not nulled" : "");
                         Finish((v.Splashed ? "splashed down on " : "landed on ") + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
-                               ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left");
+                               ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch);
                     }
                     break;
             }
@@ -484,10 +509,11 @@ namespace AIBridge.Pilot
         /// Point against the motion while it is fast; once nearly stopped stand upright and lean gently
         /// toward the sideways speed that is wanted (none, unless there is a target to drift to).
         /// </summary>
-        static Vector3d SteerUpright(Vector3d up, Vector3d horizontalVelocity, double descentRate, Vessel v, Vector3d wantedDrift)
+        // FORK: R4-58 (r4) -- gain: how hard to lean against the drift (0.2 in the final band); upstream: 0.08 always
+        static Vector3d SteerUpright(Vector3d up, Vector3d horizontalVelocity, double descentRate, Vessel v, Vector3d wantedDrift, double gain = 0.08)
         {
             if (v.srfSpeed > 25.0 && descentRate > 5.0 && wantedDrift.sqrMagnitude < 1e-6) return -v.srf_velocity.normalized;
-            Vector3d lean = (wantedDrift - horizontalVelocity) * 0.08;
+            Vector3d lean = (wantedDrift - horizontalVelocity) * gain;
             if (lean.magnitude > 0.35) lean = lean.normalized * 0.35;
             return (up + lean).normalized;
         }

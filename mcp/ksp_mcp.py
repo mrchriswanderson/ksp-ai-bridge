@@ -1423,6 +1423,8 @@ def t_execute(a):
        "heading": NUM, "distance_m": NUM, "offset_m": desc(NUM, "How far from the target vessel to land (default 80)."),
        "clearance_m": desc(NUM, "Airless, aimed: height above the spot at which to arrive and brake (default 2500)."),
        "touchdown_speed": NUM, "safety_factor": desc(NUM, "1.2 default; larger starts the final burn earlier."),
+       # FORK: R4-58 (r4) -- the final hover
+       "null_drift": desc(BOOL, "Airless: below 15 m above the ground, hover until the sideways speed is under 0.3 m/s and the craft within 4 deg of upright (up to 20 s), then come straight down (default true)."),
        "periapsis_km": desc(NUM, "Atmosphere: where the de-orbit burn puts the periapsis (default 42% of the atmosphere's height, 30% when aiming)."),
        "stage": desc(BOOL, "Atmosphere: drop the stages before the parachutes at entry. Default: yes for capsules, no for craft with legs or wheels."),
        "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
@@ -1431,7 +1433,7 @@ def t_execute(a):
       title="Land")
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
-                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp")))
+                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift")))
 
 
 @tool("ksp_terrain",

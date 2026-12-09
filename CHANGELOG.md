@@ -77,6 +77,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   ... (it came off ...)") or only a strut or an autostrut gave way ("nothing came off"); only the first is spoken as
   a warning and counted as damage. An autostrut snapping in the first seconds after a warp ends (the craft coming off
   rails) is not reported: the game makes it again.
+- `ksp_land` on an airless world comes straight down the last metres: below 15 m above the ground it hovers until the
+  sideways speed is under 0.3 m/s and the craft within 4° of upright (up to 20 s), then descends slowly
+  (`null_drift=false` for the old way). Its result gives the touchdown's vertical and sideways speed and the tilt,
+  then and 2.5 s later: a tall lander had touched down drifting 1.5 m/s and 10° off upright, and fell over.
 
 ## r3 (pre-release, 2026-12-08)
 
