@@ -446,9 +446,22 @@ namespace AIBridge.Api
                 default:
                     throw new ApiException("Unknown maneuver '" + maneuver + "'. Available: circularize, set_apoapsis, set_periapsis" + PlannerApi.ExtraManeuvers + ".");
             }
+            // FORK: R4-82 (r4) -- the earlier nodes go first, as with the other plans ("Replaces existing nodes"): an unflown correction
+            // node left 17,939 s in the PAST at index 0 sat before the new circularize node in the Mun's SOI and the reply read
+            // pe 750 km (a career Mun flight) until ksp_node remove
+            PatchedConicSolver solver = Solver(v);
+            var replaced = new List<object>();
+            foreach (ManeuverNode old in solver.maneuverNodes)
+            {
+                double dt = old.UT - now;
+                replaced.Add(Math.Round(old.DeltaV.magnitude, 1) + " m/s " + (dt < 0 ? KSPUtil.PrintTimeCompact(-dt, false) + " in the past (never flown)" : "in " + KSPUtil.PrintTimeCompact(dt, false)));
+            }
+            while (solver.maneuverNodes.Count > 0) solver.maneuverNodes[0].RemoveSelf();
+            if (replaced.Count > 0) solver.UpdateFlightPlan();
             ManeuverNode node = Create(v, ut, OrbitMath.ToNode(orbit, ut, worldDv));
             host.Note("planned " + maneuver + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
-            return Nodes(v);
+            if (replaced.Count == 0) return Nodes(v);
+            return new JObj().Add("nodes", Nodes(v)).Add("replaced", replaced);
         }
 
         static double AltitudeArg(Args a)

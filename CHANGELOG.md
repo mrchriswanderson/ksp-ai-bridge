@@ -5,6 +5,8 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_plan` circularize, set_apoapsis and set_periapsis replace the nodes already there, as the other plans do, and list
+  them (`replaced`); an old node left in the past had made the new plan's result nonsense.
 - `ksp_execute_node` refusing a node that comes after the craft dips into the atmosphere names the ways round it: a node
   before the periapsis, or a low-throttle flight-plan step that ends on the new periapsis.
 - `ksp_science` run names the parts whose doors it left open (Science Jr., Goo) and the event that closes them; status

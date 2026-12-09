@@ -1379,7 +1379,7 @@ def t_ascent(a):
       as Kerbin on the way home; use it after any long transfer burn); return (from a moon's orbit back
       to its planet with periapsis_km there, default a reentry altitude); match_planes (with the target,
       at the next crossing); match_velocity (with the target at closest approach). Replaces existing
-      nodes. Then fly it with ksp_execute_node.""",
+      nodes (circularize and set_*: 'replaced' lists them, one in the past was never flown). Then fly it with ksp_execute_node.""",
       {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity"),
        "at": desc(STR, "apoapsis or periapsis (circularize, set_*), or 'highest' for match_planes."),
        "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target.")},
