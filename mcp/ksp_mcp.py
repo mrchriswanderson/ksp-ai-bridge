@@ -1836,14 +1836,16 @@ def t_universe(a):
 
 # FORK: cs13 -- archive: the career's science collected and left
 # FORK: R4-15 (r4) -- status's sub_biome
+# FORK: R4-60 (r4) -- part on run/transmit/reset; run fires one copy of each experiment unless all=true
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
       value; run performs every experiment possible in the current situation (or the named one) without
-      popups, and skips one whose needs are not met, saying what is missing (a kerbal in its part, a
+      popups, one copy of each (a second barometer gives the same result again; all=true runs every copy;
+      part=<id or name> runs only that part's: ids are part_id in status), and skips one whose needs are not met, saying what is missing (a kerbal in its part, a
       scientist, control of the craft), as the game's own button does; status shows the same as the
       experiment's state; status's sub_biome, on a named spot (launch pad, runway, a KSC building), is where
       results there are filed in place of the biome; transmit sends stored data home by antenna; reset
-      clears used experiments. action=archive (any scene, changes nothing) is the career's science archive: what has been collected
+      clears used experiments (both take part= too). action=archive (any scene, changes nothing) is the career's science archive: what has been collected
       and what is left on every world, with the best next results, for planning where to go. With 'body',
       one world: each situation (landed, splashed, flying low or high, in space low or high, with the heights
       where they change) in one line, what is left and its best next results; detail=true gives each
@@ -1852,13 +1854,15 @@ def t_universe(a):
       not available yet and why (no researched part, the R&D building's level). Values are as recovered;
       transmitting gives less.""",
       {"action": enum("status", "run", "transmit", "reset", "archive"), "experiment": STR, "body": STR,
+       "part": desc(STR, "run/transmit/reset: only this part's experiments (part_id from status, or a part name)."),
+       "all": desc(BOOL, "run: every copy of each experiment, not one (default false)."),
        "all_experiments": BOOL, "detail": desc(BOOL, "archive: each situation's experiments and biomes, and the experiment list.")},
       ["action"], title="Science")
 def t_science(a):
     action = a["action"]
     if action == "archive":
         return text(rpc("science_archive", clean(a, "body", "experiment", "all_experiments", "detail")))  # FORK: R4-46 (r4) -- detail
-    params = clean(a, "experiment")
+    params = clean(a, "experiment", "part", "all")  # FORK: R4-60 (r4)
     if action == "status":
         return text(rpc("science"))
     if action == "run":

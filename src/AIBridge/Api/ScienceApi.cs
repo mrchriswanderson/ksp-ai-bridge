@@ -16,14 +16,17 @@ namespace AIBridge.Api
         {
             host = h;
             Rpc.Sync("science", "Experiments and stored data on the active vessel.", a => Status(FlightApi.Active())).AlwaysAllowed = true;
-            Rpc.Async("science_run", "Run experiments. params: {experiment} (omit for every experiment that can run here)", Run);
-            Rpc.Sync("science_transmit", "Transmit stored science data with the best antenna. params: {experiment}", Transmit);
-            Rpc.Sync("science_reset", "Reset experiments so they can run again, discarding their data. params: {experiment}", Reset);
+            // FORK: R4-60 (r4) -- part (an id or a name) on run, transmit and reset; run fires one copy of each experiment unless all=true
+            Rpc.Async("science_run", "Run experiments. params: {experiment, part, all} (omit experiment for every experiment that can run here; one copy of each unless all=true)", Run);
+            Rpc.Sync("science_transmit", "Transmit stored science data with the best antenna. params: {experiment, part}", Transmit);
+            Rpc.Sync("science_reset", "Reset experiments so they can run again, discarding their data. params: {experiment, part}", Reset);
         }
 
-        static IEnumerable<ModuleScienceExperiment> Experiments(Vessel v, string filter)
+        // FORK: R4-60 (r4) -- partSelector: only the parts it names (an id from vessel_parts or ksp_science status, or a name)
+        static IEnumerable<ModuleScienceExperiment> Experiments(Vessel v, string filter, string partSelector = null)
         {
-            foreach (Part p in v.parts)
+            List<Part> parts = string.IsNullOrEmpty(partSelector) ? v.parts : PartApi.Select(v.parts, partSelector);
+            foreach (Part p in parts)
                 foreach (PartModule m in p.Modules)
                 {
                     if (!(m is ModuleScienceExperiment exp) || exp.experiment == null) continue;
@@ -64,6 +67,7 @@ namespace AIBridge.Api
                 e.Add("experiment", exp.experimentID);
                 e.Add("title", Localizer.Format(exp.experiment.experimentTitle));
                 e.Add("part", exp.part.partInfo.title);
+                e.Add("part_id", exp.part.flightID);  // FORK: R4-60 (r4) -- for run/transmit/reset part=
                 bool available = exp.experiment.IsAvailableWhile(situation, v.mainBody);
                 string needs = UsageMissing(v, exp);  // FORK: R4-31 (r4) -- what stock's own button checks first (crew in the part, a scientist, control)
                 string state = exp.Inoperable ? "inoperable (needs a scientist to restore)" : exp.GetScienceCount() > 0 ? "holding data" : exp.Deployed ? "used (reset to run again)" : needs != null ? "cannot run: " + needs : available ? "ready" : "cannot run in this situation";
@@ -129,14 +133,20 @@ namespace AIBridge.Api
         {
             Vessel v = FlightApi.Active();
             string filter = c.Args.Str("experiment");
+            string partSelector = c.Args.Str("part");  // FORK: R4-60 (r4)
+            bool every = c.Args.Bool("all", false);
+            var kindsRun = new HashSet<string>();
             ExperimentSituations situation = ScienceUtil.GetExperimentSituation(v);
             if (gatherData == null) gatherData = typeof(ModuleScienceExperiment).GetMethod("gatherData", BindingFlags.NonPublic | BindingFlags.Instance);
 
             var ran = new List<object>();
             var skipped = new List<object>();
-            foreach (ModuleScienceExperiment exp in new List<ModuleScienceExperiment>(Experiments(v, filter)))
+            foreach (ModuleScienceExperiment exp in new List<ModuleScienceExperiment>(Experiments(v, filter, partSelector)))
             {
                 string title = Localizer.Format(exp.experiment.experimentTitle);
+                // FORK: R4-60 (r4) -- a second copy of an experiment here gives the same result again: one of each unless all=true (a craft
+                // with three barometers for three places fired all three at the first)
+                if (!every && kindsRun.Contains(exp.experimentID)) { skipped.Add(title + " [" + exp.part.flightID + "]: another copy ran just now (all=true runs every copy)"); continue; }
                 if (exp.Inoperable) { skipped.Add(title + ": inoperable"); continue; }
                 if (exp.GetScienceCount() > 0) { skipped.Add(title + ": already holds data"); continue; }
                 if (exp.Deployed && !exp.IsRerunnable()) { skipped.Add(title + ": already used"); continue; }
@@ -147,9 +157,11 @@ namespace AIBridge.Api
                 // gatherData(false) is the stock routine without the results window.
                 if (gatherData != null) exp.StartCoroutine((IEnumerator)gatherData.Invoke(exp, new object[] { false }));
                 else exp.DeployExperiment();
-                ran.Add(title);
+                ran.Add(title + " [" + exp.part.flightID + "]");  // FORK: R4-60 (r4) -- which part ran it
+                kindsRun.Add(exp.experimentID);
             }
-            if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(string.IsNullOrEmpty(filter) ? "This vessel carries no science experiments." : "No experiment matches '" + filter + "'.");
+            if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(!string.IsNullOrEmpty(partSelector) ? "No experiment on the part(s) '" + partSelector + "'" + (string.IsNullOrEmpty(filter) ? "" : " matches '" + filter + "'") + "." :
+                string.IsNullOrEmpty(filter) ? "This vessel carries no science experiments." : "No experiment matches '" + filter + "'.");
             yield return new WaitSec(1.5f);
             host.Note("ran " + ran.Count + " experiment(s)");
             var o = new JObj().Add("ran", ran);
@@ -164,11 +176,11 @@ namespace AIBridge.Api
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             if (tx == null) throw new ApiException("This vessel has no antenna that can transmit science.");
             if (!tx.CanTransmit()) throw new ApiException("The antenna cannot transmit right now (no connection to Kerbin, or not enough electric charge).");
-            string filter = a.Str("experiment");
+            string filter = a.Str("experiment"), partSelector = a.Str("part");  // FORK: R4-60 (r4)
             var queue = new List<ScienceData>();
-            foreach (ModuleScienceExperiment exp in Experiments(v, filter))
+            foreach (ModuleScienceExperiment exp in Experiments(v, filter, partSelector))
                 foreach (ScienceData d in exp.GetData()) { queue.Add(d); exp.DumpData(d); }
-            if (string.IsNullOrEmpty(filter))
+            if (string.IsNullOrEmpty(filter) && string.IsNullOrEmpty(partSelector))
                 foreach (Part p in v.parts)
                     foreach (PartModule m in p.Modules)
                         if (m is ModuleScienceContainer c)
@@ -185,7 +197,7 @@ namespace AIBridge.Api
         {
             Vessel v = FlightApi.Active();
             int count = 0;
-            foreach (ModuleScienceExperiment exp in Experiments(v, a.Str("experiment")))
+            foreach (ModuleScienceExperiment exp in Experiments(v, a.Str("experiment"), a.Str("part")))  // FORK: R4-60 (r4) -- part
             {
                 if (!exp.Deployed && exp.GetScienceCount() == 0) continue;
                 if (!exp.resettable || exp.Inoperable) continue;

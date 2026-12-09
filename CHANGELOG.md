@@ -87,6 +87,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   around when far below the glide path more than 1.5 km out, and when the wing gives out at a speed it flies the rest
   of the approach at 1.25 times that speed. A jet had glided at idle from 285 m, 7.9 km short of the runway, stalled
   and dived into the sea; a cruise at 3,000 m had sunk 12 m/s at idle.
+- `ksp_science run` runs one copy of each experiment (a craft with three barometers for three places had fired all
+  three at the first; `all=true` runs every copy) and says which part ran it; `part` (an id, `part_id` in `status`, or a
+  name) picks the part for `run`, `transmit` and `reset`.
 
 ## r3 (pre-release, 2026-12-08)
 
