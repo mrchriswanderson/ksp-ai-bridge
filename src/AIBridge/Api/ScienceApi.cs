@@ -66,9 +66,21 @@ namespace AIBridge.Api
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             antenna = tx != null;
             if (!(tx is ModuleDataTransmitter mdt) || !CommNet.CommNetScenario.CommNetEnabled) return 1f;
-            try { double m = mdt.EvaluateScienceMultiplier(mdt.GetVesselSignalStrength()); return m > 0 ? (float)m : 0f; }
+            try
+            {
+                // the vessel's own link, as ksp_comms reads it: the antenna's GetVesselSignalStrength() read low and the multiplier came to
+                // 0.4 where the game's run gave 1 at signal 1 (a15017d, runway and in flight)
+                double own = mdt.GetVesselSignalStrength();
+                double signal = v.connection != null && v.connection.IsConnected ? v.connection.SignalStrength : own;
+                double m = mdt.EvaluateScienceMultiplier(signal);
+                if (!(m > 0)) m = 0;
+                string line = "signal " + Math.Round(signal, 3) + " (antenna's own reading " + Math.Round(own, 3) + "), multiplier " + Math.Round(m, 3);
+                if (line != lastBonusLine) { BridgeHost.Log("science: transmit bonus from " + line); lastBonusLine = line; }
+                return (float)m;
+            }
             catch (Exception ex) { BridgeHost.LogWarn("science: transmit multiplier: " + ex.Message); return 1f; }
         }
+        static string lastBonusLine;
 
         /// <summary>FORK: R4-80 (r4) -- fills a bonus the game left 0; how many it filled.</summary>
         static int FillBonus(IEnumerable<ScienceData> data, float bonus)
@@ -265,21 +277,43 @@ namespace AIBridge.Api
             int filled = FillBonus(queue, SendBonus(v, out bool _));
             if (filled > 0) BridgeHost.Log("science: transmit bonus filled in for " + filled + " result(s) the game had left at 0");
             var o = new JObj().Add("transmitting", titles);
-            if (string.IsNullOrEmpty(filter) && string.IsNullOrEmpty(partSelector) && tx is ModuleDataTransmitter antenna)
-            {
-                // FORK: R4-80 (r4) -- everything aboard goes by the antenna's own "Transmit Data" event, the path that reached R&D
-                // (handing the list to TransmitData ran the antenna to the end without an R&D entry)
-                antenna.StartTransmission();
-                o.Add("via", antenna.part.partInfo.title + ": Transmit Data");
-            }
-            else
-            {
-                foreach (ScienceData d in queue) d.triggered = true;
-                tx.TransmitData(queue);
-                foreach (var kv in from) kv.Key.DumpData(kv.Value);
-            }
+            // FORK: R4-80 (r4) -- sent the way the antenna's own "Transmit Data" sends it after its warning ("Transmit All": the protected
+            // onStartTransmission with the parts that hold the data), for everything aboard or only the parts asked for. StartTransmission
+            // stopped on that warning dialog; a list handed to TransmitData ran the antenna to the end and the data was lost with no R&D
+            // entry. Without that routine nothing is sent.
+            var parts = new List<IScienceDataContainer>();
+            foreach (var kv in from) if (!parts.Contains(kv.Key)) parts.Add(kv.Key);
+            string how = SendByAntenna(tx as ModuleDataTransmitter, parts);
+            if (how == null) throw new ApiException("This antenna cannot be made to send the data the game's way, so nothing was sent (the data stays aboard): carry it home, or press the antenna's own Transmit Data (ksp_part_action).");
+            o.Add("via", how);
             host.Note("transmitting " + queue.Count + " science result(s)");
             return o;
+        }
+
+        /// <summary>FORK: R4-80 (r4) -- the antenna's own send routine for these parts (onStartTransmission, else queueVesselData, by
+        /// reflection: both protected), its list built in the type the routine takes; what was used, or null when neither could be called.</summary>
+        static string SendByAntenna(ModuleDataTransmitter antenna, List<IScienceDataContainer> parts)
+        {
+            if (antenna == null) return null;
+            foreach (string name in new[] { "onStartTransmission", "queueVesselData" })
+            {
+                MethodInfo mi = typeof(ModuleDataTransmitter).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+                if (mi == null) continue;
+                ParameterInfo[] ps = mi.GetParameters();
+                if (ps.Length != 1) continue;
+                Type listType = ps[0].ParameterType;
+                if (!listType.IsGenericType || listType.GetGenericArguments().Length != 1) continue;
+                Type item = listType.GetGenericArguments()[0];
+                var list = Activator.CreateInstance(listType) as IList;
+                if (list == null) continue;
+                foreach (IScienceDataContainer c in parts) if (item.IsInstanceOfType(c)) list.Add(c);
+                if (list.Count != parts.Count) { BridgeHost.LogWarn("science: " + name + " takes " + item.Name + ": " + (parts.Count - list.Count) + " part(s) do not fit"); continue; }
+                try { mi.Invoke(antenna, new object[] { list }); }
+                catch (Exception ex) { BridgeHost.LogWarn("science: " + name + ": " + (ex.InnerException ?? ex).Message); return null; }
+                BridgeHost.Log("science: sent by " + antenna.part.partInfo.title + "." + name + " (" + list.Count + " part(s))");
+                return antenna.part.partInfo.title + ": Transmit Data";
+            }
+            return null;
         }
 
         static object Reset(Args a)
