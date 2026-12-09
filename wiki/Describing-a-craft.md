@@ -23,6 +23,8 @@
 
 Positions come from the same attachment maths the editor uses, the result is an ordinary `.craft` file, and the reply contains KSP's own delta-v and TWR per stage so the AI can iterate on the design. Staging is worked out automatically or given explicitly with `stages`. Struts and fuel lines name the part they are mounted on and the part they run to; autostruts are a per-part option.
 
+`"radial": {"count": 4}` makes a ring of four copies round the parent, and whatever is attached to one copy is attached to each. The directions given for a part on a ring (`side`, `right`, `up`, `forward`, `orient`) are the craft's directions for the first copy, and turn with each copy: every copy is the first one turned about the ring's axis, as the editor's own symmetry makes it. (Until 2026-12-09 they were the craft's own directions on every copy: a leg moved 0.4 m to the right on each of four girders moved the same way on all four, two out along their girders and two in, and the lander stood off-centre.)
+
 Aircraft and rovers are built in the SPH with left/right mirror symmetry: describe the right-hand side and the left is made for you. Wings take an incidence and dihedral, control surfaces go on a wing's trailing edge, and wheels are always set upright. The build report then includes where the centre of lift sits relative to the centre of mass and an estimated take-off speed.
 
 ```json

@@ -286,6 +286,11 @@ namespace AIBridge.Api
             if (mirror && parent.Group != null && parent.Group.Count > 1)
                 throw new ApiException(where + ": '" + parent.Id + "' already exists as symmetric copies, so whatever is attached to it is copied automatically; remove \"mirror\".");
             float height = (float)radial.Num("height", 0);
+            // FORK: R4-66 (r4) -- the craft's axes ("side", right/up/forward, "orient") are those of the parent's first
+            // symmetric copy, turned with this copy, so that every copy of a ring is the first one turned about the ring's
+            // axis. (They were taken as fixed in the craft for each copy: legs given "right": 0.4 on four girders at 45
+            // degrees each moved 0.4 m the same way, two out along their girders and two in, 0.4 m off the craft's axis.)
+            Quaternion turn = SymmetryTurn(parent);
 
             // Which side of the parent. A direction that runs along the parent's own length is an end or
             // edge mount: the trailing edge of a wing, the tip of a beam.
@@ -300,7 +305,7 @@ namespace AIBridge.Api
             else if (!string.IsNullOrEmpty(side))
             {
                 if (!worldSides.TryGetValue(side, out Vector3 world)) throw new ApiException(where + ": side must be right, left, top, bottom, front or back.");
-                dirLocal = Quaternion.Inverse(parent.Rot) * world;
+                dirLocal = Quaternion.Inverse(parent.Rot) * (turn * world);   // FORK: R4-66 (r4) -- turned with the copy
                 if (Mathf.Abs(dirLocal.y) > 0.75f)
                 {
                     endMount = true;
@@ -330,10 +335,11 @@ namespace AIBridge.Api
             else dirLocal = Vector3.right;
 
             // Where on that side: "height" runs along the parent's own length, while right/up/forward are
-            // metres in the craft's axes measured from the parent's origin.
+            // metres in the craft's axes measured from the parent's origin (on a copy, its first copy's axes turned with it).
             PartGeometry geo = PartGeometry.For(parent.Info);
             Bounds pb = geo.Bounds;
-            Vector3 slide = Quaternion.Inverse(parent.Rot) * new Vector3((float)radial.Num("right", 0), (float)radial.Num("up", 0), (float)radial.Num("forward", 0));
+            // FORK: R4-66 (r4) -- turned with the copy (was: the same craft axes for every copy)
+            Vector3 slide = Quaternion.Inverse(parent.Rot) * (turn * new Vector3((float)radial.Num("right", 0), (float)radial.Num("up", 0), (float)radial.Num("forward", 0)));
             slide.y += height;
             slide -= dirLocal * Vector3.Dot(slide, dirLocal);
             bool thinX = pb.size.x < 0.4f && pb.size.x < pb.size.z, thinZ = pb.size.z < 0.4f && pb.size.z <= pb.size.x;
@@ -385,8 +391,9 @@ namespace AIBridge.Api
             if (wheel && !swung)
             {
                 // Wheels and landing gear always stand upright and roll fore-and-aft, with their mount facing the parent.
+                // (on a copy, as on the first copy, turned with it)
                 Vector3 nodeDir = cp.srfAttachNode.orientation.normalized;
-                Quaternion forward = Quaternion.identity, reversed = Quaternion.AngleAxis(180f, Vector3.up);
+                Quaternion forward = turn, reversed = turn * Quaternion.AngleAxis(180f, Vector3.up);   // FORK: R4-66 (r4) -- was the craft's own axes on every copy
                 rot0 = Vector3.Dot(reversed * nodeDir, -normal) > Vector3.Dot(forward * nodeDir, -normal) + 1e-3f ? reversed : forward;
             }
             else if (endMount && cp.FindModuleImplementing<ModuleControlSurface>() != null)
@@ -397,13 +404,13 @@ namespace AIBridge.Api
             else rot0 = Quaternion.LookRotation(normal, upRef) * Quaternion.LookRotation(cp.srfAttachNode.orientation, Vector3.up);
 
             float spin = (float)e.Num("rotate", 0);
-            if (spin != 0f) rot0 = Quaternion.AngleAxis(spin, wheel && !swung ? Vector3.up : normal) * rot0;
+            if (spin != 0f) rot0 = Quaternion.AngleAxis(spin, wheel && !swung ? turn * Vector3.up : normal) * rot0;   // FORK: R4-66 (r4) -- turned with the copy
             Vector3 pos0 = hitWorld - rot0 * cp.srfAttachNode.position;
             if (swung)
             {
                 // Swing the part about its attachment point so that it points the requested way.
                 if (!worldSides.TryGetValue(orient, out Vector3 wanted)) throw new ApiException(where + ": orient must be out, down, up, left, right, front or back.");
-                Quaternion swing = Quaternion.FromToRotation(normal, wanted);
+                Quaternion swing = Quaternion.FromToRotation(normal, turn * wanted);   // FORK: R4-66 (r4) -- turned with the copy
                 rot0 = swing * rot0;
                 pos0 = hitWorld + swing * (pos0 - hitWorld);
             }
@@ -412,8 +419,9 @@ namespace AIBridge.Api
             {
                 // Wing angles, positive meaning leading edge up and tip up whichever side the wing is on.
                 Quaternion tilt = Quaternion.identity;
-                if (incidence != 0f) tilt = Quaternion.AngleAxis(incidence * (Vector3.Dot(Vector3.Cross(normal, axis), Vector3.up) >= 0f ? 1f : -1f), normal);
-                if (dihedral != 0f) tilt = Quaternion.AngleAxis(dihedral * (Vector3.Dot(Vector3.Cross(axis, normal), Vector3.up) >= 0f ? 1f : -1f), axis) * tilt;
+                Vector3 craftUp = turn * Vector3.up;   // FORK: R4-66 (r4) -- turned with the copy, so each copy's wing tilts as the first one's
+                if (incidence != 0f) tilt = Quaternion.AngleAxis(incidence * (Vector3.Dot(Vector3.Cross(normal, axis), craftUp) >= 0f ? 1f : -1f), normal);
+                if (dihedral != 0f) tilt = Quaternion.AngleAxis(dihedral * (Vector3.Dot(Vector3.Cross(axis, normal), craftUp) >= 0f ? 1f : -1f), axis) * tilt;
                 rot0 = tilt * rot0;
                 pos0 = hitWorld + tilt * (pos0 - hitWorld);
             }
@@ -436,6 +444,21 @@ namespace AIBridge.Api
                 group.Add(c);
                 if (mirror) group.Add(MirrorCopy(c, parent, id, order, e));
             }
+        }
+
+        /// <summary>
+        /// The turn that carries the first of a part's symmetric copies onto this one: none for the first copy, a part on its own, or
+        /// the mirror image of a left/right pair (whose children are made as mirror images, not placed). The copies of a ring are each
+        /// the first one turned about the ring's axis, so a placement worked out in the first copy's frame and turned by this is the
+        /// same placement in every copy's own frame, as the editor's own symmetry makes it.
+        /// </summary>
+        // FORK: R4-66 (r4) -- what a child on a ring of copies is placed by (see PlaceRadial)
+        static Quaternion SymmetryTurn(Placed p)
+        {
+            if (p.Group == null || p.Group.Count < 2 || p.MirrorOf != null) return Quaternion.identity;
+            foreach (Placed first in p.Group)
+                if (first.MirrorOf == null) return p.Rot * Quaternion.Inverse(first.Rot);
+            return Quaternion.identity;
         }
 
         static bool IsWheel(Part prefab)

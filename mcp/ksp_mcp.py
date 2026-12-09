@@ -959,6 +959,7 @@ def t_part_info(a):
 
 
 # FORK: cs11 -- the pre-flight checks in the reply
+# FORK: R4-66 (r4) -- ring copies turn with their parent copy
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
@@ -985,7 +986,9 @@ right / up / forward (metres from the parent's origin in the craft's axes, to sl
 mirror (true: a left/right pair, as in the SPH), orient (down, up... swings the part about its mount),
 incidence and dihedral (degrees, for wings: leading edge up, tips up), shift, outset}.
 Anything attached to a part that exists in N copies (radial or mirrored) is itself copied, so describe the
-right-hand side only. Landing legs are stowed for launch; add "deployed": true to keep them out.
+right-hand side only. On a ring of copies, side / right / up / forward / orient are the craft's axes for the
+FIRST copy and turn with each copy, so every copy is the same (as the editor's symmetry makes it).
+Landing legs are stowed for launch; add "deployed": true to keep them out.
 
 Struts and fuel lines: {"part": "strutConnector", "on": "booster", "to": "core"} runs from the side of 'on'
 to 'to' (optional radial.height on 'on', and to_height on 'to'); "fuelLine" the same way, and fuel flows
