@@ -22,7 +22,7 @@ namespace AIBridge
             public void OnLoaded(GameScenes scene)
             {
                 loading = false;
-                // FORK: cs62 -- CustomCodeDoc/change-sets/cs62-screen-windows.md (LMP's window hidden at start where asked)
+                // FORK: cs62 -- LMP's window hidden at start where asked
                 try { AIBridge.Api.WindowsApi.SceneReady(scene); } catch { }
             }
         }

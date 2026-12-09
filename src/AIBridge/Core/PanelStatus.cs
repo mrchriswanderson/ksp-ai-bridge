@@ -9,17 +9,15 @@
 //   What the AI and the ship are doing, for the AI panel. In the middle of the heading,
 //   between the status and the buttons: the AI's tool running now, in words, by name and
 //   for how long ("waiting on the ship · ksp_wait · 12 s"), or "Thinking…", "Listening
-//   for you", "Done: waiting for you" (the owner's choice answers 2 and 3). Under
-//   the heading, between thin lines, the ship: the autopilot's line, where the ship is
-//   (body, situation, altitude, apoapsis and periapsis) and what it has left (stage, fuel,
-//   delta-v), only while flying (answer 4: "look at the A, B and C"); one line of the ship
-//   while the panel is minimized (the owner: "when minimized, is showing the status ... and
-//   also one more line there for the updates"). In flight, a fourth line: the mission's AI
-//   Freeze % from the flight recorder (cs17), on one line that never wraps, its breakdown
-//   its tooltip (PanelLook.DrawTooltip), and "· AI Freeze 83%" at the end of the minimized
-//   line.
-//   FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md
-//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the AI Freeze % line)
+//   for you", "Done: waiting for you". Under the heading, between thin lines, the ship:
+//   the autopilot's line, where the ship is (body, situation, altitude, apoapsis and
+//   periapsis) and what it has left (stage, fuel, delta-v), only while flying; one line of
+//   the ship while the panel is minimized, for the updates. In flight, a fourth line: the
+//   mission's AI Freeze % from the flight recorder (cs17), on one line that never wraps,
+//   its breakdown its tooltip (PanelLook.DrawTooltip), and "· AI Freeze 83%" at the end of
+//   the minimized line.
+//   FORK: cs07
+//   FORK: cs17 -- the AI Freeze % line
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Globalization;
@@ -131,7 +129,7 @@ namespace AIBridge
         {
             Measure();
             string open = PanelLook.Tag(10) + "<color=#c8d0d8>", close = "</color></size>";
-            // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the AI Freeze % line)
+            // FORK: cs17 -- the AI Freeze % line
             string freeze = Api.FlightRecorder.PanelLine(out string tip, out string brief);
             if (minimized)
             {
@@ -203,13 +201,11 @@ namespace AIBridge
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs07 (the owner's choice: the AI's
-//                     activity in the heading, "c" both words and tool; the ship's status
-//                     area, "A, B and C"; one ship line while minimized).
+// 2026-12-02 - 1.0.0: First version, change set cs07 (the AI's activity in the heading, both
+//                     words and tool; the ship's status area: the autopilot, where the ship is
+//                     and what it has left; one ship line while minimized).
 // 2026-12-02 - 1.1.0: The AI Freeze % line in flight, its breakdown while the mouse is over
-//                     it, and the figure at the end of the minimized line (cs17; the owner: "What
-//                     will the UI look like for the AI Freeze %?").
+//                     it, and the figure at the end of the minimized line (cs17).
 // 2026-12-02 - 1.1.1: The AI Freeze line on one line, its breakdown a tooltip: the lines drawn
-//                     under it while the pointer was over it made the panel grow (the owner: "the AI
-//                     Bridge panel is expanding by it's self while I move around").
+//                     under it while the pointer was over it made the panel grow by itself.
 //-------------------------------------------------------------------------------------/

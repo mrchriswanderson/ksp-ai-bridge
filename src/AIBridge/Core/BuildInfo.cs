@@ -12,7 +12,7 @@
 //   mod_version; status reports this build's time too, as bridge_build.
 //   A development build is named after the time it was built (AIBridge.Core.<stamp>);
 //   an installed release build is dated by its file.
-//   FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md
+//   FORK: cs06
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Globalization;
@@ -29,13 +29,13 @@ namespace AIBridge
         /// <summary>
         /// The fork's version, 0.Y.n: Y is upstream's minor, n goes up each time a change set (or a group) has been tried in
         /// the game and checked in, and starts again when an upstream release with a new minor is merged (style-guide sec. 2
-        /// item 4; the owner, 2026-12-02). Upstream's own number is BridgeHost.Version.
+        /// item 4; 2026-12-02). Upstream's own number is BridgeHost.Version.
         /// </summary>
         public const string Version = "0.11.1";
 
         /// <summary>
         /// The project's release, "r1", "r2" ...: the same tag in this repository and the LunaMultiplayer fork, shown beside
-        /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release (the owner's choice Q4).
+        /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release.
         /// </summary>
         public const string Release = "r4-pre";
 
@@ -125,24 +125,20 @@ namespace AIBridge
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs06 (the owner's choice answer 1:
-//                     "Top Menu: 'AI Bridge v0.11.0' and footer: 'build 26-12-02 11:34'").
+// 2026-12-02 - 1.0.0: First version, change set cs06: "AI Bridge v0.11.0" in the title bar
+//                     and "build 26-12-02 11:34" in the footer.
 // 2026-12-02 - 1.1.0: The version small and grey at the right of the title bar, the title
-//                     upstream's "AI Bridge" again (the owner: "we want the font for v0.11.0 to be
-//                     smaller on the menu. Maybe even to the right side").
+//                     upstream's "AI Bridge" again.
 // 2026-12-02 - 1.2.0: The version at the left of the title bar, the build's time at its right
-//                     in the same size, out of the footer (the owner: "move the version to the left,
-//                     and keep that size, and then move build up to the right in the same font
-//                     size").
+//                     in the same size, out of the footer.
 // 2026-12-02 - 1.2.1: The fork's version 0.11.1: cs05 to cs07 tried in the game and checked
-//                     in (the owner's choice answer 11).
+//                     in.
 // 2026-12-04 - 1.3.0: Stamp, the build's time as its file is named, for ksp_status's
-//                     bridge_build (a test player's request; the owner chose it for the build after cs32).
+//                     bridge_build (a tester's request; for the build after cs32).
 // 2026-12-06 - 1.4.0: Release ("r1") and Label ("v0.11.1 r1"), in the title bar, the start
-//                     line and ksp_status (the owner's choice Q4: "making sure all
-//                     of the releases for this fork (as R1) are seen clearly").
+//                     line and ksp_status, so that each of the fork's releases is seen clearly.
 // 2026-12-06 - 1.5.0: Release "r2-pre" while r2 is being built and tested.
-// 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (a developer's N16 question).
+// 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (N16).
 // 2026-12-08 - 1.7.0: Release "r4-pre": branch r4 begun from r3.
 // 2026-12-08 - 1.8.0: Sha256, the loaded dll's hash for ksp_status's bridge_sha256 (R4-1: a copied file has a
 //                     new time and the same bytes).

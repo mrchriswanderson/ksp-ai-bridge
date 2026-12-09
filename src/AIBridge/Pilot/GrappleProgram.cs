@@ -6,10 +6,10 @@
 // Changed: 2026-12-03 07:05:48 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs29 (CustomCodeDoc/change-sets/cs29-klaw.md; the owner's choice, "A": "Klaw
-//   support in ksp_dock (the AI flies a Klaw into a craft with no docking port, grabs it,
-//   and lets go again)"). The Klaw (ModuleGrappleNode) grabs any part it touches, read in
-//   the game's code (CheckGrappleContact, FindContactParts, SetupFSM) and its parts' configs:
+//   cs29: Klaw support in ksp_dock (the AI flies a Klaw into a craft with no docking port,
+//   grabs it, and lets go again). The Klaw (ModuleGrappleNode) grabs any part it touches,
+//   read in the game's code (CheckGrappleContact, FindContactParts, SetupFSM) and its
+//   parts' configs:
 //     armed       only once its Arm animation (ModuleAnimateGeneric, Progress 1) is done;
 //                 the module is "Disabled" until then and "Ready" after
 //     contact     a ray from its tip finds a part within captureRange (0.1 m), the tip faces
@@ -334,4 +334,4 @@ namespace AIBridge.Pilot
     }
 }
 
-// 2026-12-03 - 1.0.0: First version, change set cs29 (the owner's choice, "A").
+// 2026-12-03 - 1.0.0: First version, change set cs29.

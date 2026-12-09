@@ -28,7 +28,7 @@ namespace AIBridge.Pilot
             Autopilot.I?.Narrator.OnLog(text);
         }
 
-        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice: how many events after id a reader was not given, those cut to its max and those already gone from the log's 500)
+        // FORK: cs18 -- sec. 3.10: how many events after id a reader was not given, those cut to its max and those already gone from the log's 500
         public int NotShown(int id, int shown)
         {
             if (id < 0) id = 0;
@@ -37,7 +37,7 @@ namespace AIBridge.Pilot
             return System.Math.Max(0, oldest - 1 - id) + kept - shown;
         }
 
-        // FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (F40: the recorder stamps each line with the time it happened, not the time it read it)
+        // FORK: cs17 -- F40: the recorder stamps each line with the time it happened, not the time it read it
         public void ForEachSince(int id, Action<double, double, string> each)
         {
             foreach (Entry e in entries) if (e.Id > id) each(e.UT, e.MET, e.Text);
@@ -160,7 +160,7 @@ namespace AIBridge.Pilot
             // The game also reports a "launch" for the new vessel that staging creates in mid-flight.
             Vessel v = FlightGlobals.ActiveVessel;
             if (v != null && v.radarAltitude > 500 && v.missionTime > 30) return;
-            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F21: a craft put in orbit before it ever lifted off, by dev_set_orbit from the pad, is launched by the game at its first staging there: not a lift-off)
+            // FORK: cs23 -- F21: a craft put in orbit before it ever lifted off, by dev_set_orbit from the pad, is launched by the game at its first staging there: not a lift-off
             if (v != null && (v.situation == Vessel.Situations.ORBITING || v.situation == Vessel.Situations.ESCAPING))
             {
                 Add("mission clock started: the craft's first staging, " + (v.situation == Vessel.Situations.ORBITING ? "in orbit" : "on an escape path") + " (it never lifted off)");

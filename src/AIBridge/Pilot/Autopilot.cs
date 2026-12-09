@@ -9,7 +9,7 @@ namespace AIBridge.Pilot
         Off, Prograde, Retrograde, Normal, AntiNormal, RadialOut, RadialIn,
         SurfacePrograde, SurfaceRetrograde, Up, Target, AntiTarget,
         TargetPrograde, TargetRetrograde, Maneuver, PitchHeading, Fixed,
-        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold: an angle of attack about the airflow)
+        // FORK: cs32 -- the re-entry hold: an angle of attack about the airflow
         AngleOfAttack
     }
 
@@ -41,7 +41,7 @@ namespace AIBridge.Pilot
         // --- attitude target ---
         public AttitudeMode Mode = AttitudeMode.Off;
         public double Pitch, Heading;
-        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold's angle of attack; F37: trim for pitch_heading and the re-entry hold while in the air, set by the attitude command)
+        // FORK: cs32 -- the re-entry hold's angle of attack; F37: trim for pitch_heading and the re-entry hold while in the air, set by the attitude command
         public double Aoa;
         public bool TrimInAir;
         public Vector3d FixedDirection;
@@ -100,7 +100,7 @@ namespace AIBridge.Pilot
 
         // ------------------------------------------------------------------ lifecycle
 
-        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (the craft bound, by id: LunaMultiplayer rebuilds a craft as a new object with the same id)
+        // FORK: cs27 -- the craft bound, by id: LunaMultiplayer rebuilds a craft as a new object with the same id
         Guid boundId;
 
         void Bind(Vessel v)
@@ -155,8 +155,8 @@ namespace AIBridge.Pilot
                 Guid wasId = boundId;
                 Unbind();
                 Bind(active);
-                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (the same craft rebuilt, as LunaMultiplayer does when another player boards it or changes it: the
-                // holds carry on; a program carries on unless it keeps the old craft's parts)
+                // FORK: cs27 -- the same craft rebuilt, as LunaMultiplayer does when another player boards it or changes it: the
+                // holds carry on; a program carries on unless it keeps the old craft's parts
                 if (wasId != Guid.Empty && active.id == wasId)
                 {
                     if (IsEngaged)
@@ -227,7 +227,7 @@ namespace AIBridge.Pilot
             SetAttitude(AttitudeMode.PitchHeading);
         }
 
-        // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (the re-entry hold)
+        // FORK: cs32 -- the re-entry hold
         public void SetAngleOfAttack(double aoa)
         {
             Aoa = Math.Max(-30, Math.Min(80, aoa));
@@ -253,7 +253,7 @@ namespace AIBridge.Pilot
             inputUntil = -1f;
         }
 
-        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 4: the program a new one replaced, and how many so far, for the new command's reply)
+        // FORK: cs18 -- sec. 3.10: the program a new one replaced, and how many so far, for the new command's reply
         public string Replaced;
         public int ReplacedCount;
 
@@ -262,14 +262,14 @@ namespace AIBridge.Pilot
             RequireVessel();
             if (Program != null)
             {
-                // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: what was replaced, kept for the reply)
+                // FORK: cs18 -- sec. 3.10: what was replaced, kept for the reply
                 Replaced = Program.Name;
                 ReplacedCount++;
                 Program.Abort("replaced by " + program.Name);
                 EndProgram();
             }
             Program = program;
-            TrimInAir = false;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37: the attitude command's trim is not carried into a program)
+            TrimInAir = false;  // FORK: cs32 -- F37: the attitude command's trim is not carried into a program
             program.StartedUT = Planetarium.GetUniversalTime();
             Log.Add("program started: " + program.Name);
             Narrator.OnProgramStart(program);
@@ -318,7 +318,7 @@ namespace AIBridge.Pilot
             Stager.Enabled = false;
             Plane.Disengage();
             UseTrim = false;
-            TrimInAir = false;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37)
+            TrimInAir = false;  // FORK: cs32 -- F37
             RollTarget = null;
             RollFrom = RollToward = null;
             WheelThrottle = WheelSteer = YawOverride = null;
@@ -450,7 +450,7 @@ namespace AIBridge.Pilot
             cmd.x = AxisCommand(err.x, w.x, torque.x, moi.x, dt);
             cmd.y = AxisCommand(rollError, w.y, torque.y, moi.y, dt);
             cmd.z = AxisCommand(err.z, w.z, torque.z, moi.z, dt);
-            // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F37: without trim a steady aerodynamic moment leaves a standing error that grows with the dynamic pressure)
+            // FORK: cs32 -- F37: without trim a steady aerodynamic moment leaves a standing error that grows with the dynamic pressure
             if (UseTrim || (TrimInAir && Vessel.dynamicPressurekPa > 0.5))
             {
                 // Aircraft carry steady loads (the wing's pitching moment, the weight on the nose wheel at
@@ -553,7 +553,7 @@ namespace AIBridge.Pilot
             // FORK: N35 -- only for the craft it ran on (a later launch or another craft has no last program of its own)
             else if (LastProgramSummary != null && (FlightGlobals.ActiveVessel == null || FlightGlobals.ActiveVessel.id == LastProgramVessel)) o.Add("last_program", LastProgramSummary);
             o.Add("attitude", ModeName(Mode) + (Mode == AttitudeMode.PitchHeading ? " (pitch " + Math.Round(Pitch, 1) + ", heading " + Math.Round(Heading, 1) + ")" : "")
-                + (Mode == AttitudeMode.AngleOfAttack ? " (" + Math.Round(Aoa, 1) + " deg above the airflow, bank " + Math.Round(RollTarget ?? 0, 1) + ")" : ""));  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
+                + (Mode == AttitudeMode.AngleOfAttack ? " (" + Math.Round(Aoa, 1) + " deg above the airflow, bank " + Math.Round(RollTarget ?? 0, 1) + ")" : ""));  // FORK: cs32
             if (Mode != AttitudeMode.Off && !double.IsNaN(AngleError)) o.Add("pointing_error_deg", Math.Round(AngleError, 1));
             if (Throttle.HasValue) o.Add("throttle_hold", Math.Round(Throttle.Value, 3));
             if (Stager.Enabled) o.Add("autostage", "on, stops before stage " + Stager.StopAtStage);
@@ -575,7 +575,7 @@ namespace AIBridge.Pilot
                 case AttitudeMode.TargetPrograde: return "target_prograde";
                 case AttitudeMode.TargetRetrograde: return "target_retrograde";
                 case AttitudeMode.PitchHeading: return "pitch_heading";
-                case AttitudeMode.AngleOfAttack: return "angle_of_attack";  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
+                case AttitudeMode.AngleOfAttack: return "angle_of_attack";  // FORK: cs32
                 default: return m.ToString().ToLowerInvariant();
             }
         }
@@ -594,9 +594,9 @@ namespace AIBridge.Pilot
                 case "srf_prograde": return AttitudeMode.SurfacePrograde;
                 case "srf_retrograde": return AttitudeMode.SurfaceRetrograde;
                 case "none": case "release": return AttitudeMode.Off;
-                case "aoa": case "reentry": case "re_entry": return AttitudeMode.AngleOfAttack;  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
+                case "aoa": case "reentry": case "re_entry": return AttitudeMode.AngleOfAttack;  // FORK: cs32
             }
-            throw new ApiException("Unknown attitude mode '" + name + "'. Use one of: off, prograde, retrograde, normal, anti_normal, radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target, target_prograde, target_retrograde, maneuver, pitch_heading, angle_of_attack.");  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
+            throw new ApiException("Unknown attitude mode '" + name + "'. Use one of: off, prograde, retrograde, normal, anti_normal, radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target, target_prograde, target_retrograde, maneuver, pitch_heading, angle_of_attack.");  // FORK: cs32
         }
     }
 
@@ -614,7 +614,7 @@ namespace AIBridge.Pilot
         public virtual void OnEnd(Autopilot ap) { }
         /// <summary>Called when the game makes a different vessel the active one; return true to carry on (docking merges two vessels into one).</summary>
         public virtual bool SurvivesVesselChange(Vessel now) => false;
-        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (a program reads the craft each step, so most carry on when it is rebuilt; one that keeps its parts does not)
+        // FORK: cs27 -- a program reads the craft each step, so most carry on when it is rebuilt; one that keeps its parts does not
         /// <summary>Called when the active craft is rebuilt as a new object with the same id (LunaMultiplayer); return false if the program keeps the old craft's parts.</summary>
         public virtual bool SurvivesRebuild(Vessel now) => true;
 

@@ -6,7 +6,7 @@
 // Changed: 2026-12-04 01:34:35 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs32 (CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md): what a winged
+//   cs32: what a winged
 //   craft coming home from orbit needs from the bridge, found in the second game's
 //   Dynawing flight (flight 005, 2026-12-04):
 //     the re-entry hold: an angle of attack about the airflow, the lift tilted by a bank

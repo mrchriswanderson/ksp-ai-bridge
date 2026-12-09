@@ -115,7 +115,7 @@ namespace AIBridge.Pilot
 
             if (Speed.HasValue && WingedFlight.MonopropEngineLit(ap, v))
             {
-                // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32: the speed hold never burns the RCS's fuel; a throttle given instead of a speed is still obeyed)
+                // FORK: cs32 -- F32: the speed hold never burns the RCS's fuel; a throttle given instead of a speed is still obeyed
                 lastSpeed = speed;
                 ap.SetThrottle(0);
             }

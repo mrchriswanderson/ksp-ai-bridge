@@ -97,7 +97,7 @@ namespace AIBridge.Pilot
             }
         }
 
-        // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: whose ladder it is)
+        // FORK: cs23 -- F23: whose ladder it is
         /// <summary>Whether a ladder in reach (or held) belongs to this ship. True where it cannot be told, as before.</summary>
         public bool LadderOn(Vessel ship)
         {
@@ -138,9 +138,9 @@ namespace AIBridge.Pilot
         public Part Goal;
         /// <summary>For flying: how far out from the goal to stop.</summary>
         public double StandOff = 0.5;
-        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.4, F67: upstream ends the flight on arrival and
+        // FORK: cs40 -- sec. 3.4, F67: upstream ends the flight on arrival and
         // nothing keeps the kerbal there; EVA 01 drifted from 1 m to 74.5 m. Flown to a named part, the kerbal keeps station
-        // by it until the next movement, stop or repair, or HoldSeconds.)
+        // by it until the next movement, stop or repair, or HoldSeconds.
         /// <summary>For flying: keep station at the goal after arriving instead of ending.</summary>
         public bool Hold;
         public double HoldSeconds = 600;
@@ -152,7 +152,7 @@ namespace AIBridge.Pilot
         double startUT, bestDistance = double.MaxValue, bestUT, duty, distance, arrivedSince = -1, climbSince = -1, endSince = -1;
         string shipName = "";
 
-        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (its kerbal and the hatch it goes to are the old craft's parts)
+        // FORK: cs27 -- its kerbal and the hatch it goes to are the old craft's parts
         public override bool SurvivesRebuild(Vessel now) => false;
 
         public override bool SurvivesVesselChange(Vessel now)
@@ -305,8 +305,8 @@ namespace AIBridge.Pilot
                 else if (off > 0.4 + 0.3 * Math.Max(0, front)) aim = goal + outward * Math.Max(front, 2.0) - here;
             }
             double cap = Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
-            // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 6.0, a test player: a jetpack bump breaks a deployed
-            // panel, so the last 5 m to a part are flown at 0.3 m/s at most)
+            // FORK: cs40 -- sec. 6.0, a test flight: a jetpack bump breaks a deployed
+            // panel, so the last 5 m to a part are flown at 0.3 m/s at most
             if (Hold && ((Vector3d)Goal.transform.position - here).magnitude < 5.0 + StandOff) cap = Math.Min(cap, 0.3);
             Vector3d wanted = aim.normalized * cap;
             Vector3d push = (wanted - velocity) / 1.2 + up * gravity;
@@ -340,8 +340,8 @@ namespace AIBridge.Pilot
             }
 
             // Holding a ladder: climb it to the hatch.
-            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: only this ship's ladder
-            // leads to its hatch; another ship's, as the one the kerbal came out on, is let go of below)
+            // FORK: cs23 -- F23: only this ship's ladder
+            // leads to its hatch; another ship's, as the one the kerbal came out on, is let go of below
             bool othersLadder = Eva.OnALadder && !ctl.LadderOn(Goal.vessel);
             if (Eva.OnALadder && !othersLadder)
             {
@@ -367,8 +367,8 @@ namespace AIBridge.Pilot
             if (canFly) { ctl.WalkTarget = null; Fly(v, ut, true); return; }
 
             // Too heavy to fly: walk under the hatch and take any ladder that comes within reach.
-            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: let go of another ship's
-            // ladder and walk; take only this ship's)
+            // FORK: cs23 -- F23: let go of another ship's
+            // ladder and walk; take only this ship's
             if (othersLadder) { ctl.Stop(); Eva.fsm.RunEvent(Eva.On_ladderLetGo); Phase = "letting go of another ship's ladder"; return; }
             if (ctl.LadderInReach && ctl.LadderOn(Goal.vessel) && ctl.In(Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_idle_fl, Eva.st_swim_idle, Eva.st_walk_acd, Eva.st_run_acd))
             {
