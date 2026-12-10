@@ -23,6 +23,9 @@ namespace AIBridge.Pilot
         public bool NullDrift = true;
         const double FinalBand = 15.0, DriftOk = 0.3, TiltOk = 4.0, HoverMaxS = 20.0;
         bool straightDown, hoverGaveUp;
+        // FORK: R4-142 v2 (r4) -- the seconds the braking curve allows for turning the engine round at its end, now on airless bodies too
+        // (upstream: a constant inside BrakeToTarget, used through thin air only); Coast starts the braking on the same curve
+        const double Swing = 2.0;
         // FORK: R4-91 v2 (r4) -- the arrival is steep (a hop's arc): braked against the direction of travel, as through thin air
         bool steepArrival;
         // FORK: R4-91 v3 (r4) -- a steep arrival whose braking against the travel would end at or past the spot (it must shed its
@@ -138,7 +141,8 @@ namespace AIBridge.Pilot
                     if (burning > 0 && TooWeak(v, planAccel, 1.02)) return;
                     double usable = Math.Sqrt(Math.Max(0.01, Math.Pow(planAccel * 0.95, 2) - holding * holding));
                     double along = Vector3d.Dot(horizontalVelocity, toTarget);
-                    double needed = along > 0 ? along * along / (2.0 * 0.8 * usable) : 0;
+                    // FORK: R4-142 v2 (r4) -- and the distance covered in the turn allowance the braking curve now keeps at its end
+                    double needed = along > 0 ? along * along / (2.0 * 0.8 * usable) + along * Swing : 0;
                     bool tooLow = false;
                     double lowIn = double.MaxValue;
                     // FORK: R4-91 (r4) -- also an airless arrival that is falling (a hop's arc, deorbit=false): the braking distance
@@ -188,7 +192,9 @@ namespace AIBridge.Pilot
                         if (TimeWarp.CurrentRateIndex != 0) { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); }
                         state = State.Brake;
                         steepArrival = steep && steepLong;   // FORK: R4-91 v2, v3 (r4) -- against the travel only when it would overshoot
-                        ap.Log.Add("braking burn started " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s");
+                        // FORK: R4-142 v2 (r4) -- and why, when it is not the braking curve
+                        ap.Log.Add("braking burn started " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s" +
+                                   (closing && eta <= 2.0 ? "" : height < 1500 && descentRate > 0 ? " (early: the ground " + Math.Round(height) + " m below)" : " (early: a later burn would end too low)"));
                     }
                     else if (ThinAir && along < 0 && ut - coastSince > 5)
                     {
@@ -440,12 +446,32 @@ namespace AIBridge.Pilot
             // A light lander with a strong engine (the usual case after a long burn through thin air) would
             // arrive too fast to stop and swing back and forth over the spot: allow the two seconds it
             // takes to turn the engine round.
-            const double swing = 2.0;
-            if (ThinAir) allowed = Math.Sqrt(decel * decel * swing * swing + 2.0 * decel * room) - decel * swing;
+            // FORK: R4-142 v2 (r4) -- on airless bodies too (upstream: through thin air only). The curve then ends in a tail that slows
+            // gradually, so the push turns up toward the hover a little at a time; on a 4.4 t Mun lander offline (a thrust-to-weight of 8
+            // to 11) the old curve kept the full braking to the last metres, the push then swung up 80 degrees at once, the throttle
+            // waited for the turn, and with a few metres of error across the track the lander passed the spot at 11-12 m/s
+            allowed = Math.Sqrt(decel * decel * Swing * Swing + 2.0 * decel * room) - decel * Swing;
             double alongAccel;
             if (along > allowed) alongAccel = (allowed - along) / 1.5 - 0.8 * usable * (allowed > 1 ? 1 : 0);          // on or over the curve: ride it down
-            else if (along > 25) alongAccel = along > 0.97 * allowed ? -0.8 * usable : 0;                                // under the curve and fast: coast
-            else alongAccel = OrbitMath.Clamp((Math.Min(allowed, 25) - along) / 2.0, -usable, Math.Min(2.0, usable));   // slow: creep the rest of the way
+            // FORK: R4-142 v2 (r4) -- under the curve and fast: brake at the steady rate that stops at the spot (it points the push
+            // where the braking will need it). Upstream coasted: the push only held the height, nearly straight up near orbital speed,
+            // so a braking begun early (the ground less than 1500 m below, 12 s before the curve) turned the craft up to 75 degrees
+            // with the throttle at 0, began braking 6 km from the spot at 581 m/s and passed it at 420 m/s
+            else if (along > 25) alongAccel = -Math.Min(decel, along * along / (2.0 * Math.Max(1.0, room)));
+            else
+            {
+                // FORK: R4-142 v2 (r4) -- slow: creep the rest of the way at a pace the craft can stop from. Toward the spot it leans at
+                // most about 30 degrees off upright (0.6 of gravity, 0.3 m/s² at least, 2 m/s² at most), and it aims for the speed it can
+                // shed at half that after 4 s of turning round; moving away it brakes harder the faster it goes (all the thrust at 300
+                // m/s). Upstream aimed for the braking curve of the whole engine (19 m/s 17 m out on that lander), pushed toward the spot
+                // at 2 m/s² at most (also when moving away: 420 m/s took 48 km to stop), and the push had to turn 100 degrees to stop:
+                // it passed the spot at 20-25 m/s each way, 200-300 m either side, for 700 s until the fuel ran out
+                double creep = Math.Min(Math.Min(2.0, usable), Math.Max(0.3, 0.6 * gravity));
+                double creepDecel = 0.5 * creep;
+                const double turnRound = 4.0;
+                double creepSpeed = Math.Min(25.0, Math.Sqrt(creepDecel * creepDecel * turnRound * turnRound + 2.0 * creepDecel * room) - creepDecel * turnRound);
+                alongAccel = OrbitMath.Clamp((creepSpeed - along) / 2.0, -usable, Math.Min(usable, creep + Math.Max(0, -along) / 2.0));
+            }
             Vector3d wanted = toTarget * alongAccel - across / 2.5;
             if (wanted.magnitude > usable) wanted = wanted.normalized * usable;
 
@@ -463,7 +489,11 @@ namespace AIBridge.Pilot
             // FORK: R4-91 v2 (r4) -- falling fast, the engine burns while the craft turns (within 45 degrees): any direction between
             // against the travel and up slows it, and a turn with the throttle at 0 lets the fall grow
             bool aligned = !double.IsNaN(ap.AngleError) && (ap.AngleError < 10.0 || (descentRate > 10.0 && ap.AngleError < 45.0));
-            ap.SetThrottle(aligned ? OrbitMath.Clamp(thrust.magnitude / thrustAccel, 0.0, 1.0) : 0.0);
+            // FORK: R4-142 v2 (r4) -- slow (under 30 m/s across the ground) and still turning: the share of the push that goes where it
+            // should (the cosine of the error), not 0. With the throttle at 0 the engine's gimbal gives no turning force: that lander
+            // turned on its reaction wheel alone at about 1 deg/s² and fell at up to 1.5 m/s more each second while it turned
+            double share = aligned ? 1.0 : horizontalSpeed < 30.0 && !double.IsNaN(ap.AngleError) ? Math.Max(0.0, Math.Cos(ap.AngleError * Math.PI / 180.0)) : 0.0;
+            ap.SetThrottle(OrbitMath.Clamp(thrust.magnitude / thrustAccel, 0.0, 1.0) * share);
             return true;
         }
 
