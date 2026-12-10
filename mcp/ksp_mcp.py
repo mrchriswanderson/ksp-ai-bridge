@@ -2377,8 +2377,11 @@ def join_or_leave(a):
       a lock is the cause. action=log shows the game's log: errors and warnings by default (level=error for
       errors only, all for everything), contains=a word to look for, lines (40), since=an id for only newer
       lines; file=true reads the end of Player.log instead, everything since the game started. When
-      something fails with no reason given, action=log shows the game's own errors.""",
-      {"action": enum("locks", "clear_lock", "log"),
+      something fails with no reason given, action=log shows the game's own errors. action=frame: the
+      reference frame now (UT, whether it turns with the body, the body's rotation angle and the one its UT
+      gives, the craft's latitude and longitude from its position and from its orbit): read it before and
+      after a clock jump or a warp when a ground position seems to jump.""",
+      {"action": enum("locks", "clear_lock", "log", "frame"),
        "id": desc(STR, "clear_lock: the lock's id from locks."),
        "all": desc(BOOL, "clear_lock: remove every input lock."),
        "level": enum("error", "warning", "all"),
@@ -2393,6 +2396,9 @@ def t_debug(a):
         return text(rpc("input_locks"))
     if action == "clear_lock":
         return text(rpc("input_locks_clear", clean(a, "id", "all")))
+    # FORK: R4-122 (r4) -- the reference frame and the body's rotation
+    if action == "frame":
+        return text(rpc("frame_state"))
     return text(rpc("game_log", clean(a, "level", "contains", "lines", "since", "file")))
 
 

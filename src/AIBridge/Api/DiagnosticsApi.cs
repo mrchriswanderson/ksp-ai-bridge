@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/DiagnosticsApi.cs
-// Version: 1.0.1
-// Changed: 2026-12-05 04:04:39 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-09 9:10 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   What the game's debug window (Alt+F12) shows, for the AI: the commands input_locks and
@@ -31,8 +31,47 @@ namespace AIBridge.Api
             Rpc.Sync("input_locks", "The game's input locks: what each blocks, whether it blocks the space centre's buildings, whether it is the bridge's own.", Locks).AlwaysAllowed = true;
             Rpc.Sync("input_locks_clear", "Remove one input lock, or all of them, as the game's debug window does. params: {id} or {all: true}", Clear);
             Rpc.Sync("game_log", "The game's log, as the debug window's console shows it. params: {level: error|warning|all (warning: errors and warnings), contains: text, lines: 40 (up to 300), since: an id, file: true for the end of Player.log}", Log).AlwaysAllowed = true;
+            // FORK: R4-122 (r4) -- the reference frame and the body's rotation, to find where a ground longitude jumps
+            Rpc.Sync("frame_state", "The reference frame now: UT, whether the frame turns with the body, KSP's inverse rotation angle, the body's rotation angle and the one its UT gives, the craft's latitude and longitude from its position and from its orbit at the same UT.", Frame).AlwaysAllowed = true;
             if (host.GetComponent<LogWatch>() == null) host.gameObject.AddComponent<LogWatch>();
         }
+
+        /// <summary>
+        /// FORK: R4-122 (r4) -- a craft's ground longitude jumped by about 60 degrees across each warp after a large
+        /// LunaMultiplayer clock jump (+25,133 s, about 65 degrees of the Mun's turn). Both ways of placing the craft and
+        /// the body are given side by side, so a reading before and after a clock jump or a warp shows which one moved:
+        /// the body's rotation angle against the angle its UT gives, the frame's inverse rotation, and the craft's
+        /// latitude and longitude from its own position against those from its orbit.
+        /// </summary>
+        static object Frame(Args a)
+        {
+            double ut = Planetarium.GetUniversalTime();
+            var o = new JObj().Add("ut", Math.Round(ut, 2)).Add("warp_rate", TimeWarp.CurrentRate)
+                .Add("frame_turns_with_body", FlightGlobals.RefFrameIsRotating)
+                .Add("inverse_rot_angle", Math.Round(Planetarium.InverseRotAngle, 4));
+            Vessel v = FlightGlobals.ActiveVessel;
+            CelestialBody b = v != null ? v.mainBody : FlightGlobals.currentMainBody;
+            if (b != null)
+            {
+                o.Add("body", b.bodyName).Add("body_inverse_rotation", b.inverseRotation)
+                    .Add("rotation_angle", Math.Round(b.rotationAngle, 4))
+                    .Add("direct_rot_angle", Math.Round(b.directRotAngle, 4));
+                if (b.rotates && b.rotationPeriod != 0)
+                    o.Add("rotation_angle_from_ut", Math.Round(Mod360(b.initialRotation + 360.0 * ut / b.rotationPeriod), 4));
+            }
+            if (v != null && b != null)
+            {
+                Vector3d fromOrbit = v.orbit.getPositionAtUT(ut);
+                o.Add("vessel", v.vesselName).Add("packed", v.packed).Add("situation", v.situation.ToString())
+                    .Add("latitude", Math.Round(v.latitude, 4)).Add("longitude", Math.Round(v.longitude, 4))
+                    .Add("latitude_from_orbit", Math.Round(b.GetLatitude(fromOrbit), 4))
+                    .Add("longitude_from_orbit", Math.Round(b.GetLongitude(fromOrbit), 4))
+                    .Add("orbit_epoch", Math.Round(v.orbit.epoch, 2));
+            }
+            return o;
+        }
+
+        static double Mod360(double x) { x %= 360.0; return x < 0 ? x + 360.0 : x; }
 
         static object Locks(Args a) => LockList();
 
@@ -209,4 +248,6 @@ namespace AIBridge.Api
 //                     to review issues).
 // 2026-12-05 - 1.0.1: cs35 review: game_log's lines (the listener's and Player.log's) with the
 //                     LunaMultiplayer server's address taken out (Multiplayer.ScrubAll).
+// 2026-12-10 - 1.1.0: R4-122: frame_state (ksp_debug action=frame): the reference frame, the body's rotation and the
+//                     craft's position two ways, to find what a large clock jump leaves out of step.
 //-------------------------------------------------------------------------------------/
