@@ -65,6 +65,22 @@ namespace AIBridge.Api
         }
 
         /// <summary>
+        /// FORK: R4-131 (r4) -- the body whose sphere of influence the path after the node enters first, when that is neither the body
+        /// it leaves nor the one aimed at (the Mun on the way to Minmus); null when the path is clear.
+        /// </summary>
+        static CelestialBody MetFirst(ManeuverNode node, CelestialBody home, CelestialBody aim)
+        {
+            int guard = 0;
+            for (Orbit p = node.nextPatch; p != null && guard++ < 8; p = p.nextPatch)
+            {
+                if (p.referenceBody == aim && aim != null) return null;
+                if (p.referenceBody != home) return p.referenceBody;
+                if (p.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
+            }
+            return null;
+        }
+
+        /// <summary>
         /// Derivative-free search: step each variable both ways, keep what improves, halve the steps when
         /// nothing does. Yields now and then so the game keeps rendering.
         /// </summary>
@@ -158,12 +174,17 @@ namespace AIBridge.Api
             solver.UpdateFlightPlan();
             double baseRadial = node.DeltaV.x, baseNormal = node.DeltaV.y;
 
+            // FORK: R4-131 (r4) -- a path that meets another body first (the Mun on the way to Minmus) is worse than any clean miss:
+            // r3/r4 looked for the target anywhere along the path and otherwise measured the miss as if the path went on unbent,
+            // so the search could settle on a Mun encounter (a test bot's sandbox: 37,438 km from Minmus)
+            const double Blocked = 3e10;
             Func<double[], double> cost = x =>
             {
                 node.UT = x[0];
                 node.DeltaV = new Vector3d(baseRadial, baseNormal, x[1]);
                 solver.UpdateFlightPlan();
-                if (targetBody != null)
+                CelestialBody blocker = MetFirst(node, body, targetBody);
+                if (targetBody != null && blocker == null)
                 {
                     Orbit encounter = PatchAround(node, targetBody);
                     if (encounter != null) return Math.Abs(encounter.PeR - desired);
@@ -172,7 +193,8 @@ namespace AIBridge.Api
                 if (planned == null) return 1e15;
                 double span = planned.eccentricity < 1.0 ? planned.period : transferTime * 2.0;
                 double miss = OrbitMath.ClosestApproach(planned, o2, x[0], Math.Min(span, transferTime * 1.6), out double _);
-                return targetBody != null ? 1e10 + miss : Math.Max(0, miss - desired);
+                double value = targetBody != null ? 1e10 + miss : Math.Max(0, miss - desired);
+                return blocker != null ? Blocked + value : value;
             };
 
             // Coarse scan of the departure time first: the phase-angle estimate assumes circular, coplanar orbits.
@@ -189,13 +211,29 @@ namespace AIBridge.Api
                     if ((n & 3) == 0) yield return null;
                 }
             }
+            // FORK: R4-131 (r4) -- every departure near the first window meets another body first: the next windows, one
+            // synodic period apart, until one is clear (the other body moves on meanwhile), at most 16
+            for (int k = 1; k <= 16 && bestCost >= Blocked; k++)
+            {
+                double centre = ut0 + k * synodic;
+                for (int n = -6; n <= 6; n++)
+                {
+                    double ut = centre + n * o1.period / 60.0;
+                    double value = cost(new[] { ut, xBest[1] });
+                    if (value < bestCost) { bestCost = value; xBest[0] = ut; }
+                }
+                yield return null;
+            }
             double[] x = { xBest[0], xBest[1] };
             yield return Search(x, new[] { o1.period / 200.0, 4.0 }, new[] { 0.05, 0.004 }, cost, 260);
             if (node.UT < now + 20) { node.UT += o1.period; solver.UpdateFlightPlan(); }
 
             host.Note("planned transfer to " + target.GetName() + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             var result = new JObj().Add("nodes", NavApi.Nodes(v));
-            if (targetBody != null && PatchAround(node, targetBody) == null)
+            CelestialBody inTheWay = MetFirst(node, body, targetBody);   // FORK: R4-131 (r4)
+            if (inTheWay != null)
+                result.Add("warning", "The best path found meets " + Places.Name(inTheWay) + " before " + target.GetName() + " (its sphere of influence is in the way at every departure tried, about 16 orbits ahead). Wait an orbit or more and plan again, or change the node by hand (edit_node) and watch target_approach.");
+            else if (targetBody != null && PatchAround(node, targetBody) == null)
                 result.Add("warning", "The search did not find an encounter with " + Places.Name(targetBody) + ". Check that your orbit is roughly circular and in the same plane as the target (match_planes), then plan again.");
             else if (targetBody != null)
                 result.Add("next_step", "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
