@@ -25,6 +25,9 @@ namespace AIBridge.Pilot
         bool straightDown, hoverGaveUp;
         // FORK: R4-91 v2 (r4) -- the arrival is steep (a hop's arc): braked against the direction of travel, as through thin air
         bool steepArrival;
+        // FORK: R4-91 v3 (r4) -- a steep arrival whose braking against the travel would end at or past the spot (it must shed its
+        // speed); false: the arc falls short and the sideways speed is needed to get there
+        bool steepLong;
         double hoverSince = -1, tdDown = double.NaN, tdSideways, tdTilt;
         // FORK: R4-130 (r4) -- the ground below the centre of mass as the terrain's collider has it (see GroundBelow)
         double ground = double.NaN;
@@ -148,6 +151,7 @@ namespace AIBridge.Pilot
                         // Arriving on a slant: the burn goes against the direction of travel, so step it
                         // through to see how far it carries and how much height it uses up.
                         StopPoint(along, descentRate, 0.8 * 0.95 * planAccel, holding, out needed, out double drop);
+                        if (steep) steepLong = needed >= 0.9 * distance;   // FORK: R4-91 v3 (r4)
                         double over = Math.Min(height, v.altitude - targetAltitude);
                         tooLow = descentRate > 0 && over - drop < 900;
                         // (roughly when that happens, falling as now: a warp ends well before it)
@@ -163,7 +167,14 @@ namespace AIBridge.Pilot
                     Phase = "coasting to the braking point, " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel +
                             (closing ? ", braking in " + Math.Round(Math.Max(0, eta)) + " s" : !double.IsNaN(arrival) ? ", overhead in " + Math.Round(arrival) + " s" : "");
                     ap.SetThrottle(0);
-                    ap.SetAttitude(AttitudeMode.SurfaceRetrograde);
+                    // FORK: R4-91 v3 (r4) -- a steep arrival points where its braking will: against the travel when it would overshoot,
+                    // else mostly up and a little back (the ordinary braking holds the height and keeps the sideways speed)
+                    if (steep && !steepLong && horizontalSpeed > 1)
+                    {
+                        ap.FixedDirection = (up * 0.85 - horizontalVelocity.normalized * 0.5).normalized;
+                        ap.SetAttitude(AttitudeMode.Fixed);
+                    }
+                    else ap.SetAttitude(AttitudeMode.SurfaceRetrograde);
                     if (coastSince < 0) coastSince = ut;
                     if (burning == 0 && thrustAccel <= 0) { Fail("no working engine for the braking burn"); return; }
                     if (UseWarp && TimeWarp.CurrentRateIndex == 0 && ut - coastSince > 2)
@@ -176,7 +187,7 @@ namespace AIBridge.Pilot
                     {
                         if (TimeWarp.CurrentRateIndex != 0) { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); }
                         state = State.Brake;
-                        steepArrival = steep;   // FORK: R4-91 v2 (r4)
+                        steepArrival = steep && steepLong;   // FORK: R4-91 v2, v3 (r4) -- against the travel only when it would overshoot
                         ap.Log.Add("braking burn started " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s");
                     }
                     else if (ThinAir && along < 0 && ut - coastSince > 5)
@@ -400,13 +411,17 @@ namespace AIBridge.Pilot
                 ap.Log.Add("stopped " + Math.Round(distance) + " m from " + TargetLabel + ", " + Math.Round(height) + " m up; descending");
                 return true;
             }
-            if (height < 300 && descentRate > 5) { state = State.FinalDescent; return true; }
+            // FORK: R4-91 v3 (r4) -- still away from the spot (200 m or more): the final descent only below 100 m; else 300 m as before
+            // (ground rising toward the spot took a walking lander under 300 m 440 m short, and the final descent cannot steer there)
+            if (height < (distance >= 200 ? 100 : 300) && descentRate > 5) { state = State.FinalDescent; return true; }
 
             double r = (v.CoMD - body.position).magnitude;
             double orbital = Vector3d.Exclude(up, v.obt_velocity).magnitude;
             double weight = gravity - orbital * orbital / r;
             double along = Vector3d.Dot(horizontalVelocity, toTarget);
             double wantedSink = height > 3000 ? Math.Min(40.0, (height - 3000) / 120.0) : 0.0;
+            // FORK: R4-91 v3 (r4) -- and climb back to 300 m over the ground while the spot is 200 m away or more
+            if (height < 300 && distance >= 200) wantedSink = -Math.Min(10.0, (300 - height) / 20.0);
             double upAccel = OrbitMath.Clamp(weight + 0.4 * (descentRate - wantedSink), -0.2 * planAccel, 0.85 * planAccel);
             double usable = Math.Sqrt(Math.Max(0.01, Math.Pow(planAccel * 0.97, 2) - upAccel * upAccel));
 
