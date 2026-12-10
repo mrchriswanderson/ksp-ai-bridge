@@ -45,6 +45,8 @@ namespace AIBridge.Api
         /// </summary>
         static object Frame(Args a)
         {
+            if (Planetarium.fetch == null || FlightGlobals.fetch == null || HighLogic.LoadedScene == GameScenes.MAINMENU)
+                return new JObj().Add("scene", HighLogic.LoadedScene.ToString()).Add("note", "no game loaded: read it in a flight or at the Space Center");
             double ut = Planetarium.GetUniversalTime();
             var o = new JObj().Add("ut", Math.Round(ut, 2)).Add("warp_rate", TimeWarp.CurrentRate)
                 .Add("frame_turns_with_body", FlightGlobals.RefFrameIsRotating)
