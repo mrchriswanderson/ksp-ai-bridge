@@ -112,7 +112,7 @@ namespace AIBridge.Pilot
                 if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle((Vector3d)v.transform.up, up); }
                 ap.SetThrottle(0);
                 state = State.Settled;
-                settledSince = ut;
+                if (settledSince < 0) settledSince = ut;   // FORK: R4-138 (r4) -- kept through the legs' bounce (see Settled)
             }
 
             if (state != State.Settled && state != State.Coast && burning == 0)
@@ -320,8 +320,16 @@ namespace AIBridge.Pilot
                 case State.Settled:
                     Phase = "touchdown";
                     ap.SetThrottle(0);
-                    if (!v.LandedOrSplashed) { state = State.FinalDescent; break; }
-                    if (ut - settledSince > 2.5)
+                    // FORK: R4-138 (r4) -- legs settling on the ground make the game flick between LANDED and SUB_ORBITAL (a test bot's gird4:
+                    // about 80 times in 80 s); each flick sent the program back to its final descent, restarted the 2.5 s and could
+                    // fire the engine, so it never finished. Within 1 m of the ground and slower than 1 m/s it stays touched down
+                    // (throttle 0); only a real lift-off (higher, or faster) goes back to the final descent.
+                    if (!v.LandedOrSplashed)
+                    {
+                        if (height < 1.0 && v.srfSpeed < 1.0) Phase = "touchdown, the legs settling";
+                        else { state = State.FinalDescent; settledSince = -1; break; }
+                    }
+                    if (ut - settledSince > 2.5 && (v.srfSpeed < 0.5 || ut - settledSince > 10.0))
                     {
                         // FORK: R4-58 (r4) -- the touchdown's speeds and tilt, the tilt now, and a hover that ran out
                         string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
