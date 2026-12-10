@@ -195,12 +195,41 @@ namespace AIBridge.Api
                 o.Add("part_count", v.parts.Count);
                 o.Add("terrain_altitude_m", R(v.terrainAltitude, 0));
                 o.Add("local_gravity", R(g, 3));
-                o.Add("in_sunlight", v.directSunlight);
+                o.Add("in_sunlight", InSunlight(v));   // FORK: R4-124 (r4) -- computed, not KSP's directSunlight
                 if (body.atmosphere && v.altitude < body.atmosphereDepth) o.Add("static_pressure_kpa", R(v.staticPressurekPa, 3));
                 Vector3 torque = Autopilot.AvailableTorque(v);
                 o.Add("turn_authority", new JObj().Add("pitch_torque_knm", R(torque.x, 1)).Add("yaw_torque_knm", R(torque.z, 1)).Add("roll_torque_knm", R(torque.y, 1)));
             }
             return o;
+        }
+
+        /// <summary>
+        /// FORK: R4-124 (r4) -- KSP's Vessel.directSunlight is set by the flight integrator, which does not run while the
+        /// craft is on rails (time warp): it read true through a whole Minmus night on a landed lander whose four panels
+        /// read Sun Exposure 0. Computed here instead: the straight line from the craft to the Sun passes through no
+        /// body. The craft's own body counts as a sphere through the craft at most (a craft below the body's sea-level
+        /// radius, in a deep crater, still sees its own horizon).
+        /// </summary>
+        public static bool InSunlight(Vessel v)
+        {
+            CelestialBody sun = Planetarium.fetch != null ? Planetarium.fetch.Sun : null;
+            if (sun == null || v == null) return v != null && v.directSunlight;
+            Vector3d p = v.GetWorldPos3D();
+            Vector3d d = sun.position - p;
+            double len = d.magnitude;
+            if (len <= 0) return true;
+            d /= len;
+            foreach (CelestialBody b in FlightGlobals.Bodies)
+            {
+                if (b == null || b == sun) continue;
+                Vector3d c = b.position - p;
+                double t = Vector3d.Dot(c, d);
+                if (t <= 0 || t >= len) continue;   // the body is behind the craft or beyond the Sun
+                double r = b.Radius;
+                if (b == v.mainBody) r = Math.Min(r, c.magnitude - 1.0);
+                if (c.sqrMagnitude - t * t < r * r) return false;
+            }
+            return true;
         }
 
         public static JObj OrbitInfo(Orbit orbit, bool withNext) => OrbitInfo(orbit, withNext ? 3 : 0);
