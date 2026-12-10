@@ -24,7 +24,8 @@ namespace AIBridge.Api
             Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones; with no game loaded (the main menu), those of the save last loaded, read from disk (save, offline, crafts).", ListCrafts).AlwaysAllowed = true;
             Rpc.Async("load_craft", "Open a saved craft in the editor. params: {name}", LoadCraft);
             // FORK: cs11 -- the help: the checks, check_only, anyway
-            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew: names, a count, or 'none'/[] for empty seats (not given: empty seats when a probe core flies it, else refused; the game never picks the crew), clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
+            // FORK: cs68 (r4) -- the attach check, allow_gap
+            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard) and the bridge's (every part touching the part it is attached to). params: {craft, site, crew: names, a count, or 'none'/[] for empty seats (not given: empty seats when a probe core flies it, else refused; the game never picks the crew), clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word, allow_gap: offline only, launch a craft with parts more than 0.05 m off the part they are attached to (said in the reply, marked in the flight record; refused while connected to a LunaMultiplayer server)}", Launch);
         }
 
         static object PartInfo(Args a)
@@ -940,7 +941,11 @@ namespace AIBridge.Api
             CrewAsk ask = AskedCrew(c.Args.Raw("crew"), craftNode, out List<object> askedNames, out int askedCount);
             string checkCrewWhy = null;
             VesselCrewManifest checkCrew = checkOnly ? CrewForCheck(ask, askedNames, askedCount, craftNode, ref checkCrewWhy) : null;
-            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, checkCrew ?? VesselCrewManifest.FromConfigNode(craftNode), checkCrew != null, lmpParts, lmpResources);
+            // FORK: cs68 (r4) -- every part touching what it is attached to: the craft as the editor holds it when it is the one launched
+            // (its parts' own colliders and nodes), else its file; allow_gap lets a craft with a gap go, offline only
+            bool allowGap = c.Args.Bool("allow_gap");
+            object attachSource = (string.IsNullOrEmpty(craft) || savedFromEditor != null) && EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? (object)EditorLogic.fetch.ship : craftNode;
+            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, checkCrew ?? VesselCrewManifest.FromConfigNode(craftNode), checkCrew != null, lmpParts, lmpResources, allowGap, attachSource);
             if (checkOnly)
             {
                 preflight.ControlCrew = checkCrew != null ? PreflightApi.CrewWords(checkCrew) : "not run: " + checkCrewWhy;
@@ -1020,6 +1025,15 @@ namespace AIBridge.Api
                 summary.Add("crew_note", "No crew was named, so the seats stayed empty and the probe core flies it. Name the crew (crew=[...]) or give crew_count to put kerbals aboard.");
             if (FlightGlobals.ActiveVessel != null && !FlightGlobals.ActiveVessel.IsControllable)
                 summary.Add("warning", "This vessel cannot be controlled as launched: it has no crew in a command pod and no working probe core.");
+            // FORK: cs68 (r4) -- launched with parts not touching what they are attached to (allow_gap, offline): said, a flight event, the flight record marked
+            if (preflight.GapsAllowed && preflight.Gaps.Count > 0)
+            {
+                string words = "launched with allow_gap (offline): " + AttachCheck.Words(preflight.Gaps) + " The game joins each to its part across the gap, as if by an invisible stiff arm.";
+                summary.Add("gaps_allowed", words);
+                if (FlightGlobals.ActiveVessel != null) FlightRecorder.MarkGaps(FlightGlobals.ActiveVessel, preflight.Gaps.Count);
+                AIBridge.Pilot.Autopilot.I.Log.Add(words);
+                host.Note(words);
+            }
             c.Result = summary;
         }
 

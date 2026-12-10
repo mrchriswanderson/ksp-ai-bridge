@@ -19,6 +19,8 @@ namespace AIBridge.Api
         public bool HasMesh => tris.Length >= 3;
         /// <summary>Every corner of the part's shape, in the part's own space (none where the part has no shape to read).</summary>
         public Vector3[] Corners => verts;
+        // FORK: cs68 (r4) -- the triangles of that shape (three corners each), for how far a point is from its surface (AttachCheck)
+        public int[] Triangles => tris;
 
         public static PartGeometry For(AvailablePart ap)
         {

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PreflightApi.cs
-// Version: 1.3.0
-// Changed: 2026-12-08 09:33:54 AM PST
+// Version: 1.4.0
+// Changed: 2026-12-10 12:02:05 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The game's own pre-flight checks for the bridge's launch (F10), and the same checks
@@ -16,6 +16,9 @@
 //   dialog. A failed test the game lets the player launch past (it offers a "proceed"
 //   button) is a warning; one it does not is a stop. The launch site's own test
 //   (LaunchSiteClear) is left to the bridge's launch, which recovers what stands there.
+//   cs68 (r4): the bridge's own test "attached" (AttachCheck): a part more than 0.05 m off
+//   the part it is attached to is a stop, always while connected to a LunaMultiplayer
+//   server; offline, allow_gap lets the launch go, the gaps listed (gaps, gaps_allowed).
 //   FORK: cs11
 //-------------------------------------------------------------------------------------/
 using System;
@@ -43,6 +46,9 @@ namespace AIBridge.Api
             public readonly JObj Craft = new JObj();
             public string Site;
             public string ControlCrew;   // FORK: R4-14 (r4) -- the crew the control-source test was run with, in words
+            // FORK: cs68 (r4) -- parts that do not touch what they are attached to; launched anyway (offline, allow_gap)
+            public readonly List<AttachCheck.Gap> Gaps = new List<AttachCheck.Gap>();
+            public bool GapsAllowed;
 
             public JObj ToJson()
             {
@@ -50,6 +56,9 @@ namespace AIBridge.Api
                 if (Stops.Count > 0) o.Add("stops", Stops);
                 if (Warnings.Count > 0) o.Add("warnings", Warnings);
                 if (ControlCrew != null) o.Add("control_checked_with", ControlCrew);
+                // FORK: cs68 (r4) -- the gaps, and whether allow_gap lets the launch go
+                if (Gaps.Count > 0) o.Add("gaps", AttachCheck.Report(Gaps));
+                if (GapsAllowed) o.Add("gaps_allowed", "allow_gap=true, offline: it launches with these gaps, and the flight record marks it (launched_with_gaps).");
                 return o.Add("passed", Passed);
             }
 
@@ -91,10 +100,11 @@ namespace AIBridge.Api
         /// <summary>
         /// The checks for a craft (a ShipConstruct in the editor, or a ShipTemplate from its file) built in a facility, from a
         /// launch site. The manifest serves the experimental-parts test of a template, and, with control, the control-source
-        /// test (the crew going aboard: not known before the launch chooses it).
+        /// test (the crew going aboard: not known before the launch chooses it). The attach test (cs68) is run on attachSource
+        /// (the editor's craft, or a craft file's ConfigNode) where given, else on the craft; allowGap is the launch's allow_gap.
         /// </summary>
         public static Outcome Check(object craft, EditorFacility facility, string site, VesselCrewManifest manifest, bool control,
-            IEnumerable<string> partNames = null, IEnumerable<string> resourceNames = null)
+            IEnumerable<string> partNames = null, IEnumerable<string> resourceNames = null, bool allowGap = false, object attachSource = null)
         {
             ShipConstruct ship = craft as ShipConstruct;
             ShipTemplate template = craft as ShipTemplate;
@@ -158,7 +168,42 @@ namespace AIBridge.Api
             Multiplayer.CheckParts(outcome, partNames, resourceNames);
             // (cs33: more parts than the server lets a craft have at launch, MaxVesselParts: a stop too)
             Multiplayer.CheckPartCount(outcome, ship != null ? ship.parts.Count : template.partCount);
+            // FORK: cs68 (r4) -- every part touching what it is attached to
+            Attached(outcome, attachSource ?? (object)ship ?? template.config, allowGap);
             return outcome;
+        }
+
+        // FORK: cs68 (r4)
+        /// <summary>
+        /// The bridge's own test "attached" (AttachCheck): a part more than 0.05 m off the part it is attached to is a stop. While
+        /// connected to a LunaMultiplayer server always, so such a craft never goes to the server; offline, allow_gap lets the launch
+        /// go (for an experiment), the gaps listed. A check that fails to run says so and stops nothing.
+        /// </summary>
+        static void Attached(Outcome outcome, object source, bool allowGap)
+        {
+            List<AttachCheck.Gap> gaps;
+            try
+            {
+                if (source is ShipConstruct ship) gaps = AttachCheck.Find(AttachCheck.Of(ship));
+                else if (source is ConfigNode file) gaps = AttachCheck.Find(AttachCheck.Of(file));
+                else return;
+            }
+            catch (Exception ex)
+            {
+                BridgeHost.LogWarn("preflight attached: " + ex.Message);
+                outcome.Craft.Add("attached_not_checked", ex.Message);
+                return;
+            }
+            if (gaps.Count == 0) { outcome.Passed.Add("attached"); return; }
+            outcome.Gaps.AddRange(gaps);
+            bool connected = Multiplayer.Connected;
+            if (allowGap && !connected) { outcome.GapsAllowed = true; return; }
+            outcome.Stops.Add(new JObj().Add("test", "attached").Add("title", "Parts not attached")
+                .Add("description", AttachCheck.Words(gaps) + " The game would join each to its part across the gap, as if by an invisible stiff arm, which no real part can do. "
+                    + "Build it with each part on the part it is attached to, or with a real part in between (a girder segment, a structural tube). "
+                    + (connected
+                        ? "While connected to a LunaMultiplayer server a craft like this is always refused, with or without allow_gap: it is never sent to the server."
+                        : "Offline, for an experiment, allow_gap=true launches it anyway: the reply says so and the flight record marks it.")));
         }
 
         /// <summary>Only the control-source test, with the crew going aboard: for the launch, once its crew is chosen.</summary>
@@ -212,4 +257,9 @@ namespace AIBridge.Api
 // 2026-12-08 - 1.3.0: R4-14 (r3 test-9, test-10): the report says which crew the control-source
 //                     test was run with (control_checked_with); CrewWords for ksp_launch's
 //                     check_only, which now runs that test with the crew asked for.
+// 2026-12-10 - 1.4.0: cs68 (r4), R4-136: the test "attached" (AttachCheck): a stop for a part
+//                     more than 0.05 m off the part it is attached to (gaps in the report),
+//                     always while connected to a LunaMultiplayer server; offline, the launch's
+//                     allow_gap lets it go (gaps_allowed). Check takes allowGap and the craft to
+//                     run it on (the editor's, or the craft file's ConfigNode).
 //-------------------------------------------------------------------------------------/

@@ -962,12 +962,14 @@ def t_part_info(a):
 
 # FORK: cs11 -- the pre-flight checks in the reply
 # FORK: R4-66 (r4) -- ring copies turn with their parent copy; the landing_stance block; shift/outset, openings, feet direction
+# FORK: cs68 (r4) -- a part off what it is attached to is refused (was a warning); the attach test in 'preflight'
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
 against the VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, cost, a
 control source, with the crew the editor puts aboard: control_checked_with says which; an uncrewed launch needs
-a probe core, so check it with ksp_launch check_only=true uncrewed=true): 'stops' would refuse the launch,
+a probe core, so check it with ksp_launch check_only=true uncrewed=true), and the bridge's own test that every
+part touches the part it is attached to ('attached'; any part off it is listed in 'gaps'): 'stops' would refuse the launch,
 'warnings' too unless the player agrees; fix them before launching (in a career the limits grow with the
 buildings' upgrades: ksp_space_center).
 
@@ -989,7 +991,10 @@ right / up / forward (metres from the parent's origin in the craft's axes, to sl
 mirror (true: a left/right pair, as in the SPH), orient (down, up... swings the part about its mount),
 incidence and dihedral (degrees, for wings: leading edge up, tips up), shift (metres along the parent's
 length) and outset (metres straight out of that side, away from the parent: DOWN on a "bottom" mount); both
-move the part off the parent's surface, leaving a gap the reply warns of}. A field given at the wrong level
+move the part off the parent's surface}. Every part must touch the part it is attached to: a part whose mount
+point is more than 0.05 m off it (by outset or shift, or a copy round a parent that is not round) is refused,
+since the game would join it across the gap as if by an invisible stiff arm. To reach further out, put a real
+part in between: a girder segment on the side, or a structural tube on a stack node. A field given at the wrong level
 ("outset" beside "part", "rotate" inside "radial") is moved to where it works, with a warning. A spot that falls in an opening
 (between a girder's beams) is moved to the nearest solid spot within 0.3 m and the reply's notes say so.
 Stacked parts sitting inside parts they are not attached to (a stack that folded back) are refused, with each
@@ -1067,13 +1072,16 @@ def t_build(a):
 
 # FORK: cs11 -- info: the pre-flight checks
 # FORK: R4-4 (r4) -- list at the main menu: the last save's craft files, read only
+# FORK: cs68 (r4) -- info: the attach test (a craft put together by hand is checked too)
 @tool("ksp_craft",
       """Work with saved craft. action=info gives stats and the part list of the craft open in the editor
       (with breakdown=true also where its mass and its money are: the parts grouped by kind, heaviest
       first, which is what to look at when a craft is too heavy or too dear); list shows saved craft
       (including the stock ones; at the main menu, with no game loaded, the craft files of the save last
       loaded, read only, with its name in 'save'); load opens one in the editor. info also gives
-      'preflight', the game's own pre-flight checks for the craft (see ksp_build).""",
+      'preflight', the game's own pre-flight checks for the craft (see ksp_build), with the bridge's test
+      that every part touches the part it is attached to: a craft put together by hand or loaded from a
+      file is checked too, and any part more than 0.05 m off is listed in 'gaps'.""",
       {"action": enum("info", "list", "load"), "name": STR,
        "breakdown": desc(BOOL, "With info: also list the parts by kind with each kind's mass, cost and share of the whole.")},
       ["action"], title="Craft files")
@@ -1089,13 +1097,19 @@ def t_craft(a):
 
 
 # FORK: cs11 -- the checks; check_only, anyway
+# FORK: cs68 (r4) -- the attach test; allow_gap (offline only)
 @tool("ksp_launch",
       """Roll a craft out and start the flight. With no craft name it launches whatever is open in the editor.
       First the game's own pre-flight checks, as its Launch button runs them: the part count against the
       VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, the cost, the
       site working, a control source aboard. A failed check the game does not let the player launch past
       refuses the launch; one it does (a warning) refuses it too unless anyway=true, given only on the
-      player's word. check_only=true runs the checks and launches nothing; its control-source test uses the crew
+      player's word. The bridge also checks that every part touches the part it is attached to: a part more
+      than 0.05 m off it (the game would join it across the gap as if by an invisible stiff arm) refuses the
+      launch, whatever anyway says, and 'gaps' lists each. While connected to a LunaMultiplayer server that is
+      always so, and allow_gap is refused; offline, allow_gap=true launches such a craft for an experiment, and
+      the reply (gaps_allowed) and the flight record (launched_with_gaps) say so.
+      check_only=true runs the checks and launches nothing; its control-source test uses the crew
       this launch would take (uncrewed, crew, crew_count), named in control_checked_with. Anything already sitting on the
       launch site is recovered first. Returns telemetry on the pad with crew_aboard, the kerbals really aboard:
       read it back before anything is ignited.""",
@@ -1105,10 +1119,11 @@ def t_craft(a):
        "crew_count": desc(NUM, "Instead of names: so many kerbals aboard, the free ones first. Where too few are free more are hired (not in a career, where hiring costs)."),
        "uncrewed": desc(BOOL, "Launch with empty seats (the same as crew=[])."),
        "check_only": desc(BOOL, "Only run the pre-flight checks and say what they find; nothing is launched."),
-       "anyway": desc(BOOL, "Launch despite the checks' warnings (never their stops). Only when the player has said so.")},
+       "anyway": desc(BOOL, "Launch despite the checks' warnings (never their stops). Only when the player has said so."),
+       "allow_gap": desc(BOOL, "Offline only, for an experiment: launch a craft with parts more than 0.05 m off the part they are attached to. Said in the reply and marked in the flight record; refused while connected to a LunaMultiplayer server.")},
       title="Launch craft")
 def t_launch(a):
-    params = clean(a, "craft", "site", "crew", "check_only", "anyway")
+    params = clean(a, "craft", "site", "crew", "check_only", "anyway", "allow_gap")
     if a.get("crew_count") and not params.get("crew"):
         params["crew"] = int(a["crew_count"])
     # FORK: R4-42 (r4) -- crew=[] and uncrewed=true both mean empty seats (r3: an empty list fell through to the game's default crew)
@@ -1201,6 +1216,7 @@ def t_resources(a):
     return text(rpc("resources", clean(a, "resource")))
 
 
+# FORK: cs68 (r4) -- in flight, gaps: parts that do not touch what they are attached to
 @tool("ksp_structure",
       """How well the craft is holding together. IN FLIGHT it is measured: each joint's pull and twist against
       what breaks it (percent_of_breaking), how far the craft is bent at each joint, the hottest parts, and
@@ -1212,7 +1228,8 @@ def t_resources(a):
       estimate of the same for the craft as built, for every stage (its thrust on what it carries, as it
       lights and at the end of its burn), with struts, autostruts and closed fairings counted as the game
       makes them: use it after ksp_build to find the weak joint before launching, add struts, a wider
-      decoupler or autostrut there, and build again to see that it worked.""",
+      decoupler or autostrut there, and build again to see that it worked. In flight 'gaps' lists any part
+      that does not touch the part it is attached to (more than 0.05 m off it, as the craft was put together).""",
       {"limit": desc(NUM, "How many of the worst joints to list (default 6)."),
        "part": desc(STR, "Only joints of parts whose name contains this."),
        "reset": desc(BOOL, "Forget the worst of the flight so far and start again from now.")},

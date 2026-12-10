@@ -177,6 +177,7 @@ namespace AIBridge.Api
                 if (compound) foreach (Placed p in group) LinkCompound(p, linkTargets, e, where);
             }
 
+            CheckAttached();  // FORK: cs68 (r4)
             LiftOffFloor();
             CheckOverlaps(spec.Bool("allow_overlap", false));  // FORK: R4-77 (r4)
             PlanFairings();
@@ -555,16 +556,22 @@ namespace AIBridge.Api
             // FORK: R4-66 (r4) -- a part moved off its parent's surface touches nothing: the game still joins it to its parent (by the
             // attachment, at its own mount point, not by contact), across the gap as if by an invisible stiff arm. Said with the gap.
             // (A landing leg given "outset": 0.7 under a girder hung 0.7 m below it, and its foot 0.7 m higher than it looked.)
-            if (outset > 0.05f || Mathf.Abs(shiftBy) > 0.05f)
+            // FORK: cs68 (r4) -- refused (was a warning: landers were flown with their legs 0.5 m off their tank). The gap is measured
+            // as the launch check measures it (AttachCheck): from the mount point to the nearest of the parent's colliders and drawn
+            // shape. (It was measured straight back along the side's direction, against the drawn shape only, which made a part shifted
+            // along a slanted surface, a nose cone's, look further off than it was.)
+            if (outset > AttachCheck.Tolerance || Mathf.Abs(shiftBy) > AttachCheck.Tolerance)
             {
                 Vector3 at = Quaternion.Inverse(parent.Rot) * (hitWorld - parent.Pos);
-                float gap = geo.Raycast(at + dirLocal * 60f, -dirLocal, out Vector3 surface, out Vector3 _) ? Vector3.Dot(at - surface, dirLocal) : Mathf.Sqrt(pb.SqrDistance(at));
-                if (gap > 0.05f)
+                float gap = AttachCheck.Distance(parent.Info, at, parent.Mir);
+                if (gap > AttachCheck.Tolerance)
                 {
-                    string said = "'" + id + "' is mounted " + Math.Round(gap, 2) + " m out from the " + (string.IsNullOrEmpty(side) ? "" : side + " ") + "side of '" + parent.Id + "' (" + parent.Info.title +
-                                  ", by " + (outset > 0.05f ? "outset" : "shift") + "): nothing touches. The game joins it to that part all the same, across the gap as if by an invisible stiff arm; " +
-                                  "to close it use a smaller outset, or put a part in between.";
-                    if (!Warnings.Contains(said)) Warnings.Add(said);
+                    bool byOutset = outset > AttachCheck.Tolerance;
+                    throw new ApiException(where + ": '" + id + "' would be mounted " + Math.Round(gap, 2) + " m off the " + (string.IsNullOrEmpty(side) ? "" : side + " ") + "side of '" + parent.Id + "' (" + parent.Info.title
+                        + ") by its " + (byOutset ? "outset" : "shift") + ", touching nothing. The game would still join it to that part across the gap, as if by an invisible stiff arm, "
+                        + "which no real part can do, so a part more than 0.05 m off the part it is attached to is not built. "
+                        + (byOutset ? "Leave out the outset (0.05 m at most)" : "Use a smaller shift, so that it stays on '" + parent.Id + "'")
+                        + ", or put a real part in between to reach further: a girder segment on the side, or a structural tube on a stack node.");
                 }
             }
 
@@ -701,6 +708,20 @@ namespace AIBridge.Api
             c.LinkPos = mine * (hit - c.Pos);
             c.LinkDir = c.LinkPos.normalized;
             c.LinkRot = Quaternion.FromToRotation(Vector3.right, mine * hitNormal);
+        }
+
+        // ---------------------------------------------------------------- attached parts
+
+        // FORK: cs68 (r4) -- every part touches what it is attached to: checked on every copy, as the launch check checks a craft
+        // (AttachCheck), before anything is written. (Beyond outset and shift: a copy round a part that is not round, a spot moved
+        // within an opening, a mirror image on a part that is not the same on both sides.)
+        void CheckAttached()
+        {
+            List<AttachCheck.Gap> gaps = AttachCheck.Find(AttachCheck.Of(Parts));
+            if (gaps.Count == 0) return;
+            throw new ApiException(AttachCheck.Words(gaps) + " The game would join each to its part across the gap, as if by an invisible stiff arm, which no real part can do, "
+                + "so a craft with a part more than 0.05 m off the part it is attached to is not built. Move each onto its part (another side, height or angle), "
+                + "or put a real part in between: a girder segment on the side, or a structural tube on a stack node.");
         }
 
         // ---------------------------------------------------------------- layout

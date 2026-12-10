@@ -267,6 +267,13 @@ namespace AIBridge.Api
             var o = new JObj().Add("vessel", v.GetDisplayName()).Add("parts", v.parts.Count).Add("mass_t", R(v.totalMass, 2)).Add("situation", v.situation.ToString());
             // FORK: R4-79 (r4) -- when this was read, to set beside a wait's or the flight record's figures
             o.Add("measured_at", new JObj().Add("met_s", R(v.missionTime, 1)).Add("altitude_m", R(v.altitude, 0)).Add("surface_speed_ms", R(v.srfSpeed, 1)));
+            // FORK: cs68 (r4) -- parts that do not touch what they are attached to, as the craft was put together (AttachCheck)
+            try
+            {
+                List<AttachCheck.Gap> gaps = AttachCheck.Find(AttachCheck.Of(v));
+                if (gaps.Count > 0) o.Add("gaps", AttachCheck.Report(gaps)).Add("gaps_note", AttachCheck.Words(gaps) + " The game joins each to its part across the gap, as if by an invisible stiff arm.");
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("structure: attach check: " + ex.Message); }
             if (v.packed || !v.loaded)
             {
                 o.Add("measured", false);

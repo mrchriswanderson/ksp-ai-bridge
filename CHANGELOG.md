@@ -5,6 +5,14 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Every part must touch the part it is attached to. `ksp_build` refuses a part whose mount point is more than 5 cm off its
+  parent (by its `outset` or `shift`, or a copy round a parent that is not round), where it used to warn: the game joins
+  such a part across the gap as if by an invisible stiff arm, and landers had been flown with their legs 0.5 m off their
+  tank. The launch check tests any craft the same way, one put together by hand or loaded from a file too (`attached`,
+  each part off its parent in `gaps`: in the `preflight` of `ksp_build` and `ksp_craft info`, and `ksp_launch
+  check_only`), and refuses the launch whatever `anyway` says; while connected to a LunaMultiplayer server always, so no
+  such craft is sent to the server. Offline, `allow_gap: true` launches it for an experiment, said in the reply
+  (`gaps_allowed`) and marked in the flight record (`launched_with_gaps`). In flight `ksp_structure` lists any such part.
 - A rocket's build reply says whether the air keeps it pointed into the airflow (`aero_stability`): where the air's push
   acts against the centre of mass, stage by stage at the start and the end of each burn, Mach 0.5 to 2, from the game's
   own drag cubes, body lift and fin curves, with what to change when it is unstable. A satellite with radial payload on

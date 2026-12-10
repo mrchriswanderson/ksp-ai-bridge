@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.15.0
-// Changed: 2026-12-10 11:05:19 AM PST
+// Version: 1.16.0
+// Changed: 2026-12-10 12:02:05 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (a check for LunaMultiplayer that stops what it does not support, such as
@@ -31,6 +31,8 @@
 //   rewinding a shared universe.
 //   cs67 (r4): Simulation mode (SimulationApi) is refused while connected, but for its status and
 //   off, and goes off by itself as the game joins a server (Tick).
+//   cs68 (r4): a launch with allow_gap is refused while connected: a craft with a part that
+//   does not touch what it is attached to never goes to the server (PreflightApi, AttachCheck).
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -194,6 +196,10 @@ namespace AIBridge.Api
                     string act = (a.Str("action") ?? "status").Trim().ToLowerInvariant();
                     if (act == "status" || act == "off") return null;
                     return No("Simulation mode (ksp_sim " + act + ")", "It places craft and sets the clock by hand, which a shared universe cannot have: it is for a game of your own, offline. Leave the server first (ksp_multiplayer disconnect), then load a sandbox game.");
+                // FORK: cs68 (r4) -- no craft with a part off what it is attached to goes to the server: allow_gap is for a game of one's own
+                case "launch":
+                    if (!a.Bool("allow_gap", false)) return null;
+                    return No("allow_gap (launching a craft with parts that do not touch what they are attached to)", "A craft like that is always refused while connected, so that it never goes to the server: the game would join each such part across its gap as if by an invisible stiff arm. Launch without allow_gap; the pre-flight check (ksp_launch check_only, or the preflight in ksp_craft info) lists any part that is not attached, and the craft is built again with each part on its parent or a real part in between.");
             }
             return null;
         }
@@ -792,4 +798,5 @@ namespace AIBridge.Api
 //                     when this game's release or build is not the server's.
 // 2026-12-10 - 1.15.0: cs67 (r4): Simulation mode refused while connected (but its status and
 //                     off), and switched off as the game joins a server.
+// 2026-12-10 - 1.16.0: cs68 (r4), R4-136: a launch with allow_gap refused while connected.
 //-------------------------------------------------------------------------------------/

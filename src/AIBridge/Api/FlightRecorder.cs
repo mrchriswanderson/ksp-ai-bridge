@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.8.0
-// Changed: 2026-12-10 11:05:19 AM PST
+// Version: 1.9.0
+// Changed: 2026-12-10 12:02:05 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -28,6 +28,9 @@
 //   by FlightDataApi (flight_data). The panel's line (PanelStatus) asks PanelLine.
 //   cs67 (r4): a mission whose craft Simulation mode placed, or whose clock it set, is marked
 //   "simulated" (MarkSimulated, from SimulationApi), for good, in flights.json and flight_data.
+//   cs68 (r4): a mission launched offline with allow_gap, its craft having parts that do not touch
+//   what they are attached to, is marked "launched_with_gaps" (how many; MarkGaps, from
+//   EditorApi's launch), for good, in flights.json and flight_data.
 //   FORK: cs17
 //-------------------------------------------------------------------------------------/
 using System;
@@ -83,6 +86,8 @@ namespace AIBridge.Api
             // FORK: cs67 (r4) -- placed or re-timed by Simulation mode (SimulationApi): a simulated flight, and how many such actions
             public bool Simulated;
             public int SimActions;
+            // FORK: cs68 (r4) -- launched with allow_gap (offline): how many parts did not touch what they were attached to
+            public int Gaps;
 
             /// <summary>
             /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: the AI needs no pause while it
@@ -430,6 +435,8 @@ namespace AIBridge.Api
             cur = m;
             // FORK: cs67 (r4) -- a simulation action taken before the mission was entered
             if (simPending.Remove(m.MissionId)) { m.Simulated = true; m.SimActions++; }
+            // FORK: cs68 (r4) -- launched with gaps before the mission was entered
+            if (gapsPending.TryGetValue(m.MissionId, out int gaps)) { m.Gaps = Math.Max(m.Gaps, gaps); gapsPending.Remove(m.MissionId); }
             // (back to a mission that had ended, by a quickload: flying again)
             if (cur.Outcome != "flying") { cur.Outcome = "flying"; cur.EndedLocal = ""; cur.EndedUT = double.NaN; }
             lastUT = Planetarium.GetUniversalTime();
@@ -457,6 +464,19 @@ namespace AIBridge.Api
             if (m == null) { simPending.Add(id); return; }
             m.Simulated = true;
             m.SimActions++;
+        }
+
+        // FORK: cs68 (r4) -- the missions launched with gaps before the recorder had entered them
+        static readonly Dictionary<uint, int> gapsPending = new Dictionary<uint, int>();
+
+        /// <summary>FORK: cs68 (r4) -- the craft's mission marked launched with gaps (allow_gap, offline; how many parts): kept for good.</summary>
+        public static void MarkGaps(Vessel v, int gaps)
+        {
+            if (v == null || v.rootPart == null || gaps <= 0) return;
+            uint id = v.rootPart.missionID;
+            Mission m = Find(id);
+            if (m == null) { gapsPending[id] = gaps; return; }
+            m.Gaps = Math.Max(m.Gaps, gaps);
         }
 
         void LeftFlight()
@@ -934,6 +954,7 @@ namespace AIBridge.Api
                 .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
                 .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
             if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
+            if (m.Gaps > 0) o.Add("launched_with_gaps", m.Gaps);  // FORK: cs68 (r4)
             return o;
         }
 
@@ -956,6 +977,7 @@ namespace AIBridge.Api
             m.Start = Copy(a.Obj("start")); m.End = Copy(a.Obj("end"));
             foreach (string c in a.Strings("crew")) m.Crew.Add(c);
             m.Simulated = a.Bool("simulated", false); m.SimActions = a.Int("simulation_actions");  // FORK: cs67 (r4)
+            m.Gaps = a.Int("launched_with_gaps");  // FORK: cs68 (r4)
             if (string.IsNullOrEmpty(m.Folder)) m.Folder = m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) + " " + Safe(m.Ship);
             return m;
         }
@@ -1040,6 +1062,7 @@ namespace AIBridge.Api
             if (m == cur && inFlight) o.Add("flying_now", true);
             if (m.RevertedFrom.Length > 0) o.Add("reverted_from", m.RevertedFrom);
             if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
+            if (m.Gaps > 0) o.Add("launched_with_gaps", m.Gaps);  // FORK: cs68 (r4)
             string dir = FolderOf(m);
             o.Add("folder", dir != null ? SaveData.Shown(dir) : null);
             if (!full) return o;
@@ -1191,4 +1214,7 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.8.0: cs67 (r4): a mission placed or re-timed by Simulation mode marked
 //                     "simulated" (MarkSimulated), in flights.json and flight_data; the
 //                     "simulation: ..." flight log lines recorded as kind "simulation".
+// 2026-12-10 - 1.9.0: cs68 (r4), R4-136: a mission launched offline with allow_gap (parts not
+//                     touching what they are attached to) marked "launched_with_gaps" with
+//                     how many (MarkGaps), in flights.json and flight_data.
 //-------------------------------------------------------------------------------------/

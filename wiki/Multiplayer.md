@@ -125,6 +125,8 @@ With mod control on, a craft with a part missing from the server's list of allow
 
 With mod control on or off, the server lets a craft have at most `MaxVesselParts` parts at launch (200 by default; exactly 200 passes). A bigger craft is refused at launch with a message, and the game goes back to the space centre. Only launches are checked: a station can grow past the limit by docking. The bridge's pre-flight check (`ksp_build`, `ksp_craft`, `ksp_launch`) stops for it, and `ksp_multiplayer parts` shows the limit and the craft's count.
 
+A craft with a part that does not touch the part it is attached to (more than 5 cm off it) is never launched while connected: the bridge's pre-flight check refuses it before anything is sent to the server, and a launch with `allow_gap` is refused outright. The game would join such a part across the gap as if by an invisible stiff arm.
+
 A part's state reaches the other players only for the part modules LMP has a file for (`GameData/LunaMultiPlayer/PartSync/`). There is none for fairings, so a fairing's Deploy reaches the others only when the whole craft is next sent.
 
 ## Not tried yet
