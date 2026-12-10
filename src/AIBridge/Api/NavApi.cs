@@ -565,8 +565,11 @@ namespace AIBridge.Api
             Orbit o = v.orbit;
             if (u.Has("altitude_above") && v.altitude > u.Num("altitude_above")) return "altitude above " + u.Num("altitude_above");
             if (u.Has("altitude_below") && v.altitude < u.Num("altitude_below")) return "altitude below " + u.Num("altitude_below");
-            if (u.Has("apoapsis_above") && o.ApA > u.Num("apoapsis_above")) return "apoapsis above " + u.Num("apoapsis_above");
-            if (u.Has("apoapsis_below") && o.ApA < u.Num("apoapsis_below")) return "apoapsis below " + u.Num("apoapsis_below");
+            // FORK: R4-127 (r4) -- an open orbit (hyperbola) has no apoapsis: as high as can be (KSP's ApA is negative there, and
+            // apoapsis_below was met at once: a flight plan's capture-burn step ended with no burn)
+            double apA = o.eccentricity >= 1.0 ? double.PositiveInfinity : o.ApA;
+            if (u.Has("apoapsis_above") && apA > u.Num("apoapsis_above")) return "apoapsis above " + u.Num("apoapsis_above");
+            if (u.Has("apoapsis_below") && apA < u.Num("apoapsis_below")) return "apoapsis below " + u.Num("apoapsis_below");
             if (u.Has("periapsis_above") && o.PeA > u.Num("periapsis_above")) return "periapsis above " + u.Num("periapsis_above");
             if (u.Has("periapsis_below") && o.PeA < u.Num("periapsis_below")) return "periapsis below " + u.Num("periapsis_below");
             if (u.Has("time_to_apoapsis_below") && o.timeToAp < u.Num("time_to_apoapsis_below")) return "time to apoapsis below " + u.Num("time_to_apoapsis_below");
