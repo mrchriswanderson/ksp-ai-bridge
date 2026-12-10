@@ -24,6 +24,8 @@ namespace AIBridge.Pilot
         const double FinalBand = 15.0, DriftOk = 0.3, TiltOk = 4.0, HoverMaxS = 20.0;
         bool straightDown, hoverGaveUp;
         double hoverSince = -1, tdDown = double.NaN, tdSideways, tdTilt;
+        // FORK: R4-130 (r4) -- the ground below the centre of mass as the terrain's collider has it (see GroundBelow)
+        double ground = double.NaN;
         public bool UseWarp = true;
         public bool AutoStage = true;
 
@@ -85,9 +87,10 @@ namespace AIBridge.Pilot
             if (!started) Begin(ap, v);
             if (!v.IsControllable) { Fail("lost control of the vessel"); return; }
 
-            if (ut - bottomAge > 2.0) { bottomOffset = LowestPointBelowCoM(v); bottomAge = ut; }
-            double height = v.radarAltitude - bottomOffset;
+            if (ut - bottomAge > 2.0) { bottomOffset = LowestPointBelowCoM(v, true); bottomAge = ut; }
             Vector3d up = Guidance.Up(v);
+            ground = GroundBelow(v, up);
+            double height = ground - bottomOffset;
             Vector3d horizontalVelocity = Vector3d.Exclude(up, v.srf_velocity);
             double horizontalSpeed = horizontalVelocity.magnitude;
             double descentRate = -v.verticalSpeed;
@@ -132,12 +135,21 @@ namespace AIBridge.Pilot
                     double along = Vector3d.Dot(horizontalVelocity, toTarget);
                     double needed = along > 0 ? along * along / (2.0 * 0.8 * usable) : 0;
                     bool tooLow = false;
-                    if (ThinAir && along > 1)
+                    double lowIn = double.MaxValue;
+                    // FORK: R4-91 (r4) -- also an airless arrival that is falling (a hop's arc, deorbit=false): the braking distance
+                    // with the fall in it, and braking at once when the burn would end too low (r3/r4: thin air only; a Mun hop from a
+                    // 7-9 km apex braked on the sideways speed alone, or below 1500 m, and overshot by 6.4 km)
+                    // (steep: falling faster than a sixth of the sideways speed; a de-orbit's flat arrival keeps the braking it had)
+                    if ((ThinAir || (descentRate > 10 && descentRate > horizontalSpeed / 6.0)) && along > 1)
                     {
                         // Arriving on a slant: the burn goes against the direction of travel, so step it
                         // through to see how far it carries and how much height it uses up.
                         StopPoint(along, descentRate, 0.8 * 0.95 * planAccel, holding, out needed, out double drop);
-                        tooLow = descentRate > 0 && Math.Min(height, v.altitude - targetAltitude) - drop < 900;
+                        double over = Math.Min(height, v.altitude - targetAltitude);
+                        tooLow = descentRate > 0 && over - drop < 900;
+                        // (roughly when that happens, falling as now: a warp ends well before it)
+                        double left = Math.Max(0, over - drop - 900);
+                        if (descentRate > 0) lowIn = holding > 1e-3 ? (-descentRate + Math.Sqrt(descentRate * descentRate + 2 * holding * left)) / holding : left / descentRate;
                     }
                     double spare = distance - needed;
                     // The braking estimate only means something once the target is ahead and fairly near;
@@ -155,7 +167,7 @@ namespace AIBridge.Pilot
                     {
                         // Skip ahead, first to a few minutes before arrival, then to just before the braking point.
                         if (!closing && !double.IsNaN(arrival) && arrival > 400 && !railsWarping) { TimeWarp.fetch.WarpTo(ut + arrival - 300); railsWarping = true; }
-                        else if (closing && eta > 90 && !nearWarping) { TimeWarp.fetch.WarpTo(ut + eta - 45); nearWarping = true; railsWarping = true; }
+                        else if (closing && Math.Min(eta, lowIn) > 90 && !nearWarping) { TimeWarp.fetch.WarpTo(ut + Math.Min(eta, lowIn) - 45); nearWarping = true; railsWarping = true; }
                     }
                     if ((closing && eta <= 2.0) || (height < 1500 && descentRate > 0) || tooLow)
                     {
@@ -256,10 +268,14 @@ namespace AIBridge.Pilot
                     if (band && !straightDown && horizontalSpeed < DriftOk && tilt < TiltOk) straightDown = true;
                     if (straightDown && (horizontalSpeed > 2 * DriftOk || tilt > 2 * TiltOk)) straightDown = false;
                     bool hold = band && !straightDown && !hoverGaveUp;
-                    if (hold) { if (hoverSince < 0) hoverSince = ut; if (ut - hoverSince > HoverMaxS) { hoverGaveUp = true; hold = false; } }
+                    // FORK: R4-130 (r4) -- on a small body the hover may last longer (it costs little: gravity's worth of delta-v a
+                    // second) and leans harder: a lean's push sideways is gravity times the lean, so the same lean nulled a drift
+                    // three times slower on Minmus than on the Mun (2.6 m/s took longer than the 20 s allowed)
+                    double hoverMax = HoverMaxFor(gravity);
+                    if (hold) { if (hoverSince < 0) hoverSince = ut; if (ut - hoverSince > hoverMax) { hoverGaveUp = true; hold = false; } }
                     // With a target, keep drifting toward it until the last few metres.
                     Vector3d drift = HasTarget && height > (NullDrift ? FinalBand : 12) && distance > 2 && distance < 2000 ? toTarget * Math.Min(8.0, 0.12 * distance) : Vector3d.zero;
-                    ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, drift, band ? 0.2 : 0.08);
+                    ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, drift, band ? BandLeanGain(gravity) : 0.08);
                     if (hold) Phase = "final hover, " + Math.Round(Math.Max(0, height), 1) + " m up: " + Math.Round(horizontalSpeed, 2) + " m/s sideways, " + Math.Round(tilt, 1) + " deg from upright";
                     ap.SetAttitude(AttitudeMode.Fixed);
                     double net = Math.Max(0.1, planAccel - gravity);
@@ -276,7 +292,9 @@ namespace AIBridge.Pilot
                     double onCurve = OrbitMath.Clamp((falling - 0.8 * allowed) / Math.Max(0.5, 0.2 * allowed), 0.0, 1.0);
                     double feedForward = room > 0.0 ? share * net * onCurve : 0.0;
                     double accel = gravity + feedForward + (falling - allowed) / 0.5;
-                    ap.SetThrottle(OrbitMath.Clamp(accel / Math.Max(0.1, thrustAccel), 0.0, 1.0));
+                    // FORK: R4-130 (r4) -- in the final band the thrust is tilted against the drift: only its upward share holds the height
+                    double lift = band ? Math.Max(0.7, Vector3d.Dot((Vector3d)v.transform.up, up)) : 1.0;
+                    ap.SetThrottle(OrbitMath.Clamp(accel / Math.Max(0.1, thrustAccel * lift), 0.0, 1.0));
                     break;
                 }
 
@@ -289,7 +307,7 @@ namespace AIBridge.Pilot
                         // FORK: R4-58 (r4) -- the touchdown's speeds and tilt, the tilt now, and a hover that ran out
                         string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
                             + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle((Vector3d)v.transform.up, up), 1) + " deg)"
-                            + (hoverGaveUp ? "; the final hover gave up after " + HoverMaxS + " s with the drift not nulled" : "");
+                            + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "");
                         Finish((v.Splashed ? "splashed down on " : "landed on ") + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
                                ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch);
                     }
@@ -302,7 +320,7 @@ namespace AIBridge.Pilot
             started = true;
             stagerWasOn = ap.Stager.Enabled;
             if (AutoStage) ap.Stager.Enabled = true;
-            bottomOffset = LowestPointBelowCoM(v);
+            bottomOffset = LowestPointBelowCoM(v, true);
             bottomAge = Planetarium.GetUniversalTime();
             Vector3d up = Guidance.Up(v);
             double horizontal = Vector3d.Exclude(up, v.srf_velocity).magnitude;
@@ -518,8 +536,33 @@ namespace AIBridge.Pilot
             return (up + lean).normalized;
         }
 
+        // FORK: R4-130 (r4) -- the final hover's lean gain: the drift taken out in about 4 s whatever the gravity (a lean's sideways push is
+        // gravity times the lean), never less than the 0.2 the Mun was flown with; and how long the hover may last (about 25 m/s of
+        // delta-v, 20 to 60 s)
+        static double BandLeanGain(double gravity) => OrbitMath.Clamp(1.0 / (4.0 * Math.Max(0.05, gravity)), 0.2, 1.0);
+        static double HoverMaxFor(double gravity) => OrbitMath.Clamp(25.0 / Math.Max(0.05, gravity), HoverMaxS, 60.0);
+
+        /// <summary>
+        /// (R4-130) How far below the centre of mass the ground is, straight down, as the terrain's collider has it: a ray to the
+        /// terrain when it is near, the game's radar altitude otherwise or when the ray finds nothing. The radar altitude is worked
+        /// out from the terrain's height formula, and the collider the legs land on follows it only at its corners: on Minmus's
+        /// highlands it read 8.1 m on a lander sitting on its legs 4.3 m below the centre of mass, so the program hovered "4 m up"
+        /// half a metre off the ground and touched down 4 m sooner than it planned, at 3.5 m/s.
+        /// </summary>
+        static double GroundBelow(Vessel v, Vector3d up)
+        {
+            double radar = v.radarAltitude;
+            if (radar > 2000 || v.mainBody == null) return radar;
+            if (!Physics.Raycast((Vector3)v.CoMD, -(Vector3)up, out RaycastHit hit, (float)(radar + 500), 1 << 15, QueryTriggerInteraction.Ignore)) return radar;
+            double found = hit.distance;
+            if (v.mainBody.ocean) found = Math.Min(found, Math.Max(0, v.altitude));    // (the sea's surface, not its floor)
+            return found;
+        }
+
         /// <summary>How far the lowest collider reaches below the centre of mass, measured straight down.</summary>
-        public static double LowestPointBelowCoM(Vessel v)
+        // FORK: R4-130 (r4) -- wheels: with a landing leg's or wheel's foot at its suspension's full stretch (a wheel collider's
+        // bounds need not reach its foot); the landing program asks for it
+        public static double LowestPointBelowCoM(Vessel v, bool wheels = false)
         {
             Vector3d down = -Guidance.Up(v);
             double lowest = 0.5;
@@ -531,6 +574,12 @@ namespace AIBridge.Pilot
                     Bounds b = c.bounds;
                     Vector3d centre = (Vector3d)b.center - v.CoMD;
                     double reach = Vector3d.Dot(centre, down) + Math.Abs(down.x) * b.extents.x + Math.Abs(down.y) * b.extents.y + Math.Abs(down.z) * b.extents.z;
+                    if (wheels && c is WheelCollider wc)
+                    {
+                        Transform t = wc.transform;
+                        Vector3d foot = (Vector3d)t.TransformPoint(wc.center) - (Vector3d)t.up * ((wc.suspensionDistance + wc.radius) * Math.Abs(t.lossyScale.y));
+                        reach = Math.Max(reach, Vector3d.Dot(foot - v.CoMD, down));
+                    }
                     if (reach > lowest) lowest = reach;
                 }
             }
@@ -554,7 +603,7 @@ namespace AIBridge.Pilot
             if (v == null) return null;
             if (Prelude != null) return Prelude.Detail();
             JObj o = new JObj()
-                .Add("height_above_ground_m", Math.Round(v.radarAltitude - bottomOffset, 1))
+                .Add("height_above_ground_m", Math.Round((double.IsNaN(ground) ? v.radarAltitude : ground) - bottomOffset, 1))
                 .Add("vertical_speed", Math.Round(v.verticalSpeed, 1))
                 .Add("horizontal_speed", Math.Round(v.horizontalSrfSpeed, 1));
             if (HasTarget && !double.IsNaN(distance)) o.Add("distance_to_target_m", Math.Round(distance));
