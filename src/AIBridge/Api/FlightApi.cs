@@ -121,6 +121,14 @@ namespace AIBridge.Api
             if (!v.LandedOrSplashed) o.Add("orbit", OrbitInfo(v.orbit, true));
             if (body.atmosphere && v.altitude < body.atmosphereDepth)
                 o.Add("atmosphere", new JObj().Add("dynamic_pressure_kpa", R(v.dynamicPressurekPa, 2)).Add("mach", R(v.mach, 2)).Add("top_m", body.atmosphereDepth));
+            // FORK: R4-129 (r4) -- in the air (not on the ground), or anywhere once a part is at half its limit: which part the heat is
+            double hot = StructureApi.Hottest(v, out Part _);
+            if ((body.atmosphere && v.altitude < body.atmosphereDepth && !v.LandedOrSplashed) || hot >= 0.5)
+            {
+                o.Add("heat_pct", R(hot * 100.0, 1));
+                JObj hottest = StructureApi.HottestPart(v);
+                if (hottest != null) o.Add("hottest_part", hottest);
+            }
             o.Add("g_force", R(v.geeForce, 2));
 
             Guidance.EngineStats(v, out double maxThrust, out double thrust, out double isp, out int burning, out int flamedOut);

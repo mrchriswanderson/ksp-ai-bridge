@@ -212,6 +212,27 @@ namespace AIBridge.Api
             return most;
         }
 
+        // FORK: R4-129 (r4) -- the hottest part named, with its two temperatures against their limits and whether the game counts it as
+        // out of the airstream: heat_pct steps at a steady heat flux when the hottest part changes or the airstream's shadow flickers
+        /// <summary>R4-129: the hottest part as an object (title, heat_pct, skin and inside temperatures and limits, shielded_from_airstream); null with none.</summary>
+        public static JObj HottestPart(Vessel v)
+        {
+            double share = Hottest(v, out Part p);
+            if (p == null) return null;
+            Shares(p, out double skin, out double inside);
+            return new JObj().Add("title", p.partInfo != null ? p.partInfo.title : p.name).Add("heat_pct", Math.Round(share * 100.0, 1))
+                .Add("skin_k", Math.Round(p.skinTemperature)).Add("skin_max_k", Math.Round(p.skinMaxTemp)).Add("skin_pct", Math.Round(skin * 100.0, 1))
+                .Add("inside_k", Math.Round(p.temperature)).Add("inside_max_k", Math.Round(p.maxTemp)).Add("inside_pct", Math.Round(inside * 100.0, 1))
+                .Add("shielded_from_airstream", p.ShieldedFromAirstream);
+        }
+
+        /// <summary>R4-129: a part's skin and inside temperatures as shares of their limits (0 where a limit is missing).</summary>
+        public static void Shares(Part p, out double skin, out double inside)
+        {
+            skin = p.skinMaxTemp > 0 ? p.skinTemperature / p.skinMaxTemp : 0;
+            inside = p.maxTemp > 0 ? p.temperature / p.maxTemp : 0;
+        }
+
         /// <summary>R4-79: a part's two temperatures against their limits, as text: "skin 984 of 1,200 K, inside 610 of 2,000 K".</summary>
         public static string HeatText(Part p)
         {

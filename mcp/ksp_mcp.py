@@ -1642,6 +1642,7 @@ program_done."""
 # FORK: cs23 -- F34: a wait on distance_to_target_below ends when there is no target
 # FORK: cs33 -- the wait's end on a line in the server chat
 # FORK: R4-79 (r4) -- the "heat" event
+# FORK: R4-129 (r4) -- the "airstream" event, hottest_part
 WAIT_ENDS = """ It also ends when you can no longer act: the player paused the AI or took the controls, or the flight
       was left (stopped_because says which); tell the player, and wait for them before acting again.
       A wait on distance_to_target_below ends when there is no target (a dock, a decouple, a crash, a recovery or
@@ -1649,7 +1650,10 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       In multiplayer it ends too when another player writes in the server chat (the lines are in "server_chat"),
       unless the wait is for chat_says: then only a matching line ends it. Events
       include "no thrust" (the throttle up and no thrust for 3 s, with why), each engine's "flameout", and
-      "heat" (the hottest part passing 80% and 95% of the temperature that destroys it, with how fast it rises).
+      "heat" (the hottest part passing 80% and 95% of the temperature that destroys it, with how fast it rises),
+      and in an entry "airstream" (a part moving into or out of the airstream's shadow, where the air flow does not
+      heat it; a flickering part is told at most every 20 s, with its count of flips). ksp_vessel names the
+      hottest part in the air (hottest_part: skin and inside temperatures against their limits, shielded or not).
       events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
       the last 100). A command that starts a program while another runs replaces it, and its reply says so
       ("replaced")."""
@@ -1925,7 +1929,9 @@ def t_science(a):
       summary: one mission in full. samples: its rows of data points (one a second: clock, warp, AI Freeze %,
       altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state; aoa_deg and sideslip_deg
       as the attitude hold measures them, hold_deg the angle it is set to, rho_kgm3 the air's density, in
-      missions recorded since 2026-12-04, ...), at most 'rows'
+      missions recorded since 2026-12-04; hottest_part, hottest_skin_pct, hottest_inside_pct and
+      hottest_shielded (1: the game has it out of the airstream), the part heat_pct is read from, since
+      2026-12-10, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
       events: its events (staging, holds, warp, programs, funds, contracts, the game's errors; in multiplayer a
       funds/science/reputation change the server set is marked "from the server", and none after the mission

@@ -681,7 +681,9 @@ namespace AIBridge.Api
             "crew", "control", "signal_pct", "event",
             // (new columns go after "event", at the end: a samples.csv begun by an older build keeps its columns in place, and
             // UpdateHeader names the new ones in its header; its older rows read as empty in them)
-            "aoa_deg", "sideslip_deg", "hold_deg", "rho_kgm3"
+            "aoa_deg", "sideslip_deg", "hold_deg", "rho_kgm3",
+            // FORK: R4-129 (r4) -- the part heat_pct is read from, its two shares, and whether the game has it out of the airstream
+            "hottest_part", "hottest_skin_pct", "hottest_inside_pct", "hottest_shielded"
         };
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
@@ -736,6 +738,13 @@ namespace AIBridge.Api
             c.Add(hold == AttitudeMode.AngleOfAttack ? Num(Autopilot.I.Aoa, 1) : hold == AttitudeMode.PitchHeading ? Num(Autopilot.I.Pitch, 1) : "");
             // (4 significant figures: about 3e-5 kg/m3 at 68 km, where a fixed number of places would read 0)
             c.Add(v.atmDensity > 0 ? v.atmDensity.ToString("G4", CultureInfo.InvariantCulture) : "0");
+            StructureApi.Hottest(v, out Part hottest);
+            if (hottest != null)
+            {
+                StructureApi.Shares(hottest, out double skin, out double inside);
+                c.Add(hottest.partInfo != null ? hottest.partInfo.title : hottest.name); c.Add(Num(skin * 100.0, 1)); c.Add(Num(inside * 100.0, 1)); c.Add(hottest.ShieldedFromAirstream ? "1" : "0");
+            }
+            else { c.Add(""); c.Add(""); c.Add(""); c.Add(""); }
             var line = new StringBuilder();
             for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
             rowsBuf.Append(line).Append('\n');

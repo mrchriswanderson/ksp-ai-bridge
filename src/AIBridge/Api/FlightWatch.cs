@@ -43,13 +43,21 @@ namespace AIBridge.Api
         int heatTold;
         float heatNext;
         double heatThenUT = double.NaN, heatThen, heatRate = double.NaN;
+        // FORK: R4-129 (r4) -- the "airstream" event: each part's shielded flag as last seen in this entry, the parts already told of,
+        // and the flips held back since the last event (told together, at most one event in 20 s of game time)
+        readonly Dictionary<uint, bool> shielded = new Dictionary<uint, bool>();
+        readonly HashSet<uint> airTold = new HashSet<uint>();
+        readonly Dictionary<string, int> airHeld = new Dictionary<string, int>();
+        double airNextUT = double.NaN;
+        float airNext;
+        bool inEntry;
 
         void Update()
         {
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
-            if (v != watched) { watched = v; noThrustFor = 0f; told = false; flamedOut.Clear(); heatTold = 0; heatThenUT = double.NaN; heatRate = double.NaN; }
+            if (v != watched) { watched = v; noThrustFor = 0f; told = false; flamedOut.Clear(); heatTold = 0; heatThenUT = double.NaN; heatRate = double.NaN; EntryOver(); }
             if (v == null || FlightDriver.Pause || Time.timeScale <= 0f) return;
-            if (!v.packed) Heat(v);
+            if (!v.packed) { Heat(v); if (Time.unscaledTime >= airNext) { airNext = Time.unscaledTime + 0.25f; Airstream(v); } }
             if (v.situation == Vessel.Situations.PRELAUNCH) { noThrustFor = 0f; told = false; return; }
             if (!v.packed) Flameouts(v);
             float throttle = ThrottleWanted(v);
@@ -118,6 +126,47 @@ namespace AIBridge.Api
             if (!double.IsNaN(rate) && rate > 0.05 && share < 1.0) text += ", rising " + rate.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% a second: about " + Mathf.CeilToInt((float)((1.0 - share) * 100.0 / rate)) + " s to go at this rate";
             else if (!double.IsNaN(rate) && rate < -0.05) text += ", falling";
             Autopilot.I.Log.Add(text + ". A part that reaches 100% is destroyed.");
+        }
+
+        void EntryOver() { shielded.Clear(); airTold.Clear(); airHeld.Clear(); airNextUT = double.NaN; inEntry = false; }
+
+        /// <summary>
+        /// R4-129: the "airstream" event: during an entry (in the air, coming down faster than 250 m/s), a part the game moves into
+        /// or out of the airstream's shadow (Part.ShieldedFromAirstream: no heating from the air flow while shielded). The first
+        /// flip of each part is told at once; the next ones are held and told together, with how many, at most every 20 s of game
+        /// time, so a shadow that flickers does not end every wait. Looked at four times a second, with the heat.
+        /// </summary>
+        void Airstream(Vessel v)
+        {
+            CelestialBody body = v.mainBody;
+            bool entry = body != null && body.atmosphere && v.altitude < body.atmosphereDepth && !v.LandedOrSplashed && v.verticalSpeed < 0 && v.srfSpeed > 250;
+            if (!entry)
+            {
+                // (out of the air, or slowed down: the entry is over; a pause in it, a short climb, keeps what was seen)
+                if (inEntry && (body == null || !body.atmosphere || v.altitude >= body.atmosphereDepth || v.LandedOrSplashed || v.srfSpeed < 150)) EntryOver();
+                return;
+            }
+            double ut = Planetarium.GetUniversalTime();
+            var now = new List<string>();
+            foreach (Part p in v.parts)
+            {
+                if (p == null) continue;
+                bool s = p.ShieldedFromAirstream;
+                if (!shielded.TryGetValue(p.flightID, out bool was)) { shielded[p.flightID] = s; continue; }   // (first sight: the state, not a flip)
+                if (s == was) continue;
+                shielded[p.flightID] = s;
+                string said = "'" + (p.partInfo != null ? p.partInfo.title : p.name) + "' " + (s ? "now shielded from the airstream" : "now in the airstream");
+                if (airTold.Add(p.flightID)) now.Add(said + " (" + StructureApi.HeatText(p) + ")");
+                else { airHeld.TryGetValue(said, out int n); airHeld[said] = n + 1; }
+            }
+            inEntry = true;
+            bool heldDue = airHeld.Count > 0 && (double.IsNaN(airNextUT) || ut >= airNextUT);
+            if (now.Count == 0 && !heldDue) return;
+            // (an event going out anyway takes the held flips with it)
+            foreach (KeyValuePair<string, int> h in airHeld) now.Add(h.Key + " (last of " + h.Value + (h.Value == 1 ? " flip" : " flips") + " since the last airstream event)");
+            airHeld.Clear();
+            airNextUT = ut + 20.0;
+            Autopilot.I.Log.Add("airstream: " + string.Join("; ", now.ToArray()) + ". A part in the airstream heats from the air flow; a shielded one does not.");
         }
 
         void Flameouts(Vessel v)
