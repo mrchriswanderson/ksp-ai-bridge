@@ -29,6 +29,11 @@ namespace AIBridge.Pilot
         double throttleCap = 1.0, lastThrottle;
         int turnAways;
         bool heldUnderThrust;
+        // FORK: R4-133 v2 (r4) -- a burn shorter than MinBurnS at full throttle is flown at a throttle that makes it last MinBurnS:
+        // a 1.5 s, 50 m/s burn on a 2.1 t probe with a 60 kN Terrier gave 55 m/s and was too short for the turn-away check
+        const double MinBurnS = 4.0;
+        double shortCap = 1.0;
+        static double ShortBurnCap(double burnTime) => burnTime > 0 && burnTime < MinBurnS ? OrbitMath.Clamp(burnTime / MinBurnS, 0.05, 1.0) : 1.0;
         bool startedInAir;
         // FORK: R4-75 (r4) -- the burn across stages (Guidance.StagedBurn), kept while the game works its stage figures out again
         double stagedTotal = double.NaN, stagedHalf = double.NaN, stagedFirstDv, stagedShort;
@@ -97,7 +102,10 @@ namespace AIBridge.Pilot
             else noThrustSince = -1;
             if (!double.IsNaN(stagedTotal)) burnTime = stagedTotal;
 
-            double startUT = node.UT - (!double.IsNaN(stagedHalf) ? stagedHalf : burnTime / 2.0);
+            // FORK: R4-133 v2 (r4) -- a short burn on one stage stretched to MinBurnS (a lower throttle), its start moved to stay centred
+            double cap0 = state != State.Burn && (double.IsNaN(stagedTotal) || stagedStages <= 1) ? ShortBurnCap(burnTime) : 1.0;
+            if (state != State.Burn) shortCap = cap0;
+            double startUT = node.UT - (!double.IsNaN(stagedHalf) ? stagedHalf : burnTime / 2.0) / cap0;
 
             // FORK: R4-52 (r4) -- a sphere-of-influence change before the burn (an encounter on the way to the node) leaves a
             // node planned around another body: its burn vector no longer means what was planned. Stop, don't burn.
@@ -145,6 +153,7 @@ namespace AIBridge.Pilot
                         }
                         state = State.Burn;
                         burnDirection = burn.normalized;
+                        throttleCap = Math.Min(throttleCap, shortCap);   // FORK: R4-133 v2 (r4)
                         break;
                     }
                     if (UseWarp && !warpRequested && wait > 30)
@@ -207,6 +216,7 @@ namespace AIBridge.Pilot
                         // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
                         Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given, " + Math.Round(remaining, 2) + " m/s residual)"
                             + (turnAways > 0 ? "; the thrust turned the craft off the burn " + turnAways + (turnAways == 1 ? " time" : " times") + ", the throttle was held at most " + Math.Round(throttleCap * 100) + "%" : "")   // FORK: R4-133 (r4)
+                            + (shortCap < 1.0 && turnAways == 0 ? "; a short burn on a strong engine, flown at most " + Math.Round(shortCap * 100) + "% throttle to last about " + MinBurnS + " s" : "")   // FORK: R4-133 v2 (r4)
                             + ". " + Describe(o));
                         return;
                     }
