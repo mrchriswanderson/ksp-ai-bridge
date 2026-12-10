@@ -827,6 +827,7 @@ namespace AIBridge.Api
             o.Add("scene", SceneName(HighLogic.LoadedScene));
             o.Add("scene_ready", SceneWatch.Ready);
             o.Add("ai_control_enabled", host.AiEnabled);
+            o.Add("simulation", SimulationApi.On);  // FORK: cs67 (r4) -- Simulation mode on (ksp_sim): craft placed and the clock set by hand
             if (HighLogic.LoadedSceneIsGame && HighLogic.CurrentGame != null)
             {
                 o.Add("save", HighLogic.SaveFolder);

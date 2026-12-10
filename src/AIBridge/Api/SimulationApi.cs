@@ -1,0 +1,836 @@
+//=====================================================================================\
+// Project: KSP AI Bridge (fork)
+//    Repo: ksp-ai-bridge
+//    File: src/AIBridge/Api/SimulationApi.cs
+// Version: 1.0.0
+// Changed: 2026-12-10 11:05:19 AM PST
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// Notes:
+//   cs67 Release 1 (r4): Simulation mode, for tests in a game of one's own. Getting a craft
+//   into the state a test needs (an orbit, a spot on the Mun, the top of a hop) took most of
+//   a test's time: here the AI puts it there in a second.
+//     The switch  "Simulation" on the panel, below AI Update and Realtime AI; off by default
+//                 and never kept on disk: off at each game start, at the main menu, when
+//                 another game is loaded, and when the game joins a LunaMultiplayer server
+//                 (SimulationWatch, and Multiplayer.Tick). While on: an orange SIMULATION
+//                 tag in the panel's title bar (where the build's time goes) and
+//                 "simulation": true in the status and in every reply that is an object
+//                 (Tag, from BridgeHost). Only
+//                 offline (Multiplayer.Refusal refuses it while connected), in a sandbox or
+//                 science game, or a career game whose save folder begins with "sim-". The
+//                 player switches it in the panel; the AI may switch it on (sim action=on)
+//                 only where GameData/AIBridge/PluginData/simulation.txt has the line
+//                 simulation_allowed = true (that copy of the game's own setting), and is
+//                 otherwise told to ask the player.
+//     place       the craft flown: in an orbit (the game's Set Orbit cheat,
+//                 FlightGlobals.SetShipOrbit), landed at a latitude and longitude (its Set
+//                 Position cheat, FlightGlobals.SetVesselPosition, eased onto the ground),
+//                 or in flight (Set Position, then the velocity: Orbit.UpdateFromStateVectors
+//                 in the same frame, before the craft leaves the rails). The reply reads the
+//                 result back. After a landed placement the program "simulation settle"
+//                 watches the craft (it flies nothing): settle_s game seconds after
+//                 touchdown, its result (a flight event) says how the craft stood.
+//     time        the game's clock set to a UT or moved by seconds, either way, at once: the
+//                 craft held on rails for the moment of it, as a warp holds them (as
+//                 NavApi.SetTimeCmd does), then Planetarium.SetUniversalTime.
+//   place and time are refused while an autopilot program (other than the settle watch) or a
+//   flight plan runs, and while the game is paused. Each placement and clock change is a
+//   flight event ("simulation: placed ...") and marks the mission simulated in the flight
+//   recorder (FlightRecorder.MarkSimulated).
+//   FORK: cs67 (r4)
+//-------------------------------------------------------------------------------------/
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using AIBridge.Pilot;
+using UnityEngine;
+
+namespace AIBridge.Api
+{
+    /// <summary>cs67: Simulation mode: the switch, the craft flown placed anywhere, and the game's clock set either way (offline only).</summary>
+    public static class SimulationApi
+    {
+        /// <summary>The panel's orange, for the tag and the switch's words while on.</summary>
+        public const string Orange = "#ff9a3c";
+        /// <summary>A craft tilted more than this from the way it was set down has fallen over.</summary>
+        public const double FellOverDeg = 30.0;
+        const double Deg = 180.0 / Math.PI;
+
+        static BridgeHost host;
+        static bool on;
+        static string onFor;                   // (the save it was switched on in: off in any other)
+        static GUIStyle tagStyle;
+
+        /// <summary>Simulation mode is on in the game loaded now (never while connected to a LunaMultiplayer server).</summary>
+        public static bool On => on && onFor != null && onFor == SaveData.Save && !Multiplayer.Connected;
+
+        static string SettingsFile => BridgeHost.DataDir + "simulation.txt";
+        const string SettingsShown = "GameData/AIBridge/PluginData/simulation.txt";
+
+        /// <summary>What the AI is told when it may not switch Simulation on itself.</summary>
+        public const string AskPlayer = "Simulation mode is off, and this game does not let the AI switch it on itself. Ask the player to switch Simulation on in the AI Bridge panel (the switch below Realtime AI).";
+
+        const string Paused = "The game is paused: go on first (ksp_time pause=false, or the player's Esc), then try again.";
+
+        public static void Register(BridgeHost h)
+        {
+            host = h;
+            on = false; onFor = null;
+            if (h.GetComponent<SimulationWatch>() == null) h.gameObject.AddComponent<SimulationWatch>();
+            Rpc.Async("sim", "Simulation mode (cs67), for tests in a game of your own, offline. params: {action: status|on|off|place|time; "
+                + "place: where: orbit|landed|flight; orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
+                + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; time: ut | seconds (+ forward, - back)}", Sim);
+        }
+
+        // ------------------------------------------------------------------ the switch
+
+        /// <summary>Why Simulation cannot be on in the game loaded now, or null where it can.</summary>
+        public static string WhyNot()
+        {
+            if (Multiplayer.Connected) return "this game is connected to a LunaMultiplayer server, whose universe is shared: Simulation is for a game of your own, offline. Leave the server first (ksp_multiplayer disconnect), then load a sandbox game.";
+            string save = SaveData.Save;
+            if (save == null || HighLogic.CurrentGame == null) return "no game is loaded: load or start a sandbox or science game first (ksp_saves).";
+            if (save.Equals("LunaMultiplayer", StringComparison.OrdinalIgnoreCase)) return "this is LunaMultiplayer's own save, which belongs to the server: use a sandbox game of your own.";
+            switch (HighLogic.CurrentGame.Mode)
+            {
+                case Game.Modes.SANDBOX:
+                case Game.Modes.SCIENCE_SANDBOX:
+                    return null;
+                case Game.Modes.CAREER:
+                    if (save.StartsWith("sim-", StringComparison.OrdinalIgnoreCase)) return null;
+                    return "this is a career game ('" + save + "'), and what Simulation does changes it for good. It is allowed only in a career save whose folder name begins with \"sim-\" (a copy made for tests), or in a sandbox or science game.";
+                default:
+                    return "this game's mode is " + HighLogic.CurrentGame.Mode + ": Simulation is for sandbox and science games, and career saves named sim-...";
+            }
+        }
+
+        /// <summary>Whether this copy of the game lets the AI switch Simulation on itself: a line simulation_allowed = true in PluginData/simulation.txt.</summary>
+        public static bool AgentMay()
+        {
+            try
+            {
+                if (!File.Exists(SettingsFile)) return false;
+                foreach (string raw in File.ReadAllLines(SettingsFile))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal) || line.StartsWith("//", StringComparison.Ordinal)) continue;
+                    int eq = line.IndexOf('=');
+                    if (eq < 0 || !line.Substring(0, eq).Trim().Equals("simulation_allowed", StringComparison.OrdinalIgnoreCase)) continue;
+                    return line.Substring(eq + 1).Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("simulation: " + ex.Message); }
+            return false;
+        }
+
+        /// <summary>Switched on or off; null when done (or already so), else why not. by: who, for the log ("in the panel").</summary>
+        public static string Set(bool want, string by)
+        {
+            if (!want)
+            {
+                if (!on) return null;
+                on = false;
+                Tell("switched off " + by);
+                return null;
+            }
+            string why = WhyNot();
+            if (why != null) return why;
+            if (On) return null;
+            on = true;
+            onFor = SaveData.Save;
+            Tell("switched on " + by + ", for the game '" + onFor + "': the AI may place the craft it flies anywhere and set the clock; flights it touches are marked simulated");
+            return null;
+        }
+
+        /// <summary>Multiplayer.Tick: the game has joined a server; Simulation goes off first.</summary>
+        public static void Joined()
+        {
+            if (on) TurnOff("the game joined a LunaMultiplayer server");
+        }
+
+        /// <summary>
+        /// Each frame (SimulationWatch): off once the game it was on for is left (the main menu) or another is loaded, or the game
+        /// joins a server. (Not on a moment with no game: a quickload or a scene change may have one, and keeps it on.)
+        /// </summary>
+        internal static void Watch()
+        {
+            if (!on) return;
+            string save = SaveData.Save;
+            if (Multiplayer.Connected) TurnOff("the game joined a LunaMultiplayer server");
+            else if (HighLogic.LoadedScene == GameScenes.MAINMENU) TurnOff("the game '" + onFor + "' was left for the main menu");
+            else if (save != null && save != onFor) TurnOff("another game was loaded ('" + save + "')");
+        }
+
+        static void TurnOff(string why)
+        {
+            on = false;
+            Tell("switched off: " + why);
+        }
+
+        static void Tell(string what)
+        {
+            BridgeHost.Log("simulation: " + what);
+            host?.Note("Simulation " + what);
+            Autopilot.I.Log.Add("simulation: " + what);
+        }
+
+        /// <summary>BridgeHost: "simulation": true added to a reply that is an object, while Simulation is on (every tool's result shows it).</summary>
+        public static void Tag(Call call)
+        {
+            if (call == null || call.Error != null || !(call.Result is JObj o) || o.Contains("simulation") || !On) return;
+            o.Add("simulation", true);
+        }
+
+        // ------------------------------------------------------------------ the panel
+
+        /// <summary>The switch's row in the panel, below AI Update and Realtime AI: while a game of one's own is loaded (or while on).</summary>
+        public static void PanelRow(GUIStyle label)
+        {
+            bool shown = On || (HighLogic.LoadedSceneIsGame && HighLogic.CurrentGame != null && SaveData.Save != null && !Multiplayer.Connected);
+            if (!shown) return;
+            bool now = PanelLook.ToggleRow(On, PanelLook.Tag(11) + (On ? "<color=" + Orange + ">Simulation</color>" : "Simulation")
+                + " <color=#909090>(offline tests)</color></size>", label);
+            if (now == On) return;
+            string refused = Set(now, "in the panel");
+            if (refused != null) host?.Note("Simulation not switched on: " + refused);
+        }
+
+        /// <summary>While on, an orange SIMULATION at the right of the title bar (where the build's time goes; BridgeHost leaves that out meanwhile).</summary>
+        public static void DrawTitleTag(float panelWidth, GUIStyle label)
+        {
+            if (Event.current.type != EventType.Repaint || label == null || !On) return;
+            if (tagStyle == null) tagStyle = new GUIStyle(label) { alignment = TextAnchor.MiddleRight, wordWrap = false, richText = true, fontSize = 0 };
+            tagStyle.font = label.font;
+            float bar = Mathf.Max(16f, GUI.skin.window.padding.top);
+            GUI.Label(new Rect(panelWidth - 120f, 0f, 100f, bar), "<size=10><b><color=" + Orange + ">SIMULATION</color></b></size>", tagStyle);
+        }
+
+        // ------------------------------------------------------------------ the command
+
+        static IEnumerator Sim(Call c)
+        {
+            Args a = c.Args;
+            string action = (a.Str("action") ?? "status").Trim().ToLowerInvariant();
+            switch (action)
+            {
+                case "status":
+                    c.Result = Status(null);
+                    yield break;
+                case "on":
+                    if (!On)
+                    {
+                        string why = WhyNot();
+                        if (why != null) throw new ApiException("Simulation cannot be on here: " + why);
+                        if (!AgentMay()) throw new ApiException(AskPlayer);
+                        Set(true, "by the AI (ksp_sim on)");
+                    }
+                    c.Result = Status("on");
+                    yield break;
+                case "off":
+                    Set(false, "by the AI (ksp_sim off)");
+                    c.Result = Status("off");
+                    yield break;
+                case "place":
+                    yield return Place(c);
+                    yield break;
+                case "time":
+                    yield return SetClock(c);
+                    yield break;
+            }
+            throw new ApiException("action is one of: status, on, off, place, time.");
+        }
+
+        static JObj Status(string switched)
+        {
+            string why = WhyNot();
+            bool may = AgentMay();
+            var o = new JObj().Add("simulation", On);
+            if (switched != null) o.Add("switched", switched);
+            o.Add("allowed_here", why == null);
+            if (why != null) o.Add("why_not", why);
+            o.Add("ai_may_switch_on", may).Add("setting", SettingsShown + ": simulation_allowed = true lets the AI switch it on in this copy of the game");
+            if (SaveData.Save != null) o.Add("game", SaveData.Save);
+            if (HighLogic.CurrentGame != null) o.Add("game_mode", HighLogic.CurrentGame.Mode.ToString().ToLowerInvariant());
+            FlightRecorder.Mission m = FlightRecorder.InFlight ? FlightRecorder.Current : null;
+            if (m != null) o.Add("this_mission_simulated", m.Simulated);
+            o.Add("means", On ? "On: place puts the craft you fly in an orbit, on the ground or in flight; time sets the clock either way. Off at a game start, the main menu, another game, or a join."
+                : why != null ? "Off, and it cannot be on here."
+                : may ? "Off. Switch it on with action=on."
+                : "Off. Only the player can switch it on here (the panel's Simulation switch).");
+            return o;
+        }
+
+        static void RequireOn(string what)
+        {
+            if (On) return;
+            string why = WhyNot();
+            if (why != null) throw new ApiException(what + " needs Simulation mode, which cannot be on here: " + why);
+            throw new ApiException(AgentMay() ? what + " needs Simulation mode, which is off: switch it on first (ksp_sim action=on)." : AskPlayer);
+        }
+
+        /// <summary>Nothing of the AI's may be flying the craft: a flight plan or a program (the settle watch excepted: it is stopped).</summary>
+        static void RequireIdle()
+        {
+            if (SequenceApi.Running) throw new ApiException("A flight plan is running: let it end or stop it first (ksp_flight_plan action=abort).");
+            Program p = Autopilot.I.Program;
+            if (p != null && !(p is SettleWatch)) throw new ApiException("The autopilot program '" + p.Name + "' is running: let it finish or stop it first (ksp_autopilot action=abort).");
+        }
+
+        // ------------------------------------------------------------------ place
+
+        static IEnumerator Place(Call c)
+        {
+            Args a = c.Args;
+            RequireOn("Placing a craft");
+            Vessel v = FlightApi.Active();
+            RequireIdle();
+            if (FlightDriver.Pause) throw new ApiException(Paused);
+            string where = (a.Str("where") ?? "").Trim().ToLowerInvariant();
+            switch (where)
+            {
+                case "orbit": yield return PlaceInOrbit(c, v); yield break;
+                case "landed": yield return PlaceLanded(c, v); yield break;
+                case "flight": yield return PlaceInFlight(c, v); yield break;
+            }
+            throw new ApiException("Give where: orbit, landed or flight.");
+        }
+
+        static IEnumerator PlaceInOrbit(Call c, Vessel v)
+        {
+            Args a = c.Args;
+            double ut = Planetarium.GetUniversalTime();
+            CelestialBody body;
+            double sma, ecc, inc, lan, argPe, mean;
+            string like = null;
+            if (a.Has("like"))
+            {
+                Vessel other = NavApi.FindVessel(a.Str("like"));
+                if (other == null) throw new ApiException("No craft named '" + a.Str("like") + "' (ksp_vessels lists them).");
+                if (other == v) throw new ApiException("like names the craft you fly: name the craft whose orbit to copy.");
+                if (other.LandedOrSplashed) throw new ApiException("'" + other.GetDisplayName() + "' is on the ground: like copies an orbit.");
+                Orbit oo = other.orbit;
+                if (oo.eccentricity >= 1.0) throw new ApiException("'" + other.GetDisplayName() + "' is not on a closed orbit (it is escaping): like copies a closed orbit.");
+                body = oo.referenceBody;
+                sma = oo.semiMajorAxis; ecc = oo.eccentricity; inc = oo.inclination; lan = oo.LAN; argPe = oo.argumentOfPeriapsis;
+                like = other.GetDisplayName();
+                if (a.Has("at") || a.Has("true_anomaly")) mean = MeanFromWhere(a, ecc);
+                else
+                {
+                    // (where the other craft will be ahead_m along its orbit from now: by default 1 km behind it, out of its way)
+                    double ahead = a.Num("ahead_m", -1000);
+                    double speed = Math.Max(1.0, oo.getOrbitalVelocityAtUT(ut).magnitude);
+                    mean = oo.getMeanAnomalyAtUT(ut + ahead / speed);
+                }
+            }
+            else
+            {
+                body = BodyArg(a, v);
+                if (a.Has("sma_km"))
+                {
+                    sma = a.Num("sma_km") * 1000.0;
+                    ecc = a.Num("ecc", 0);
+                }
+                else
+                {
+                    double ap, pe;
+                    if (a.Has("altitude_km")) ap = pe = a.Num("altitude_km");
+                    else if (a.Has("apoapsis_km") || a.Has("periapsis_km")) { ap = a.Num("apoapsis_km", a.Num("periapsis_km")); pe = a.Num("periapsis_km", ap); }
+                    else throw new ApiException("Give the orbit: apoapsis_km and periapsis_km (or altitude_km for a circle), or sma_km and ecc, or like=<craft>.");
+                    double rA = body.Radius + Math.Max(ap, pe) * 1000.0, rP = body.Radius + Math.Min(ap, pe) * 1000.0;
+                    sma = 0.5 * (rA + rP);
+                    ecc = (rA - rP) / (rA + rP);
+                }
+                inc = a.Num("inclination", 0);
+                lan = Norm360(a.Num("lan", 0));
+                argPe = Norm360(a.Num("argpe", 0));
+                mean = MeanFromWhere(a, ecc);
+            }
+            if (!(ecc >= 0.0 && ecc < 1.0)) throw new ApiException("ecc is 0 (a circle) up to below 1 (a closed orbit).");
+            if (!(sma > body.Radius * 0.5)) throw new ApiException("That orbit is too small for " + Places.Spoken(body) + ".");
+            if (!(inc >= 0.0 && inc <= 180.0)) throw new ApiException("inclination is 0 to 180 degrees (above 90: the other way round).");
+            if (sma * (1.0 + ecc) > body.sphereOfInfluence * 0.99)
+                throw new ApiException("That orbit goes beyond " + Places.Spoken(body) + "'s sphere of influence: its apoapsis must stay under " + Math.Round((body.sphereOfInfluence * 0.99 - body.Radius) / 1000.0) + " km.");
+            // (where the craft is put: above the ground there)
+            var trial = new Orbit(inc, ecc, sma, lan, argPe, mean, ut, body);
+            Vector3d rel = trial.getRelativePositionAtUT(ut);
+            double altitude = rel.magnitude - body.Radius;
+            Vector3d world = body.position + rel.xzy;
+            double ground = Floor(body, body.GetLatitude(world), Lon(body.GetLongitude(world)));
+            if (altitude < ground + 100.0)
+                throw new ApiException("That point of the orbit is " + Math.Round(altitude) + " m up, " + (altitude < ground ? "under" : "at") + " the ground there (" + Math.Round(ground) + " m): choose another point on it (at, true_anomaly) or a higher orbit.");
+
+            int index = FlightGlobals.Bodies.IndexOf(body);
+            string released = LetGo();
+            yield return StopWarp();
+            v = FlightApi.Active();
+            FlightGlobals.fetch.SetShipOrbit(index, ecc, sma, inc, lan, mean, argPe, 0.0);
+            string words = "placed '" + v.GetDisplayName() + "' in " + OrbitWords(body, sma, ecc) + (like != null ? ", the orbit of '" + like + "'" : "");
+            Mark(v, words);
+            yield return OffRails(v, 3f);
+            v = FlightApi.Active();
+            Orbit o = v.orbit;
+            var asked = new JObj().Add("body", Places.Name(body)).Add("apoapsis_km", Round((sma * (1.0 + ecc) - body.Radius) / 1000.0, 3))
+                .Add("periapsis_km", Round((sma * (1.0 - ecc) - body.Radius) / 1000.0, 3)).Add("sma_km", Round(sma / 1000.0, 3)).Add("ecc", Round(ecc, 5))
+                .Add("inclination_deg", Round(inc, 3)).Add("lan_deg", Round(lan, 3)).Add("argpe_deg", Round(argPe, 3));
+            if (like != null) asked.Add("like", like);
+            var off = new JObj().Add("sma_pct", Round(100.0 * Math.Abs(o.semiMajorAxis - sma) / sma, 4))
+                .Add("apoapsis_m", Round(o.ApA - (sma * (1.0 + ecc) - body.Radius), 1)).Add("periapsis_m", Round(o.PeA - (sma * (1.0 - ecc) - body.Radius), 1))
+                .Add("inclination_deg", Round(o.inclination - inc, 3));
+            c.Result = Reply(words, released).Add("orbit", OrbitNow(v)).Add("asked", asked).Add("off_by", off)
+                .Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        static IEnumerator PlaceLanded(Call c, Vessel v)
+        {
+            Args a = c.Args;
+            CelestialBody body = BodyArg(a, v);
+            if (!body.hasSolidSurface || body.pqsController == null) throw new ApiException(Places.Name(body) + " has no ground to stand on.");
+            if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=landed.");
+            double lat = a.Num("lat"), lon = Lon(a.Num("lon")), heading = Norm360(a.Num("heading", 0));
+            if (Math.Abs(lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
+            double terrain = body.TerrainAltitude(lat, lon, true);
+            if (body.ocean && terrain < 0)
+                throw new ApiException("That spot is under " + Math.Round(-terrain) + " m of sea: where=landed is for dry ground. On the water, use where=flight with height_m of a few metres.");
+            double slope = Slope(body, lat, lon);
+            double reach = Reach(v);
+            // (its centre of mass this high above the ground: clear of it whichever way the craft is turned, on the slope there, with room
+            // for the ground the legs meet being a few metres off the terrain's formula, as R4-130 found)
+            double height = a.Has("height_m") ? a.Num("height_m") : reach * (1.0 + Math.Sin(slope / Deg)) + 3.0;
+            if (!(height >= 0.5 && height <= 200.0)) throw new ApiException("height_m is 0.5 to 200 for a landed placement (the craft's centre of mass above the ground; by default just over the craft's own size). To start higher use where=flight.");
+            double settle = a.Num("settle_s", 30);
+            if (!(settle >= 0.0 && settle <= 600.0)) throw new ApiException("settle_s is 0 (no settle report) to 600 game seconds.");
+            double g = body.gravParameter / Math.Pow(body.Radius + terrain, 2);
+            // (the game's ease-in lowers the craft at a fraction of gravity until it is landed: one that brings it down at about 2 m/s)
+            double share = OrbitMath.Clamp(4.0 / (2.0 * g * Math.Max(1.0, height)), 0.01, 0.1);
+            double lowerS = Math.Sqrt(2.0 * height / (g * share));
+
+            int index = FlightGlobals.Bodies.IndexOf(body);
+            string released = LetGo();
+            yield return StopWarp();
+            v = FlightApi.Active();
+            FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, 0.0, heading, body.ocean, true, share);
+            // (the craft's axis that points straight up as the game sets it down, in its root part's own terms: its tilt is measured from it)
+            Part refPart = v.rootPart;
+            Vector3d upThere = ((Vector3d)refPart.transform.position - body.position).normalized;
+            Vector3 axis = refPart.transform.InverseTransformDirection((Vector3)upThere);
+            string words = "placed '" + v.GetDisplayName() + "' landed on " + Places.Spoken(body) + " at " + F(lat, 4) + ", " + F(lon, 4) + ", facing " + F(heading, 0)
+                + ": lowered from " + F(height, 1) + " m at " + F(share, 3) + " of gravity (ground slope " + F(slope, 1) + " deg)";
+            Mark(v, words);
+            yield return OffRails(v, 3f);
+            v = FlightApi.Active();
+            if (settle > 0.0) Autopilot.I.Start(new SettleWatch(v, refPart, axis, settle));
+            var ground = new JObj().Add("terrain_altitude_m", Round(terrain, 1)).Add("slope_deg", Round(slope, 1))
+                .Add("landing", slope < 5 ? "flat" : slope < 12 ? "sloping: fine for wide landers, risky for tall ones" : "steep: a lander is likely to tip or slide");
+            var lowering = new JObj().Add("from_height_m", Round(height, 1)).Add("gravity_share", Round(share, 3)).Add("about_s", Round(lowerS, 0))
+                .Add("height_above_ground_m", Round(v.radarAltitude, 1));
+            c.Result = Reply(words, released)
+                .Add("position", new JObj().Add("body", Places.Name(body)).Add("lat", Round(v.latitude, 5)).Add("lon", Round(v.longitude, 5)).Add("heading", Round(heading, 1)))
+                .Add("ground", ground).Add("lowering", lowering)
+                .Add("settle", settle > 0.0
+                    ? "A settle report follows as a flight event, " + F(settle, 0) + " game seconds after touchdown (the program 'simulation settle', which flies nothing): the tilt from vertical at the end and at most, the ground's slope, the horizontal speed, on the ground or not, upright (tilt " + FellOverDeg + " deg or less) or fallen over, parts destroyed. Wait for it with ksp_wait until {\"program_done\": true}."
+                    : "No settle report (settle_s 0). It is on the ground in about " + F(lowerS, 0) + " s: ksp_wait until {\"situation\": \"LANDED\"}.")
+                .Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        static IEnumerator PlaceInFlight(Call c, Vessel v)
+        {
+            Args a = c.Args;
+            CelestialBody body = BodyArg(a, v);
+            if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=flight.");
+            double lat = a.Num("lat"), lon = Lon(a.Num("lon")), heading = Norm360(a.Num("heading", 0));
+            if (Math.Abs(lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
+            // (the game's Set Position measures the height from the ground, or with asl from the sea's surface where the ground is under it)
+            double floor = Floor(body, lat, lon);
+            double height = a.Has("height_m") ? a.Num("height_m") : a.Has("altitude_m") ? a.Num("altitude_m") - floor : double.NaN;
+            if (double.IsNaN(height)) throw new ApiException("Give height_m (above the ground, or the sea) or altitude_m (above sea level).");
+            double reach = Reach(v);
+            if (height < reach + 2.0) throw new ApiException("That is " + F(height, 1) + " m above the ground, and the craft reaches " + F(reach, 1) + " m from its centre: it would start in the ground. Give more height, or use where=landed.");
+            if (height > GameSettings.DEBUG_MAX_SETPOSITION_ALTITUDE) throw new ApiException("The game sets a craft at most " + GameSettings.DEBUG_MAX_SETPOSITION_ALTITUDE + " m up: for higher, use where=orbit.");
+            if (body.Radius + floor + height > body.sphereOfInfluence * 0.99) throw new ApiException("That is beyond " + Places.Spoken(body) + "'s sphere of influence.");
+            double speed = a.Num("speed", 0), vs = a.Num("vertical_speed", 0);
+            if (!(speed >= 0.0)) throw new ApiException("speed is the horizontal speed over the ground (0 or more); heading gives its direction, vertical_speed the speed up (+) or down (-).");
+
+            int index = FlightGlobals.Bodies.IndexOf(body);
+            string released = LetGo();
+            yield return StopWarp();
+            v = FlightApi.Active();
+            FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, 0.0, heading, body.ocean, false);
+            // (The game has set the craft at rest over the ground and leaves the rails next frame. Its orbit set again now from the same
+            // position, with the speed asked for added to the ground's own: the game gives it that velocity as it leaves the rails.)
+            double ut = Planetarium.GetUniversalTime();
+            Orbit o = v.orbit;
+            Vector3d r = o.getRelativePositionAtUT(ut), rest = o.getOrbitalVelocityAtUT(ut);
+            Vector3d up = r.xzy.normalized;
+            Vector3d north = Vector3d.Exclude(up, (Vector3d)body.transform.up).normalized;
+            Vector3d spin = Vector3d.Exclude(up, rest.xzy);
+            Vector3d east = spin.sqrMagnitude > 1e-6 ? spin.normalized : Vector3d.Cross(up, north).normalized;
+            double h = heading / Deg;
+            Vector3d over = (north * Math.Cos(h) + east * Math.Sin(h)) * speed + up * vs;
+            o.UpdateFromStateVectors(r, rest + over.xzy, body, ut);
+            v.orbitDriver.updateFromParameters();
+            string words = "placed '" + v.GetDisplayName() + "' in flight over " + Places.Spoken(body) + " at " + F(lat, 4) + ", " + F(lon, 4) + ", " + F(height, 0) + " m above the ground, "
+                + F(speed, 1) + " m/s heading " + F(heading, 0) + ", vertical " + F(vs, 1) + " m/s";
+            Mark(v, words);
+            yield return OffRails(v, 3f);
+            v = FlightApi.Active();
+            Vector3d upNow = Guidance.Up(v);
+            Vector3d flat = Vector3d.Exclude(upNow, v.srf_velocity);
+            var now = new JObj().Add("body", Places.Name(v.mainBody)).Add("lat", Round(v.latitude, 5)).Add("lon", Round(v.longitude, 5))
+                .Add("altitude_m", Round(v.altitude, 1)).Add("height_above_ground_m", Round(v.radarAltitude, 1))
+                .Add("horizontal_speed", Round(v.horizontalSrfSpeed, 2)).Add("vertical_speed", Round(v.verticalSpeed, 2))
+                .Add("heading_of_travel", flat.magnitude > 0.1 ? Round(Norm360(Math.Atan2(Vector3d.Dot(flat, Guidance.East(v)), Vector3d.Dot(flat, Guidance.North(v))) * Deg), 1) : null)
+                .Add("situation", v.situation.ToString()).Add("orbit", OrbitNow(v));
+            var asked = new JObj().Add("height_m", Round(height, 1)).Add("speed", Round(speed, 2)).Add("heading", Round(heading, 1)).Add("vertical_speed", Round(vs, 2));
+            c.Result = Reply(words, released).Add("now", now).Add("asked", asked)
+                .Add("note", "The game runs on from here: the craft falls (and flies) at once, set upright (nose up) and facing the heading. Have your next command ready (ksp_land, ksp_attitude).")
+                .Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        // ------------------------------------------------------------------ time
+
+        static IEnumerator SetClock(Call c)
+        {
+            Args a = c.Args;
+            RequireOn("Setting the clock");
+            RequireIdle();
+            if (!HighLogic.LoadedSceneHasPlanetarium || Planetarium.fetch == null)
+                throw new ApiException("The clock cannot be set in this scene (" + GameApi.SceneName(HighLogic.LoadedScene) + "): in flight, at the Space Center or in the tracking station.");
+            bool flight = HighLogic.LoadedScene == GameScenes.FLIGHT;
+            if (flight && FlightDriver.Pause) throw new ApiException(Paused);
+            double now = Planetarium.GetUniversalTime(), target;
+            if (a.Has("ut")) target = a.Num("ut");
+            else if (a.Has("seconds")) target = now + a.Num("seconds");
+            else throw new ApiException("Give ut (the game time to set) or seconds (+ forward, - back).");
+            if (double.IsNaN(target) || double.IsInfinity(target)) throw new ApiException("That is not a time.");
+            if (target < 0) throw new ApiException("The clock cannot go before the game's start (UT 0): that would be UT " + Math.Round(target) + ".");
+            if (Math.Abs(target - now) < 0.5)
+            {
+                c.Result = new JObj().Add("done", "nothing: the clock is already at that time").Add("ut", Round(now, 1));
+                yield break;
+            }
+            // (the settle watch would read the jump as time on the ground)
+            if (Autopilot.I.Program is SettleWatch) Autopilot.I.AbortProgram("replaced by a clock change");
+            yield return StopWarp();
+            var held = new List<Vessel>();
+            var onPad = new HashSet<Vessel>();
+            bool warped = false;
+            if (flight)
+            {
+                foreach (Vessel one in FlightGlobals.VesselsLoaded)
+                    if (one != null && !one.packed) { if (one.situation == Vessel.Situations.PRELAUNCH) onPad.Add(one); held.Add(one); }
+                // (held on rails by the game's own warp at its lowest step for the moment of the jump, as NavApi's set_time does: put on
+                // rails by hand, a craft in range is taken off them again at the next frame)
+                if (held.Count > 0 && TimeWarp.fetch != null)
+                {
+                    TimeWarp.fetch.Mode = TimeWarp.Modes.HIGH;
+                    TimeWarp.SetRate(1, true, false);
+                    yield return new WaitSec(0.3f);
+                    warped = TimeWarp.CurrentRateIndex >= 1;
+                    if (!warped)
+                        throw new ApiException("The game will not hold the craft on rails here (in the air, or under thrust), so the clock was not set: land, splash down or be in space first.");
+                }
+            }
+            yield return null;
+            Planetarium.SetUniversalTime(target);
+            // (a few frames for the planets, the sun and the craft on rails to be put where they are at the new time)
+            yield return new WaitSec(0.4f);
+            if (warped) TimeWarp.SetRate(0, true, false);
+            yield return new WaitSec(0.5f);
+            // (a craft that stood ready on the pad stands ready still: off the rails the game calls it merely landed)
+            foreach (Vessel one in onPad) if (one != null && one.loaded && one.situation == Vessel.Situations.LANDED) one.situation = Vessel.Situations.PRELAUNCH;
+            double after = Planetarium.GetUniversalTime();
+            string words = "the clock set " + (after >= now ? "forward " : "back ") + Span(Math.Abs(after - now)) + " (UT " + F(now, 0) + " to UT " + F(after, 0) + ")";
+            Vessel active = flight ? FlightGlobals.ActiveVessel : null;
+            Mark(active, words);
+            JObj o = new JObj().Add("done", words).Add("ut", Round(after, 1)).Add("was", Round(now, 1)).Add("moved_s", Round(after - now, 1))
+                .Add("date", KSPUtil.PrintDateCompact(after, true)).Add("held_on_rails", held.Count);
+            if (active != null)
+            {
+                if (active.LandedOrSplashed)
+                    o.Add("craft", new JObj().Add("name", active.GetDisplayName()).Add("situation", active.situation.ToString()).Add("body", Places.Name(active.mainBody))
+                        .Add("lat", Round(active.latitude, 5)).Add("lon", Round(active.longitude, 5)));
+                else o.Add("craft", new JObj().Add("name", active.GetDisplayName()).Add("orbit", OrbitNow(active)));
+            }
+            c.Result = o.Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        // ------------------------------------------------------------------ shared
+
+        /// <summary>A placement or clock change: a flight event, a line in the panel, and the mission marked simulated.</summary>
+        static void Mark(Vessel v, string words)
+        {
+            Autopilot.I.Log.Add("simulation: " + words);
+            host?.Note("Simulation: " + words);
+            if (v != null) FlightRecorder.MarkSimulated(v);
+        }
+
+        static JObj Reply(string words, string released)
+        {
+            var o = new JObj().Add("done", words);
+            if (released != null) o.Add("released", "the autopilot let go first (" + released + ")");
+            return o;
+        }
+
+        /// <summary>Before a placement: every hold of the AI let go and the throttle cut; what was held, or null.</summary>
+        static string LetGo()
+        {
+            // (a settle watch from an earlier placement ends quietly: "stopped", not "FAILED")
+            if (Autopilot.I.Program is SettleWatch) Autopilot.I.AbortProgram("replaced by a new placement");
+            string was = Autopilot.Engaged ? Autopilot.Describe() : null;
+            Autopilot.I.Release("the craft was placed by the simulation", true);
+            if (FlightInputHandler.state != null && FlightInputHandler.state.mainThrottle > 0f)
+            {
+                FlightInputHandler.state.mainThrottle = 0f;
+                was = (was != null ? was + "; " : "") + "the throttle cut";
+            }
+            return was;
+        }
+
+        static IEnumerator StopWarp()
+        {
+            if (TimeWarp.fetch == null || TimeWarp.CurrentRateIndex == 0) yield break;
+            TimeWarp.fetch.CancelAutoWarp();
+            TimeWarp.SetRate(0, true, false);
+            yield return new WaitSec(0.3f);
+        }
+
+        /// <summary>Until the craft has left the rails (the game lets it go a frame or ten after a placement), and one frame more.</summary>
+        static IEnumerator OffRails(Vessel v, float seconds)
+        {
+            float until = Time.realtimeSinceStartup + seconds;
+            while (v != null && v.packed && Time.realtimeSinceStartup < until) yield return null;
+            yield return null;
+        }
+
+        static CelestialBody BodyArg(Args a, Vessel v)
+        {
+            if (!a.Has("body")) return v.mainBody;
+            CelestialBody b = Places.Body(a.Str("body"));
+            if (b == null) throw new ApiException("No body named '" + a.Str("body") + "'. Bodies: " + Places.AllNames() + ".");
+            return b;
+        }
+
+        /// <summary>The mean anomaly (radians) of the point asked for: at periapsis (the default) or apoapsis, or a true anomaly in degrees.</summary>
+        static double MeanFromWhere(Args a, double ecc)
+        {
+            double nu = 0.0;
+            if (a.Has("true_anomaly")) nu = a.Num("true_anomaly") / Deg;
+            else if (a.Has("at"))
+            {
+                string at = a.Str("at").Trim().ToLowerInvariant();
+                if (at == "apoapsis") nu = Math.PI;
+                else if (at != "periapsis") throw new ApiException("at is periapsis or apoapsis (or give true_anomaly in degrees).");
+            }
+            double e = 2.0 * Math.Atan(Math.Sqrt((1.0 - ecc) / (1.0 + ecc)) * Math.Tan(nu / 2.0));
+            double m = (e - ecc * Math.Sin(e)) % (2.0 * Math.PI);
+            return m < 0 ? m + 2.0 * Math.PI : m;
+        }
+
+        /// <summary>The orbit the craft is on now, as the game has it.</summary>
+        static JObj OrbitNow(Vessel v)
+        {
+            Orbit o = v.orbit;
+            double ut = Planetarium.GetUniversalTime();
+            bool closed = o.eccentricity < 1.0;
+            return new JObj().Add("body", Places.Name(o.referenceBody)).Add("situation", v.situation.ToString())
+                .Add("apoapsis_km", closed ? Round(o.ApA / 1000.0, 3) : null).Add("periapsis_km", Round(o.PeA / 1000.0, 3))
+                .Add("sma_km", Round(o.semiMajorAxis / 1000.0, 3)).Add("ecc", Round(o.eccentricity, 5))
+                .Add("inclination_deg", Round(o.inclination, 3)).Add("lan_deg", Round(o.LAN, 3)).Add("argpe_deg", Round(o.argumentOfPeriapsis, 3))
+                .Add("true_anomaly_deg", Round(Norm360(o.TrueAnomalyAtUT(ut) * Deg), 2)).Add("altitude_km", Round(v.altitude / 1000.0, 3))
+                .Add("orbital_speed", Round(o.getOrbitalVelocityAtUT(ut).magnitude, 1)).Add("period_s", closed ? Round(o.period, 1) : null);
+        }
+
+        static string OrbitWords(CelestialBody body, double sma, double ecc)
+        {
+            double ap = (sma * (1.0 + ecc) - body.Radius) / 1000.0, pe = (sma * (1.0 - ecc) - body.Radius) / 1000.0;
+            return (Math.Abs(ap - pe) < Math.Max(1.0, 0.01 * ap) ? "a " + Km(pe) + " km orbit" : "a " + Km(ap) + " x " + Km(pe) + " km orbit") + " of " + Places.Spoken(body);
+        }
+
+        static string Km(double km) => km.ToString(Math.Abs(km) < 100 ? "0.#" : "0", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// What a placement there is measured from: the ground (the terrain's formula), or the sea's surface where the sea covers it
+        /// (on a body with seas the game's Set Position is called with asl, which does that); 0 on a body with no ground.
+        /// </summary>
+        static double Floor(CelestialBody body, double lat, double lon)
+        {
+            if (body.pqsController == null) return 0.0;
+            double ground = body.TerrainAltitude(lat, lon, true);
+            return body.ocean ? Math.Max(ground, 0.0) : ground;
+        }
+
+        /// <summary>The ground's slope at a spot (degrees), from four samples 15 m out, as the terrain command reads it.</summary>
+        internal static double Slope(CelestialBody body, double lat, double lon)
+        {
+            if (body == null || body.pqsController == null) return double.NaN;
+            double step = 15.0 / body.Radius * Deg;
+            double north = body.TerrainAltitude(lat + step, lon, true), south = body.TerrainAltitude(lat - step, lon, true);
+            double cosLat = Math.Max(0.05, Math.Cos(lat / Deg));
+            double east = body.TerrainAltitude(lat, lon + step / cosLat, true), west = body.TerrainAltitude(lat, lon - step / cosLat, true);
+            double gradient = Math.Sqrt(Math.Pow((north - south) / 30.0, 2) + Math.Pow((east - west) / 30.0, 2));
+            return Math.Atan(gradient) * Deg;
+        }
+
+        /// <summary>How far the craft reaches from its centre of mass, any way round (its colliders' bounds), 1 to 100 m.</summary>
+        static double Reach(Vessel v)
+        {
+            // (the centre of mass from the parts themselves: on rails the craft's own figure may be old)
+            Vector3d sum = Vector3d.zero;
+            double mass = 0.0;
+            foreach (Part p in v.parts)
+            {
+                double m = Math.Max(1e-3, p.mass + p.GetResourceMass());
+                sum += (Vector3d)p.transform.position * m;
+                mass += m;
+            }
+            if (mass <= 0.0) return 1.0;
+            Vector3d com = sum / mass;
+            double reach = 1.0;
+            foreach (Part p in v.parts)
+                foreach (Collider col in p.GetComponentsInChildren<Collider>())
+                {
+                    if (col == null || !col.enabled || col.isTrigger) continue;
+                    Bounds b = col.bounds;
+                    reach = Math.Max(reach, ((Vector3d)b.center - com).magnitude + b.extents.magnitude);
+                }
+            return Math.Min(reach, 100.0);
+        }
+
+        /// <summary>The angle (degrees) between a part's axis (in its own terms) and the local vertical where the part is.</summary>
+        internal static double Tilt(Part p, Vector3 axis)
+        {
+            if (p == null || p.vessel == null || p.vessel.mainBody == null) return double.NaN;
+            Vector3d up = ((Vector3d)p.transform.position - p.vessel.mainBody.position).normalized;
+            Vector3d now = ((Vector3d)p.transform.TransformDirection(axis)).normalized;
+            return Math.Acos(OrbitMath.Clamp(Vector3d.Dot(up, now), -1.0, 1.0)) * Deg;
+        }
+
+        /// <summary>The settle watch's report: how the craft stood once it had been on the ground so long.</summary>
+        internal static string SettleReport(Vessel v, string ship, double settleS, double touchSpeed, double tilt, double most, uint mission, int partsAtStart, bool moved)
+        {
+            int left = 0, pieces = 0;
+            foreach (Vessel one in FlightGlobals.VesselsLoaded)
+            {
+                if (one == null) continue;
+                int n = 0;
+                foreach (Part p in one.parts) if (p != null && p.missionID == mission) n++;
+                if (n > 0) { left += n; pieces++; }
+            }
+            bool ground = v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED;
+            bool upright = ground && !double.IsNaN(tilt) && tilt <= FellOverDeg;
+            var s = new StringBuilder("settle report for '" + ship + "', " + F(settleS, 0) + " s after touchdown at " + F(touchSpeed, 1) + " m/s: ");
+            s.Append(!ground ? "NOT on the ground (" + v.situation + ")" : upright ? "standing upright" : "FELL OVER");
+            s.Append("; tilt from vertical " + F(tilt, 1) + " deg at the end, " + F(most, 1) + " deg at most");
+            s.Append("; ground slope " + F(Slope(v.mainBody, v.latitude, v.longitude), 1) + " deg");
+            s.Append("; horizontal speed " + F(v.horizontalSrfSpeed, 2) + " m/s");
+            s.Append(left < partsAtStart ? "; " + (partsAtStart - left) + " of " + partsAtStart + " parts destroyed" : "; no part destroyed");
+            if (pieces > 1) s.Append(", in " + pieces + " pieces (parts broke off)");
+            if (moved) s.Append("; the game now flies '" + v.GetDisplayName() + "'");
+            return s.ToString();
+        }
+
+        static object Round(double x, int digits) => double.IsNaN(x) || double.IsInfinity(x) ? null : (object)Math.Round(x, digits);
+        static string F(double x, int digits) => double.IsNaN(x) ? "?" : Math.Round(x, digits).ToString(CultureInfo.InvariantCulture);
+        static double Norm360(double d) { d %= 360.0; return d < 0 ? d + 360.0 : d; }
+        static double Lon(double d) { d = (d + 180.0) % 360.0; if (d < 0) d += 360.0; return d - 180.0; }
+
+        static string Span(double s)
+        {
+            if (s < 120) return F(s, 0) + " s";
+            if (s < 7200) return F(s / 60.0, 1) + " min";
+            // (game days: the home world's, 6 h on Kerbin)
+            double day = GameSettings.KERBIN_TIME ? 21600.0 : 86400.0;
+            return s < 2 * day ? F(s / 3600.0, 1) + " h" : F(s / day, 1) + " days (" + F(s / 3600.0, 0) + " h)";
+        }
+    }
+
+    /// <summary>cs67: Simulation goes off once the game it was on for is left or joins a server (in Update, not while the panel is drawn).</summary>
+    public sealed class SimulationWatch : MonoBehaviour
+    {
+        void Update()
+        {
+            try { SimulationApi.Watch(); }
+            catch (Exception) { }
+        }
+    }
+
+    /// <summary>
+    /// cs67: after a landed placement, the craft watched (nothing is flown) until it has stood settle_s game seconds on the ground;
+    /// then how it stood is the program's result, a flight event ("program simulation settle finished: settle report ..."), and
+    /// ksp_wait until program_done ends with it. Its tilt is measured on the root part's axis that pointed straight up as the game
+    /// set the craft down.
+    /// </summary>
+    sealed class SettleWatch : Pilot.Program
+    {
+        public override string Name => "simulation settle";
+        const double LoweringLimitS = 240.0;   // (game seconds after the placement to touch down)
+        readonly Part refPart;
+        readonly Vector3 axis;
+        readonly double settleS;
+        readonly uint mission;
+        readonly int partsAtStart;
+        readonly string ship;
+        double touchUT = double.NaN, touchSpeed, most, tilt = double.NaN;
+        bool moved;
+
+        public SettleWatch(Vessel v, Part refPart, Vector3 axis, double settleS)
+        {
+            this.refPart = refPart;
+            this.axis = axis;
+            this.settleS = settleS;
+            mission = refPart != null ? refPart.missionID : 0u;
+            ship = v.GetDisplayName();
+            foreach (Part p in v.parts) if (p != null && p.missionID == mission) partsAtStart++;
+            Phase = "being lowered onto the ground";
+        }
+
+        public override void Tick(Autopilot ap, Vessel v)
+        {
+            double ut = Planetarium.GetUniversalTime();
+            tilt = SimulationApi.Tilt(refPart, axis);
+            if (double.IsNaN(touchUT))
+            {
+                if (v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED)
+                {
+                    touchUT = ut;
+                    touchSpeed = v.srfSpeed;
+                    most = double.IsNaN(tilt) ? 0.0 : tilt;
+                    Phase = "on the ground, settling";
+                }
+                else if (ut - StartedUT > LoweringLimitS)
+                    Fail("'" + ship + "' was not on the ground " + LoweringLimitS + " s after it was placed (" + Math.Round(v.radarAltitude, 1) + " m above it, " + v.situation + ")");
+                return;
+            }
+            if (!double.IsNaN(tilt)) most = Math.Max(most, tilt);
+            if (ut - touchUT >= settleS) Finish(SimulationApi.SettleReport(v, ship, settleS, touchSpeed, tilt, most, mission, partsAtStart, moved));
+        }
+
+        public override JObj Detail()
+        {
+            var o = new JObj().Add("tilt_deg", double.IsNaN(tilt) ? null : (object)Math.Round(tilt, 1));
+            if (double.IsNaN(touchUT)) return o.Add("touched_down", false);
+            return o.Add("touched_down", true).Add("most_tilt_deg", Math.Round(most, 1))
+                .Add("settle_left_s", Math.Round(Math.Max(0.0, settleS - (Planetarium.GetUniversalTime() - touchUT)), 1));
+        }
+
+        /// <summary>A part that broke off can leave the game flying another piece of the same craft: still watched.</summary>
+        public override bool SurvivesVesselChange(Vessel now)
+        {
+            if (now == null || now.rootPart == null || now.rootPart.missionID != mission) return false;
+            moved = true;
+            return true;
+        }
+    }
+}
+//=====================================================================================\
+// Change Log (oldest first; add new entries at the end)
+//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
+// 2026-12-10 - 1.0.0: First version, change set cs67 Release 1 (r4): the Simulation switch
+//                     (the panel, the title tag, the status and every reply; offline only,
+//                     sandbox, science and sim- career games; the AI's own on where
+//                     simulation.txt allows it), sim place (orbit, landed, in flight; the
+//                     settle watch after a landed placement) and sim time (either way).
+//-------------------------------------------------------------------------------------/

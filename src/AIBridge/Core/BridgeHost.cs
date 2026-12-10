@@ -360,6 +360,7 @@ namespace AIBridge
                     int replacedBefore = Pilot.Autopilot.I.ReplacedCount;
                     call.Result = entry.Sync(call.Args);
                     if (Pilot.Autopilot.I.ReplacedCount != replacedBefore) SayReplaced(call, Pilot.Autopilot.I.Replaced);
+                    Api.SimulationApi.Tag(call);  // FORK: cs67 (r4) -- "simulation": true in every reply while Simulation mode is on
                     call.Done.Set();
                     return;
                 }
@@ -417,6 +418,7 @@ namespace AIBridge
         {
             // FORK: cs18 -- sec. 3.10: a command that replaced a running program says so in its reply; upstream: only the flight event
             if (r.Replaced != null) SayReplaced(r.Call, r.Replaced);
+            Api.SimulationApi.Tag(r.Call);  // FORK: cs67 (r4) -- "simulation": true in every reply while Simulation mode is on
             r.Finished = true;
             r.Call.Done.Set();
         }
@@ -645,6 +647,8 @@ namespace AIBridge
                 // FORK: cs27 -- connected to a LunaMultiplayer server, Realtime AI stays on
                 if (!realtime && Api.RealtimeAi.On && Api.Multiplayer.Connected) Note("Realtime AI stays on while connected to the LunaMultiplayer server: the game is never held for the AI");
                 else if (realtime != Api.RealtimeAi.On) Api.RealtimeAi.Set(realtime, Api.RealtimeAi.CapS, "in the panel");
+                // FORK: cs67 (r4) -- the Simulation switch below them, while a game of one's own is loaded (not while connected to a server)
+                Api.SimulationApi.PanelRow(RichLabel);
                 // FORK: cs05 -- the size; upstream's reminder of how to bring the panel back left out (the x button's own tooltip
                 // says it); the bridge's port, from the heading, on the left, the count of commands on the right, "Port" and
                 // "Command" capitalized
@@ -655,7 +659,9 @@ namespace AIBridge
                 GUILayout.EndHorizontal();
             }
             // FORK: cs06 -- the fork's version at the left of the title bar, the build's time at its right, both small
-            BuildInfo.DrawTitleBar(PanelWide, RichLabel);
+            // FORK: cs67 (r4) -- while Simulation mode is on, an orange SIMULATION where the build's time goes (left out meanwhile)
+            BuildInfo.DrawTitleBar(Api.SimulationApi.On ? 0f : PanelWide, RichLabel);
+            Api.SimulationApi.DrawTitleTag(PanelWide, RichLabel);
             // FORK: cs05 -- the corners that resize the panel: before the carrying, which would take the click
             PanelLook.ResizeCorner(ref window, panelHigh, collapsed);
             // FORK: cs05 -- the tooltip of what the pointer is over, drawn over the panel last: the game's skin draws none

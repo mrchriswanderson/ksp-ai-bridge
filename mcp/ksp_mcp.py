@@ -560,6 +560,7 @@ def desc(schema, description):
 
 # FORK: cs06 -- bridge_build in the description; upstream's has no build
 # FORK: R4-38 (r4) -- clock (the game-time rate) in the description
+# FORK: cs67 (r4) -- simulation in the description
 @tool("ksp_status",
       """Start here. Reports whether KSP is running and where the game is: scene (main_menu, space_center, vab,
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
@@ -571,7 +572,8 @@ def desc(schema, description):
       physics_frame_dt_limit. multiplayer: a summary line and what needs acting on. all=true also gives,
       in the same reply, the whole multiplayer block, the flown vessel's telemetry (as ksp_vessel) and the
       whole weather report (as ksp_weather): everything at once. mcp_release, mcp_hash, mcp_loaded, mcp_from:
-      the MCP tool script this session runs (in the first reply, and with all=true).""",
+      the MCP tool script this session runs (in the first reply, and with all=true). simulation: true while
+      Simulation mode is on (ksp_sim): craft placed and the clock set by hand, in a game of your own.""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
     if not game_running():
@@ -2035,6 +2037,80 @@ def t_time(a):
       title="Auto pause")
 def t_auto_pause(a):
     return text(rpc("auto_pause", clean(a, "on", "rate", "response_s", "cap_s")))
+
+
+# FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline
+@tool("ksp_sim",
+      """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
+      a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
+      (refused while connected; it goes off by itself at a join), in a sandbox or science game, or a career
+      save whose folder name begins with "sim-". It is off at each game start, at the main menu and when
+      another game is loaded. While it is on, the panel's title shows SIMULATION, ksp_status and the other
+      replies carry "simulation": true, and each flight it touches is marked simulated in the flight record
+      (ksp_flight_data). Never use it on a server flight: it is for rehearsals and reproductions.
+      action=status (default): on or off, whether it is allowed here and why not, whether you may switch it
+      on. action=on: only where this copy of the game allows it (GameData/AIBridge/PluginData/simulation.txt
+      with the line simulation_allowed = true); otherwise ask the player to switch Simulation on in the AI
+      Bridge panel. action=off: always allowed.
+      action=place: the craft you fly, in flight. Not while an autopilot program or a flight plan runs; your
+      holds are let go and the throttle cut first. where=orbit: body (default: the one you are at), then
+      apoapsis_km and periapsis_km (above sea level; altitude_km for a circle), or sma_km and ecc;
+      inclination, lan, argpe in degrees (default 0); where on it: at=periapsis (default) or apoapsis, or
+      true_anomaly in degrees. Or like=<craft>: the same orbit as that craft, ahead_m metres ahead of it
+      along the orbit (negative: behind; default -1000), or at / true_anomaly. The reply reads the orbit back
+      and says how far it is off what you asked (off_by). where=landed: body, lat, lon, heading (the way
+      the craft faces; default 0, north). It is set upright over the spot (height_m: its centre of mass
+      above the ground; by default just over the craft's own size) and lowered gently onto it at a tenth
+      of gravity or less, as the game's own Set Position does; not on water. The reply gives the ground's
+      slope there. Then the craft is watched by the program "simulation settle" (it flies nothing):
+      settle_s (default 30; 0 for none) game seconds after touchdown it ends with a settle report as a
+      flight event: the tilt from vertical at the end and at most, the ground's slope, the horizontal
+      speed, on the ground or not, upright (tilt 30 deg or less) or fallen over, parts destroyed. Wait for
+      it with ksp_wait until {"program_done": true}. where=flight: body, lat, lon, height_m (above the
+      ground, or the sea) or altitude_m (above sea level), speed (horizontal speed over the ground, m/s,
+      default 0), heading (its direction, and the way the craft faces; default 0) and vertical_speed (m/s,
+      + up, default 0): the top of a hop, the start of a landing at 13 km, an entry at 70 km and 3,000 m/s.
+      The craft is set upright (nose up); the game runs on at once and it falls from there, so have your
+      next command ready (ksp_land, ksp_attitude).
+      action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
+      back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
+      where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
+      flight the craft must be able to go on rails (landed, splashed or in space; not in the air or under
+      thrust). Going back past the moment a craft entered its sphere of influence leaves it on its present
+      path, run backwards. Not while a program or flight plan runs.
+      Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
+      and quickload as usual (ksp_flight_save).""",
+      {"action": enum("status", "on", "off", "place", "time"),
+       "where": desc(enum("orbit", "landed", "flight"), "place: in an orbit, landed at a spot, or in flight over a spot."),
+       "body": desc(STR, "place: the body (default: the one the craft is at)."),
+       "apoapsis_km": desc(NUM, "place orbit: apoapsis above sea level, km."),
+       "periapsis_km": desc(NUM, "place orbit: periapsis above sea level, km."),
+       "altitude_km": desc(NUM, "place orbit: a circular orbit this high, km."),
+       "sma_km": desc(NUM, "place orbit: semi-major axis, km (with ecc)."),
+       "ecc": desc(NUM, "place orbit: eccentricity, 0 to below 1 (with sma_km)."),
+       "inclination": desc(NUM, "place orbit: degrees, 0 to 180 (default 0)."),
+       "lan": desc(NUM, "place orbit: longitude of the ascending node, degrees (default 0)."),
+       "argpe": desc(NUM, "place orbit: argument of periapsis, degrees (default 0)."),
+       "at": desc(enum("periapsis", "apoapsis"), "place orbit: where on the orbit the craft is put (default periapsis)."),
+       "true_anomaly": desc(NUM, "place orbit: where on the orbit, degrees from periapsis (instead of at)."),
+       "like": desc(STR, "place orbit: another craft's name or id: the same orbit as it."),
+       "ahead_m": desc(NUM, "place orbit with like: metres ahead of that craft along the orbit (negative: behind; default -1000)."),
+       "lat": desc(NUM, "place landed / flight: latitude, degrees."),
+       "lon": desc(NUM, "place landed / flight: longitude, degrees."),
+       "heading": desc(NUM, "place landed: the way the craft faces; flight: its direction of travel (and facing). Degrees, default 0 (north)."),
+       "height_m": desc(NUM, "place landed: the centre of mass above the ground to lower it from (default: just over the craft's size); flight: above the ground, or the sea."),
+       "altitude_m": desc(NUM, "place flight: above sea level (instead of height_m)."),
+       "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
+       "vertical_speed": desc(NUM, "place flight: m/s, + up, - down (default 0)."),
+       "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report (default 30; 0: no report)."),
+       "ut": desc(NUM, "time: the game time to set."),
+       "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
+      title="Simulation: place the craft, set the clock")
+def t_sim(a):
+    params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
+                   "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
+                   "speed", "vertical_speed", "settle_s", "ut", "seconds")
+    return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02
 @tool("ksp_contracts",

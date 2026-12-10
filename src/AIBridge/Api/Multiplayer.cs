@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Multiplayer.cs
-// Version: 1.14.0
-// Changed: 2026-12-08 05:46:24 PM PST
+// Version: 1.15.0
+// Changed: 2026-12-10 11:05:19 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs27 (a check for LunaMultiplayer that stops what it does not support, such as
@@ -29,6 +29,8 @@
 //   Where LMP is loaded and its state cannot be read (a later LMP that renamed it), the
 //   bridge counts it as connected, and says so: refusing a quickload is safer than
 //   rewinding a shared universe.
+//   cs67 (r4): Simulation mode (SimulationApi) is refused while connected, but for its status and
+//   off, and goes off by itself as the game joins a server (Tick).
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -111,6 +113,8 @@ namespace AIBridge.Api
                 wasConnected = now;
                 lastUT = double.NaN;
                 appliedSeen = -1;   // (cs41, MultiplayerForcedSync.cs: counted again from this connection)
+                // FORK: cs67 (r4) -- Simulation mode goes off as the game joins a server (a join, the auto join, multiplayer_connect)
+                if (now) SimulationApi.Joined();
                 BridgeHost h = BridgeHost.Instance;
                 if (h != null)
                     h.Note(now ? "multiplayer (LunaMultiplayer) connected: Realtime AI on; no quickload, quicksave, pause, slow motion or AI Freeze; revert only as LunaMultiplayer allows"
@@ -185,6 +189,11 @@ namespace AIBridge.Api
                 case "dev_set_position":
                     if (AllowCheats()) return null;
                     return No("moving a craft by hand (a cheat)", "This server does not allow cheats.");
+                // FORK: cs67 (r4) -- Simulation mode is for a game of one's own, offline: only its status and off while connected
+                case "sim":
+                    string act = (a.Str("action") ?? "status").Trim().ToLowerInvariant();
+                    if (act == "status" || act == "off") return null;
+                    return No("Simulation mode (ksp_sim " + act + ")", "It places craft and sets the clock by hand, which a shared universe cannot have: it is for a game of your own, offline. Leave the server first (ksp_multiplayer disconnect), then load a sandbox game.");
             }
             return null;
         }
@@ -781,4 +790,6 @@ namespace AIBridge.Api
 //                     from LMP's settings; the summary line gives it when the server sets one.
 // 2026-12-08 - 1.14.0: R4-30 (r4): the summary block also gives version_warning, LMP's note
 //                     when this game's release or build is not the server's.
+// 2026-12-10 - 1.15.0: cs67 (r4): Simulation mode refused while connected (but its status and
+//                     off), and switched off as the game joins a server.
 //-------------------------------------------------------------------------------------/

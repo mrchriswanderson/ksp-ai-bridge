@@ -59,6 +59,8 @@ namespace AIBridge.Api
             WeatherApi.Register(host);
             // FORK: cs62 -- ui_windows: the interface, the panel, LMP's window
             WindowsApi.Register(host);
+            // FORK: cs67 (r4) -- sim: Simulation mode (the switch, place, time), offline only
+            SimulationApi.Register(host);
 #if DEV
             DevRecorder.Register(host);
 #endif

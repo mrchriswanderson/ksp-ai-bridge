@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.7.0
-// Changed: 2026-12-08 09:36:18 AM PST
+// Version: 1.8.0
+// Changed: 2026-12-10 11:05:19 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -26,6 +26,8 @@
 //   <ship>/samples.csv, events.jsonl, game-log.txt, summary.json, appended as the flight goes.
 //   A component on the bridge's object, so a hot-swap's teardown unhooks it. Read and exported
 //   by FlightDataApi (flight_data). The panel's line (PanelStatus) asks PanelLine.
+//   cs67 (r4): a mission whose craft Simulation mode placed, or whose clock it set, is marked
+//   "simulated" (MarkSimulated, from SimulationApi), for good, in flights.json and flight_data.
 //   FORK: cs17
 //-------------------------------------------------------------------------------------/
 using System;
@@ -78,6 +80,9 @@ namespace AIBridge.Api
             public double HoldLongestS, MaxAltM, MaxSpeedMs, MaxG, MaxQKpa;
             public JObj Start, End;
             public List<string> Crew = new List<string>();
+            // FORK: cs67 (r4) -- placed or re-timed by Simulation mode (SimulationApi): a simulated flight, and how many such actions
+            public bool Simulated;
+            public int SimActions;
 
             /// <summary>
             /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: the AI needs no pause while it
@@ -393,6 +398,7 @@ namespace AIBridge.Api
             if (text.StartsWith("program", StringComparison.Ordinal) || text.StartsWith("autopilot", StringComparison.Ordinal)) return "autopilot";
             if (text.StartsWith("now controlling", StringComparison.Ordinal) || text.StartsWith("active vessel", StringComparison.Ordinal)) return "switch";
             if (text.StartsWith("docked", StringComparison.Ordinal)) return "docking";
+            if (text.StartsWith("simulation:", StringComparison.Ordinal)) return "simulation";  // FORK: cs67 (r4)
             return "flight_log";
         }
 
@@ -422,6 +428,8 @@ namespace AIBridge.Api
             if (cur != null && cur != m) Flush(true);
             bool resumed = cur == m && !inFlight;
             cur = m;
+            // FORK: cs67 (r4) -- a simulation action taken before the mission was entered
+            if (simPending.Remove(m.MissionId)) { m.Simulated = true; m.SimActions++; }
             // (back to a mission that had ended, by a quickload: flying again)
             if (cur.Outcome != "flying") { cur.Outcome = "flying"; cur.EndedLocal = ""; cur.EndedUT = double.NaN; }
             lastUT = Planetarium.GetUniversalTime();
@@ -436,6 +444,20 @@ namespace AIBridge.Api
         }
 
         static string pendingRevertedFrom = "";
+
+        // FORK: cs67 (r4) -- the missions placed or re-timed by Simulation mode before the recorder had entered them
+        static readonly HashSet<uint> simPending = new HashSet<uint>();
+
+        /// <summary>FORK: cs67 (r4) -- the craft's mission marked simulated (Simulation mode placed it or set the clock): kept for good.</summary>
+        public static void MarkSimulated(Vessel v)
+        {
+            if (v == null || v.rootPart == null) return;
+            uint id = v.rootPart.missionID;
+            Mission m = Find(id);
+            if (m == null) { simPending.Add(id); return; }
+            m.Simulated = true;
+            m.SimActions++;
+        }
 
         void LeftFlight()
         {
@@ -911,6 +933,7 @@ namespace AIBridge.Api
                 .Add("pause_ai", m.PauseAi).Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("rows", m.Rows).Add("events", m.Events).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
                 .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
                 .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
+            if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
             return o;
         }
 
@@ -932,6 +955,7 @@ namespace AIBridge.Api
             Fill(a.Obj("clock_s"), ClockStates, m.Clock); Fill(a.Obj("flying_by_s"), ByStates, m.By); Fill(a.Obj("ai_s"), AiStates, m.Ai);
             m.Start = Copy(a.Obj("start")); m.End = Copy(a.Obj("end"));
             foreach (string c in a.Strings("crew")) m.Crew.Add(c);
+            m.Simulated = a.Bool("simulated", false); m.SimActions = a.Int("simulation_actions");  // FORK: cs67 (r4)
             if (string.IsNullOrEmpty(m.Folder)) m.Folder = m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) + " " + Safe(m.Ship);
             return m;
         }
@@ -1015,6 +1039,7 @@ namespace AIBridge.Api
                 .Add("rows", m.Rows).Add("events", m.Events);
             if (m == cur && inFlight) o.Add("flying_now", true);
             if (m.RevertedFrom.Length > 0) o.Add("reverted_from", m.RevertedFrom);
+            if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
             string dir = FolderOf(m);
             o.Add("folder", dir != null ? SaveData.Shown(dir) : null);
             if (!full) return o;
@@ -1163,4 +1188,7 @@ namespace AIBridge.Api
 //                     flight log's lines from outside the flight scene (clock jumps at a join or
 //                     rejoin) no longer replayed into the next mission, and a clock jump at
 //                     game time ~0 (the save loading) left out.
+// 2026-12-10 - 1.8.0: cs67 (r4): a mission placed or re-timed by Simulation mode marked
+//                     "simulated" (MarkSimulated), in flights.json and flight_data; the
+//                     "simulation: ..." flight log lines recorded as kind "simulation".
 //-------------------------------------------------------------------------------------/
