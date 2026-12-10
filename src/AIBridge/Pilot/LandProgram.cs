@@ -23,6 +23,8 @@ namespace AIBridge.Pilot
         public bool NullDrift = true;
         const double FinalBand = 15.0, DriftOk = 0.3, TiltOk = 4.0, HoverMaxS = 20.0;
         bool straightDown, hoverGaveUp;
+        // FORK: R4-91 v2 (r4) -- the arrival is steep (a hop's arc): braked against the direction of travel, as through thin air
+        bool steepArrival;
         double hoverSince = -1, tdDown = double.NaN, tdSideways, tdTilt;
         // FORK: R4-130 (r4) -- the ground below the centre of mass as the terrain's collider has it (see GroundBelow)
         double ground = double.NaN;
@@ -140,7 +142,8 @@ namespace AIBridge.Pilot
                     // with the fall in it, and braking at once when the burn would end too low (r3/r4: thin air only; a Mun hop from a
                     // 7-9 km apex braked on the sideways speed alone, or below 1500 m, and overshot by 6.4 km)
                     // (steep: falling faster than a sixth of the sideways speed; a de-orbit's flat arrival keeps the braking it had)
-                    if ((ThinAir || (descentRate > 10 && descentRate > horizontalSpeed / 6.0)) && along > 1)
+                    bool steep = !ThinAir && descentRate > 10 && descentRate > horizontalSpeed / 6.0;
+                    if ((ThinAir || steep) && along > 1)
                     {
                         // Arriving on a slant: the burn goes against the direction of travel, so step it
                         // through to see how far it carries and how much height it uses up.
@@ -173,6 +176,7 @@ namespace AIBridge.Pilot
                     {
                         if (TimeWarp.CurrentRateIndex != 0) { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); }
                         state = State.Brake;
+                        steepArrival = steep;   // FORK: R4-91 v2 (r4)
                         ap.Log.Add("braking burn started " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s");
                     }
                     else if (ThinAir && along < 0 && ut - coastSince > 5)
@@ -193,7 +197,11 @@ namespace AIBridge.Pilot
                 {
                     if (HasTarget)
                     {
-                        if (ThinAir && v.srfSpeed > 60.0)
+                        // FORK: R4-91 v2 (r4) -- a steep arrival too: the burn against the direction of travel, where the coast already
+                        // points, and on at once (a test bot's hop arc, 2026-12-10: the ordinary braking wanted the thrust nearly straight up,
+                        // waited for the lander to turn there with the throttle at 0 for 13 of its first 17 s, fell from 2.7 km at 72 to
+                        // 89 m/s and hit 2.2 km short at 25 m/s); the ordinary braking below 60 m/s, as through thin air
+                        if ((ThinAir || steepArrival) && v.srfSpeed > 60.0)
                         {
                             BrakeThroughAir(ap, v, up, horizontalVelocity, thrustAccel, planAccel, gravity, height, descentRate);
                             break;
@@ -429,7 +437,9 @@ namespace AIBridge.Pilot
             }
             ap.FixedDirection = thrust.normalized;
             ap.SetAttitude(AttitudeMode.Fixed);
-            bool aligned = !double.IsNaN(ap.AngleError) && ap.AngleError < 10.0;
+            // FORK: R4-91 v2 (r4) -- falling fast, the engine burns while the craft turns (within 45 degrees): any direction between
+            // against the travel and up slows it, and a turn with the throttle at 0 lets the fall grow
+            bool aligned = !double.IsNaN(ap.AngleError) && (ap.AngleError < 10.0 || (descentRate > 10.0 && ap.AngleError < 45.0));
             ap.SetThrottle(aligned ? OrbitMath.Clamp(thrust.magnitude / thrustAccel, 0.0, 1.0) : 0.0);
             return true;
         }
