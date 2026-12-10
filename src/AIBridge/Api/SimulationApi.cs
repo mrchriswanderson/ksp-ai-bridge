@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-10 11:05:19 AM PST
+// Version: 1.1.0
+// Changed: 2026-12-10 11:31:47 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 1 (r4): Simulation mode, for tests in a game of one's own. Getting a craft
@@ -380,6 +380,7 @@ namespace AIBridge.Api
                 .Add("apoapsis_m", Round(o.ApA - (sma * (1.0 + ecc) - body.Radius), 1)).Add("periapsis_m", Round(o.PeA - (sma * (1.0 - ecc) - body.Radius), 1))
                 .Add("inclination_deg", Round(o.inclination - inc, 3));
             c.Result = Reply(words, released).Add("orbit", OrbitNow(v)).Add("asked", asked).Add("off_by", off)
+                .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
                 .Add("last_event_id", Autopilot.I.Log.LastId);
         }
 
@@ -421,7 +422,7 @@ namespace AIBridge.Api
             Mark(v, words);
             yield return OffRails(v, 3f);
             v = FlightApi.Active();
-            if (settle > 0.0) Autopilot.I.Start(new SettleWatch(v, refPart, axis, settle));
+            if (settle > 0.0) Autopilot.I.Start(new SettleWatch(v, refPart, axis, settle, slope));
             var ground = new JObj().Add("terrain_altitude_m", Round(terrain, 1)).Add("slope_deg", Round(slope, 1))
                 .Add("landing", slope < 5 ? "flat" : slope < 12 ? "sloping: fine for wide landers, risky for tall ones" : "steep: a lander is likely to tip or slide");
             var lowering = new JObj().Add("from_height_m", Round(height, 1)).Add("gravity_share", Round(share, 3)).Add("about_s", Round(lowerS, 0))
@@ -430,8 +431,9 @@ namespace AIBridge.Api
                 .Add("position", new JObj().Add("body", Places.Name(body)).Add("lat", Round(v.latitude, 5)).Add("lon", Round(v.longitude, 5)).Add("heading", Round(heading, 1)))
                 .Add("ground", ground).Add("lowering", lowering)
                 .Add("settle", settle > 0.0
-                    ? "A settle report follows as a flight event, " + F(settle, 0) + " game seconds after touchdown (the program 'simulation settle', which flies nothing): the tilt from vertical at the end and at most, the ground's slope, the horizontal speed, on the ground or not, upright (tilt " + FellOverDeg + " deg or less) or fallen over, parts destroyed. Wait for it with ksp_wait until {\"program_done\": true}."
+                    ? "A settle report follows as a flight event, " + F(settle, 0) + " game seconds after touchdown and once the craft has stopped (slower than " + SettleWatch.StillMps + " m/s; at most " + F(SettleWatch.StillCapS, 0) + " s more) (the program 'simulation settle', which flies nothing): the tilt from vertical at the end and at most, the ground's slope under it and at the spot aimed for, the horizontal speed, on the ground or not, upright (tilt " + FellOverDeg + " deg or less) or fallen over, parts destroyed. Wait for it with ksp_wait until {\"program_done\": true}."
                     : "No settle report (settle_s 0). It is on the ground in about " + F(lowerS, 0) + " s: ksp_wait until {\"situation\": \"LANDED\"}.")
+                .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
                 .Add("last_event_id", Autopilot.I.Log.LastId);
         }
 
@@ -486,6 +488,7 @@ namespace AIBridge.Api
             var asked = new JObj().Add("height_m", Round(height, 1)).Add("speed", Round(speed, 2)).Add("heading", Round(heading, 1)).Add("vertical_speed", Round(vs, 2));
             c.Result = Reply(words, released).Add("now", now).Add("asked", asked)
                 .Add("note", "The game runs on from here: the craft falls (and flies) at once, set upright (nose up) and facing the heading. Have your next command ready (ksp_land, ksp_attitude).")
+                .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
                 .Add("last_event_id", Autopilot.I.Log.LastId);
         }
 
@@ -501,8 +504,11 @@ namespace AIBridge.Api
             bool flight = HighLogic.LoadedScene == GameScenes.FLIGHT;
             if (flight && FlightDriver.Pause) throw new ApiException(Paused);
             double now = Planetarium.GetUniversalTime(), target;
+            // FORK: cs67 (r4) R1.1 -- seconds counted from the moment of the jump, not from the call (the game runs on while the craft are put on rails)
+            bool relative = !a.Has("ut") && a.Has("seconds");
+            double shift = relative ? a.Num("seconds") : 0.0;
             if (a.Has("ut")) target = a.Num("ut");
-            else if (a.Has("seconds")) target = now + a.Num("seconds");
+            else if (relative) target = now + shift;
             else throw new ApiException("Give ut (the game time to set) or seconds (+ forward, - back).");
             if (double.IsNaN(target) || double.IsInfinity(target)) throw new ApiException("That is not a time.");
             if (target < 0) throw new ApiException("The clock cannot go before the game's start (UT 0): that would be UT " + Math.Round(target) + ".");
@@ -534,6 +540,8 @@ namespace AIBridge.Api
                 }
             }
             yield return null;
+            double from = Planetarium.GetUniversalTime();
+            if (relative) target = Math.Max(0.0, from + shift);
             Planetarium.SetUniversalTime(target);
             // (a few frames for the planets, the sun and the craft on rails to be put where they are at the new time)
             yield return new WaitSec(0.4f);
@@ -542,10 +550,14 @@ namespace AIBridge.Api
             // (a craft that stood ready on the pad stands ready still: off the rails the game calls it merely landed)
             foreach (Vessel one in onPad) if (one != null && one.loaded && one.situation == Vessel.Situations.LANDED) one.situation = Vessel.Situations.PRELAUNCH;
             double after = Planetarium.GetUniversalTime();
-            string words = "the clock set " + (after >= now ? "forward " : "back ") + Span(Math.Abs(after - now)) + " (UT " + F(now, 0) + " to UT " + F(after, 0) + ")";
+            double jumped = target - from, ranOn = (after - now) - jumped;
+            string words = "the clock set " + (jumped >= 0 ? "forward " : "back ") + Span(Math.Abs(jumped)) + " (UT " + F(from, 1) + " to UT " + F(target, 1) + ")";
             Vessel active = flight ? FlightGlobals.ActiveVessel : null;
             Mark(active, words);
-            JObj o = new JObj().Add("done", words).Add("ut", Round(after, 1)).Add("was", Round(now, 1)).Add("moved_s", Round(after - now, 1))
+            // FORK: cs67 (r4) R1.1 -- the jump itself is exact; the seconds the game ran on around it (rails on and off) said apart
+            JObj o = new JObj().Add("done", words).Add("ut", Round(after, 1)).Add("was", Round(now, 1)).Add("jumped_s", Round(jumped, 1)).Add("moved_s", Round(after - now, 1))
+                .Add("ran_on_s", Round(ranOn, 1))
+                .Add("note", "The jump itself is exactly as asked; the game ran on " + F(ranOn, 1) + " s around it (the craft put on rails and taken off), so a jump and its opposite leave the clock and the craft that much later.")
                 .Add("date", KSPUtil.PrintDateCompact(after, true)).Add("held_on_rails", held.Count);
             if (active != null)
             {
@@ -572,6 +584,30 @@ namespace AIBridge.Api
             var o = new JObj().Add("done", words);
             if (released != null) o.Add("released", "the autopilot let go first (" + released + ")");
             return o;
+        }
+
+        /// <summary>
+        /// FORK: cs67 (r4) R1.1 -- the engines in stages not fired yet, as a warning, or null: a program that stages (ksp_land, the
+        /// auto stager) fires them in order, launch boosters included (a placed full launch stack lit its boosters at a landing).
+        /// </summary>
+        static string StagesLeft(Vessel v)
+        {
+            if (v == null) return null;
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            int n = 0;
+            foreach (Part p in v.parts)
+            {
+                if (p == null || p.inverseStage >= v.currentStage || p.FindModuleImplementing<ModuleEngines>() == null) continue;
+                string title = p.partInfo != null ? p.partInfo.title : p.name;
+                if (!counts.ContainsKey(title)) { counts[title] = 0; order.Add(title); }
+                counts[title]++;
+                n++;
+            }
+            if (n == 0) return null;
+            var parts = new List<string>();
+            foreach (string t in order) parts.Add(counts[t] + " x " + t);
+            return n + " engine" + (n == 1 ? "" : "s") + " in stages not fired yet (" + string.Join(", ", parts.ToArray()) + "). A program that stages (ksp_land with staging, the auto stager) fires them in order, launch boosters included: place a craft whose launch stages are spent, or stage them away first, unless these are the engines you mean to use.";
         }
 
         /// <summary>Before a placement: every hold of the AI let go and the throttle cut; what was held, or null.</summary>
@@ -709,7 +745,8 @@ namespace AIBridge.Api
         }
 
         /// <summary>The settle watch's report: how the craft stood once it had been on the ground so long.</summary>
-        internal static string SettleReport(Vessel v, string ship, double settleS, double touchSpeed, double tilt, double most, uint mission, int partsAtStart, bool moved)
+        internal static string SettleReport(Vessel v, string ship, double settleS, double touchSpeed, double tilt, double most, uint mission, int partsAtStart, bool moved,
+            double aimSlope, double waitedS, bool stillMoving)
         {
             int left = 0, pieces = 0;
             foreach (Vessel one in FlightGlobals.VesselsLoaded)
@@ -721,11 +758,13 @@ namespace AIBridge.Api
             }
             bool ground = v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED;
             bool upright = ground && !double.IsNaN(tilt) && tilt <= FellOverDeg;
-            var s = new StringBuilder("settle report for '" + ship + "', " + F(settleS, 0) + " s after touchdown at " + F(touchSpeed, 1) + " m/s: ");
+            // FORK: cs67 (r4) R1.1 -- reported once the craft has stopped (or at the cap, said so); the slope at the spot aimed for as well
+            var s = new StringBuilder("settle report for '" + ship + "', " + F(waitedS, 0) + " s after touchdown at " + F(touchSpeed, 1) + " m/s: ");
             s.Append(!ground ? "NOT on the ground (" + v.situation + ")" : upright ? "standing upright" : "FELL OVER");
             s.Append("; tilt from vertical " + F(tilt, 1) + " deg at the end, " + F(most, 1) + " deg at most");
-            s.Append("; ground slope " + F(Slope(v.mainBody, v.latitude, v.longitude), 1) + " deg");
+            s.Append("; ground slope " + F(Slope(v.mainBody, v.latitude, v.longitude), 1) + " deg under it now, " + F(aimSlope, 1) + " deg at the spot aimed for");
             s.Append("; horizontal speed " + F(v.horizontalSrfSpeed, 2) + " m/s");
+            if (stillMoving) s.Append(" (STILL MOVING " + F(v.srfSpeed, 2) + " m/s when the report was due: " + F(settleS, 0) + " s asked, " + F(waitedS - settleS, 0) + " s more waited for it to stop)");
             s.Append(left < partsAtStart ? "; " + (partsAtStart - left) + " of " + partsAtStart + " parts destroyed" : "; no part destroyed");
             if (pieces > 1) s.Append(", in " + pieces + " pieces (parts broke off)");
             if (moved) s.Append("; the game now flies '" + v.GetDisplayName() + "'");
@@ -767,20 +806,23 @@ namespace AIBridge.Api
     {
         public override string Name => "simulation settle";
         const double LoweringLimitS = 240.0;   // (game seconds after the placement to touch down)
+        // FORK: cs67 (r4) R1.1 -- after settle_s, the report waits until the craft has stopped (a falling or sliding craft), this long at most
+        public const double StillMps = 0.1, StillCapS = 60.0;
         readonly Part refPart;
         readonly Vector3 axis;
-        readonly double settleS;
+        readonly double settleS, aimSlope;
         readonly uint mission;
         readonly int partsAtStart;
         readonly string ship;
         double touchUT = double.NaN, touchSpeed, most, tilt = double.NaN;
         bool moved;
 
-        public SettleWatch(Vessel v, Part refPart, Vector3 axis, double settleS)
+        public SettleWatch(Vessel v, Part refPart, Vector3 axis, double settleS, double aimSlope)
         {
             this.refPart = refPart;
             this.axis = axis;
             this.settleS = settleS;
+            this.aimSlope = aimSlope;
             mission = refPart != null ? refPart.missionID : 0u;
             ship = v.GetDisplayName();
             foreach (Part p in v.parts) if (p != null && p.missionID == mission) partsAtStart++;
@@ -805,7 +847,15 @@ namespace AIBridge.Api
                 return;
             }
             if (!double.IsNaN(tilt)) most = Math.Max(most, tilt);
-            if (ut - touchUT >= settleS) Finish(SimulationApi.SettleReport(v, ship, settleS, touchSpeed, tilt, most, mission, partsAtStart, moved));
+            double on = ut - touchUT;
+            if (on < settleS) return;
+            bool still = v.srfSpeed < StillMps;
+            if (still || on >= settleS + StillCapS)
+            {
+                Finish(SimulationApi.SettleReport(v, ship, settleS, touchSpeed, tilt, most, mission, partsAtStart, moved, aimSlope, on, !still));
+                return;
+            }
+            Phase = "settle time over, waiting for it to stop (" + Math.Round(v.srfSpeed, 2) + " m/s)";
         }
 
         public override JObj Detail()
@@ -833,4 +883,10 @@ namespace AIBridge.Api
 //                     sandbox, science and sim- career games; the AI's own on where
 //                     simulation.txt allows it), sim place (orbit, landed, in flight; the
 //                     settle watch after a landed placement) and sim time (either way).
+// 2026-12-10 - 1.1.0: cs67 R1.1 (r4), from the first offline test: the settle report waits
+//                     until the craft has stopped (under 0.1 m/s, 60 s more at most, said
+//                     so) and gives the slope at the spot aimed for too; time's seconds count
+//                     from the jump, which is exact (jumped_s, and ran_on_s for the game's
+//                     own seconds around it); a placement warns of engines in stages not
+//                     fired yet (stages_warning).
 //-------------------------------------------------------------------------------------/

@@ -2039,13 +2039,14 @@ def t_auto_pause(a):
     return text(rpc("auto_pause", clean(a, "on", "rate", "response_s", "cap_s")))
 
 
-# FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline
+# FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
       a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
       (refused while connected; it goes off by itself at a join), in a sandbox or science game, or a career
       save whose folder name begins with "sim-". It is off at each game start, at the main menu and when
-      another game is loaded. While it is on, the panel's title shows SIMULATION, ksp_status and the other
+      another game is loaded (a quickload of the same game keeps it on). While it is on, the panel's title
+      shows SIMULATION, ksp_status and the other
       replies carry "simulation": true, and each flight it touches is marked simulated in the flight record
       (ksp_flight_data). Never use it on a server flight: it is for rehearsals and reproductions.
       action=status (default): on or off, whether it is allowed here and why not, whether you may switch it
@@ -2063,21 +2064,26 @@ def t_auto_pause(a):
       above the ground; by default just over the craft's own size) and lowered gently onto it at a tenth
       of gravity or less, as the game's own Set Position does; not on water. The reply gives the ground's
       slope there. Then the craft is watched by the program "simulation settle" (it flies nothing):
-      settle_s (default 30; 0 for none) game seconds after touchdown it ends with a settle report as a
-      flight event: the tilt from vertical at the end and at most, the ground's slope, the horizontal
-      speed, on the ground or not, upright (tilt 30 deg or less) or fallen over, parts destroyed. Wait for
-      it with ksp_wait until {"program_done": true}. where=flight: body, lat, lon, height_m (above the
+      settle_s (default 30; 0 for none) game seconds after touchdown, and once the craft has stopped
+      (under 0.1 m/s; at most 60 s more, else it says STILL MOVING), it ends with a settle report as a
+      flight event: the tilt from vertical at the end and at most, the ground's slope under the craft and
+      at the spot aimed for, the horizontal speed, on the ground or not, upright (tilt 30 deg or less) or
+      fallen over, parts destroyed. Wait for it with ksp_wait until {"program_done": true}. where=flight: body, lat, lon, height_m (above the
       ground, or the sea) or altitude_m (above sea level), speed (horizontal speed over the ground, m/s,
       default 0), heading (its direction, and the way the craft faces; default 0) and vertical_speed (m/s,
       + up, default 0): the top of a hop, the start of a landing at 13 km, an entry at 70 km and 3,000 m/s.
       The craft is set upright (nose up); the game runs on at once and it falls from there, so have your
-      next command ready (ksp_land, ksp_attitude).
+      next command ready (ksp_land, ksp_attitude). Every placement reply has stages_warning when the craft
+      still has engines in stages not fired yet: a program that stages (ksp_land, the auto stager) fires
+      them, launch boosters included; place a craft whose launch stages are spent.
       action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
       back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
       where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
       flight the craft must be able to go on rails (landed, splashed or in space; not in the air or under
       thrust). Going back past the moment a craft entered its sphere of influence leaves it on its present
-      path, run backwards. Not while a program or flight plan runs.
+      path, run backwards. Not while a program or flight plan runs. The jump itself is exact (jumped_s;
+      seconds counts from the moment of the jump); the game runs on a second or two around it while the
+      craft go on and off rails (ran_on_s).
       Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
       and quickload as usual (ksp_flight_save).""",
       {"action": enum("status", "on", "off", "place", "time"),
@@ -2102,7 +2108,7 @@ def t_auto_pause(a):
        "altitude_m": desc(NUM, "place flight: above sea level (instead of height_m)."),
        "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
        "vertical_speed": desc(NUM, "place flight: m/s, + up, - down (default 0)."),
-       "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report (default 30; 0: no report)."),
+       "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report, which then also waits until the craft has stopped (default 30; 0: no report)."),
        "ut": desc(NUM, "time: the game time to set."),
        "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
       title="Simulation: place the craft, set the clock")
