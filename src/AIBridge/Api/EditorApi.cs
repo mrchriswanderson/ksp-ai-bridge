@@ -872,7 +872,25 @@ namespace AIBridge.Api
             string path;
             EditorFacility facility;
             string craft = c.Args.Str("craft");
-            if (!string.IsNullOrEmpty(craft)) path = FindCraft(craft, out facility);
+            string savedFromEditor = null;
+            if (!string.IsNullOrEmpty(craft))
+            {
+                path = FindCraft(craft, out facility);
+                // FORK: R4-125 (r4) -- the craft named is the one open in the editor: saved first, so the launch flies what the
+                // editor shows (r3/r4: the file as last saved was launched and changes made since were lost)
+                if (HighLogic.LoadedScene == GameScenes.EDITOR && EditorLogic.fetch != null && EditorLogic.fetch.ship != null
+                    && EditorLogic.fetch.ship.parts.Count > 0 && EditorDriver.editorFacility == facility
+                    && path.StartsWith(ShipsDir(facility), StringComparison.OrdinalIgnoreCase)
+                    && FileNameFor(string.IsNullOrEmpty(EditorLogic.fetch.ship.shipName) ? "Untitled Space Craft" : EditorLogic.fetch.ship.shipName)
+                        .Equals(Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase))
+                {
+                    ShipConstruct open = EditorLogic.fetch.ship;
+                    EditorLogic.fetch.SetBackup();
+                    string saved = null;
+                    yield return SaveWithThumbnail(open, Path.GetFileNameWithoutExtension(path), p => saved = p);
+                    if (!string.IsNullOrEmpty(saved)) { path = saved; savedFromEditor = "The craft open in the editor was saved first, so this is what the editor showed."; }
+                }
+            }
             else
             {
                 if (HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null || EditorLogic.fetch.ship == null || EditorLogic.fetch.ship.parts.Count == 0)
@@ -927,6 +945,7 @@ namespace AIBridge.Api
             {
                 preflight.ControlCrew = checkCrew != null ? PreflightApi.CrewWords(checkCrew) : "not run: " + checkCrewWhy;
                 JObj checkResult = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson());
+                if (savedFromEditor != null) checkResult.Add("saved_from_editor", savedFromEditor);
                 if (checkCrew != null) checkResult.Add("crew_aboard", NamesIn(checkCrew));
                 if (ask == CrewAsk.NotNamed && checkCrew == null) checkResult.Add("crew_refusal", NoCrewNamed);
                 c.Result = checkResult.Add("note", "Nothing launched (check_only). The control-source test was run with the crew this launch would take (" + preflight.ControlCrew + "): crew, crew_count and uncrewed change it.");
@@ -992,6 +1011,7 @@ namespace AIBridge.Api
             yield return FlightApi.Settle();
             JObj summary = FlightApi.VesselSummary(FlightGlobals.ActiveVessel);
             if (hired != null) summary.Add("hired", hired + " (too few kerbals were free)");
+            if (savedFromEditor != null) summary.Add("saved_from_editor", savedFromEditor);
             // FORK: R4-42 (r4) -- who is aboard, read from the craft on the pad (not from what was asked)
             var onPad = new List<object>();
             if (FlightGlobals.ActiveVessel != null) foreach (ProtoCrewMember k in FlightGlobals.ActiveVessel.GetVesselCrew()) onPad.Add(k.name);
