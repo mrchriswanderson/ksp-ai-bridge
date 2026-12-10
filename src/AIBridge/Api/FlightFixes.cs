@@ -66,6 +66,16 @@ namespace AIBridge.Api
         static Guid dvVessel;
         static double dvActual = double.NaN, dvVac = double.NaN;
         static float dvAt = -1000f;
+        // FORK: R4-132 (r4) -- since when the game's totals have read 0 after a whole reading above 0 (-1: they do not)
+        static float dvZeroSince = -1f;
+
+        /// <summary>
+        /// R4-132: a total that drops to 0 from a reading above 0 is believed only once it has stayed 0 for this many real seconds.
+        /// When the craft changes (a landing deploying its legs) the game clears its totals before its simulation starts, so for a
+        /// frame or so they read 0 with no simulation running: a plan's abort_if dv_left_below 100 stopped a powered landing at 106 m
+        /// (940 m/s left) and the lander crashed. A real end of fuel still reads 0, this much later.
+        /// </summary>
+        public const float ZeroHoldS = 2f;
 
         /// <summary>
         /// The craft's delta-v totals (actual, vacuum) when the game last had them whole: read now if its simulation is not
@@ -79,7 +89,17 @@ namespace AIBridge.Api
             if (dv == null || !dv.IsReady) return false;
             if (!dv.SimulationRunning)
             {
-                dvVessel = v.id; dvVac = dv.TotalDeltaVVac; dvActual = InAir(v) ? dv.TotalDeltaVActual : dvVac; dvAt = Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
+                double vacNow = dv.TotalDeltaVVac, actualNow = InAir(v) ? dv.TotalDeltaVActual : vacNow;
+                // FORK: R4-132 (r4) -- a sudden 0 held back for ZeroHoldS, the last whole reading given meanwhile
+                bool zero = vacNow < 0.5 && actualNow < 0.5;
+                if (zero && dvVessel == v.id && dvVac >= 0.5 && now - dvAt <= 60f)
+                {
+                    if (dvZeroSince < 0f) dvZeroSince = now;
+                    if (now - dvZeroSince < ZeroHoldS) { actual = dvActual; vac = dvVac; return true; }
+                }
+                else if (!zero) dvZeroSince = -1f;
+                dvVessel = v.id; dvVac = vacNow; dvActual = actualNow; dvAt = now;
             }
             else if (dvVessel != v.id || Time.realtimeSinceStartup - dvAt > 60f) return false;
             actual = dvActual; vac = dvVac;

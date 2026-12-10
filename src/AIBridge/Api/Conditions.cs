@@ -239,6 +239,7 @@ namespace AIBridge.Api
         static int stageNumber = int.MinValue;
         static double stageDv = double.NaN;
         static float stageAt = -1000f;
+        static float stageZeroSince = -1f;   // FORK: R4-132 (r4)
 
         /// <summary>
         /// The delta-v of the stage now firing: the game's stage with the craft's current stage number (the engines it lit and
@@ -265,7 +266,16 @@ namespace AIBridge.Api
                 value = first != null ? FlightFixes.StageDv(v, first) : 0;
             }
             else value = 0;
-            stageVessel = v.id; stageNumber = v.currentStage; stageDv = value; stageAt = Time.realtimeSinceStartup;
+            // FORK: R4-132 (r4) -- a sudden 0 in the same stage held back as dv_left's is (FlightFixes.ZeroHoldS): the game clears its
+            // figures for a frame when the craft changes (legs deployed), before its simulation starts
+            float now = Time.realtimeSinceStartup;
+            if (value < 0.5 && stageVessel == v.id && stageNumber == v.currentStage && stageDv >= 0.5 && now - stageAt <= 60f)
+            {
+                if (stageZeroSince < 0f) stageZeroSince = now;
+                if (now - stageZeroSince < FlightFixes.ZeroHoldS) return stageDv;
+            }
+            else if (value >= 0.5) stageZeroSince = -1f;
+            stageVessel = v.id; stageNumber = v.currentStage; stageDv = value; stageAt = now;
             return value;
         }
 
