@@ -188,7 +188,9 @@ namespace AIBridge.Pilot
                         if (TimeWarp.CurrentRateIndex != 0) { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); }
                         state = State.Brake;
                         steepArrival = steep && steepLong;   // FORK: R4-91 v2, v3 (r4) -- against the travel only when it would overshoot
-                        ap.Log.Add("braking burn started " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s");
+                        // FORK: R4-142 (r4) -- and why, when it is not the braking curve: the ground close below
+                        ap.Log.Add("braking burn started " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s" +
+                                   (closing && eta <= 2.0 ? "" : " (early: the ground " + Math.Round(height) + " m below)"));
                     }
                     else if (ThinAir && along < 0 && ut - coastSince > 5)
                     {
@@ -445,12 +447,36 @@ namespace AIBridge.Pilot
             double alongAccel;
             if (along > allowed) alongAccel = (allowed - along) / 1.5 - 0.8 * usable * (allowed > 1 ? 1 : 0);          // on or over the curve: ride it down
             else if (along > 25) alongAccel = along > 0.97 * allowed ? -0.8 * usable : 0;                                // under the curve and fast: coast
-            else alongAccel = OrbitMath.Clamp((Math.Min(allowed, 25) - along) / 2.0, -usable, Math.Min(2.0, usable));   // slow: creep the rest of the way
+            // FORK: R4-142 (r4) -- moving away from the spot faster than 25 m/s (past it): back toward it with all the thrust there is;
+            // upstream: 2 m/s² at most, so a lander that passed the spot at 420 m/s took 200 s and 48 km to stop
+            else alongAccel = OrbitMath.Clamp((Math.Min(allowed, 25) - along) / 2.0, -usable, along < -25 ? usable : Math.Min(2.0, usable));   // slow: creep the rest of the way
             Vector3d wanted = toTarget * alongAccel - across / 2.5;
             if (wanted.magnitude > usable) wanted = wanted.normalized * usable;
 
             Vector3d thrust = wanted + up * upAccel;
             Phase = "braking, " + Math.Round(horizontalSpeed) + " m/s, " + (distance > 2000 ? Math.Round(distance / 1000.0, 1) + " km" : Math.Round(distance) + " m") + " from " + TargetLabel + ", " + Math.Round(height) + " m up";
+            // FORK: R4-142 (r4) -- fast and under the curve, near orbital speed (the braking begun early, over ground less than 1500 m
+            // below): no push to hold the height while the fall until the curve stays slow (under 10 m/s) and more than 300 m up;
+            // pointed where the braking will push, throttle 0. That push is nearly straight up at orbital speed, and the throttle
+            // waits for the craft to point within 10 deg of it: a 4.4 t Mun lander offline (braking begun 24.8 km out at 584 m/s,
+            // 1.3 km over a ridge, the curve 12 s on) turned up to 75 deg and back with the throttle at 0 for 30 s, began braking
+            // 6 km out at 581 m/s and passed the spot at 420 m/s, in all 3 tries
+            if (along > 25 && along <= 0.97 * allowed && weight < 0.5 * gravity)
+            {
+                double untilCurve = Math.Max(0, room - Math.Pow(along / 0.97, 2) / (2.0 * decel)) / along;
+                double sinkThen = descentRate + Math.Max(0, weight) * untilCurve;
+                if (sinkThen < 10.0 && height - 0.5 * (Math.Max(0, descentRate) + sinkThen) * untilCurve > 300)
+                {
+                    Vector3d brake = toTarget * (-0.8 * usable) - across / 2.5;
+                    if (brake.magnitude > usable) brake = brake.normalized * usable;
+                    Phase = "coasting to the braking curve, " + Math.Round(horizontalSpeed) + " m/s, " + Math.Round(distance / 1000.0, 1) + " km from " + TargetLabel +
+                            ", braking in " + Math.Round(untilCurve) + " s, " + Math.Round(height) + " m up";
+                    ap.SetThrottle(0);
+                    ap.FixedDirection = (brake + up * upAccel).normalized;
+                    ap.SetAttitude(AttitudeMode.Fixed);
+                    return true;
+                }
+            }
             if (thrust.magnitude < 0.03 * thrustAccel)
             {
                 ap.SetThrottle(0);
