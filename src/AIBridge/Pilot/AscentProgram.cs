@@ -366,7 +366,7 @@ namespace AIBridge.Pilot
         /// <summary>
         /// FORK: R4-90 v3 (r4) -- in the coast through the air, the engine steers. A stack can be steady under thrust (its engine's
         /// gimbal holds it) and turn over the moment the engine stops, when only the reaction wheels are left against the air:
-        /// a test bot's Minmus sample-return launcher held 0.1 degrees off the airflow at Mach 6.7 under thrust and was 45 degrees off
+        /// A Minmus sample-return launcher held 0.1 degrees off the airflow at Mach 6.7 under thrust and was 45 degrees off
         /// 4 s after the cut, then tumbled for 150 s (v2's watch said so; nothing brought it back). Now, off the airflow by more
         /// than 8 degrees for half a second while the air pushes more than 0.3 kPa and the throttle is at 0, the engine runs at 20%
         /// pointing into the airflow until the craft has held within 3 degrees for 2 s; never while it is more than 45 degrees off

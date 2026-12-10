@@ -176,7 +176,7 @@ namespace AIBridge.Api
 
             // FORK: R4-131 (r4) -- a path that meets another body first (the Mun on the way to Minmus) is worse than any clean miss:
             // r3/r4 looked for the target anywhere along the path and otherwise measured the miss as if the path went on unbent,
-            // so the search could settle on a Mun encounter (a test bot's sandbox: 37,438 km from Minmus)
+            // so the search could settle on a Mun encounter (a sandbox test: 37,438 km from Minmus)
             const double Blocked = 3e10;
             Func<double[], double> cost = x =>
             {

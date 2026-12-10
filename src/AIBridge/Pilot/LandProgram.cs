@@ -211,7 +211,7 @@ namespace AIBridge.Pilot
                     if (HasTarget)
                     {
                         // FORK: R4-91 v2 (r4) -- a steep arrival too: the burn against the direction of travel, where the coast already
-                        // points, and on at once (a test bot's hop arc, 2026-12-10: the ordinary braking wanted the thrust nearly straight up,
+                        // points, and on at once (a hop arc, 2026-12-10: the ordinary braking wanted the thrust nearly straight up,
                         // waited for the lander to turn there with the throttle at 0 for 13 of its first 17 s, fell from 2.7 km at 72 to
                         // 89 m/s and hit 2.2 km short at 25 m/s); the ordinary braking below 60 m/s, as through thin air
                         if ((ThinAir || steepArrival) && v.srfSpeed > 60.0)
@@ -322,7 +322,7 @@ namespace AIBridge.Pilot
                 case State.Settled:
                     Phase = "touchdown";
                     ap.SetThrottle(0);
-                    // FORK: R4-138 (r4) -- legs settling on the ground make the game flick between LANDED and SUB_ORBITAL (a test bot's gird4:
+                    // FORK: R4-138 (r4) -- legs settling on the ground make the game flick between LANDED and SUB_ORBITAL (a girder-legged lander:
                     // about 80 times in 80 s); each flick sent the program back to its final descent, restarted the 2.5 s and could
                     // fire the engine, so it never finished. Within 1 m of the ground and slower than 1 m/s it stays touched down
                     // (throttle 0); only a real lift-off (higher, or faster) goes back to the final descent.
