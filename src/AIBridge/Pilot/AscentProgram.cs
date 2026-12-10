@@ -38,6 +38,10 @@ namespace AIBridge.Pilot
         // FORK: R4-90 v2 (r4) -- the coast's watch: since when the craft is off the airflow, the apoapsis then, since when it points again, said or not
         double coastUpsetSince = -1, coastPointedSince = -1, coastApAtUpset;
         bool coastUpsetTold;
+        // FORK: R4-90 v3 (r4) -- the engine steering in the coast: on or not, since when off the airflow, since when held, how often
+        bool steerOn;
+        double steerOffSince = -1, steerHeldSince = -1;
+        int steerCount;
 
         public override void Tick(Autopilot ap, Vessel v)
         {
@@ -160,7 +164,9 @@ namespace AIBridge.Pilot
                         CheckPropulsion(ap, v, ut, "while holding the apoapsis");
                     }
                     else if (orbit.ApA > TargetAltitude + 100) ap.SetThrottle(0);
-                    SetPhysicsWarp(alt > body.atmosphereDepth * 0.55 && ap.Throttle.GetValueOrDefault() == 0 && orbit.timeToAp > 25 && !upsetInCoast);
+                    // FORK: R4-90 v3 (r4) -- the engine steers while the air still pushes (after the throttle settings above)
+                    bool steering = SteerWithEngine(ap, v, ut, hasAir);
+                    SetPhysicsWarp(alt > body.atmosphereDepth * 0.55 && ap.Throttle.GetValueOrDefault() == 0 && orbit.timeToAp > 25 && !upsetInCoast && !steering);
                     if (alt >= body.atmosphereDepth)
                     {
                         SetPhysicsWarp(false);
@@ -355,6 +361,51 @@ namespace AIBridge.Pilot
                     + (orbit.ApA < TargetAltitude - 300 ? ": topping it up to " + Math.Round(TargetAltitude / 1000.0, 1) + " km" : ""));
             coastUpsetSince = coastPointedSince = -1; coastUpsetTold = false;
             return false;
+        }
+
+        /// <summary>
+        /// FORK: R4-90 v3 (r4) -- in the coast through the air, the engine steers. A stack can be steady under thrust (its engine's
+        /// gimbal holds it) and turn over the moment the engine stops, when only the reaction wheels are left against the air:
+        /// a test bot's Minmus sample-return launcher held 0.1 degrees off the airflow at Mach 6.7 under thrust and was 45 degrees off
+        /// 4 s after the cut, then tumbled for 150 s (v2's watch said so; nothing brought it back). Now, off the airflow by more
+        /// than 8 degrees for half a second while the air pushes more than 0.3 kPa and the throttle is at 0, the engine runs at 20%
+        /// pointing into the airflow until the craft has held within 3 degrees for 2 s; never while it is more than 45 degrees off
+        /// (thrust there pushes the wrong way). True while it steers.
+        /// </summary>
+        bool SteerWithEngine(Autopilot ap, Vessel v, double ut, bool hasAir)
+        {
+            if (!hasAir || v.ReferenceTransform == null || v.dynamicPressurekPa < 0.3 || v.srfSpeed < 40)
+            {
+                if (steerOn) { steerOn = false; ap.SetThrottle(0); }
+                steerOffSince = steerHeldSince = -1;
+                return false;
+            }
+            Guidance.EngineStats(v, out double maxThrust, out double _, out double _, out int _, out int _);
+            if (maxThrust <= 0) return false;
+            Vector3d air = (v.srf_velocity - Api.WeatherApi.WindOn(v)).normalized;
+            double off = Vector3d.Angle(v.ReferenceTransform.up, air);
+            if (!steerOn)
+            {
+                if (off > 8.0 && off < 45.0 && ap.Throttle.GetValueOrDefault() <= 0.001)
+                {
+                    if (steerOffSince < 0) steerOffSince = ut;
+                    if (ut - steerOffSince >= 0.5)
+                    {
+                        steerOn = true; steerHeldSince = -1; steerCount++;
+                        if (steerCount == 1)
+                            ap.Log.Add("coast: the craft turns away from the airflow with the engine off (" + Math.Round(off) + "° at Mach " + Math.Round(v.mach, 1) + ", " + Math.Round(v.dynamicPressurekPa, 2)
+                                + " kPa): steering with the engine at 20% (its gimbal) until it holds; the craft is steady only under thrust. Next build: fins at the bottom, the heavy parts low, or a later engine cut (ksp_ascent turn_end_altitude_km)");
+                    }
+                }
+                else steerOffSince = -1;
+                return false;
+            }
+            if (off >= 45.0) { steerOn = false; steerOffSince = -1; ap.SetThrottle(0); return false; }   // (past help from the engine)
+            ap.SetAttitude(AttitudeMode.SurfacePrograde);
+            ap.SetThrottle(Math.Max(ap.Throttle.GetValueOrDefault(), 0.2));
+            if (off < 3.0) { if (steerHeldSince < 0) steerHeldSince = ut; if (ut - steerHeldSince >= 2.0) { steerOn = false; steerOffSince = -1; ap.SetThrottle(0); return false; } }
+            else steerHeldSince = -1;
+            return true;
         }
 
         /// <summary>FORK: R4-90 (r4) -- after an upset, the throttle keeps the craft below the Mach number held until the air thins.</summary>
