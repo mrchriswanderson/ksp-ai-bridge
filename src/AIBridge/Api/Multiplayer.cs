@@ -608,6 +608,47 @@ namespace AIBridge.Api
             return o.Add("more", "ksp_multiplayer status (players, time, warp gate), ksp_status all=true (everything)");
         }
 
+        /// <summary>
+        /// R4-128: KSP numbers each launch (Game.launchID, on every part of the new craft); a contract that wants a new craft
+        /// stores the number when accepted and counts only parts with it or a higher one. LunaMultiplayer started the counter at
+        /// 1 at each join and each game counted on its own, so a new craft could not complete such a goal. launch_id_now is the
+        /// counter, max_part_launch_id the highest on a part of any craft here, max_contract_launch_id the highest a goal of an
+        /// offered or active contract stored; the fork's client keeps the first above the other two.
+        /// </summary>
+        static JObj LaunchIds()
+        {
+            try
+            {
+                if (HighLogic.CurrentGame == null) return null;
+                ulong now = HighLogic.CurrentGame.launchID, part = 0, contract = 0;
+                foreach (Vessel v in FlightGlobals.Vessels)
+                {
+                    if (v == null) continue;
+                    if (v.loaded) { foreach (Part p in v.parts) if (p != null && p.launchID > part) part = p.launchID; }
+                    else if (v.protoVessel != null) foreach (ProtoPartSnapshot pp in v.protoVessel.protoPartSnapshots) if (pp != null && pp.launchID > part) part = pp.launchID;
+                }
+                if (Contracts.ContractSystem.Instance != null)
+                    foreach (Contracts.Contract c in Contracts.ContractSystem.Instance.Contracts)
+                    {
+                        if (c == null || (c.ContractState != Contracts.Contract.State.Active && c.ContractState != Contracts.Contract.State.Offered)) continue;
+                        foreach (Contracts.ContractParameter cp in c.AllParameters)
+                        {
+                            FieldInfo f = null;
+                            for (Type t = cp?.GetType(); t != null && f == null; t = t.BaseType)
+                                f = t.GetField("launchID", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                            object value = f?.GetValue(cp);
+                            if (value == null) continue;
+                            try { ulong n = Convert.ToUInt64(value); if (n > contract && n < uint.MaxValue) contract = n; } catch (Exception) { }
+                        }
+                    }
+                bool fine = now > part && now > contract;
+                return new JObj().Add("launch_id_now", now).Add("max_part_launch_id", part).Add("max_contract_launch_id", contract)
+                    .Add("note", fine ? "a craft launched next carries a higher launch number than any part or contract here: it counts for a contract that wants a new craft"
+                                      : "the counter is not above every launch number here: a craft launched now may not count for a contract that wants a new craft (the fork's client raises it within 2 s; read again)");
+            }
+            catch (Exception e) { return new JObj().Add("error", e.Message); }
+        }
+
         static JObj FullStatus()
         {
             if (!Loaded) return null;
@@ -650,6 +691,9 @@ namespace AIBridge.Api
             // FORK: cs50 -- the server's warp gate (lmp-cs27)
             JObj gate = WarpGateStatus();
             if (gate != null) o.Add("warp_gate", gate);
+            // FORK: R4-128 (r4) -- the game's launch counter against the launch numbers it knows of
+            JObj launchIds = LaunchIds();
+            if (launchIds != null) o.Add("launch_ids", launchIds);
             o.Add("not_supported", "quickload and quicksave, loading or starting another game, pause, slow motion, AI Freeze (the game runs in real time while you think), set_time"
                 + (WarpMode() == 0 ? ", time warp" : "") + "; a revert only of the craft launched in this flight, before switching to another"
                 + "; while spectating (watching another player's craft), flying or changing it");

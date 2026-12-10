@@ -2256,6 +2256,7 @@ def t_milestones(a):
 
 
 # FORK: cs27
+# FORK: R4-128 (r4) -- status launch_ids
 @tool("ksp_multiplayer",
       MP_DIRECTOR_TEXT +  # FORK: cs65 (first: see MP_DIRECTOR_TEXT)
       """Multiplayer with LunaMultiplayer (when this game is connected to a server; ksp_status shows "multiplayer").
@@ -2287,7 +2288,10 @@ def t_milestones(a):
       {"warp_gate_open": true}), or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
       safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
-      fly and what they are doing; you marked).
+      fly and what they are doing; you marked), and launch_ids: the game's launch counter (launch_id_now), the
+      highest launch number on a part of any craft here and the highest one a contract stored; a craft counts
+      for a contract that wants a new craft only if its launch number is not lower than the contract's, and the
+      fork's LunaMultiplayer keeps the counter above both.
       Chat (the server's chat, one channel: every player sees every line; LunaMultiplayer has no private
       messages): action=say with text writes a line for every player (to=server: for the server's console only),
       one line every 2 s at most, 300 characters. New lines from other players reach you as "server_chat" at the
