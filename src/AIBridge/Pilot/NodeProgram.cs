@@ -24,6 +24,11 @@ namespace AIBridge.Pilot
         // FORK: R4-52 (r4) -- the body the node was planned around, and the dv given while burning (thrust / mass over game time)
         CelestialBody startBody;
         double burnedDv, lastBurnUT = -1;
+        // FORK: R4-133 (r4) -- the thrust turning the craft away from the burn: the throttle cap after each time, how many times,
+        // and whether the craft has been on the burn under thrust since the last time (and the throttle set last)
+        double throttleCap = 1.0, lastThrottle;
+        int turnAways;
+        bool heldUnderThrust;
         bool startedInAir;
         // FORK: R4-75 (r4) -- the burn across stages (Guidance.StagedBurn), kept while the game works its stage figures out again
         double stagedTotal = double.NaN, stagedHalf = double.NaN, stagedFirstDv, stagedShort;
@@ -172,9 +177,25 @@ namespace AIBridge.Pilot
                         return;
                     }
                     bool aligned = double.IsNaN(ap.AngleError) || ap.AngleError < (remaining > 20 ? 20 : 45);
+                    // FORK: R4-133 (r4) -- the craft was on the burn under thrust and is off it now: the thrust turns it (its centre of
+                    // mass off the thrust line: an off-centre part, a tank draining on one side) faster than it can turn back. Said once
+                    // with the numbers, and the throttle held lower for the rest of the burn (40% of the throttle it had, each time it happens).
+                    // A 2.1 t probe with an RA-2 relay on one side tumbled in a 5 s, 127.6 m/s burn: 137 m/s given, the orbit off.
+                    if (aligned && lastThrottle > 0.3) heldUnderThrust = true;
+                    else if (!aligned && heldUnderThrust && lastThrottle > 0.3 && !directionFrozen)
+                    {
+                        heldUnderThrust = false;
+                        turnAways++;
+                        throttleCap = Math.Max(0.05, Math.Min(throttleCap, lastThrottle) * 0.4);
+                        ap.Log.Add("the thrust turns the craft off the burn (" + (double.IsNaN(ap.AngleError) ? "?" : Math.Round(ap.AngleError).ToString()) + "° off at "
+                            + Math.Round(lastThrottle * 100) + "% throttle, " + Math.Round(accel, 1) + " m/s² at full): its centre of mass is off the thrust line (an off-centre part, a tank draining on one side) or it turns too weakly. "
+                            + "The throttle is held at most " + Math.Round(throttleCap * 100) + "% for the rest of this burn. Next build: balance the craft (parts in opposite pairs, heavy ones on the axis), or set a thrust limiter (ksp_part_action) on a light craft with a strong engine");
+                    }
                     // Ease off towards the end; the floor keeps a trickle of thrust that is fine enough to stop within centimetres per second.
                     double floor = OrbitMath.Clamp(0.25 / Math.Max(0.1, accel), 0.002, 0.02);
-                    ap.SetThrottle(aligned ? OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, 1.0) : 0.0);
+                    double throttle = aligned ? OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, throttleCap) : 0.0;
+                    ap.SetThrottle(throttle);
+                    lastThrottle = throttle;
 
                     minRemaining = Math.Min(minRemaining, remaining);
                     bool passed = Vector3d.Dot(burn, burnDirection) < 0 || remaining > minRemaining + Math.Max(0.5, totalDv * 0.02);
@@ -184,7 +205,9 @@ namespace AIBridge.Pilot
                         Orbit o = v.orbit;
                         RemoveNode(node);
                         // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
-                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given, " + Math.Round(remaining, 2) + " m/s residual). " + Describe(o));
+                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given, " + Math.Round(remaining, 2) + " m/s residual)"
+                            + (turnAways > 0 ? "; the thrust turned the craft off the burn " + turnAways + (turnAways == 1 ? " time" : " times") + ", the throttle was held at most " + Math.Round(throttleCap * 100) + "%" : "")   // FORK: R4-133 (r4)
+                            + ". " + Describe(o));
                         return;
                     }
                     if (burning == 0)
