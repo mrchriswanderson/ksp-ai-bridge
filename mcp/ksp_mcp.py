@@ -1356,7 +1356,9 @@ def t_autopilot(a):
       than 10° away from the airflow (an aerodynamically unstable rocket, often near Mach 1), it says so as
       an event, points the craft into the airflow and holds below that Mach number until the air is
       thinner; still tumbling after 2 s, it ends saying why. It also says when the craft rolled 20° or
-      more before the turn.""",
+      more before the turn. The coast out of the air points into the airflow while the air still pushes; if
+      the craft cannot hold that (more than 25° off for 3 s) a "coast:" event says so with the apoapsis,
+      warp stays off, and the apoapsis is topped up once it points again (another event).""",
       {"altitude_km": desc(NUM, "Orbit altitude; default is just above the atmosphere (80 km for Kerbin)."),
        "inclination": desc(NUM, "Orbit inclination in degrees; 0 is equatorial eastward, negative launches southward."),
        "turn_start_speed": desc(NUM, "Speed in m/s at which to start pitching over (default 60). Raise for low-TWR rockets."),

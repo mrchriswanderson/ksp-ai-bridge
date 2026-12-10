@@ -35,6 +35,9 @@ namespace AIBridge.Pilot
         double upsetSince = -1, tumblingSince = -1, machCap = double.NaN, capPressure;
         Vector3d liftoffRight;
         bool rollReported;
+        // FORK: R4-90 v2 (r4) -- the coast's watch: since when the craft is off the airflow, the apoapsis then, since when it points again, said or not
+        double coastUpsetSince = -1, coastPointedSince = -1, coastApAtUpset;
+        bool coastUpsetTold;
 
         public override void Tick(Autopilot ap, Vessel v)
         {
@@ -142,17 +145,22 @@ namespace AIBridge.Pilot
                 }
 
                 case State.CoastInAtmosphere:
+                {
                     Phase = "coasting out of the atmosphere";
-                    ap.SetAttitude(v.altitude > body.atmosphereDepth * 0.6 ? AttitudeMode.Prograde : AttitudeMode.SurfacePrograde);
+                    // FORK: R4-90 v2 (r4) -- into the airflow while the air still pushes (above 0.3 kPa), orbital prograde only above
+                    // that: at 45 km and Mach 6.6 the two differ by a few degrees, enough to turn a barely stable stack over
+                    AttitudeMode coastMode = v.altitude > body.atmosphereDepth * 0.6 && v.dynamicPressurekPa < 0.3 ? AttitudeMode.Prograde : AttitudeMode.SurfacePrograde;
+                    ap.SetAttitude(coastMode);
+                    bool upsetInCoast = CoastWatch(ap, v, ut, hasAir, orbit);
                     if (orbit.ApA < TargetAltitude - 300)
                     {
                         // Drag pulled the apoapsis down: nudge it back up.
-                        ap.SetAttitude(AttitudeMode.Prograde);
-                        ap.SetThrottle(ap.AngleError < 10 ? OrbitMath.Clamp((TargetAltitude - orbit.ApA) / 4000.0, 0.05, 0.5) : 0);
+                        ap.SetAttitude(coastMode);
+                        ap.SetThrottle(ap.AngleError < 10 && !upsetInCoast ? OrbitMath.Clamp((TargetAltitude - orbit.ApA) / 4000.0, 0.05, 0.5) : 0);
                         CheckPropulsion(ap, v, ut, "while holding the apoapsis");
                     }
                     else if (orbit.ApA > TargetAltitude + 100) ap.SetThrottle(0);
-                    SetPhysicsWarp(alt > body.atmosphereDepth * 0.55 && ap.Throttle.GetValueOrDefault() == 0 && orbit.timeToAp > 25);
+                    SetPhysicsWarp(alt > body.atmosphereDepth * 0.55 && ap.Throttle.GetValueOrDefault() == 0 && orbit.timeToAp > 25 && !upsetInCoast);
                     if (alt >= body.atmosphereDepth)
                     {
                         SetPhysicsWarp(false);
@@ -162,6 +170,7 @@ namespace AIBridge.Pilot
                     else if (v.verticalSpeed < 0 && orbit.ApA < body.atmosphereDepth)
                         Fail("fell back before reaching space (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km)");
                     break;
+                }
 
                 case State.CoastToApoapsis:
                 {
@@ -302,6 +311,50 @@ namespace AIBridge.Pilot
                 Fail("aerodynamically unstable: the craft turned " + Math.Round(off) + "° away from the airflow at Mach " + Math.Round(v.mach, 2) + ", " + Math.Round(v.altitude) + " m, air push " + Math.Round(v.dynamicPressurekPa, 1)
                     + " kPa, and could not be brought back (the air pushes ahead of its centre of mass at this speed). Fins at the bottom, nose cones on blunt tops, radial payload lower or in a fairing; ksp_build's aero_stability says where it stands; or climb slower (ksp_ascent max_q_kpa) through Mach 0.9 to 1.1");
             return true;
+        }
+
+        /// <summary>
+        /// FORK: R4-90 v2 (r4) -- the coast out of the air, watched at any Mach number. A 40.8 t stack cut at 45 km (Mach 6.6,
+        /// 0.97 kPa) swung pitch -82/-42/+32/+12 for about 100 s while its apoapsis fell from 72.7 to 50 km, its heat at 91%,
+        /// and nothing was said: the watch in the turn needs 3 kPa, and the top-up burn waits for the craft to point. More than
+        /// 25 degrees off the airflow for 3 s while the air still pushes: said once, with the apoapsis and how fast it falls;
+        /// no physics warp and no top-up burn while it lasts. Back within 10 degrees for 1 s: said, and the top-up goes on.
+        /// True while the craft is off.
+        /// </summary>
+        bool CoastWatch(Autopilot ap, Vessel v, double ut, bool hasAir, Orbit orbit)
+        {
+            if (!hasAir || v.ReferenceTransform == null || v.srfSpeed < 40 || v.dynamicPressurekPa < 0.02)
+            {
+                if (coastUpsetTold) ap.Log.Add("coast: out of the air's push; the apoapsis is " + Math.Round(orbit.ApA / 1000.0, 1) + " km");
+                coastUpsetSince = coastPointedSince = -1; coastUpsetTold = false;
+                return false;
+            }
+            Vector3d air = (v.srf_velocity - Api.WeatherApi.WindOn(v)).normalized;
+            double off = Vector3d.Angle(v.ReferenceTransform.up, air);
+            if (off > 25.0)
+            {
+                coastPointedSince = -1;
+                if (coastUpsetSince < 0) { coastUpsetSince = ut; coastApAtUpset = orbit.ApA; }
+                if (!coastUpsetTold && ut - coastUpsetSince >= 3.0)
+                {
+                    coastUpsetTold = true;
+                    double falling = (coastApAtUpset - orbit.ApA) / Math.Max(1e-3, ut - coastUpsetSince);
+                    ap.Log.Add("coast: the craft cannot hold its attitude: " + Math.Round(off) + "° off the airflow for " + Math.Round(ut - coastUpsetSince) + " s at Mach " + Math.Round(v.mach, 1)
+                        + ", " + Math.Round(v.altitude / 1000.0, 1) + " km, air push " + Math.Round(v.dynamicPressurekPa, 2) + " kPa; apoapsis " + Math.Round(orbit.ApA / 1000.0, 1) + " km"
+                        + (falling > 1 ? ", falling " + Math.Round(falling) + " m/s" : "") + ". Steering it back into the airflow; no warp, and the apoapsis is topped up once it points again."
+                        + " More turning: RCS (ksp_control rcs=true) if it has thrusters; next build: fins at the bottom, a nose cone, a higher turn (ksp_ascent turn_end_altitude_km) so the engine stops in thinner air, ksp_build's aero_stability");
+                }
+                return coastUpsetSince >= 0 && ut - coastUpsetSince >= 0.5;
+            }
+            if (coastUpsetSince < 0) return false;
+            if (off > 10.0) return true;
+            if (coastPointedSince < 0) coastPointedSince = ut;
+            if (ut - coastPointedSince < 1.0) return true;
+            if (coastUpsetTold)
+                ap.Log.Add("coast: pointing into the airflow again after " + Math.Round(ut - coastUpsetSince) + " s; apoapsis " + Math.Round(orbit.ApA / 1000.0, 1) + " km (was " + Math.Round(coastApAtUpset / 1000.0, 1) + " km)"
+                    + (orbit.ApA < TargetAltitude - 300 ? ": topping it up to " + Math.Round(TargetAltitude / 1000.0, 1) + " km" : ""));
+            coastUpsetSince = coastPointedSince = -1; coastUpsetTold = false;
+            return false;
         }
 
         /// <summary>FORK: R4-90 (r4) -- after an upset, the throttle keeps the craft below the Mach number held until the air thins.</summary>
