@@ -223,6 +223,9 @@ namespace AIBridge.Api
             return new JObj().Add("title", p.partInfo != null ? p.partInfo.title : p.name).Add("heat_pct", Math.Round(share * 100.0, 1))
                 .Add("skin_k", Math.Round(p.skinTemperature)).Add("skin_max_k", Math.Round(p.skinMaxTemp)).Add("skin_pct", Math.Round(skin * 100.0, 1))
                 .Add("inside_k", Math.Round(p.temperature)).Add("inside_max_k", Math.Round(p.maxTemp)).Add("inside_pct", Math.Round(inside * 100.0, 1))
+                // FORK: R4-129 v2 (r4) -- the share of its skin in the air flow and the heat that brings: a heat shield's wake shows here;
+                // shielded_from_airstream is a closed fairing or cargo bay only
+                .Add("exposed_pct", Math.Round(p.skinExposedAreaFrac * 100.0, 1)).Add("convection_kw", Math.Round(p.thermalConvectionFlux, 1))
                 .Add("shielded_from_airstream", p.ShieldedFromAirstream);
         }
 

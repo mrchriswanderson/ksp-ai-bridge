@@ -46,6 +46,8 @@ namespace AIBridge.Api
         // FORK: R4-129 (r4) -- the "airstream" event: each part's shielded flag as last seen in this entry, the parts already told of,
         // and the flips held back since the last event (told together, at most one event in 20 s of game time)
         readonly Dictionary<uint, bool> shielded = new Dictionary<uint, bool>();
+        // FORK: R4-129 v2 (r4) -- each part in the wake (true: under a fifth of its skin in the flow) or out of it (over half), as last seen
+        readonly Dictionary<uint, bool> inWake = new Dictionary<uint, bool>();
         readonly HashSet<uint> airTold = new HashSet<uint>();
         readonly Dictionary<string, int> airHeld = new Dictionary<string, int>();
         double airNextUT = double.NaN;
@@ -128,7 +130,7 @@ namespace AIBridge.Api
             Autopilot.I.Log.Add(text + ". A part that reaches 100% is destroyed.");
         }
 
-        void EntryOver() { shielded.Clear(); airTold.Clear(); airHeld.Clear(); airNextUT = double.NaN; inEntry = false; }
+        void EntryOver() { shielded.Clear(); inWake.Clear(); airTold.Clear(); airHeld.Clear(); airNextUT = double.NaN; inEntry = false; }
 
         /// <summary>
         /// R4-129: the "airstream" event: during an entry (in the air, coming down faster than 250 m/s), a part the game moves into
@@ -151,13 +153,25 @@ namespace AIBridge.Api
             foreach (Part p in v.parts)
             {
                 if (p == null) continue;
+                string title = "'" + (p.partInfo != null ? p.partInfo.title : p.name) + "' ";
+                // (a closed fairing or cargo bay: Part.ShieldedFromAirstream, set only by such a shield)
                 bool s = p.ShieldedFromAirstream;
-                if (!shielded.TryGetValue(p.flightID, out bool was)) { shielded[p.flightID] = s; continue; }   // (first sight: the state, not a flip)
-                if (s == was) continue;
-                shielded[p.flightID] = s;
-                string said = "'" + (p.partInfo != null ? p.partInfo.title : p.name) + "' " + (s ? "now shielded from the airstream" : "now in the airstream");
-                if (airTold.Add(p.flightID)) now.Add(said + " (" + StructureApi.HeatText(p) + ")");
-                else { airHeld.TryGetValue(said, out int n); airHeld[said] = n + 1; }
+                if (!shielded.TryGetValue(p.flightID, out bool was)) shielded[p.flightID] = s;   // (first sight: the state, not a flip)
+                else if (s != was)
+                {
+                    shielded[p.flightID] = s;
+                    Flip(now, p, title + (s ? "now inside a closed fairing or bay" : "now out of its fairing or bay"));
+                }
+                // FORK: R4-129 v2 (r4) -- the wake of the parts ahead (a heat shield's shadow): the share of the part's skin the game
+                // counts as in the flow (Part.skinExposedAreaFrac, from the drag cubes), which is what heats it by convection.
+                // ShieldedFromAirstream never covers that: a 2-Jr entry read it 0 on every part while a Goo's skin jumped 17 %/s
+                double frac = p.skinExposedAreaFrac;
+                bool? wake = frac < 0.2 ? true : frac > 0.5 ? false : (bool?)null;   // (in between: as it was)
+                if (wake == null) continue;
+                if (!inWake.TryGetValue(p.flightID, out bool wasWake)) { inWake[p.flightID] = wake.Value; continue; }
+                if (wake.Value == wasWake) continue;
+                inWake[p.flightID] = wake.Value;
+                Flip(now, p, title + (wake.Value ? "now in the wake (" : "now in the airflow (") + Mathf.RoundToInt((float)(frac * 100)) + "% of its skin exposed)");
             }
             inEntry = true;
             bool heldDue = airHeld.Count > 0 && (double.IsNaN(airNextUT) || ut >= airNextUT);
@@ -166,7 +180,14 @@ namespace AIBridge.Api
             foreach (KeyValuePair<string, int> h in airHeld) now.Add(h.Key + " (last of " + h.Value + (h.Value == 1 ? " flip" : " flips") + " since the last airstream event)");
             airHeld.Clear();
             airNextUT = ut + 20.0;
-            Autopilot.I.Log.Add("airstream: " + string.Join("; ", now.ToArray()) + ". A part in the airstream heats from the air flow; a shielded one does not.");
+            Autopilot.I.Log.Add("airstream: " + string.Join("; ", now.ToArray()) + ". A part's skin heats from the air flow on the share of it in the flow; a part in the wake, or in a fairing, much less.");
+        }
+
+        /// <summary>R4-129: one part's change: told at once the first time this entry, else held and counted.</summary>
+        void Flip(List<string> now, Part p, string said)
+        {
+            if (airTold.Add(p.flightID)) now.Add(said + " (" + StructureApi.HeatText(p) + ")");
+            else { airHeld.TryGetValue(said, out int n); airHeld[said] = n + 1; }
         }
 
         void Flameouts(Vessel v)

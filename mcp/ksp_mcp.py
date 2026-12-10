@@ -1653,9 +1653,11 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       unless the wait is for chat_says: then only a matching line ends it. Events
       include "no thrust" (the throttle up and no thrust for 3 s, with why), each engine's "flameout", and
       "heat" (the hottest part passing 80% and 95% of the temperature that destroys it, with how fast it rises),
-      and in an entry "airstream" (a part moving into or out of the airstream's shadow, where the air flow does not
-      heat it; a flickering part is told at most every 20 s, with its count of flips). ksp_vessel names the
-      hottest part in the air (hottest_part: skin and inside temperatures against their limits, shielded or not).
+      and in an entry "airstream" (a part moving into or out of the wake of the parts ahead, such as a heat
+      shield's shadow, by the share of its skin in the flow, or into or out of a closed fairing or bay; a
+      flickering part is told at most every 20 s, with its count of flips). ksp_vessel names the hottest part
+      in the air (hottest_part: skin and inside temperatures against their limits, exposed_pct of its skin in
+      the flow, convection_kw, shielded_from_airstream = inside a closed fairing or bay).
       events_not_shown: how many events since your last call are not in the reply (ksp_events since=... gives
       the last 100). A command that starts a program while another runs replaces it, and its reply says so
       ("replaced")."""
@@ -1931,9 +1933,10 @@ def t_science(a):
       summary: one mission in full. samples: its rows of data points (one a second: clock, warp, AI Freeze %,
       altitude, speeds, orbit, attitude, stage, fuel, dv, who flies, the AI's state; aoa_deg and sideslip_deg
       as the attitude hold measures them, hold_deg the angle it is set to, rho_kgm3 the air's density, in
-      missions recorded since 2026-12-04; hottest_part, hottest_skin_pct, hottest_inside_pct and
-      hottest_shielded (1: the game has it out of the airstream), the part heat_pct is read from, since
-      2026-12-10, ...), at most 'rows'
+      missions recorded since 2026-12-04; hottest_part, hottest_skin_pct, hottest_inside_pct,
+      hottest_shielded (1: inside a closed fairing or cargo bay), hottest_exposed_pct (the share of its skin
+      in the air flow; low in a heat shield's wake) and hottest_convection_kw, the part heat_pct is read
+      from, since 2026-12-10, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
       events: its events (staging, holds, warp, programs, funds, contracts, the game's errors; in multiplayer a
       funds/science/reputation change the server set is marked "from the server", and none after the mission

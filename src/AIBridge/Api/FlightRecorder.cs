@@ -683,7 +683,9 @@ namespace AIBridge.Api
             // UpdateHeader names the new ones in its header; its older rows read as empty in them)
             "aoa_deg", "sideslip_deg", "hold_deg", "rho_kgm3",
             // FORK: R4-129 (r4) -- the part heat_pct is read from, its two shares, and whether the game has it out of the airstream
-            "hottest_part", "hottest_skin_pct", "hottest_inside_pct", "hottest_shielded"
+            "hottest_part", "hottest_skin_pct", "hottest_inside_pct", "hottest_shielded",
+            // FORK: R4-129 v2 (r4) -- the hottest part's skin share in the air flow (a heat shield's wake) and its convective heating
+            "hottest_exposed_pct", "hottest_convection_kw"
         };
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
@@ -743,8 +745,9 @@ namespace AIBridge.Api
             {
                 StructureApi.Shares(hottest, out double skin, out double inside);
                 c.Add(hottest.partInfo != null ? hottest.partInfo.title : hottest.name); c.Add(Num(skin * 100.0, 1)); c.Add(Num(inside * 100.0, 1)); c.Add(hottest.ShieldedFromAirstream ? "1" : "0");
+                c.Add(Num(hottest.skinExposedAreaFrac * 100.0, 1)); c.Add(Num(hottest.thermalConvectionFlux, 1));
             }
-            else { c.Add(""); c.Add(""); c.Add(""); c.Add(""); }
+            else { c.Add(""); c.Add(""); c.Add(""); c.Add(""); c.Add(""); c.Add(""); }
             var line = new StringBuilder();
             for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
             rowsBuf.Append(line).Append('\n');
