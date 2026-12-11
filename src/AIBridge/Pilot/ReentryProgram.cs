@@ -195,7 +195,7 @@ namespace AIBridge.Pilot
                     if (v.IsControllable && !stagingAttitude) ap.SetAttitude(AttitudeMode.Retrograde);
                     if (UseWarp && !railsWarping && !double.IsNaN(entryIn) && entryIn > 60 && TimeWarp.CurrentRateIndex == 0 && ut - startUT > 2 && ut - lastStageUT > 3 && (staged || !HasTarget))
                     {
-                        TimeWarp.fetch.WarpTo(ut + entryIn - 25);
+                        WarpWatch.WarpTo(ut + entryIn - 25);   // FORK: R4-170 (r4) -- through the warp watch
                         railsWarping = true;
                     }
                     if (inAir) { state = State.Entry; StopWarp(); }

@@ -200,8 +200,9 @@ namespace AIBridge.Pilot
                     if (UseWarp && TimeWarp.CurrentRateIndex == 0 && ut - coastSince > 2)
                     {
                         // Skip ahead, first to a few minutes before arrival, then to just before the braking point.
-                        if (!closing && !double.IsNaN(arrival) && arrival > 400 && !railsWarping) { TimeWarp.fetch.WarpTo(ut + arrival - 300); railsWarping = true; }
-                        else if (closing && Math.Min(eta, lowIn) > 90 && !nearWarping) { TimeWarp.fetch.WarpTo(ut + Math.Min(eta, lowIn) - 45); nearWarping = true; railsWarping = true; }
+                        // FORK: R4-170 (r4) -- through the warp watch: it stops the warp 30 s before ground on the way (a ridge before the spot)
+                        if (!closing && !double.IsNaN(arrival) && arrival > 400 && !railsWarping) { WarpWatch.WarpTo(ut + arrival - 300); railsWarping = true; }
+                        else if (closing && Math.Min(eta, lowIn) > 90 && !nearWarping) { WarpWatch.WarpTo(ut + Math.Min(eta, lowIn) - 45); nearWarping = true; railsWarping = true; }
                     }
                     if ((closing && eta <= 2.0) || (height < 1500 && descentRate > 0) || tooLow)
                     {

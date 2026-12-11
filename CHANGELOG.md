@@ -5,6 +5,16 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- No warp goes into the ground. `ksp_warp` by time (`seconds`, `ut`, `to`) stops 30 s before the craft's path meets the
+  terrain, looked up along the path as the world turns under it, and checks again as it goes; the reply's `ground` says
+  where and when. Before, a warp by seconds on a Minmus descent carried the craft into 3,123 m high ground at 176 m/s.
+  A watchdog does the same for every other warp on rails: a program's (a landing's coast to the braking point now stops
+  before a ridge on the way), one `ksp_warp` left running, and the player's own; it slows the warp a step at a time and
+  stops it, a flight event.
+- A warp by `rate` has stops: `seconds` or `ut` given with it end it there (it slows down to arrive), and it ends 30 s
+  before the atmosphere unless `into_atmosphere`, at a change of sphere of influence, 30 s before the ground on rails, and
+  when a `ksp_wait`'s until is met (the wait's reply says so). The reply's `stops` lists them. Before, a rate warp set the
+  rate and nothing ended it.
 - Burns wait for the craft to point, with a limit, and say so. One alignment gate is shared by `ksp_execute_node`, the
   ascent's circularisation, the braking for parachutes and the airless landing's braking: while the craft turns, the
   throttle waits (a braking burn pushes with the share that goes the right way, the cosine of the error); a craft that

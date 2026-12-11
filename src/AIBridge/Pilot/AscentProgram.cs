@@ -209,7 +209,7 @@ namespace AIBridge.Pilot
                     double wait = orbit.timeToAp - lead;
                     if (UseWarp && !warping && wait > 40 && ap.AngleError < 5)
                     {
-                        TimeWarp.fetch.WarpTo(ut + wait - 12);
+                        WarpWatch.WarpTo(ut + wait - 12);   // FORK: R4-170 (r4) -- through the warp watch
                         warping = true;
                     }
                     break;

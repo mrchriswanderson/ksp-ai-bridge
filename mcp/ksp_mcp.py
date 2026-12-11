@@ -1812,8 +1812,10 @@ def wait_vessel_unchanged(before, now):
 
 
 # FORK: cs18 -- the warp's traps said where the AI reads
-WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (to, seconds or ut, or a ksp_wait
-      with an until). A warp while an engine burns under your throttle hold, with no program or flight plan to end
+WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seconds or ut given with the rate
+      end it there, slowing down to arrive; a ksp_wait whose until is met ends it too). It also stops 30 s before
+      the ground (on rails), 30 s before the atmosphere unless into_atmosphere=true, and at a sphere-of-influence
+      change; each stop is a flight event, and the reply's "stops" lists them. A warp while an engine burns under your throttle hold, with no program or flight plan to end
       it: once you think past your response time, the game drops it to 1x (Realtime AI off) or only tells you
       (Realtime AI on), as a flight event."""
 
@@ -1827,7 +1829,9 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (to, 
       "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.
       A warp from above the air stops 30 s before the craft enters an atmosphere on the way, checked again as it
       goes (the orbit may change: a dropped engine still burning), and at the latest on reaching the air (the
-      reply's "atmosphere" says so); into_atmosphere=true warps on.""" + WARP_TRAPS,
+      reply's "atmosphere" says so); into_atmosphere=true warps on. A warp never goes into the ground: it stops
+      30 s before the path meets the terrain (the reply's "ground" says where), checked again as it goes, and
+      any warp on rails, a program's or the player's own, is slowed and stopped there too (a flight event).""" + WARP_TRAPS,
       # FORK: cs18 -- the warp's traps, above
       {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM,
        "into_atmosphere": BOOL},

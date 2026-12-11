@@ -234,6 +234,9 @@ namespace AIBridge
             try { Api.RealtimeAi.Tick(); }
             catch (Exception ex) { LogWarn("realtime ai failed: " + ex.Message); }
             Api.GameClock.Tick();   // FORK: R4-38 (r4) -- the game-time rate (GameClock.cs; it catches its own errors)
+            // FORK: R4-159, R4-170 (r4) -- the warp watchdog: every warp on rails stops before the ground; ksp_warp's rate warps at their stops
+            try { Pilot.WarpWatch.Tick(); }
+            catch (Exception ex) { LogWarn("warp watch failed: " + ex.Message); }
             Api.WindowsApi.Tick();  // FORK: R4-2 (r4) -- LMP's window hidden at start where asked (WindowsApi.cs; it catches its own errors)
             Pointer();
 

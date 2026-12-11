@@ -188,7 +188,7 @@ namespace AIBridge.Pilot
                     if (warpLead < 0) warpLead = WarpLead(v);
                     if (UseWarp && !warpRequested && wait > warpLead + 18)
                     {
-                        TimeWarp.fetch.WarpTo(startUT - warpLead);
+                        WarpWatch.WarpTo(startUT - warpLead);   // FORK: R4-170 (r4) -- through the warp watch
                         warpRequested = true;
                     }
                     else if (wait < 10 && TimeWarp.CurrentRateIndex != 0) CancelWarp();

@@ -701,10 +701,15 @@ namespace AIBridge.Api
                 if (reason == null) yield return null;
             }
             Multiplayer.WaitingUntilUT = double.NaN;
+            // FORK: R4-170 (r4) -- the wait's until met: the rate warp it bounded ends (the tool text says to end a rate warp with a wait)
+            string warpStopped = null;
+            if (until != null && reason != null && WarpWatch.RateArmed && Met(until, HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null) != null)
+                warpStopped = WarpWatch.StopRate("the wait's until was met: " + reason);
             // FORK: cs18 -- a guard's safe stop is logged in the frame it acts: two physics steps first, at most 0.5 s of real time, so the snapshot shows the throttle and thrust it left; T1c and T3, 2026-12-03
             if (reason == "flight event") yield return FlightFixes.PhysicsSteps(2, 0.5f);
             var o = new JObj();
             o.Add("stopped_because", reason);
+            if (warpStopped != null) o.Add("warp", warpStopped);   // FORK: R4-170 (r4)
             o.Add("waited_real_s", R(Time.realtimeSinceStartup - started, 1));
             if (Planetarium.fetch != null) o.Add("game_time_passed_s", R(Planetarium.GetUniversalTime() - startUT, 1));
             List<object> events = Autopilot.I.Log.Since(firstEvent, 40);
@@ -1050,6 +1055,14 @@ namespace AIBridge.Api
                 if (inPhysics) yield return new WaitSec(0.3f);
                 var rated = new JObj().Add("rate", FlightFixes.RateSet()).Add("mode", FlightFixes.ModeName());
                 if (FlightFixes.InPhysicsWarp) rated.Add("note", FlightFixes.WhyRate(v));
+                // FORK: R4-170 (r4) -- a rate warp is watched: its end (seconds or ut with rate), the air, the sphere, the ground on rails
+                if (index > 0 && v != null)
+                {
+                    double rateEnd = a.Has("ut") ? a.Num("ut") : a.Has("seconds") ? now + a.Num("seconds") : double.NaN;
+                    WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v);
+                    rated.Add("stops", (double.IsNaN(rateEnd) ? "" : "at UT " + R(rateEnd, 0) + " (slowing down to it); ")
+                        + "30 s before the ground (on rails)" + (a.Bool("into_atmosphere", false) ? "" : ", 30 s before the atmosphere") + ", at a sphere-of-influence change, and when a ksp_wait's until is met; each stop is a flight event");
+                }
                 c.Result = rated;
                 yield break;
             }
@@ -1102,9 +1115,22 @@ namespace AIBridge.Api
                     airStop = "stopped 30 s before the craft enters " + Places.Name(v.orbit.referenceBody) + "'s atmosphere (UT " + R(entry, 0) + "); into_atmosphere=true warps on";
                 }
             }
+            // FORK: R4-159 (r4) -- nor into the ground: a warp by seconds on a Minmus descent (periapsis -1 km) hit 3,123 m terrain at
+            // 176 m/s. It stops 30 s before the path meets the terrain (turning under the craft), checked again as the warp goes
+            string groundStop = null, groundWhat = null;
+            if (v != null && !v.LandedOrSplashed && v.situation != Vessel.Situations.PRELAUNCH)
+            {
+                double impact = WarpWatch.ImpactUT(v.orbit, now, target, out double ground, out double glat, out double glon);
+                if (!double.IsNaN(impact) && impact - 30 < target)
+                {
+                    target = Math.Max(now, impact - 30);
+                    groundWhat = WarpWatch.GroundText(v, impact, ground, glat, glon, now);
+                    groundStop = "stopped 30 s before " + groundWhat;
+                }
+            }
             if (target - now < 1.0)
             {
-                c.Result = new JObj().Add("warped_s", 0).Add("note", "already at or past that time");
+                c.Result = new JObj().Add("warped_s", 0).Add("note", groundWhat != null ? "nothing to warp: " + groundWhat + ", and a warp ends 30 s before that" : "already at or past that time");
                 yield break;
             }
 
@@ -1119,7 +1145,7 @@ namespace AIBridge.Api
             if (!resuming)
             {
                 yield return FlightFixes.StopAutoWarp();
-                if (!burning) { PreferRails(); TimeWarp.fetch.WarpTo(target); }
+                if (!burning) { PreferRails(); WarpWatch.WarpTo(target); }
             }
             lastWarpTarget = target;
             float lastProgressCheck = started;
@@ -1135,6 +1161,7 @@ namespace AIBridge.Api
             int firstEvent = Autopilot.I.Log.LastId;
             while (stopped == null)
             {
+                WarpWatch.OwnByWarpCmd();   // FORK: R4-159 (r4) -- this loop watches its own warp
                 yield return null;
                 double ut = Planetarium.GetUniversalTime();
                 if (ut >= target - 0.5) { stopped = "arrived"; break; }
@@ -1170,7 +1197,26 @@ namespace AIBridge.Api
                             {
                                 yield return FlightFixes.StopAutoWarp();
                                 PreferRails();
-                                TimeWarp.fetch.WarpTo(target);
+                                WarpWatch.WarpTo(target);
+                            }
+                            if (Planetarium.GetUniversalTime() >= target - 0.5) { stopped = "arrived"; break; }
+                        }
+                    }
+                    // FORK: R4-159 (r4) -- the ground again, from the orbit of the moment
+                    Vessel gCraft = FlightGlobals.ActiveVessel;
+                    if (gCraft != null && !gCraft.LandedOrSplashed)
+                    {
+                        double impactNow = WarpWatch.ImpactUT(gCraft.orbit, ut, target, out double gNow, out double laNow, out double loNow);
+                        if (!double.IsNaN(impactNow) && impactNow - 30 < target - 1)
+                        {
+                            target = Math.Max(ut + 1, impactNow - 30);
+                            lastWarpTarget = target;
+                            groundStop = "stopped 30 s before " + WarpWatch.GroundText(gCraft, impactNow, gNow, laNow, loNow, ut) + ", found during the warp: the orbit changed after it began";
+                            if (!physicsFallback && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
+                            {
+                                yield return FlightFixes.StopAutoWarp();
+                                PreferRails();
+                                WarpWatch.WarpTo(target);
                             }
                             if (Planetarium.GetUniversalTime() >= target - 0.5) { stopped = "arrived"; break; }
                         }
@@ -1185,7 +1231,7 @@ namespace AIBridge.Api
                             // FORK: cs14 -- F17: the last "warp to" ended first; upstream: CancelAutoWarp, then WarpTo in the same frame
                             yield return FlightFixes.StopAutoWarp();
                             PreferRails();
-                            TimeWarp.fetch.WarpTo(target);
+                            WarpWatch.WarpTo(target);
                         }
                         else
                         {
@@ -1202,12 +1248,13 @@ namespace AIBridge.Api
                         yield return FlightFixes.StopAutoWarp();
                         TimeWarp.SetRate(0, true, false);
                         PreferRails();
-                        TimeWarp.fetch.WarpTo(target);
+                        WarpWatch.WarpTo(target);
                     }
                     lastProgressCheck = Time.realtimeSinceStartup;
                     lastUT = ut;
                 }
             }
+            WarpWatch.ReleaseWarpCmd();   // FORK: R4-159 (r4) -- a warp left running is the watch's from here
             // On-rails auto-warp stops itself at the target, so a slow warp may simply be left running.
             bool leaveRunning = stopped == "still warping" && !physicsFallback;
             if (!leaveRunning && (stopped != "arrived" || physicsFallback || TimeWarp.CurrentRateIndex != 0))
@@ -1221,6 +1268,7 @@ namespace AIBridge.Api
             for (int n = 0; n < 5; n++) yield return null;
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
+            if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
             if (stopped == "still warping")
                 o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("next", leaveRunning ? "The warp is still running and will stop by itself; call warp again with the same arguments to keep waiting." : "Call warp again with the same arguments to continue.");
             // FORK: cs14 -- F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp"
@@ -1239,7 +1287,9 @@ namespace AIBridge.Api
             // FORK: R4-51 (r4) -- arrived at the predicted change but still in the same sphere of influence (the trajectory changed on
             // the way): an error, so a flight plan stops here instead of flying its next steps around the wrong body
             Vessel after = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
-            if (soiFrom != null && lead < 5 && stopped == "arrived" && after != null && after == v && after.mainBody == soiFrom)
+            if (soiFrom != null && groundStop != null && after != null && after.mainBody == soiFrom)
+                c.Error = "warp to soi: " + groundStop + "; the craft is still in " + Places.Name(soiFrom) + "'s sphere of influence.";   // FORK: R4-159 (r4)
+            else if (soiFrom != null && lead < 5 && stopped == "arrived" && after != null && after == v && after.mainBody == soiFrom)
                 c.Error = "warp to soi: reached the predicted sphere-of-influence change (UT " + R(target + lead, 0) + ") but the craft is still in "
                     + Places.Name(soiFrom) + "'s sphere of influence; the trajectory changed on the way. Check the orbit (ksp_vessel), then plan again.";
         }
