@@ -47,6 +47,8 @@
 //     vessel=     an orbit or near placement for a craft other than the one flown (on rails:
 //                 its orbit set as the game's Set Orbit sets the flown one's); landed and in
 //                 flight stay for the craft flown (the game's Set Position moves that one).
+//     stages, resources, state: SimulationCraft.cs (drop_stages_to and activate_engines also
+//                 options of place).
 //   FORK: cs67 (r4)
 //-------------------------------------------------------------------------------------/
 using System;
@@ -91,12 +93,16 @@ namespace AIBridge.Api
             host = h;
             on = false; onFor = null;
             if (h.GetComponent<SimulationWatch>() == null) h.gameObject.AddComponent<SimulationWatch>();
-            // FORK: cs67 (r4) R2 -- near, vessel=
+            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state
             Rpc.Async("sim", "Simulation mode (cs67), for tests in a game of your own, offline. params: {action: status|on|off|place|time; "
                 + "place: where: orbit|landed|flight|near, vessel: another craft than the one flown (orbit and near only); orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
                 + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; "
                 + "near: near: craft, distance_m, direction: ahead|behind|above|below|left|right (on the ground: north|east|south|west, or bearing), offset_m: [ahead, above, left], frame: orbit|craft, rel_speed, rel_direction: toward|away|ahead|...; "
-                + "time: ut | seconds (+ forward, - back)}", Sim);
+                + "place also: drop_stages_to, activate_engines (the craft flown); "
+                + "time: ut | seconds (+ forward, - back); "
+                + "stages: drop_stages_to: n (as once stage n has fired, nothing fired), activate_engines; "
+                + "resources: resource (or all), amount: units | 50% | full | empty, preset: full|empty|as_flown, part, stage, include_locked, vessel; "
+                + "state: vessel}", Sim);
         }
 
         // ------------------------------------------------------------------ the switch
@@ -253,8 +259,18 @@ namespace AIBridge.Api
                 case "time":
                     yield return SetClock(c);
                     yield break;
+                // FORK: cs67 (r4) R2 -- stages, resources, state (SimulationCraft.cs)
+                case "stages":
+                    yield return StagesCmd(c);
+                    yield break;
+                case "resources":
+                    yield return ResourcesCmd(c);
+                    yield break;
+                case "state":
+                    yield return StateCmd(c);
+                    yield break;
             }
-            throw new ApiException("action is one of: status, on, off, place, time.");
+            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, state.");
         }
 
         static JObj Status(string switched)
@@ -312,12 +328,29 @@ namespace AIBridge.Api
                 if (v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH)
                     throw new ApiException("'" + v.GetDisplayName() + "' is on the ground: only the craft you fly is placed from the ground. Switch to it first (ksp_vessels switch).");
             }
+            // FORK: cs67 (r4) R2 -- drop_stages_to first (the craft as it is once that stage has fired), activate_engines after
+            bool light = a.Bool("activate_engines");
+            if (!flown && (a.Has("drop_stages_to") || light))
+                throw new ApiException("drop_stages_to and activate_engines are for the craft you fly: switch to '" + v.GetDisplayName() + "' first, or use ksp_sim action=stages after the switch.");
+            JObj staging = null;
+            if (a.Has("drop_stages_to"))
+            {
+                staging = new JObj();
+                yield return DropStages(v, a.Int("drop_stages_to", -1), staging);
+                v = FlightApi.Active();
+            }
             switch (where)
             {
-                case "orbit": yield return PlaceInOrbit(c, v, flown); yield break;
-                case "landed": yield return PlaceLanded(c, v); yield break;
-                case "flight": yield return PlaceInFlight(c, v); yield break;
-                case "near": yield return PlaceNear(c, v, flown); yield break;
+                case "orbit": yield return PlaceInOrbit(c, v, flown); break;
+                case "landed": yield return PlaceLanded(c, v); break;
+                case "flight": yield return PlaceInFlight(c, v); break;
+                case "near": yield return PlaceNear(c, v, flown); break;
+            }
+            if (c.Result is JObj o)
+            {
+                if (staging != null) o.Add("stages_dropped", staging);
+                if (light) o.Add("engines_lit", ActivateEngines(FlightApi.Active()));
+                if (staging != null || light) o.Add("last_event_id", Autopilot.I.Log.LastId);
             }
         }
 
@@ -872,7 +905,7 @@ namespace AIBridge.Api
             if (n == 0) return null;
             var parts = new List<string>();
             foreach (string t in order) parts.Add(counts[t] + " x " + t);
-            return n + " engine" + (n == 1 ? "" : "s") + " in stages not fired yet (" + string.Join(", ", parts.ToArray()) + "). A program that stages (ksp_land with staging, the auto stager) fires them in order, launch boosters included: place a craft whose launch stages are spent, or stage them away first, unless these are the engines you mean to use.";
+            return n + " engine" + (n == 1 ? "" : "s") + " in stages not fired yet (" + string.Join(", ", parts.ToArray()) + "). A program that stages (ksp_land with staging, the auto stager) fires them in order, launch boosters included: place a craft whose launch stages are spent, or drop them first (drop_stages_to), unless these are the engines you mean to use.";
         }
 
         /// <summary>Before a placement: every hold of the AI let go and the throttle cut; what was held, or null.</summary>
@@ -1154,4 +1187,8 @@ namespace AIBridge.Api
 //                     from the jump, which is exact (jumped_s, and ran_on_s for the game's
 //                     own seconds around it); a placement warns of engines in stages not
 //                     fired yet (stages_warning).
+// 2026-12-10 - 2.0.0: cs67 Release 2 (r4): place near another craft (where=near) and
+//                     vessel= (another craft than the one flown, orbit and near); place's
+//                     drop_stages_to and activate_engines; the actions stages, resources
+//                     and state (SimulationCraft.cs).
 //-------------------------------------------------------------------------------------/

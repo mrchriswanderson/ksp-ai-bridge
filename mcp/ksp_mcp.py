@@ -2088,7 +2088,7 @@ def t_auto_pause(a):
 
 
 # FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
-# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown)
+# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
       a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
@@ -2138,7 +2138,32 @@ def t_auto_pause(a):
       distance_m (default 50) to the north, east (default), south or west of it (or bearing in
       degrees), lowered and watched as where=landed. vessel=<craft>: place another craft than the
       one you fly, where=orbit or near only (landed and in flight move the craft you fly: switch to
-      it first); a craft on the ground cannot be moved this way.
+      it first); a craft on the ground cannot be moved this way. Any placement of the craft you fly also
+      takes drop_stages_to and activate_engines (as action=stages, the drop before the move, the engines
+      after it).
+      action=stages: the craft you fly. With nothing else, lists its stages (what fires in each, what
+      each drops, fired or not) and its engines. drop_stages_to=<n>: the craft as it is once stage n
+      has fired, with nothing fired: the parts the decouplers and launch clamps of stage n and above
+      would drop are taken off (no push, no new craft, no explosion; the flight log does not call them
+      destroyed), and the next stage to fire is n-1. Refused when kerbals sit in parts it would drop.
+      Parachutes or fairings in those stages are not set off (the reply lists them). The reply gives
+      the parts removed, the mass before and after, the stage now and the engines.
+      activate_engines=true lights the engines of the stages that have fired (stage now and above) at
+      throttle 0, so a placed lander can hop or land at once; set the throttle yourself after.
+      action=resources: fill, empty or set a resource in the craft you fly (or vessel=<craft> within
+      about 2 km): resource=<name> (LiquidFuel, Oxidizer, MonoPropellant, ElectricCharge ...; none or
+      "all": every resource there), and amount: units (the total over the tanks chosen, spread as their
+      sizes are), a percentage ("50%"), full or empty; or preset: full, empty or as_flown (back to what
+      the tanks held before Simulation first changed them). part=<id or title> for one part's tanks,
+      stage=<n> for one stage's: the parts a craft drops when stage k fires count with stage k+1 (the
+      stage whose burn they serve), the parts it never drops with its lowest stage that has an engine.
+      Tanks whose flow the player locked are left as they are unless include_locked=true. The reply
+      gives each resource before and after, the mass before and after, and the game's delta-v by stage,
+      worked out again. With neither amount nor preset it only reads the tanks.
+      action=state: one read-back of a set-up before a run, for the craft you fly or vessel=<craft>:
+      the game time, the craft's situation, position and surface velocity, its orbit, mass, stage now
+      and next, each stage's parts, mass, resources and delta-v, the engines (stage, lit, thrust
+      limiter), the throttle and SAS.
       action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
       back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
       where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
@@ -2149,9 +2174,9 @@ def t_auto_pause(a):
       craft go on and off rails (ran_on_s).
       Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
       and quickload as usual (ksp_flight_save).""",
-      {"action": enum("status", "on", "off", "place", "time"),
+      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "state"),
        "where": desc(enum("orbit", "landed", "flight", "near"), "place: in an orbit, landed at a spot, in flight over a spot, or near another craft."),
-       "vessel": desc(STR, "place (orbit, near): another craft than the one flown, by name or id."),
+       "vessel": desc(STR, "place (orbit, near), resources, state: another craft than the one flown, by name or id."),
        "body": desc(STR, "place: the body (default: the one the craft is at)."),
        "apoapsis_km": desc(NUM, "place orbit: apoapsis above sea level, km."),
        "periapsis_km": desc(NUM, "place orbit: periapsis above sea level, km."),
@@ -2181,14 +2206,23 @@ def t_auto_pause(a):
        "frame": desc(enum("orbit", "craft"), "place near: the other craft's orbit frame (default) or its own axes."),
        "rel_speed": desc(NUM, "place near: m/s relative to that craft (default 0: keeps the distance)."),
        "rel_direction": desc(STR, "place near: toward (default), away, ahead, behind, above, below, left or right."),
+       "drop_stages_to": desc(NUM, "stages, place: the stage the craft is taken to, as once it has fired (the parts dropped before it taken off, nothing fired)."),
+       "activate_engines": desc(BOOL, "stages, place: light the engines of the stages that have fired, at throttle 0."),
+       "resource": {"type": "array", "items": STR, "description": "resources: the resource or resources to set (none or \"all\": every one there)."},
+       "amount": desc(STR, "resources: units (a number, the total over the tanks), a percentage such as \"50%\", \"full\" or \"empty\"."),
+       "preset": desc(enum("full", "empty", "as_flown"), "resources: instead of amount; as_flown: back to what the tanks held before Simulation first changed them."),
+       "part": desc(STR, "resources: one part's tanks (its id or title, as ksp_vessel_parts gives them)."),
+       "stage": desc(NUM, "resources: one stage's tanks (the parts dropped when stage k fires count with stage k+1)."),
+       "include_locked": desc(BOOL, "resources: also tanks whose flow the player locked."),
        "ut": desc(NUM, "time: the game time to set."),
        "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
-      title="Simulation: place the craft, set the clock")
+      title="Simulation: place, stage, fuel and read back a craft; set the clock")
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
                    "speed", "vertical_speed", "settle_s", "ut", "seconds",
-                   "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction")
+                   "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
+                   "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked")
     return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02

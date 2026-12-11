@@ -166,6 +166,7 @@ namespace AIBridge.Pilot
             try
             {
                 if (p == null || p.vessel == null) return;
+                if (Removing.Contains(p.flightID)) return;  // FORK: cs67 (r4) R2
                 if (dying.Count > 100) dying.Clear();
                 if (IsActive(p.vessel)) { dying[p.flightID] = Describe(p); return; }
                 // a part of a craft just separated: its cause now, while its colliders still stand (at its death they are gone,
@@ -175,9 +176,13 @@ namespace AIBridge.Pilot
             catch (Exception ex) { BridgeHost.LogWarn("part-lost detail: " + ex.Message); }
         }
 
+        // FORK: cs67 (r4) R2 -- the parts Simulation mode takes off a craft (drop_stages_to): no "part destroyed" line for them, it says what it took off
+        public static readonly HashSet<uint> Removing = new HashSet<uint>();
+
         void OnPartDie(Part p)
         {
             if (p == null) return;
+            if (Removing.Contains(p.flightID)) return;  // FORK: cs67 (r4) R2
             if (IsActive(p.vessel))
             {
                 string text;
