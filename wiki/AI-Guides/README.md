@@ -13,7 +13,7 @@ flights have found, in general words. They are kept in `wiki/AI-Guides/`, in the
 offers one folder, `wiki/`, to any connected AI.
 
 **What this is not.** Not a journal of a particular career or save. Not the bridge's own description of each tool
-(`mcp/ksp_mcp.py`, which every AI gets when it connects). Not the wiki's other pages, which describe the mod for
+(`mcp/ksp_mcp.py`, which every AI gets when it connects; the wiki's [Tool reference](../Tool-reference.md) shows the same text to people). Not the wiki's other pages, which describe the mod for
 everyone (upstream's pages matched to this build, and pages of the fork's own); these guides say how to fly with it,
 and link to those pages.
 
