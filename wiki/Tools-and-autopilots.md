@@ -1,5 +1,16 @@
 # Tools and autopilots
 
+## How the AI flies
+
+Kerbal Space Program moves fast: an ascent is won or lost in seconds, and a burn has to start on time. An AI is slow by comparison: each of its tool calls takes seconds, and it thinks between them. So it never steers by hand. It has two kinds of tools:
+
+* **Tools to look and to decide:** the craft, its orbit, the air, the radio, the career, the map. They read the game and change nothing, or make one change at a time: build a craft, accept a contract, set a hold.
+* **Autopilots and flight plans that fly inside the game.** An autopilot (`ksp_ascent`, `ksp_execute_node`, `ksp_land` and the others below) or a flight plan (`ksp_flight_plan`) runs in the game itself, many times a second, while the AI waits with `ksp_wait` and reads what happened. The AI chooses what to fly and with which settings; the autopilot does the flying.
+
+That is why what an autopilot decides by itself, and what it reports when it ends, matters more here than for a person at the controls: the AI cannot watch it fly, it can only read what it says. Every tool and every one of its settings is in the [Tool reference](Tool-reference.md), made from the code of each release; [Jobs longer than one tool call](Jobs-longer-than-one-tool-call.md) explains the waiting and the flight plans.
+
+## The tools by job
+
 | Area | Tools |
 | --- | --- |
 | Session | `ksp_status`, `ksp_start_game`, `ksp_saves`, `ksp_goto`, `ksp_screenshot`, `ksp_ui`, `ksp_message`, `ksp_debug` (the game's input locks and its log, as its Alt+F12 window shows them: when clicks do nothing, or something fails with no reason given) |
