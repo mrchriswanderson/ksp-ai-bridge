@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationApi.cs
-// Version: 2.0.0
-// Changed: 2026-12-10 05:09:36 PM PST
+// Version: 2.0.1
+// Changed: 2026-12-10 09:55:45 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 1 (r4): Simulation mode, for tests in a game of one's own. Getting a craft
@@ -367,7 +367,23 @@ namespace AIBridge.Api
             JObj staging = null;
             if (a.Has("drop_stages_to"))
             {
+                // FORK: cs67 (r4) R2 review -- what the placement asks for checked first, with the craft's size once its stages are
+                // dropped: a refused placement drops nothing (the parts were gone before the placement's own checks ran)
+                double reachAfter = ReachAfterDrop(v, a.Int("drop_stages_to", -1));
+                switch (where)
+                {
+                    case "orbit": OrbitAsked(a, v, v, Planetarium.GetUniversalTime(), out _, out _, out _, out _, out _, out _, out _, out _); break;
+                    case "landed": LandedAsked(a, v, reachAfter); break;
+                    case "flight": FlightAsked(a, v, reachAfter); break;
+                    case "near":
+                        Vessel other = NearTarget(a, v);
+                        if (other.LandedOrSplashed || other.situation == Vessel.Situations.PRELAUNCH) { NearGround(a, reachAfter, other); LandedAsked(a, v, reachAfter); }
+                        else NearCheck(a, reachAfter, other);
+                        break;
+                }
                 staging = new JObj();
+                // FORK: cs67 (r4) R2 review -- a settle watch still running would count the dropped parts as destroyed: it ends first
+                if (Autopilot.I.Program is SettleWatch) Autopilot.I.AbortProgram("replaced by a new placement");
                 yield return DropStages(v, a.Int("drop_stages_to", -1), staging);
                 v = FlightApi.Active();
             }
@@ -492,25 +508,36 @@ namespace AIBridge.Api
                 throw new ApiException("That point of the orbit is " + Math.Round(altitude) + " m up, " + (altitude < ground ? "under" : "at") + " the ground there (" + Math.Round(ground) + " m): choose another point on it (at, true_anomaly) or a higher orbit.");
         }
 
+        /// <summary>FORK: cs67 (r4) R2 review -- where=landed's spot and height, worked out and checked with nothing changed (place, before drop_stages_to; spawn, before the craft is made).</summary>
+        sealed class LandedSpot { public CelestialBody Body; public double Lat, Lon, Heading, Terrain, Slope, Height, Settle; }
+
+        /// <summary>reference: the craft whose body is the default; reach: the placed craft's, as it will be placed.</summary>
+        static LandedSpot LandedAsked(Args a, Vessel reference, double reach)
+        {
+            CelestialBody body = BodyArg(a, reference);
+            if (!body.hasSolidSurface || body.pqsController == null) throw new ApiException(Places.Name(body) + " has no ground to stand on.");
+            if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=landed.");
+            var s = new LandedSpot { Body = body, Lat = a.Num("lat"), Lon = Lon(a.Num("lon")), Heading = Norm360(a.Num("heading", 0)) };
+            if (Math.Abs(s.Lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
+            s.Terrain = body.TerrainAltitude(s.Lat, s.Lon, true);
+            if (body.ocean && s.Terrain < 0)
+                throw new ApiException("That spot is under " + Math.Round(-s.Terrain) + " m of sea: where=landed is for dry ground. On the water, use where=flight with height_m of a few metres.");
+            s.Slope = Slope(body, s.Lat, s.Lon);
+            // (its centre of mass this high above the ground: clear of it whichever way the craft is turned, on the slope there, with room
+            // for the ground the legs meet being a few metres off the terrain's formula, as R4-130 found)
+            s.Height = a.Has("height_m") ? a.Num("height_m") : reach * (1.0 + Math.Sin(s.Slope / Deg)) + 3.0;
+            if (!(s.Height >= 0.5 && s.Height <= 200.0)) throw new ApiException("height_m is 0.5 to 200 for a landed placement (the craft's centre of mass above the ground; by default just over the craft's own size). To start higher use where=flight.");
+            s.Settle = a.Num("settle_s", 30);
+            if (!(s.Settle >= 0.0 && s.Settle <= 600.0)) throw new ApiException("settle_s is 0 (no settle report) to 600 game seconds.");
+            return s;
+        }
+
         static IEnumerator PlaceLanded(Call c, Vessel v)
         {
             Args a = c.Args;
-            CelestialBody body = BodyArg(a, v);
-            if (!body.hasSolidSurface || body.pqsController == null) throw new ApiException(Places.Name(body) + " has no ground to stand on.");
-            if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=landed.");
-            double lat = a.Num("lat"), lon = Lon(a.Num("lon")), heading = Norm360(a.Num("heading", 0));
-            if (Math.Abs(lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
-            double terrain = body.TerrainAltitude(lat, lon, true);
-            if (body.ocean && terrain < 0)
-                throw new ApiException("That spot is under " + Math.Round(-terrain) + " m of sea: where=landed is for dry ground. On the water, use where=flight with height_m of a few metres.");
-            double slope = Slope(body, lat, lon);
-            double reach = Reach(v);
-            // (its centre of mass this high above the ground: clear of it whichever way the craft is turned, on the slope there, with room
-            // for the ground the legs meet being a few metres off the terrain's formula, as R4-130 found)
-            double height = a.Has("height_m") ? a.Num("height_m") : reach * (1.0 + Math.Sin(slope / Deg)) + 3.0;
-            if (!(height >= 0.5 && height <= 200.0)) throw new ApiException("height_m is 0.5 to 200 for a landed placement (the craft's centre of mass above the ground; by default just over the craft's own size). To start higher use where=flight.");
-            double settle = a.Num("settle_s", 30);
-            if (!(settle >= 0.0 && settle <= 600.0)) throw new ApiException("settle_s is 0 (no settle report) to 600 game seconds.");
+            LandedSpot spot = LandedAsked(a, v, Reach(v));
+            CelestialBody body = spot.Body;
+            double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, terrain = spot.Terrain, slope = spot.Slope, height = spot.Height, settle = spot.Settle;
             double g = body.gravParameter / Math.Pow(body.Radius + terrain, 2);
             // (the game's ease-in lowers the craft at a fraction of gravity until it is landed: one that brings it down at about 2 m/s)
             double share = OrbitMath.Clamp(4.0 / (2.0 * g * Math.Max(1.0, height)), 0.01, 0.1);
@@ -545,23 +572,34 @@ namespace AIBridge.Api
                 .Add("last_event_id", Autopilot.I.Log.LastId);
         }
 
+        /// <summary>FORK: cs67 (r4) R2 review -- where=flight's spot, height and speed, worked out and checked with nothing changed (as LandedAsked).</summary>
+        sealed class FlightSpot { public CelestialBody Body; public double Lat, Lon, Heading, Height, Speed, Vs; }
+
+        static FlightSpot FlightAsked(Args a, Vessel reference, double reach)
+        {
+            CelestialBody body = BodyArg(a, reference);
+            if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=flight.");
+            var s = new FlightSpot { Body = body, Lat = a.Num("lat"), Lon = Lon(a.Num("lon")), Heading = Norm360(a.Num("heading", 0)) };
+            if (Math.Abs(s.Lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
+            // (the game's Set Position measures the height from the ground, or with asl from the sea's surface where the ground is under it)
+            double floor = Floor(body, s.Lat, s.Lon);
+            s.Height = a.Has("height_m") ? a.Num("height_m") : a.Has("altitude_m") ? a.Num("altitude_m") - floor : double.NaN;
+            if (double.IsNaN(s.Height)) throw new ApiException("Give height_m (above the ground, or the sea) or altitude_m (above sea level).");
+            if (s.Height < reach + 2.0) throw new ApiException("That is " + F(s.Height, 1) + " m above the ground, and the craft reaches " + F(reach, 1) + " m from its centre: it would start in the ground. Give more height, or use where=landed.");
+            if (s.Height > GameSettings.DEBUG_MAX_SETPOSITION_ALTITUDE) throw new ApiException("The game sets a craft at most " + GameSettings.DEBUG_MAX_SETPOSITION_ALTITUDE + " m up: for higher, use where=orbit.");
+            if (body.Radius + floor + s.Height > body.sphereOfInfluence * 0.99) throw new ApiException("That is beyond " + Places.Spoken(body) + "'s sphere of influence.");
+            s.Speed = a.Num("speed", 0);
+            s.Vs = a.Num("vertical_speed", 0);
+            if (!(s.Speed >= 0.0)) throw new ApiException("speed is the horizontal speed over the ground (0 or more); heading gives its direction, vertical_speed the speed up (+) or down (-).");
+            return s;
+        }
+
         static IEnumerator PlaceInFlight(Call c, Vessel v)
         {
             Args a = c.Args;
-            CelestialBody body = BodyArg(a, v);
-            if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=flight.");
-            double lat = a.Num("lat"), lon = Lon(a.Num("lon")), heading = Norm360(a.Num("heading", 0));
-            if (Math.Abs(lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
-            // (the game's Set Position measures the height from the ground, or with asl from the sea's surface where the ground is under it)
-            double floor = Floor(body, lat, lon);
-            double height = a.Has("height_m") ? a.Num("height_m") : a.Has("altitude_m") ? a.Num("altitude_m") - floor : double.NaN;
-            if (double.IsNaN(height)) throw new ApiException("Give height_m (above the ground, or the sea) or altitude_m (above sea level).");
-            double reach = Reach(v);
-            if (height < reach + 2.0) throw new ApiException("That is " + F(height, 1) + " m above the ground, and the craft reaches " + F(reach, 1) + " m from its centre: it would start in the ground. Give more height, or use where=landed.");
-            if (height > GameSettings.DEBUG_MAX_SETPOSITION_ALTITUDE) throw new ApiException("The game sets a craft at most " + GameSettings.DEBUG_MAX_SETPOSITION_ALTITUDE + " m up: for higher, use where=orbit.");
-            if (body.Radius + floor + height > body.sphereOfInfluence * 0.99) throw new ApiException("That is beyond " + Places.Spoken(body) + "'s sphere of influence.");
-            double speed = a.Num("speed", 0), vs = a.Num("vertical_speed", 0);
-            if (!(speed >= 0.0)) throw new ApiException("speed is the horizontal speed over the ground (0 or more); heading gives its direction, vertical_speed the speed up (+) or down (-).");
+            FlightSpot spot = FlightAsked(a, v, Reach(v));
+            CelestialBody body = spot.Body;
+            double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, height = spot.Height, speed = spot.Speed, vs = spot.Vs;
 
             int index = FlightGlobals.Bodies.IndexOf(body);
             string released = LetGo();
@@ -674,7 +712,7 @@ namespace AIBridge.Api
         {
             if (!(target.orbit.eccentricity < 1.0)) throw new ApiException("'" + target.GetDisplayName() + "' is on an escape path: near places a craft beside one on a closed orbit.");
             double ut = Planetarium.GetUniversalTime();
-            NearState(a, target, ut, out Vector3d r, out Vector3d _, out JObj _, out string _);
+            NearState(a, target, ut, out Vector3d r, out Vector3d vel, out JObj _, out string _);
             Vector3d rt = target.orbit.getRelativePositionAtUT(ut);
             double d = (r - rt).magnitude, need = reach + Reach(target) + 2.0;
             if (d < need) throw new ApiException("That is " + F(d, 1) + " m from the other craft's centre, and the two craft reach " + F(need, 1) + " m between them: give distance_m of " + F(Math.Ceiling(need), 0) + " or more.");
@@ -684,6 +722,10 @@ namespace AIBridge.Api
             if (r.magnitude - body.Radius < ground + reach + 20.0) throw new ApiException("That place is at or under the ground: choose another direction or a smaller distance.");
             double rs = a.Num("rel_speed", 0);
             if (!(rs >= 0.0 && rs <= 500.0)) throw new ApiException("rel_speed is 0 to 500 m/s; rel_direction gives its direction (default toward the other craft).");
+            // FORK: cs67 (r4) R2 review -- the escape check here too, before the autopilot is let go and the other craft put on rails
+            var o = new Orbit();
+            o.UpdateFromStateVectors(r, vel, body, ut);
+            if (!(o.eccentricity < 1.0)) throw new ApiException("That relative speed would put the craft on an escape path: give a smaller rel_speed.");
         }
 
         /// <summary>The place and velocity near asks for (orbit coordinates) from the other craft's state at ut; where: the words for it.</summary>
@@ -1129,10 +1171,18 @@ namespace AIBridge.Api
         /// <summary>How far the craft reaches from its centre of mass, any way round (its colliders' bounds), 1 to 100 m.</summary>
         static double Reach(Vessel v)
         {
+            // FORK: cs67 (r4) R2 review -- a craft not loaded has no parts: its size from its stored parts (it counted as 1 m across)
+            if (v.parts == null || v.parts.Count == 0) return StoredReach(v.protoVessel);
+            return Reach(v.parts);
+        }
+
+        /// <summary>How far these parts reach from their centre of mass (the craft as it will be, drop_stages_to's parts left out), 1 to 100 m.</summary>
+        static double Reach(List<Part> parts)
+        {
             // (the centre of mass from the parts themselves: on rails the craft's own figure may be old)
             Vector3d sum = Vector3d.zero;
             double mass = 0.0;
-            foreach (Part p in v.parts)
+            foreach (Part p in parts)
             {
                 double m = Math.Max(1e-3, p.mass + p.GetResourceMass());
                 sum += (Vector3d)p.transform.position * m;
@@ -1141,13 +1191,37 @@ namespace AIBridge.Api
             if (mass <= 0.0) return 1.0;
             Vector3d com = sum / mass;
             double reach = 1.0;
-            foreach (Part p in v.parts)
+            foreach (Part p in parts)
                 foreach (Collider col in p.GetComponentsInChildren<Collider>())
                 {
                     if (col == null || !col.enabled || col.isTrigger) continue;
                     Bounds b = col.bounds;
                     reach = Math.Max(reach, ((Vector3d)b.center - com).magnitude + b.extents.magnitude);
                 }
+            return Math.Min(reach, 100.0);
+        }
+
+        /// <summary>
+        /// FORK: cs67 (r4) R2 review -- a craft not loaded: how far its stored parts reach (their places from the root part, each
+        /// with its own shape's size from the part's prefab), from the root and from the middle of the parts, the larger; 1 to 100 m.
+        /// </summary>
+        static double StoredReach(ProtoVessel pv)
+        {
+            if (pv == null || pv.protoPartSnapshots == null || pv.protoPartSnapshots.Count == 0) return 1.0;
+            Vector3 sum = Vector3.zero;
+            foreach (ProtoPartSnapshot s in pv.protoPartSnapshots) sum += s.position;
+            Vector3 mid = sum / pv.protoPartSnapshots.Count;
+            double reach = 1.0;
+            foreach (ProtoPartSnapshot s in pv.protoPartSnapshots)
+            {
+                double size = 1.25;
+                if (s.partInfo != null && s.partInfo.partPrefab != null)
+                {
+                    Bounds b = PartGeometry.For(s.partInfo).Bounds;
+                    size = b.center.magnitude + b.extents.magnitude;
+                }
+                reach = Math.Max(reach, Math.Max(s.position.magnitude, (s.position - mid).magnitude) + size);
+            }
             return Math.Min(reach, 100.0);
         }
 
@@ -1311,4 +1385,10 @@ namespace AIBridge.Api
 //                     and state (SimulationCraft.cs); cheats (the game's CheatOptions, all
 //                     off when Simulation goes off; shown in the panel, status, state and
 //                     every reply); spawn and copy_from_server (SimulationSpawn.cs).
+// 2026-12-10 - 2.0.1: Review fixes (r4): place checks the whole placement (orbit, landed,
+//                     flight, near) before drop_stages_to takes parts off, with the craft's
+//                     size once they are gone, and ends a settle watch first; the landed and
+//                     flight checks are LandedAsked and FlightAsked (spawn uses them too);
+//                     a craft not loaded gets its size from its stored parts (it counted as
+//                     1 m across); near refuses an escape path before letting go.
 //-------------------------------------------------------------------------------------/

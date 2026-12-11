@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationCraft.cs
-// Version: 1.0.0
-// Changed: 2026-12-10 05:09:36 PM PST
+// Version: 1.0.1
+// Changed: 2026-12-10 09:55:45 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 2 (r4): Simulation mode (SimulationApi, a partial class): a craft made as a
@@ -58,6 +58,12 @@ namespace AIBridge.Api
             var o = new JObj();
             if (drop)
             {
+                // FORK: cs67 (r4) R2 review -- a settle watch still running would count the dropped parts as destroyed: it ends first, and says so
+                if (Autopilot.I.Program is SettleWatch)
+                {
+                    Autopilot.I.AbortProgram("stopped for drop_stages_to");
+                    o.Add("settle_report", "stopped: the settle watch from the last placement ended before the stages were dropped (it would count them as destroyed)");
+                }
                 var report = new JObj();
                 yield return DropStages(v, a.Int("drop_stages_to", -1), report);
                 v = FlightApi.Active();
@@ -116,10 +122,25 @@ namespace AIBridge.Api
         /// The craft flown as it is once stage 'down' has fired, nothing fired: the parts dropped by stages down and above taken off,
         /// farthest first (so none is pushed off as a new craft), the decouplers left marked fired, the stage set. report: what it did.
         /// </summary>
-        static IEnumerator DropStages(Vessel v, int down, JObj report)
+        static void CheckDropTo(Vessel v, int down)
         {
             if (down < 0) throw new ApiException("drop_stages_to is a stage number, 0 or more (KSP counts stages down: the highest fires first; ksp_sim action=stages lists them).");
             if (down > v.currentStage) throw new ApiException("Stage " + down + " has fired already: the craft is at stage " + v.currentStage + " (stages count down). Give a stage below that.");
+        }
+
+        /// <summary>FORK: cs67 (r4) R2 review -- how far the craft will reach once drop_stages_to=down has taken its parts off (nothing changed).</summary>
+        static double ReachAfterDrop(Vessel v, int down)
+        {
+            CheckDropTo(v, down);
+            if (v.parts == null || v.parts.Count == 0) return Reach(v);
+            Dictionary<Part, int> drop = DropStageOf(v.parts, v.rootPart);
+            List<Part> kept = v.parts.FindAll(p => !(drop.TryGetValue(p, out int s) && s >= down));
+            return kept.Count > 0 ? Reach(kept) : Reach(v);
+        }
+
+        static IEnumerator DropStages(Vessel v, int down, JObj report)
+        {
+            CheckDropTo(v, down);
             float until = Time.realtimeSinceStartup + 3f;
             while (v != null && v.packed && Time.realtimeSinceStartup < until) yield return null;
             if (v == null || v.packed) throw new ApiException("The craft is on rails (in time warp?): stop the warp first, then drop its stages.");
@@ -365,6 +386,22 @@ namespace AIBridge.Api
             Dictionary<string, double> remembered = asFlown[v.persistentId];
             var changed = new JObj();
             var skipped = new List<object>();
+            // FORK: cs67 (r4) R2 review -- the amount read and every resource's tanks checked first, then set: a refusal changes nothing
+            double share = double.NaN, units = double.NaN;
+            if (preset != "as_flown")
+            {
+                if (amount == "full") share = 1.0;
+                else if (amount == "empty") share = 0.0;
+                else if (amount.EndsWith("%", StringComparison.Ordinal))
+                {
+                    if (!double.TryParse(amount.TrimEnd('%').Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) || pct < 0.0 || pct > 100.0)
+                        throw new ApiException("amount as a percentage is 0% to 100%.");
+                    share = pct / 100.0;
+                }
+                else if (!double.TryParse(amount, NumberStyles.Float, CultureInfo.InvariantCulture, out units) || units < 0.0)
+                    throw new ApiException("amount is units (a number, the total over the tanks chosen), a percentage (\"50%\"), full or empty.");
+            }
+            var plan = new List<KeyValuePair<string, List<PartResource>>>();
             foreach (string name in names)
             {
                 var tanks = new List<PartResource>();
@@ -376,6 +413,18 @@ namespace AIBridge.Api
                         tanks.Add(r);
                     }
                 if (tanks.Count == 0) continue;
+                if (!double.IsNaN(units))
+                {
+                    double room = 0.0;
+                    foreach (PartResource r in tanks) room += r.maxAmount;
+                    if (units > room + 1e-6) throw new ApiException("Only " + F(room, 1) + " " + name + " fits in " + scope + " (" + tanks.Count + " tanks), not " + F(units, 1) + ". Nothing was changed.");
+                }
+                plan.Add(new KeyValuePair<string, List<PartResource>>(name, tanks));
+            }
+            foreach (KeyValuePair<string, List<PartResource>> step in plan)
+            {
+                string name = step.Key;
+                List<PartResource> tanks = step.Value;
                 double before = 0.0, room = 0.0;
                 foreach (PartResource r in tanks) { before += r.amount; room += r.maxAmount; }
                 if (preset == "as_flown")
@@ -385,24 +434,9 @@ namespace AIBridge.Api
                 }
                 else
                 {
-                    double share;
-                    if (amount == "full") share = 1.0;
-                    else if (amount == "empty") share = 0.0;
-                    else if (amount.EndsWith("%", StringComparison.Ordinal))
-                    {
-                        if (!double.TryParse(amount.TrimEnd('%').Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) || pct < 0.0 || pct > 100.0)
-                            throw new ApiException("amount as a percentage is 0% to 100%.");
-                        share = pct / 100.0;
-                    }
-                    else
-                    {
-                        if (!double.TryParse(amount, NumberStyles.Float, CultureInfo.InvariantCulture, out double units) || units < 0.0)
-                            throw new ApiException("amount is units (a number, the total over the tanks chosen), a percentage (\"50%\"), full or empty.");
-                        if (units > room + 1e-6) throw new ApiException("Only " + F(room, 1) + " " + name + " fits in " + scope + " (" + tanks.Count + " tanks), not " + F(units, 1) + ".");
-                        share = room > 0.0 ? units / room : 0.0;
-                    }
                     // (each tank to the same share of its own room: a total spread as the tanks' sizes are)
-                    foreach (PartResource r in tanks) r.amount = r.maxAmount * share;
+                    double each = double.IsNaN(units) ? share : room > 0.0 ? units / room : 0.0;
+                    foreach (PartResource r in tanks) r.amount = r.maxAmount * each;
                 }
                 double after = 0.0;
                 foreach (PartResource r in tanks) after += r.amount;
@@ -520,4 +554,7 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.0.0: First version, change set cs67 Release 2 (r4): stages (drop_stages_to,
 //                     activate_engines), resources (amount, preset, part, stage, as_flown)
 //                     and state, for Simulation mode.
+// 2026-12-10 - 1.0.1: Review fixes (r4): resources checks every resource before setting any
+//                     (a refusal changes nothing); stages ends a settle watch before dropping
+//                     stages; ReachAfterDrop for place's checks.
 //-------------------------------------------------------------------------------------/

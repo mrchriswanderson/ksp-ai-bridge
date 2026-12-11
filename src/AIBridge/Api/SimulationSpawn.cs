@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationSpawn.cs
-// Version: 1.0.0
-// Changed: 2026-12-10 05:09:36 PM PST
+// Version: 1.0.1
+// Changed: 2026-12-10 09:55:45 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 2 (r4): Simulation mode (SimulationApi, a partial class): craft from
@@ -77,7 +77,6 @@ namespace AIBridge.Api
             if (a.Has("drop_stages_to") && dropTo < 0) throw new ApiException("drop_stages_to is a stage number, 0 or more (stages count down: the highest fires first).");
             Vector3 size = ShipConstruction.CalculateCraftSize(ShipConstruction.LoadTemplate(path));
             double reach = Math.Max(1.0, 0.5 * size.magnitude);
-            VesselCrewManifest manifest = EditorApi.LaunchCrew(a.Raw("crew"), craftNode, out List<object> aboard, out string hired);
             string shipName = a.Has("name") ? a.Str("name").Trim() : Localizer.Format(craftNode.GetValue("ship") ?? Path.GetFileNameWithoutExtension(path));
             if (shipName.Length == 0) shipName = Path.GetFileNameWithoutExtension(path);
 
@@ -109,6 +108,8 @@ namespace AIBridge.Api
                 body = besideOnGround ? target.mainBody : BodyArg(a, active);
                 if (where != "flight" && (!body.hasSolidSurface || body.pqsController == null)) throw new ApiException(Places.Name(body) + " has no ground to stand on.");
                 if (!besideOnGround && (!a.Has("lat") || !a.Has("lon"))) throw new ApiException("Give lat and lon (degrees) for where=" + where + ".");
+                // FORK: cs67 (r4) R2 review -- the spot checked in full now (the whole craft's size): a refused spot makes no craft
+                if (where == "flight") FlightAsked(a, active, reach); else LandedAsked(a, active, reach);
                 orbit = Parking(body, active, ut);
                 placeWords = "parked in " + OrbitWords(body, orbit.semiMajorAxis, 0.0) + ", to be placed " + (where == "flight" ? "in flight" : "landed") + " once it is flown";
             }
@@ -127,6 +128,9 @@ namespace AIBridge.Api
                     throw new ApiException("The new craft has to be flown, and the game will not save and switch craft right now (" + clear + "): be landed or in a steady orbit with the engines off, or spawn it without switch, where=orbit or near.");
             }
 
+            // FORK: cs67 (r4) R2 review -- the crew chosen (and hired, outside a career) only once every refusal above has passed
+            VesselCrewManifest manifest = EditorApi.LaunchCrew(a.Raw("crew"), craftNode, out List<object> aboard, out string hired);
+
             // ---- the new craft, built from the craft file
             var ship = new ShipConstruct();
             if (!ship.LoadShip(craftNode))
@@ -141,6 +145,7 @@ namespace AIBridge.Api
             int stageNow = 0, left = 0;
             string leftWords = null;
             VesselType type = VesselType.Ship;
+            bool built = false;  // FORK: cs67 (r4) R2 review -- partNodes is made before its loop: it did not mean "built"
             try
             {
                 Part root = ship.parts[0].localRoot;
@@ -160,6 +165,10 @@ namespace AIBridge.Api
                 if (aboard.Count > 0) manifest.AssignCrewToVessel(ship);
                 foreach (Part p in ship.parts) foreach (ProtoCrewMember k in p.protoModuleCrew) { crewAboard.Add(k); crewParts.Add(p); }
                 var keep = new List<Part>(ship.parts);
+                // FORK: cs67 (r4) R2 review -- as place: a stage the craft does not have is refused (it fires stages top down from highest + 1)
+                int top = -1;
+                foreach (Part p in ship.parts) top = Math.Max(top, p.inverseStage);
+                if (dropTo > top + 1) throw new ApiException("The craft's stages are " + (top + 1) + " down to 0: drop_stages_to is " + (top + 1) + " or less (" + (top + 1) + ": nothing dropped).");
                 if (dropTo >= 0)
                 {
                     Dictionary<Part, int> drop = DropStageOf(ship.parts, root);
@@ -206,13 +215,14 @@ namespace AIBridge.Api
                     node.SetValue("persistentId", pid.ToString(CultureInfo.InvariantCulture), true);
                     partNodes[i] = node;
                 }
+                built = true;
             }
             finally
             {
                 for (int i = 0; i < crewAboard.Count; i++)
                 {
                     try { crewAboard[i].UnregisterExperienceTraits(crewParts[i]); } catch (Exception) { }
-                    if (partNodes == null) crewAboard[i].rosterStatus = ProtoCrewMember.RosterStatus.Available;
+                    if (!built) crewAboard[i].rosterStatus = ProtoCrewMember.RosterStatus.Available;
                 }
                 foreach (Part p in ship.parts) if (p != null) UnityEngine.Object.Destroy(p.gameObject);
             }
@@ -256,7 +266,10 @@ namespace AIBridge.Api
 
             // ---- flown: at once when it is loaded, else by saving and loading the flight on it; then placed, if asked
             string switchFailed = null;
+            Guid targetId = target != null ? target.id : Guid.Empty;
             yield return FlyIt(newId, e => switchFailed = e);
+            // FORK: cs67 (r4) R2 review -- flying a craft far off loads the flight again: the other craft is found anew, not the old scene's
+            if (targetId != Guid.Empty) target = FlightGlobals.FindVessel(targetId);
             Vessel flown = FlightGlobals.ActiveVessel;
             if (switchFailed != null || flown == null || flown.id != newId)
             {
@@ -695,4 +708,8 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.0.0: First version, change set cs67 Release 2 (r4): spawn (a craft from the
 //                     VAB or SPH as a new craft, in an orbit, near a craft, landed or in
 //                     flight) and copy_from_server (a server's stored craft, as it is there).
+// 2026-12-10 - 1.0.1: Review fixes (r4): a landed or in-flight spot checked before the craft
+//                     is made; crew chosen after the refusals; crew freed when building the
+//                     parts fails; drop_stages_to above the craft's stages refused; the other
+//                     craft found again after a switch that loads the flight.
 //-------------------------------------------------------------------------------------/
