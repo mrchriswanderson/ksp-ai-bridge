@@ -88,12 +88,26 @@ namespace AIBridge.Pilot
             if (turning) notTurningSince = -1;
             else if (notTurningSince < 0) notTurningSince = ut;
             if (ut - gimbalCheckedUT > 2.0) { gimbal = HasFreeGimbal(v); gimbalCheckedUT = ut; }
-            Steering = gimbal && notTurningSince >= 0 && ut - notTurningSince > 2.0;
+            // FORK: R4-167 (r4) test fix (check c-1) -- once steering, it stays on until the craft is within FullDeg: a craft swinging
+            // round the direction (+-40 deg) counted as "turning back" half the time, and the steering never held
+            Steering = gimbal && (Steering || (notTurningSince >= 0 && ut - notTurningSince > 2.0));
 
             double share = Proportional ? Math.Max(0.0, Math.Cos(errorDeg * Math.PI / 180.0)) : 0.0;
             // (beyond 90 degrees the steering push goes partly the wrong way: half of it, for the gimbal only)
             if (Steering) share = Math.Max(share, errorDeg < 90 ? SteerThrottle : SteerThrottle * 0.5);
             return share;
+        }
+
+        /// <summary>
+        /// FORK: R4-167 (r4) test fix (check c-1) -- the throttle the steering needs, as a throttle of its own (0 when not steering): a
+        /// program's throttle times the share gave a 40 m/s node 0.04, too little for the gimbal to turn the craft. At most a second
+        /// of the burn left (dvLeft over the craft's full-throttle acceleration), so the steering never overshoots a short burn.
+        /// </summary>
+        public double SteerFloor(double dvLeft, double accel)
+        {
+            if (!Steering || double.IsNaN(Error)) return 0;
+            double steer = Error < 90 ? SteerThrottle : SteerThrottle * 0.5;
+            return accel > 0 ? Math.Min(steer, dvLeft / accel) : steer;
         }
 
         /// <summary>The WaitingFor text while the craft is off ("waiting to turn: 34° off the burn for 12 s"); null when it is on.</summary>

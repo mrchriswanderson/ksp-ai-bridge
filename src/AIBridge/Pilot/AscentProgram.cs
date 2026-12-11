@@ -243,7 +243,7 @@ namespace AIBridge.Pilot
                             + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km" + (orbit.PeA < (body.atmosphere ? body.atmosphereDepth : 0) ? " (not in orbit: it comes back down)" : ""));
                         break;
                     }
-                    ap.SetThrottle(OrbitMath.Clamp(remaining / Math.Max(0.1, accel * 1.2), 0.03, 1.0) * share);
+                    ap.SetThrottle(Math.Max(OrbitMath.Clamp(remaining / Math.Max(0.1, accel * 1.2), 0.03, 1.0) * share, circGate.SteerFloor(remaining, accel)));   // FORK: R4-167 (r4) test fix -- steering as its own throttle
 
                     if (remaining <= 0.3 || (orbit.PeA > TargetAltitude - 1500 && orbit.eccentricity < 0.002))
                     {

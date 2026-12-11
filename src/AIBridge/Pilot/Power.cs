@@ -123,6 +123,40 @@ namespace AIBridge.Pilot
         }
 
         /// <summary>Light again the engines that burn charge and flamed out, once there is charge for a few seconds of thrust; what was done, or null.</summary>
+        /// <summary>
+        /// FORK: R4-174 (r4) test fix (check e-3) -- the electric engines flamed out for lack of charge that the charge now stored can run
+        /// (5 s of their draw). They light again only with the throttle open: Shutdown and Activate at throttle 0 left the Dawn
+        /// flamed out ("Electric Charge deprived" with 109.7 EC), and execute_node then failed "no engine is running".
+        /// </summary>
+        public static List<ModuleEngines> ToRelight(Vessel v)
+        {
+            Stored(v, out double have, out double _);
+            var list = new List<ModuleEngines>();
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || !e.flameout || p.inverseStage < v.currentStage) continue;
+                    double d = EngineDraw(e);
+                    if (d > 0 && have >= d * 5) list.Add(e);
+                }
+            return list;
+        }
+
+        /// <summary>R4-174 test fix: Shutdown and Activate each (to be called with the throttle already open).</summary>
+        public static void Relight(List<ModuleEngines> engines)
+        {
+            foreach (ModuleEngines e in engines)
+                if (e != null) try { e.Shutdown(); e.Activate(); } catch { }
+        }
+
+        /// <summary>R4-174 test fix: "IX-6315 'Dawn', ..." for a message.</summary>
+        public static string Names(List<ModuleEngines> engines)
+        {
+            var names = new List<string>();
+            foreach (ModuleEngines e in engines) if (e != null && e.part != null) names.Add(e.part.partInfo != null ? e.part.partInfo.title : e.part.name);
+            return string.Join(", ", names.ToArray());
+        }
+
         public static string RelightElectric(Vessel v)
         {
             Stored(v, out double have, out double _);

@@ -10,6 +10,11 @@ namespace AIBridge.Pilot
     /// </summary>
     public sealed class NodeProgram : Program
     {
+        // FORK: R4-174 (r4) test fix -- electric engines being lit again under a moment of throttle
+        System.Collections.Generic.List<ModuleEngines> relight;
+        double relightFrom, relightAt;
+        int relightStep;
+
         public override string Name => "execute maneuver node";
 
         public bool UseWarp = true;
@@ -83,11 +88,32 @@ namespace AIBridge.Pilot
                 string late = LateProblem(v, node, ut, LateLimitS);
                 if (late != null) { Fail(late); return; }
                 gate.LimitS = WaitLimit;
-                // FORK: R4-174 (r4) -- an electric engine left flamed out by an empty battery is lit again once there is charge
-                string relit = Power.RelightElectric(v);
-                if (relit != null) ap.Log.Add(relit);
+                // FORK: R4-174 (r4) -- an electric engine left flamed out by an empty battery is lit again once there is charge.
+                // Test fix (check e-3): under a moment of 5% throttle (it stays flamed out at throttle 0), before anything else, and the
+                // auto-stager only after it (a flamed-out engine reads as a spent stage)
+                relight = Power.ToRelight(v);
+                if (relight.Count == 0) relight = null; else relightFrom = ut;
                 stagerWasOn = ap.Stager.Enabled;
-                if (AutoStage) ap.Stager.Enabled = true;
+                if (AutoStage && relight == null) ap.Stager.Enabled = true;
+            }
+            if (relight != null)
+            {
+                Phase = "lighting " + Power.Names(relight) + " again (a moment at 5% throttle)";
+                ap.SetThrottle(0.05);
+                double since = ut - relightFrom;
+                if (relightStep == 0 && since >= 0.2) { Power.Relight(relight); relightStep = 1; relightAt = ut; return; }
+                if (relightStep == 1 && ut - relightAt >= 0.3)
+                {
+                    bool allLit = relight.TrueForAll(e => e == null || (e.EngineIgnited && !e.flameout));
+                    Power.Stored(v, out double ecNow, out double _);
+                    string names = Power.Names(relight);
+                    ap.SetThrottle(0);
+                    relight = null;
+                    if (!allLit) { Fail("could not light " + names + " again: still flamed out after Shutdown and Activate at 5% throttle with " + Math.Round(ecNow) + " EC; try ksp_part_action Activate Engine with the throttle up. Nothing else was burned"); return; }
+                    ap.Log.Add("lit again: " + names + " (flamed out for lack of electric charge; there is " + Math.Round(ecNow) + " EC now)");
+                    if (AutoStage) ap.Stager.Enabled = true;
+                }
+                return;
             }
 
             // FORK: R4-75 (r4) -- the burn's time and lead across the stages it takes; upstream: the engines lit now, half the time
@@ -255,6 +281,7 @@ namespace AIBridge.Pilot
                     // Ease off towards the end; the floor keeps a trickle of thrust that is fine enough to stop within centimetres per second.
                     double floor = OrbitMath.Clamp(0.25 / Math.Max(0.1, accel), 0.002, 0.02);
                     double throttle = OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, throttleCap) * share;
+                    throttle = Math.Max(throttle, gate.SteerFloor(remaining, accel));   // FORK: R4-167 (r4) test fix (check c-1) -- steering as its own throttle
                     ap.SetThrottle(throttle);
                     lastThrottle = throttle;
                     // FORK: R4-168 (r4) -- the worst pointing error while the engine pushed, for the result
