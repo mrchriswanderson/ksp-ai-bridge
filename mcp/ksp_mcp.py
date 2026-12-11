@@ -1054,7 +1054,9 @@ over everything above instead. The base's interstage nodes can hold the upper st
 "on" the upper tank with "my_node": "interstage02b", the engine "on" the base with "node": "interstage02a"
 (hanging inside), and a decoupler under the base; the base then stays with the upper stage. The reply's "fairings" says what was made. "fairing": {"height": 4.0,
 "radius": 1.1} sets a plain shell by hand (metres above the base, and from its middle); "fairing": false
-leaves the base bare.
+leaves the base bare. A part test of a fairing base counts when its stage is fired: build it with a shell
+in a stage of its own and stage it in the test situation (pressing Deploy first throws the shell off without
+counting; a bare base has no Run Test).
 
 Staging is worked out automatically (engines with nothing under them fire at lift-off, each decoupler fires
 with the engine above it, parachutes last). Override with 'stages': a list of lists of ids in firing order,
