@@ -515,7 +515,23 @@ namespace AIBridge.Pilot
             if (noThrustSince < 0) { noThrustSince = ut; return; }
             if (ut - noThrustSince < 6.0) return;
             Orbit o = v.orbit;
-            Fail("out of propellant or engines " + when + ": apoapsis " + Math.Round(o.ApA / 1000, 1) + " km, periapsis " + Math.Round(o.PeA / 1000, 1) + " km, stage " + v.currentStage);
+            // FORK: R4-161 (r4) follow-up -- why nothing burns, said (was always "out of propellant or engines"): a test bot's Vector 1 lost its
+            // engine when the adapter above it burnt off in the air, with 3,062 m/s of propellant aboard
+            int engines = 0, flamed = 0, dry = 0;
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e)) continue;
+                    engines++;
+                    if (e.EngineIgnited && e.flameout) flamed++;
+                    else if (Guidance.DryPropellant(e) != null) dry++;
+                }
+            string lost = ap.Log.RecentLosses();
+            string what = engines == 0 ? "no engine left on the craft" + (lost != null ? " (" + lost + ")" : "")
+                : flamed > 0 ? flamed + " engine" + (flamed == 1 ? "" : "s") + " flamed out" + (lost != null ? "; " + lost : "")
+                : dry > 0 ? "out of propellant"
+                : "no engine lit (" + engines + " aboard, none in the stages fired)";
+            Fail(what + " " + when + ": apoapsis " + Math.Round(o.ApA / 1000, 1) + " km, periapsis " + Math.Round(o.PeA / 1000, 1) + " km, stage " + v.currentStage);
         }
 
         void SetPhysicsWarp(bool on)
