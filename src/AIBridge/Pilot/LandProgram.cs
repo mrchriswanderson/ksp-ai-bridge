@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AIBridge.Api;
 using UnityEngine;
 
@@ -23,6 +24,14 @@ namespace AIBridge.Pilot
         public bool NullDrift = true;
         const double FinalBand = 15.0, DriftOk = 0.3, TiltOk = 4.0, HoverMaxS = 20.0;
         bool straightDown, hoverGaveUp;
+        // FORK: R4-151 (r4) -- with NullDrift on an airless body, from the end of the braking down: the drop takes its drift out in short
+        // burns (DropDrift) and the final descent tilts the thrust against it all the way (fromDrop), both toward the spot at a walk
+        // (WalkVelocity); and the final descent is flown at a thrust-to-weight of FinalTwr at most, the engines' thrust limiters lowered
+        // for it and given back at the end (LimitThrust, RestoreThrust)
+        const double FinalTwr = 4.0, Walk = 0.25, DriftOn = 0.15, DriftOff = 0.05, DriftTau = 2.0, DropLean = 15.0, FinalLean = 20.0;
+        bool fromDrop, driftPulse;
+        double behindSince = -1, limitFraction = 1.0;
+        List<KeyValuePair<ModuleEngines, float>> limited;
         // FORK: R4-142 v2 (r4) -- the seconds the braking curve allows for turning the engine round at its end, now on airless bodies too
         // (upstream: a constant inside BrakeToTarget, used through thin air only); Coast starts the braking on the same curve
         const double Swing = 2.0;
@@ -257,11 +266,21 @@ namespace AIBridge.Pilot
                 case State.Drop:
                 {
                     Phase = "falling, " + Math.Round(height) + " m up at " + Math.Round(descentRate) + " m/s";
-                    ap.SetThrottle(0);
-                    ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, Vector3d.zero);
-                    ap.SetAttitude(AttitudeMode.Fixed);
+                    // FORK: R4-151 (r4) -- airless, with NullDrift: the drift is taken out on the way down. Upstream fell with the throttle
+                    // at 0, keeping the up to 1.5 m/s the braking may stop with: a 4.3 t lander in an offline test drifted 70-80 m on the
+                    // Mun and 180 m from 2.8 km up on Minmus (where a falling craft also drifts east as the ground turns under it)
+                    bool holdDrift = NullDrift && !InAtmosphere;
+                    if (holdDrift) DropDrift(ap, v, up, horizontalVelocity, gravity, thrustAccel);
+                    else
+                    {
+                        ap.SetThrottle(0);
+                        ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, Vector3d.zero);
+                        ap.SetAttitude(AttitudeMode.Fixed);
+                    }
                     if (TooWeak(v, planAccel, 1.02)) return;
-                    double net = Math.Max(0.1, planAccel - gravity);
+                    // FORK: R4-151 (r4) -- the final burn planned on the thrust it will have (see LimitThrust)
+                    double cap = holdDrift ? ThrustCap(thrustAccel, gravity) : 1.0;
+                    double net = Math.Max(0.1, planAccel * cap - gravity);
                     double stopping = descentRate > 0 ? descentRate * descentRate / (2.0 * net) : 0.0;
                     double trigger = stopping / 0.7 * SafetyFactor + descentRate * 1.0 + 20.0;
                     if (InAtmosphere && descentRate > 0)
@@ -271,12 +290,14 @@ namespace AIBridge.Pilot
                         double burnTime = v.srfSpeed / net;
                         trigger = Math.Max(trigger, descentRate * burnTime * 0.6 / 0.7 * SafetyFactor + descentRate * 2.5 + 30.0);
                     }
-                    SetPhysicsWarp(height > trigger + Math.Max(600.0, descentRate * 25.0));
+                    SetPhysicsWarp(height > trigger + Math.Max(600.0, descentRate * 25.0) && !driftPulse);   // FORK: R4-151 (r4) -- not in a burn
                     if (height <= trigger)
                     {
                         SetPhysicsWarp(false);
                         Gear.Set(v, true);
                         state = State.FinalDescent;
+                        // FORK: R4-151 (r4) -- the final descent holds the drift from here (see FinalDescent), at the thrust planned on
+                        if (holdDrift) { fromDrop = true; driftPulse = false; LimitThrust(ap, v, cap, thrustAccel / Math.Max(1e-6, gravity)); }
                     }
                     break;
                 }
@@ -290,7 +311,9 @@ namespace AIBridge.Pilot
                     // (descent stopped) until the drift and the tilt are small; then straight down
                     bool band = NullDrift && !InAtmosphere && height < FinalBand && thrustAccel > gravity * 1.05;
                     double tilt = Vector3d.Angle((Vector3d)v.transform.up, up);
-                    if (band && !straightDown && horizontalSpeed < DriftOk && tilt < TiltOk) straightDown = true;
+                    // FORK: R4-151 (r4) -- a hover that ends gives the next its own time (upstream timed every hover from the first: a lander
+                    // that bounced on a slope after touching down at 0.1 m/s sideways "gave up after 20 s" at once)
+                    if (band && !straightDown && horizontalSpeed < DriftOk && tilt < TiltOk) { straightDown = true; hoverSince = -1; }
                     if (straightDown && (horizontalSpeed > 2 * DriftOk || tilt > 2 * TiltOk)) straightDown = false;
                     bool hold = band && !straightDown && !hoverGaveUp;
                     // FORK: R4-130 (r4) -- on a small body the hover may last longer (it costs little: gravity's worth of delta-v a
@@ -298,9 +321,12 @@ namespace AIBridge.Pilot
                     // three times slower on Minmus than on the Mun (2.6 m/s took longer than the 20 s allowed)
                     double hoverMax = HoverMaxFor(gravity);
                     if (hold) { if (hoverSince < 0) hoverSince = ut; if (ut - hoverSince > hoverMax) { hoverGaveUp = true; hold = false; } }
-                    // With a target, keep drifting toward it until the last few metres.
-                    Vector3d drift = HasTarget && height > (NullDrift ? FinalBand : 12) && distance > 2 && distance < 2000 ? toTarget * Math.Min(8.0, 0.12 * distance) : Vector3d.zero;
-                    ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, drift, band ? BandLeanGain(gravity) : 0.08);
+                    if (!fromDrop)   // FORK: R4-151 (r4) -- after the drop the thrust is tilted against the drift instead (below)
+                    {
+                        // With a target, keep drifting toward it until the last few metres.
+                        Vector3d drift = HasTarget && height > (NullDrift ? FinalBand : 12) && distance > 2 && distance < 2000 ? toTarget * Math.Min(8.0, 0.12 * distance) : Vector3d.zero;
+                        ap.FixedDirection = SteerUpright(up, horizontalVelocity, descentRate, v, drift, band ? BandLeanGain(gravity) : 0.08);
+                    }
                     if (hold) Phase = "final hover, " + Math.Round(Math.Max(0, height), 1) + " m up: " + Math.Round(horizontalSpeed, 2) + " m/s sideways, " + Math.Round(tilt, 1) + " deg from upright";
                     ap.SetAttitude(AttitudeMode.Fixed);
                     double net = Math.Max(0.1, planAccel - gravity);
@@ -310,6 +336,11 @@ namespace AIBridge.Pilot
                     const double share = 0.7, flare = 5.0;
                     double room = Math.Max(0.0, height - flare);
                     double allowed = Math.Sqrt(2.0 * share * net * room) + TouchdownSpeed;
+                    double curve = allowed;
+                    // FORK: R4-151 (r4) -- after the drop, down to the final band's pace on the same share of the braking before reaching it
+                    // (the curve reaches the band at 5-6 m/s, leaving 10 m to get down to 2 m/s: at a thrust-to-weight of about 4 the
+                    // throttle was full all the way and the hover began 6 m up)
+                    if (fromDrop && !band) allowed = Math.Min(allowed, Math.Sqrt(Math.Pow(TouchdownSpeed + 1.0, 2) + 2.0 * share * net * Math.Max(0.0, height - FinalBand)));
                     if (hold) allowed = 0.0;                                            // FORK: R4-58 (r4) -- the hover
                     else if (band) allowed = Math.Min(allowed, TouchdownSpeed + 1.0);   // FORK: R4-58 (r4) -- then slowly, straight down
                     // While still moving fast sideways (coming in through air), brake on the whole speed.
@@ -317,9 +348,32 @@ namespace AIBridge.Pilot
                     double onCurve = OrbitMath.Clamp((falling - 0.8 * allowed) / Math.Max(0.5, 0.2 * allowed), 0.0, 1.0);
                     double feedForward = room > 0.0 ? share * net * onCurve : 0.0;
                     double accel = gravity + feedForward + (falling - allowed) / 0.5;
+                    if (fromDrop)
+                    {
+                        // FORK: R4-151 (r4) -- the thrust tilted to take out the speed across the ground in about DriftTau s (toward the spot
+                        // at a walk above the band, none in it), at most FinalLean degrees off upright, the lean worked out on the push the
+                        // braking wants (at least the weight), so it gives the same push across the ground at any thrust. Upstream leaned by
+                        // the drift times a gain: its push across the ground grew with the thrust (3-5 m/s² at a thrust-to-weight of 9 to
+                        // 30), it drifted toward the spot at up to 8 m/s until 15 m up, reached the band at 5-8.5 m/s sideways, and on
+                        // Minmus the lander, turning fast on its engine's gimbal at full thrust, could not stop the turn at the hover's 3 %
+                        // throttle: 78 degrees off upright, and down at 3.7 m/s sideways
+                        Vector3d push = ((band ? Vector3d.zero : WalkVelocity()) - horizontalVelocity) / DriftTau;
+                        double upward = Math.Max(accel, gravity), most = upward * Math.Tan(FinalLean * Math.PI / 180.0);
+                        if (push.magnitude > most) push = push.normalized * most;
+                        ap.FixedDirection = (up * upward + push).normalized;
+                    }
                     // FORK: R4-130 (r4) -- in the final band the thrust is tilted against the drift: only its upward share holds the height
-                    double lift = band ? Math.Max(0.7, Vector3d.Dot((Vector3d)v.transform.up, up)) : 1.0;
-                    ap.SetThrottle(OrbitMath.Clamp(accel / Math.Max(0.1, thrustAccel * lift), 0.0, 1.0));
+                    // FORK: R4-151 (r4) -- and all the way down after the drop
+                    double lift = band || fromDrop ? Math.Max(0.7, Vector3d.Dot((Vector3d)v.transform.up, up)) : 1.0;
+                    double throttle = OrbitMath.Clamp(accel / Math.Max(0.1, thrustAccel * lift), 0.0, 1.0);
+                    // FORK: R4-151 (r4) -- the whole engine back if the limited thrust falls behind the braking curve for a second
+                    if (limited != null && throttle >= 0.999 && falling > curve + 3.0)
+                    {
+                        if (behindSince < 0) behindSince = ut;
+                        if (ut - behindSince > 1.0) RestoreThrust(ap, ": the final descent fell behind its braking curve and needed the whole engine");
+                    }
+                    else behindSince = -1;
+                    ap.SetThrottle(throttle);
                     break;
                 }
 
@@ -605,6 +659,107 @@ namespace AIBridge.Pilot
         static double BandLeanGain(double gravity) => OrbitMath.Clamp(1.0 / (4.0 * Math.Max(0.05, gravity)), 0.2, 1.0);
         static double HoverMaxFor(double gravity) => OrbitMath.Clamp(25.0 / Math.Max(0.05, gravity), HoverMaxS, 60.0);
 
+        // FORK: R4-151 (r4) -- the drift held from the end of the braking down, and the thrust limited for the final descent
+
+        /// <summary>
+        /// (R4-151) The speed across the ground wanted from the end of the braking down: toward the spot at a walk, slowing over its
+        /// last 5 m; none without a spot.
+        /// </summary>
+        Vector3d WalkVelocity() => HasTarget && !double.IsNaN(distance) && distance > 0.5 ? toTarget * Math.Min(Walk, distance / 20.0) : Vector3d.zero;
+
+        /// <summary>
+        /// (R4-151) The share of the engines' thrust the final descent is flown at: a thrust-to-weight of FinalTwr here, all of it when
+        /// that is near (a light lander on Minmus has about 30, on the Mun 8 to 9).
+        /// </summary>
+        static double ThrustCap(double thrustAccel, double gravity)
+        {
+            double share = FinalTwr * gravity / Math.Max(1e-6, thrustAccel);
+            return share < 0.95 ? share : 1.0;
+        }
+
+        /// <summary>
+        /// (R4-151) The drop's drift taken out in short burns: when the speed across the ground is more than DriftOn m/s off the wanted
+        /// one, the craft leans DropLean degrees into the push and burns until it is within DriftOff; between the burns it falls upright
+        /// with the throttle at 0. The thrust is what the craft as it points now needs for the push across the ground (it turns toward
+        /// the lean meanwhile, and the gimbal helps once it burns): none while it points the wrong way or nearly straight up, and never
+        /// more upward push than the weight or the lean's. Waiting for the lean with the throttle at 0, a lander whose braking had left
+        /// it turning the other way drifted 35 m in the model before its first burn.
+        /// </summary>
+        void DropDrift(Autopilot ap, Vessel v, Vector3d up, Vector3d horizontalVelocity, double gravity, double thrustAccel)
+        {
+            Vector3d error = WalkVelocity() - horizontalVelocity;
+            double off = error.magnitude;
+            if (driftPulse && off < DriftOff) driftPulse = false;
+            else if (!driftPulse && off > DriftOn) driftPulse = true;
+            ap.SetAttitude(AttitudeMode.Fixed);
+            if (!driftPulse)
+            {
+                ap.SetThrottle(0);
+                ap.FixedDirection = up;
+                return;
+            }
+            Vector3d push = error / DriftTau;
+            double most = Math.Min(0.5, 0.4 * gravity);
+            if (push.magnitude > most) push = push.normalized * most;
+            double upward = push.magnitude / Math.Tan(DropLean * Math.PI / 180.0);
+            ap.FixedDirection = (up * upward + push).normalized;
+            Vector3d nose = v.transform.up;
+            Vector3d flat = Vector3d.Exclude(up, nose);
+            double toward = Vector3d.Dot(flat, push.normalized);
+            double thrust = toward > Math.Sin(3.0 * Math.PI / 180.0) && toward > 0.7 * flat.magnitude
+                ? Math.Min(push.magnitude / toward, Math.Max(gravity, upward) / Math.Max(0.1, Vector3d.Dot(nose, up))) : 0.0;
+            ap.SetThrottle(OrbitMath.Clamp(thrust / Math.Max(1e-6, thrustAccel), 0.0, 1.0));
+            Phase += ", taking out " + Math.Round(off, 1) + " m/s of drift";
+        }
+
+        /// <summary>
+        /// (R4-151) Lowers the thrust limiter of every engine that is burning to <paramref name="share"/> of its setting (in the menu's
+        /// 0.5 % steps, never below the share asked for), keeps the settings for RestoreThrust, and says so in the flight log. A
+        /// throttle near 3 % to hover leaves the attitude to the reaction wheels: the gimbal's turning force goes with the thrust,
+        /// and a turn begun at full thrust cannot be stopped at the hover's.
+        /// </summary>
+        void LimitThrust(Autopilot ap, Vessel v, double share, double twr)
+        {
+            if (limited != null || share >= 1.0) return;
+            limited = new List<KeyValuePair<ModuleEngines, float>>();
+            var shown = new List<string>();
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || !e.EngineIgnited || !e.isEnabled || e.flameout || e.throttleLocked) continue;
+                    float was = e.thrustPercentage;
+                    float now = Mathf.Min(was, Mathf.Max(0.5f, Mathf.Ceil((float)(was * share) * 2f) / 2f));
+                    limited.Add(new KeyValuePair<ModuleEngines, float>(e, was));
+                    e.thrustPercentage = now;
+                    string text = now.ToString("0.#");
+                    if (!shown.Contains(text)) shown.Add(text);
+                }
+            if (limited.Count == 0) { limited = null; return; }
+            limitFraction = share;
+            ap.Log.Add("thrust limited to " + string.Join("/", shown.ToArray()) + " % for the final descent (a thrust-to-weight of " + FinalTwr + " instead of " +
+                       Math.Round(twr, 1) + "); restored after");
+        }
+
+        /// <summary>
+        /// (R4-151) Gives the engines back the thrust limits LimitThrust lowered. Handing the craft to the player, the throttle is
+        /// lowered to match, so the thrust stays what it was.
+        /// </summary>
+        void RestoreThrust(Autopilot ap, string why)
+        {
+            if (limited == null) return;
+            var shown = new List<string>();
+            foreach (KeyValuePair<ModuleEngines, float> kv in limited)
+            {
+                if (kv.Key == null) continue;   // (gone with its part)
+                kv.Key.thrustPercentage = kv.Value;
+                string text = kv.Value.ToString("0.#");
+                if (!shown.Contains(text)) shown.Add(text);
+            }
+            limited = null;
+            if (ap.HandingOver && FlightInputHandler.state != null) FlightInputHandler.state.mainThrottle *= (float)limitFraction;
+            if (shown.Count > 0) ap.Log.Add("thrust limit restored to " + string.Join("/", shown.ToArray()) + " %" + why);
+        }
+
         /// <summary>
         /// (R4-130) How far below the centre of mass the ground is, straight down, as the terrain's collider has it: a ray to the
         /// terrain when it is near, the game's radar altitude otherwise or when the ray finds nothing. The radar altitude is worked
@@ -675,6 +830,8 @@ namespace AIBridge.Pilot
 
         public override void OnEnd(Autopilot ap)
         {
+            // FORK: R4-151 (r4) -- the thrust limits back at every end: landed, failed, stopped, replaced, the craft or the scene left
+            try { RestoreThrust(ap, ""); } catch (Exception ex) { BridgeHost.LogWarn("thrust limits not restored: " + ex.Message); }
             if (Prelude != null) { try { Prelude.Abort("landing stopped"); Prelude.OnEnd(ap); } catch { } Prelude = null; }
             if (railsWarping && TimeWarp.CurrentRateIndex != 0) { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); }
             if (TimeWarp.CurrentRateIndex != 0 && TimeWarp.WarpMode == TimeWarp.Modes.LOW) TimeWarp.SetRate(0, true, false);

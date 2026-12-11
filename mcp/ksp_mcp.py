@@ -1497,7 +1497,8 @@ def t_execute(a):
        "clearance_m": desc(NUM, "Airless, aimed: height above the spot at which to arrive and brake (default 2500)."),
        "touchdown_speed": NUM, "safety_factor": desc(NUM, "1.2 default; larger starts the final burn earlier."),
        # FORK: R4-58 (r4) -- the final hover
-       "null_drift": desc(BOOL, "Airless: below 15 m above the ground, hover until the sideways speed is under 0.3 m/s and the craft within 4 deg of upright (up to 20 s), then come straight down (default true)."),
+       # FORK: R4-151 (r4) -- and the drift held from the end of the braking down, the thrust limited for the final descent
+       "null_drift": desc(BOOL, "Airless: from the end of the braking down, take out the sideways drift (toward the spot at a walk, 0.25 m/s) and fly the final descent at a thrust-to-weight of 4 at most (the engines' thrust limiters are lowered for it and restored after, said in flight events); below 15 m above the ground, hover until the sideways speed is under 0.3 m/s and the craft within 4 deg of upright (up to 20 s), then come straight down (default true; false: none of this)."),
        "periapsis_km": desc(NUM, "Atmosphere: where the de-orbit burn puts the periapsis (default 42% of the atmosphere's height, 30% when aiming)."),
        "stage": desc(BOOL, "Atmosphere: drop the stages before the parachutes at entry. Default: yes for capsules, no for craft with legs or wheels."),
        "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
