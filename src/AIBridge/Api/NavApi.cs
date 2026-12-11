@@ -162,7 +162,60 @@ namespace AIBridge.Api
             Autopilot.I.Start(p);
             JObj status = Autopilot.I.Status();
             if (plan != null) status.Add("plan", plan);
+            // FORK: R4-146 (r4) -- engines in stages not fired yet when the landing starts: a warning in the reply and a flight event
+            // (a flight plan's land step has no reply to read); nothing is refused, since some craft land on a later stage
+            string stages = StagesAtLanding(v, autostage, out string stagesEvent);
+            if (stages != null)
+            {
+                status.Add("stages_warning", stages);
+                Autopilot.I.Log.Add("landing: " + stagesEvent);
+            }
             return status;
+        }
+
+        /// <summary>
+        /// FORK: R4-146 (r4) -- the engines in stages not fired yet at the start of a landing, or null: the test of ksp_sim's
+        /// stages_warning (SimulationApi.StagesLeft: an engine on a part whose inverseStage is below the vessel's currentStage). A
+        /// lander still carrying its transfer stage (a 215 kN engine under the decoupler) ended its landing with "no engine running,
+        /// waiting for staging" near the ground. Each engine is said to be below the active engine when it sits lower on the craft
+        /// than the lowest engine already staged. said: the shorter form for the flight event.
+        /// </summary>
+        static string StagesAtLanding(Vessel v, bool autostage, out string said)
+        {
+            said = null;
+            if (v == null || v.parts == null) return null;
+            Vector3d up = (Vector3d)v.transform.up;
+            double lowestActive = double.PositiveInfinity;
+            var later = new List<Part>();
+            foreach (Part p in v.parts)
+            {
+                if (p == null || p.FindModuleImplementing<ModuleEngines>() == null) continue;
+                if (p.inverseStage < v.currentStage) later.Add(p);
+                else lowestActive = Math.Min(lowestActive, Vector3d.Dot((Vector3d)p.transform.position - v.CoMD, up));
+            }
+            if (later.Count == 0) return null;
+            int n = later.Count, below = 0;
+            var under = new HashSet<Part>();
+            foreach (Part p in later)
+                if (!double.IsInfinity(lowestActive) && Vector3d.Dot((Vector3d)p.transform.position - v.CoMD, up) < lowestActive - 0.1) { under.Add(p); below++; }
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            foreach (Part p in later)
+            {
+                double kn = 0;
+                foreach (PartModule m in p.Modules) if (m is ModuleEngines e) kn = Math.Max(kn, e.maxThrust);
+                // (each one said to be below only where some are and some are not)
+                string key = (p.partInfo != null ? p.partInfo.title : p.name) + " (stage " + p.inverseStage + ", " + Math.Round(kn) + " kN" + (below > 0 && below < n && under.Contains(p) ? ", below" : "") + ")";
+                if (!counts.ContainsKey(key)) { counts[key] = 0; order.Add(key); }
+                counts[key]++;
+            }
+            var list = new List<string>();
+            foreach (string k in order) list.Add(counts[k] + " x " + k);
+            said = n + " engine" + (n == 1 ? "" : "s") + " in stages not fired yet" + (below == n ? " below the active engine" : below > 0 ? ", " + below + " of them below the active engine" : "")
+                   + " (stage " + v.currentStage + " is active): " + string.Join(", ", list.ToArray());
+            return said + ". " + (autostage
+                ? "This landing stages by itself when the running engines are spent, firing these stages in order with whatever they decouple, and flies on with what is left: a lander still carrying its transfer stage ended its landing with \"no engine running, waiting for staging\" near the ground. Stage away what the landing will not use before it starts (ksp_control stage), unless it is meant to land on these engines."
+                : "This landing does not stage (autostage false): it lands on the engines already staged, carrying these as weight.");
         }
 
         static bool HasChutes(Vessel v)

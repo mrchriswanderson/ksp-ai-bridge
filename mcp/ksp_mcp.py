@@ -1463,7 +1463,13 @@ def t_execute(a):
       needs parachutes plus roughly 600 m/s, and a craft with no parachutes needs a strong engine.
       Aimed (from orbit only), it times the de-orbit burn from a drag prediction, separates sideways-on and
       holds the parachutes until 3.5 km up; a capsule has landed 250 m from its target this way, but allow
-      a kilometre or two, and more when the engine has to help on the way down. Aircraft land with ksp_fly.""",
+      a kilometre or two, and more when the engine has to help on the way down. Aircraft land with ksp_fly.
+      Airless: the reply has stages_warning (and a "landing: ..." flight event, for a flight plan's land step)
+      when the craft still has engines in stages not fired yet, saying which, their stage and thrust, and
+      whether they sit below the active engine (a lander still carrying its transfer stage). The landing
+      stages by itself when the running engines are spent and fires them in order; stage away what it will
+      not use before you start it (ksp_control stage), unless the craft is meant to land on them.""",
+      # FORK: R4-146 (r4) -- stages_warning, above
       {"lat": NUM, "lon": NUM, "target": desc(STR, "A landed vessel to come down beside (name or id)."),
        "place": desc(STR, "On Kerbin: launchpad, runway, island_runway..."),
        "heading": NUM, "distance_m": NUM, "offset_m": desc(NUM, "How far from the target vessel to land (default 80)."),
