@@ -662,6 +662,9 @@ namespace AIBridge.Api
         static IEnumerator Wait(Call c)
         {
             Args until = c.Args.Obj("until");
+            // FORK: R4-171 (r4) -- for_s: the until counts once it has held that long (game seconds)
+            until = Hold.Split(until, out double untilHoldS);
+            var untilHold = new Hold(untilHoldS);
             if (until != null) CheckConditions(until);
             float timeout = (float)OrbitMath.Clamp(c.Args.Num("timeout_s", 30), 0.2, 600);
             bool stopOnEvent = c.Args.Bool("stop_on_event", true);
@@ -681,7 +684,7 @@ namespace AIBridge.Api
             {
                 Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
                 if (watcher != null && v != null) watcher.Look(v);
-                reason = Met(until, v);
+                reason = untilHold.Check(Met(until, v), Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0);   // FORK: R4-171 (r4)
                 // FORK: cs18 -- sec. 3.10: the three ends where the AI cannot act, before the flight event that may come with them
                 if (reason == null && aiWasOn && host != null && !host.AiEnabled) reason = "the player paused the AI (Pause AI): wait for them to resume it";
                 if (reason == null && TakeControls.Taken != takenAtStart) reason = "the player took the controls (Take controls): the autopilot let go";

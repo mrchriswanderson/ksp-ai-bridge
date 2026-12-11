@@ -318,6 +318,9 @@ namespace AIBridge
         {
             try { Pilot.Autopilot.FixedTick(); }
             catch (Exception ex) { LogWarn("autopilot tick failed: " + ex); }
+            // FORK: R4-171 (r4) -- a flight plan's abort_if and until in the physics step too
+            try { Api.SequenceApi.PhysicsTick(); }
+            catch (Exception ex) { LogWarn("flight plan physics check failed: " + ex.Message); }
             // (how hard the craft is being strained, the worst of which is kept for the AI to ask about)
             try { Api.StructureApi.FixedTick(); }
             catch (Exception) { }

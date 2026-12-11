@@ -5,6 +5,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Conditions can be asked to hold for a while: `"for_s": N` beside the conditions of an `until` or an `abort_if`
+  (`ksp_wait`, a flight-plan step, a plan) makes them count only once they have held N game seconds without a break. An
+  `abort_if` on `g_force` holds 0.25 s unless `for_s` is given: one physics frame at a throttle cut read 8.28 g and stopped
+  a flight. A flight plan's `until` and `abort_if` are checked in every physics step too (the safe stop in that step), not
+  only once per rendered frame. A step whose engines stop with the throttle still open (out of fuel, flamed out, no thrust
+  for 4 s) fails instead of waiting up to 30 minutes for an `until` that cannot come.
 - No warp goes into the ground. `ksp_warp` by time (`seconds`, `ut`, `to`) stops 30 s before the craft's path meets the
   terrain, looked up along the path as the world turns under it, and checks again as it goes; the reply's `ground` says
   where and when. Before, a warp by seconds on a Minmus descent carried the craft into 3,123 m high ground at 176 m/s.

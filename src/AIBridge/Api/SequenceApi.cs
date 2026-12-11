@@ -25,6 +25,11 @@ namespace AIBridge.Api
             public string Note = "";
             // FORK: cs18 -- C: checked once before the step; every frame while it runs
             public Args Require, AbortIf;
+            // FORK: R4-99, R4-171 (r4) -- the until's and the abort_if's for_s; the until checked in the physics step too while the step
+            // waits for it (Awaiting), and latched there (UntilMet)
+            public Hold UntilHold = new Hold(0), AbortHold = new Hold(0);
+            public volatile bool Awaiting;
+            public string UntilMet;
         }
 
         sealed class Plan
@@ -40,6 +45,7 @@ namespace AIBridge.Api
             public double StartedUT;
             // FORK: cs18 -- C: the plan's own abort_if, and what fired with what was done; F06: why a load ended it
             public Args AbortIf;
+            public Hold AbortHold = new Hold(0);   // FORK: R4-99 (r4)
             public string Tripped, EndedBy;
             // FORK: cs18 -- F25: the craft the plan flies
             public PlanCraft Craft;
@@ -80,7 +86,8 @@ namespace AIBridge.Api
 
             var plan = new Plan { Id = nextId++, Name = a.Str("name", "flight plan") };
             // FORK: cs18 -- C: the plan's abort_if
-            plan.AbortIf = PlanGuards.Read(a, "abort_if", "the plan");
+            plan.AbortIf = PlanGuards.Read(a, "abort_if", "the plan", out double planHoldS);
+            plan.AbortHold = new Hold(planHoldS);   // FORK: R4-99 (r4)
             // FORK: R4-54 (r4) -- a plan whose own abort_if already holds is refused here (it failed at step 1 a moment later)
             string holdsNow = PlanGuards.Tripped(plan.AbortIf, null, PlanGuards.Flown());
             if (holdsNow != null) throw new ApiException("Not started: " + holdsNow + " holds already, before step 1. abort_if is \"any of\": conditions that must hold together go in \"all\": {...} (\"body\" beside conditions on the flight qualifies them).");
@@ -97,10 +104,13 @@ namespace AIBridge.Api
                 // FORK: cs18 -- F26: as short as 0.1 s, a timed burn: 1.46 s ran 4.9 s; upstream: at least 5
                 step.TimeoutS = (float)OrbitMath.Clamp(s.Num("timeout_s", 1800), 0.1, 6 * 3600);
                 if (what == "wait" && step.Until == null && !s.Has("timeout_s")) throw new ApiException("steps[" + n + "]: a wait step needs \"until\": {...} conditions (or timeout_s for a plain pause).");
+                // FORK: R4-171 (r4) -- for_s taken out of the until
+                if (step.Until != null) { step.Until = Hold.Split(step.Until, out double untilHoldS); step.UntilHold = new Hold(untilHoldS); }
                 if (step.Until != null) NavApi.CheckConditions(step.Until);
                 // FORK: cs18 -- C: the step's require and abort_if
                 step.Require = PlanGuards.Read(s, "require", "steps[" + n + "]");
-                step.AbortIf = PlanGuards.Read(s, "abort_if", "steps[" + n + "]");
+                step.AbortIf = PlanGuards.Read(s, "abort_if", "steps[" + n + "]", out double stepHoldS);
+                step.AbortHold = new Hold(stepHoldS);   // FORK: R4-99 (r4)
                 // FORK: cs27 -- a step LunaMultiplayer does not support refuses the plan before it starts
                 string notInMultiplayer = what == "wait" ? null : Multiplayer.Refusal(what, step.Params);
                 if (notInMultiplayer != null) throw new ApiException("steps[" + n + "]: " + notInMultiplayer);
@@ -266,15 +276,27 @@ namespace AIBridge.Api
                 if (call.Error == null && step.Until != null)
                 {
                     string met = null;
+                    // FORK: R4-171 (r4) -- the until is checked in the physics step too (PhysicsTick latches it), with its for_s; and a burn
+                    // whose engines stop with the throttle up fails, since its until cannot come (it ran to the 1800 s step timeout)
+                    step.UntilMet = null;
+                    step.Awaiting = true;
+                    bool hadThrust = false;
+                    double noThrustSince = -1;
                     while (met == null)
                     {
                         Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
-                        met = NavApi.Met(step.Until, v);
+                        met = step.UntilMet ?? step.UntilHold.Check(NavApi.Met(step.Until, v), Planetarium.GetUniversalTime());
+                        if (met == null && v != null)
+                        {
+                            string stopped = EnginesStopped(v, ref hadThrust, ref noThrustSince);
+                            if (stopped != null) { call.Error = stopped + " while waiting for " + string.Join("/", new List<string>(step.Until.Map.Keys).ToArray()) + ": it cannot come"; break; }
+                        }
                         // FORK: cs18 -- C: the abort_if's each frame of the until
                         if (met == null && (call.Error = Guard(plan, step)) != null) break;
                         if (met == null && Interrupted(plan, deadline, out string why)) { call.Error = "waiting for " + string.Join("/", new List<string>(step.Until.Map.Keys).ToArray()) + ": " + why; break; }
                         if (met == null) yield return null;
                     }
+                    step.Awaiting = false;
                     if (met != null) step.Note = (step.Note.Length > 0 ? step.Note + "; " : "") + met;
                 }
                 else if (call.Error == null && step.Do == "wait")
@@ -316,6 +338,38 @@ namespace AIBridge.Api
         }
 
         // FORK: cs18 -- C: the plan's and the step's abort_if, checked for the craft flown: on one, the safe stop once, and what fired with what was done kept for the plan's end
+        /// <summary>
+        /// FORK: R4-171 (r4) -- in the until of a step: the engines gave thrust under an open throttle and have given none for 4 s
+        /// with the throttle still open (flamed out, out of fuel; the auto-stager has had its time): why, or null.
+        /// </summary>
+        static string EnginesStopped(Vessel v, ref bool hadThrust, ref double since)
+        {
+            double throttle = FlightInputHandler.state != null ? FlightInputHandler.state.mainThrottle : 0;
+            if (throttle < 0.05 || v.packed) { since = -1; return null; }
+            Pilot.Guidance.EngineStats(v, out double _, out double thrust, out double _, out int burning, out int flamedOut);
+            if (burning > 0 && thrust > 0.01) { hadThrust = true; since = -1; return null; }
+            if (!hadThrust) return null;
+            double ut = Planetarium.GetUniversalTime();
+            if (since < 0) since = ut;
+            if (ut - since < 4.0) return null;
+            return "the engines stopped with the throttle at " + Math.Round(throttle * 100) + "% (" + (flamedOut > 0 ? flamedOut + " flamed out: out of fuel, or of air or charge" : "none burning") + ")";
+        }
+
+        /// <summary>
+        /// FORK: R4-171 (r4) -- every physics step, from the host: the running step's abort_if (the safe stop in that step, not the next
+        /// rendered frame) and its until while it waits for it (latched for the plan). At warp one rendered frame spans several physics steps.
+        /// </summary>
+        public static void PhysicsTick()
+        {
+            Plan plan = current;
+            if (plan == null || plan.State != "running" || plan.Index < 0 || plan.Index >= plan.Steps.Count) return;
+            Step step = plan.Steps[plan.Index];
+            if (step.State != "running" || plan.Tripped != null || plan.AbortRequested) return;
+            Guard(plan, step);
+            if (step.Awaiting && step.UntilMet == null && step.Until != null)
+                step.UntilMet = step.UntilHold.Check(NavApi.Met(step.Until, PlanGuards.Flown()), Planetarium.GetUniversalTime());
+        }
+
         static string Guard(Plan plan, Step step)
         {
             if (plan.Tripped != null) return plan.Tripped;
@@ -328,7 +382,7 @@ namespace AIBridge.Api
                 return plan.Tripped;
             }
             if (plan.AbortIf == null && step.AbortIf == null) return null;
-            string why = PlanGuards.Tripped(plan.AbortIf, step.AbortIf, PlanGuards.Flown());
+            string why = PlanGuards.Tripped(plan.AbortIf, plan.AbortHold, step.AbortIf, step.AbortHold, PlanGuards.Flown());   // FORK: R4-99 (r4) -- with their for_s
             if (why == null) return null;
             plan.Tripped = why + "; the safe stop: " + PlanGuards.SafeStop();
             // (the AI told at once, in the frame it fired: a wait ends with it; the plan's end follows)

@@ -61,12 +61,21 @@ namespace AIBridge.Api
         public static Vessel Flown() => HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
 
         /// <summary>A step's or a plan's require or abort_if, checked as ksp_wait's until is; null when not given.</summary>
-        public static Args Read(Args s, string key, string where)
+        public static Args Read(Args s, string key, string where) => Read(s, key, where, out double _);
+
+        /// <summary>FORK: R4-99 (r4) -- and its for_s, taken out of the conditions (an abort_if on g_force: 0.25 s when not given).</summary>
+        public static Args Read(Args s, string key, string where, out double forS)
         {
+            forS = 0;
             if (!s.Has(key)) return null;
             Args a = s.Obj(key);
             if (a == null || a.Map.Count == 0) throw new ApiException(where + ": \"" + key + "\" needs an object of conditions, as ksp_wait's until, e.g. {\"" + key + "\": {\"dv_left_" + (key == "require" ? "above" : "below") + "\": 250}}.");
-            try { NavApi.CheckConditions(a); }
+            try
+            {
+                if (key == "require" && a.Has("for_s")) throw new ApiException("for_s means nothing in a require: it is checked once, before the step.");
+                a = Hold.Split(a, out forS, key == "abort_if" ? Hold.AbortDefault(a) : 0);
+                NavApi.CheckConditions(a);
+            }
             catch (ApiException ex) { throw new ApiException(where + ", " + key + ": " + ex.Message); }
             return a;
         }
@@ -86,6 +95,18 @@ namespace AIBridge.Api
         }
 
         /// <summary>abort_if, the step's then the plan's: what fired, with the value read, or null.</summary>
+        /// <summary>FORK: R4-99 (r4) -- the same, each counted only once it has held for its for_s.</summary>
+        public static string Tripped(Args plan, Hold planHold, Args step, Hold stepHold, Vessel v)
+        {
+            double ut = Planetarium.GetUniversalTime();
+            string r = Any(step, v);
+            if (stepHold != null) r = stepHold.Check(r, ut);
+            if (r != null) return "abort_if " + r;
+            r = Any(plan, v);
+            if (planHold != null) r = planHold.Check(r, ut);
+            return r != null ? "the plan's abort_if " + r : null;
+        }
+
         public static string Tripped(Args plan, Args step, Vessel v)
         {
             string r = Any(step, v);

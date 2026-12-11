@@ -1762,7 +1762,9 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       ending), or timeout_s passes; the reply says which, with brief telemetry and every event since your
       last call. A contract objective's "no longer met", and any later change of one already reported
       ("again"), is listed but ends no wait. Conditions: """ + WAIT_CONDITIONS + """
-      Example: {"until": {"program_done": true}, "timeout_s": 600}. Ask for as long as you like (up to an
+      Example: {"until": {"program_done": true}, "timeout_s": 600}. "for_s": N beside the conditions makes them
+      count only once they have held N game seconds without a break (a one-frame jolt does not end the wait).
+      Ask for as long as you like (up to an
       hour): the server knows how long this client lets a call run and returns "timeout" when that
       budget ends, so simply call again. The budget grows as longer calls prove to work.
       Outside flight (space centre, editor, tracking station, main menu) a wait works the same way: ut,
@@ -1771,7 +1773,7 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       watch: values sampled all through the wait and given back as series ("watched": t_s and one list per
       value, at most 120 samples), to see how a climb or a burn went and not only where it ended: """ + WATCHABLE + """.""" + WAIT_ENDS,
       # FORK: cs18 -- A: "all" groups in the schema's words; sec. 3.10: the wait's ends, above
-      {"until": {"type": "object", "description": "Conditions, any of which ends the wait; \"all\": {...} holds only when every condition inside it does."},
+      {"until": {"type": "object", "description": "Conditions, any of which ends the wait; \"all\": {...} holds only when every condition inside it does; \"for_s\": N, only once they have held N game seconds."},
        "timeout_s": desc(NUM, "Real seconds to wait at most (default 120). The reply's call_budget_s tells you how long one call can currently last."),
        "stop_on_event": desc(BOOL, "Return early on a new flight event (default true); a contract objective that comes and goes does not count."),
        "watch": {"type": "array", "items": STR, "description": "Values to sample through the wait, e.g. [\"altitude\", \"apoapsis\", \"pitch\"]."},
@@ -2870,7 +2872,12 @@ before it runs, and every condition in it must hold, or the step fails saying wh
 command, a warp, its program, its until), and on the plan itself (beside 'steps') all through every step:
 any one met is the safe stop (warp to 1x, the running program stopped, the throttle held at 0, the attitude
 hold kept) and the plan ends as failed, optional or not, with what fired, the value read and what was
-done, as a flight event that ends your ksp_wait (a plan whose own abort_if already holds is not started); set the warp again yourself if you still want it. Before a burn or a warp, say where it ends (until or
+done, as a flight event that ends your ksp_wait (a plan whose own abort_if already holds is not started); set the warp again yourself if you still want it.
+until and abort_if are checked in every physics step as well. "for_s": N beside the conditions of an until or an
+abort_if makes them count only once they have held N game seconds without a break; an abort_if on g_force holds
+0.25 s unless for_s is given (one frame's jolt at a throttle cut or a staging reads several g). A step whose
+engines stop with the throttle still open (out of fuel, flamed out) fails after 4 s instead of waiting for an
+until that cannot come. Before a burn or a warp, say where it ends (until or
 abort_if) and check the fuel with require: then it stops on time even while you think. Example burn:
 [{"do":"attitude","mode":"retrograde"},{"do":"control","throttle":0.3,"require":{"dv_left_above":400},
  "until":{"periapsis_below":30000},"abort_if":{"stage_dv_left_below":20}},{"do":"control","throttle":0}]
