@@ -19,7 +19,8 @@ namespace AIBridge.Api
             host = h;
             Rpc.Sync("vessel_parts", "Parts of the active vessel (or of the craft in the editor) with their state. params: {search, kind, limit}", VesselParts).AlwaysAllowed = true;
             Rpc.Sync("part_menu", "Buttons, actions and readouts a part offers. params: {part}", PartMenu).AlwaysAllowed = true;
-            Rpc.Sync("part_do", "Press a part's button or run its action. params: {part, do (or 'action', for flight plans where 'do' names the command), module, type}", PartDo);
+            // FORK: R4-149 (r4) -- Async: in flight a press is checked after a few frames; upstream: Rpc.Sync
+            Rpc.Async("part_do", "Press a part's button or run its action. params: {part, do (or 'action', for flight plans where 'do' names the command), module, type}", PartDo);
             Rpc.Sync("part_set", "Set a tweakable value on a part. params: {part, field, value}", PartSet);
         }
 
@@ -257,8 +258,12 @@ namespace AIBridge.Api
             return gui.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0 || candidateName.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        static object PartDo(Args a)
+        // FORK: R4-149 (r4) -- a coroutine: in flight each press is checked once it has had a few frames to act, and one that changed
+        // nothing is answered done: false with the likely reason. In a test a fairing's Deploy answered ok and did nothing (its panels
+        // had gone at its staging; the craft had no electric charge and no control). Upstream: static object PartDo(Args a)
+        static System.Collections.IEnumerator PartDo(Call c)
         {
+            Args a = c.Args;
             List<Part> parts = Select(Scope(out string _), a.Require("part"));
             string want = (a.Str("do") ?? a.Str("action") ?? a.Require("do")).Trim();
             string moduleFilter = a.Str("module");
@@ -267,7 +272,16 @@ namespace AIBridge.Api
             if (typeName == "deactivate" || typeName == "off") type = KSPActionType.Deactivate;
             else if (typeName == "toggle") type = KSPActionType.Toggle;
 
+            // FORK: R4-149 (r4) -- in flight, the modules that may be pressed as they are before any press (a press may reach a twin)
+            bool check = !InEditor;
+            var before = new Dictionary<PartModule, Seen>();
+            if (check)
+                foreach (Part p in parts)
+                    foreach (PartModule m in p.Modules)
+                        if ((string.IsNullOrEmpty(moduleFilter) || m.moduleName.Equals(moduleFilter, StringComparison.OrdinalIgnoreCase)) && Offers(m, want)) before[m] = See(m);
+
             var done = new List<string>();
+            var presses = new List<Press>();  // FORK: R4-149 (r4)
             var handled = new HashSet<Part>();
             foreach (bool exact in new[] { true, false })
             {
@@ -286,6 +300,7 @@ namespace AIBridge.Api
                             // FORK: cs27 -- under LunaMultiplayer the press reaches the other players, as a click does
                             Multiplayer.PartButton(m, e.name);
                             e.Invoke();
+                            presses.Add(new Press { Part = p, Module = m, Event = e, Text = p.partInfo.title + ": " + label, At = done.Count });  // FORK: R4-149 (r4)
                             done.Add(p.partInfo.title + ": " + label);
                             if (InEditor) foreach (Part twin in p.symmetryCounterparts) handled.Add(twin);
                             pressed = true;
@@ -296,6 +311,7 @@ namespace AIBridge.Api
                         {
                             if (!act.active || !Matches(act.guiName, act.name, want, exact)) continue;
                             act.Invoke(new KSPActionParam(KSPActionGroup.None, type));
+                            presses.Add(new Press { Part = p, Module = m, Action = act, Text = p.partInfo.title + ": " + Loc(act.guiName), At = done.Count });  // FORK: R4-149 (r4)
                             done.Add(p.partInfo.title + ": " + Loc(act.guiName));
                             pressed = true;
                             break;
@@ -308,10 +324,176 @@ namespace AIBridge.Api
             if (done.Count == 0)
                 throw new ApiException("None of the " + parts.Count + " selected part(s) has an available button or action matching '" + want + "'. Use part_menu to see what each part offers right now.");
             EditorChanged();
-            host.Note("part action '" + want + "' on " + done.Count + " part(s)");
+
+            // FORK: R4-149 (r4) -- in flight, a few frames for the presses to act (2 physics frames and 3 drawn ones, at most 1 s of
+            // real time), then each press checked against its module as it was before
+            var o = new JObj();
+            int changed = 0, notDone = 0, notChecked = 0;
+            string why = null;
+            if (check)
+            {
+                float startReal = Time.realtimeSinceStartup, startFixed = Time.fixedTime;
+                int startFrame = Time.frameCount;
+                bool waitedOut = false;
+                while (Time.fixedTime - startFixed < 2 * Time.fixedDeltaTime * 0.999f || Time.frameCount - startFrame < 3)
+                {
+                    if (Time.realtimeSinceStartup - startReal >= 1f) { waitedOut = true; break; }
+                    yield return null;
+                }
+                Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+                foreach (Press x in presses)
+                {
+                    before.TryGetValue(x.Module, out x.Before);
+                    string outcome = Outcome(x, out int kind);
+                    if (kind > 0) changed++;
+                    else if (kind < 0) notChecked++;
+                    else
+                    {
+                        notDone++;
+                        string likely = string.Join("; ", WhyNot(x, v).ToArray());
+                        outcome += "; likely: " + likely;
+                        if (why == null) why = likely;
+                    }
+                    done[x.At] = x.Text + ": " + outcome;
+                }
+                bool any = notDone == 0 || changed + notChecked > 0;
+                o.Add("done", any);
+                if (notDone > 0)
+                {
+                    o.Add(any ? "warning" : "why", any ? notDone + " of " + presses.Count + " presses changed nothing; likely: " + why : why);
+                    if (v != null)
+                    {
+                        Charge(v, out double ec, out double ecMax);
+                        o.Add("craft", new JObj().Add("control", v.CurrentControlLevel.ToString().ToLowerInvariant()).Add("controllable", v.IsControllable)
+                            .Add("electric_charge", Math.Round(ec, 2) + " of " + Math.Round(ecMax, 1)));
+                    }
+                }
+                if (notChecked > 0) o.Add("not_checked", notChecked == presses.Count ? "not checked: what this button does cannot be read from the part" : notChecked + " of " + presses.Count + " presses not checked (what they do cannot be read from the part)");
+                if (waitedOut) o.Add("note", "the game ran fewer than 2 physics frames in the 1 s waited (paused?): a press may show only once it runs on");
+            }
+            host.Note("part action '" + want + "' on " + done.Count + " part(s)" + (notDone > 0 ? "; " + notDone + " changed nothing" : ""));
             var summary = new List<object>();
             for (int n = 0; n < done.Count && n < 12; n++) summary.Add(done[n]);
-            return new JObj().Add("parts_affected", done.Count).Add("did", summary);
+            c.Result = o.Add("parts_affected", done.Count).Add("did", summary);
+        }
+
+        // ---------------------------------------------------------------- FORK: R4-149 (r4) -- whether a press did anything
+
+        /// <summary>A module as seen before or after a press: its state as PartChanges reads it (null for a module it does not read),
+        /// the buttons it offers, and its readouts other than measures (floats move by themselves: a panel's flow, a tank's level).</summary>
+        sealed class Seen
+        {
+            public string Look;
+            public Vessel Vessel;
+            public readonly List<string> Offered = new List<string>();
+            public readonly List<string> Readouts = new List<string>();
+            public readonly Dictionary<string, string> Values = new Dictionary<string, string>();
+        }
+
+        /// <summary>One button pressed or action run: the line of the reply that says it (At), and its module as it was before.</summary>
+        sealed class Press
+        {
+            public Part Part;
+            public PartModule Module;
+            public BaseEvent Event;
+            public BaseAction Action;
+            public string Text;
+            public int At;
+            public Seen Before;
+        }
+
+        static bool Offers(PartModule m, string want)
+        {
+            foreach (BaseEvent e in m.Events) if (Usable(e) && Matches(e.guiName, e.name, want, false)) return true;
+            foreach (BaseAction act in m.Actions) if (act.active && Matches(act.guiName, act.name, want, false)) return true;
+            return false;
+        }
+
+        static Seen See(PartModule m)
+        {
+            var s = new Seen { Look = PartChanges.Look(m, true), Vessel = m.part != null ? m.part.vessel : null };
+            foreach (BaseEvent e in m.Events) if (Usable(e)) s.Offered.Add(Loc(e.guiName));
+            foreach (BaseField f in m.Fields)
+            {
+                if (!Shown(f)) continue;
+                object value;
+                try { value = f.GetValue(m); } catch { continue; }
+                if (value is float || value is double) continue;
+                string name = Loc(f.guiName);
+                s.Readouts.Add(name);
+                s.Values[name] = value == null ? "" : Loc(value.ToString());
+            }
+            return s;
+        }
+
+        /// <summary>What a press did: kind 1 something changed, 0 nothing did, -1 not checked (a module whose state is not read, whose
+        /// buttons and readouts stayed the same).</summary>
+        static string Outcome(Press x, out int kind)
+        {
+            kind = 1;
+            Part p = x.Part;
+            PartModule m = x.Module;
+            if (p == null || m == null || p.State == PartStates.DEAD || p.vessel == null) return "done (the part is gone)";
+            if (x.Before == null) { kind = -1; return "not checked"; }
+            if (x.Before.Vessel != null && p.vessel != x.Before.Vessel) return "done (the part is now on " + p.vessel.GetDisplayName() + ")";
+            Seen now = See(m);
+            if (now.Look != null && x.Before.Look != null && now.Look != x.Before.Look) return "done (" + PartChanges.Said(m, x.Before.Look, now.Look) + ")";
+            string added = Missing(now.Offered, x.Before.Offered), gone = Missing(x.Before.Offered, now.Offered);
+            if (added != null) return "done (its menu now offers " + added + ")";
+            if (gone != null) return "done (its menu no longer offers " + gone + ")";
+            if (x.Before.Look == null)
+            {
+                foreach (string name in now.Readouts)
+                    if (x.Before.Values.TryGetValue(name, out string was) && was != now.Values[name]) return "done (" + name + ": " + was + " -> " + now.Values[name] + ")";
+                kind = -1;
+                return "not checked (what it does cannot be read from the part)";
+            }
+            kind = 0;
+            return "NOT DONE: nothing changed (" + x.Before.Look + ")";
+        }
+
+        static string Missing(List<string> these, List<string> from)
+        {
+            var miss = new List<string>();
+            foreach (string s in these) if (!from.Contains(s)) miss.Add("\"" + s + "\"");
+            return miss.Count == 0 ? null : string.Join(", ", miss.ToArray());
+        }
+
+        /// <summary>The likely reasons a press changed nothing: what the module's state says, how the game offers the button, the craft's
+        /// control and its electric charge; or "reason unknown".</summary>
+        static List<string> WhyNot(Press x, Vessel v)
+        {
+            var why = new List<string>();
+            string was = x.Before != null ? x.Before.Look : null;
+            if (x.Module is ModuleProceduralFairing && was == PartChanges.NoPanels)
+                why.Add("the fairing has no panels left to throw off: they went before (at its staging, say, or none were made), and its base part stays on the craft");
+            else if (x.Module is ModuleDeployablePart && was == "broken") why.Add("the part is broken");
+            else if (x.Module is ModuleDeployablePart dr && was == "extended" && !dr.retractable) why.Add("the part cannot be retracted once extended");
+            else if (x.Module is ModuleDecouplerBase && was == "fired") why.Add("the decoupler has already fired");
+            BaseEvent e = x.Event;
+            if (e != null && e.externalToEVAOnly) why.Add("the game offers this button only to a kerbal on EVA beside the part");
+            if (e != null && !e.guiActive && e.guiActiveUnfocused) why.Add("the game offers this button only from outside the craft flown (a kerbal or another craft near the part)");
+            if (v != null)
+            {
+                Charge(v, out double ec, out double ecMax);
+                bool noCharge = ecMax <= 0 || ec < 0.01;
+                bool noControl = v.CurrentControlLevel == Vessel.ControlLevel.NONE || !v.IsControllable;
+                // (the game's menu leaves a button out on a craft it cannot command, unless the button says otherwise)
+                bool menuNeedsControl = e != null ? !e.guiActiveUncommand || e.requireFullControl : x.Action != null && x.Action.requireFullControl;
+                if (!FlightApi.HasControlSource(v)) why.Add("the craft has no control source (no kerbal in a command pod, no probe core)" + (menuNeedsControl ? ", and the game offers this button only on a craft it can command" : ""));
+                else if (noControl) why.Add("the craft has no control (" + (noCharge ? "its probe core has no electric charge" : "no crew able to command it, no powered probe core, or no signal") + ")" + (menuNeedsControl ? ", and the game offers this button only on a craft it can command" : ""));
+                if (noCharge) why.Add(ecMax <= 0 ? "the craft holds no electric charge (no battery)" : "no electric charge on the craft (" + Math.Round(ec, 2) + " of " + Math.Round(ecMax, 1) + ")");
+            }
+            if (why.Count == 0) why.Add("nothing changed (reason unknown)");
+            return why;
+        }
+
+        static void Charge(Vessel v, out double ec, out double max)
+        {
+            ec = 0; max = 0;
+            foreach (Part p in v.parts)
+                foreach (PartResource r in p.Resources)
+                    if (r.resourceName == "ElectricCharge") { ec += r.amount; max += r.maxAmount; }
         }
 
         static object PartSet(Args a)

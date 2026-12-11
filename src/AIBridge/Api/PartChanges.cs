@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PartChanges.cs
-// Version: 1.0.0
-// Changed: 2026-12-10 04:20:09 PM PST
+// Version: 1.1.0
+// Changed: 2026-12-10 04:26:53 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   R4-148 (r4): what a staging fired by hand did. ksp_control stage=true answered
@@ -38,6 +38,12 @@
 //   parachute: deploymentState; a deployable part: deployState), and Said puts a change of
 //   it in words. Used by FlightApi's control command (stage=true, also a flight plan's
 //   control step) and PartApi's part listing (a fairing's state).
+//   R4-149 (r4): Look(m, more: true) reads more modules, for PartApi's check of a part's
+//   button (ksp_part_action do): a light (isOn), an animation (aniState and animTime), a
+//   converter or drill (IsActivated), a generator (generatorIsActive), RCS (rcsEnabled), a
+//   reaction wheel (wheelState), a command part (hibernation), an experiment (Deployed and
+//   its data), a docking port and a wheel's deployment (their state machines' state). A
+//   staging still reads only the modules it acts on.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -65,6 +71,28 @@ namespace AIBridge.Api
                 case ModuleJettison j: return j.isJettisoned ? "jettisoned" : "on";
                 case ModuleParachute c: return c.deploymentState.ToString().ToLowerInvariant();
                 case ModuleDeployablePart d: return d.deployState.ToString().ToLowerInvariant();
+                default: return null;
+            }
+        }
+
+        /// <summary>FORK: R4-149 (r4) -- with more: also the modules a part's button works (ksp_part_action), beyond those a staging
+        /// acts on; null for a module whose state is not read here.</summary>
+        public static string Look(PartModule m, bool more)
+        {
+            string look = Look(m);
+            if (look != null || !more) return look;
+            switch (m)
+            {
+                case ModuleLight l: return l.isOn ? "on" : "off";
+                case ModuleAnimateGeneric g: return g.aniState.ToString().ToLowerInvariant() + " at " + Math.Round(g.animTime, 2);
+                case BaseConverter b: return b.IsActivated ? "on" : "off";
+                case ModuleGenerator g: return g.generatorIsActive ? "on" : "off";
+                case ModuleRCS r: return r.rcsEnabled ? "on" : "off";
+                case ModuleReactionWheel w: return w.wheelState.ToString().ToLowerInvariant();
+                case ModuleCommand c: return c.hibernation ? "hibernating" : "awake";
+                case ModuleScienceExperiment x: return (x.Deployed ? "used" : "ready") + ", " + x.GetScienceCount() + " data";
+                case ModuleDockingNode d: return d.fsm != null && d.fsm.Started ? d.fsm.currentStateName : null;
+                case ModuleWheels.ModuleWheelDeployment w: return w.fsm != null && w.fsm.Started ? w.fsm.currentStateName : null;
                 default: return null;
             }
         }
@@ -299,4 +327,6 @@ namespace AIBridge.Api
 //                     did (parts and mass before and after, what separated, was destroyed,
 //                     deployed or ignited, and a warning when nothing changed), and
 //                     PartChanges, the state of the modules a staging acts on.
+// 2026-12-10 - 1.1.0: R4-149 (r4): Look(m, more), the state of more modules, for the check
+//                     of ksp_part_action's press.
 //-------------------------------------------------------------------------------------/

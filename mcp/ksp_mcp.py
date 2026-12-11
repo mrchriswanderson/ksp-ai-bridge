@@ -1293,7 +1293,14 @@ def t_comms(a):
       right now; do presses one (e.g. "Extend Solar Panel", "Deploy Chute", "Shutdown Engine", "Decouple",
       "Toggle Light"); set changes a tweakable field (e.g. thrustPercentage). 'part' is an id from
       ksp_vessel_parts, part of a part's name, or "all" to apply to every part that offers it. In the
-      editor it works on the open craft and shows the editor's own buttons.""",
+      editor it works on the open craft and shows the editor's own buttons. In flight do is checked a few
+      frames later against the part as it was: "done" is false when nothing changed, with "why" (the likely
+      reason: a fairing whose panels are already gone, a broken part, a craft with no control or no electric
+      charge, a button the game offers only to a kerbal on EVA) and "craft" (its control and charge); each
+      line of "did" ends with what changed, NOT DONE, or "not checked" where the button's effect cannot be
+      read from the part (done stays true then). With part="all", "warning" says how many presses did
+      nothing.""",
+      # FORK: R4-149 (r4) -- done, why, craft, not_checked and warning, above
       {"action": enum("menu", "do", "set"), "part": STR, "do": desc(STR, "Button or action label."),
        "field": STR, "value": {}, "type": desc(enum("activate", "deactivate", "toggle"), "For actions with on/off behaviour.")},
       ["action", "part"], title="Part actions")
