@@ -5,6 +5,17 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_plan` checks the whole path of a transfer to a body, a return and a correction before it keeps the node, and
+  refuses one that fails, removing the node: the body is reached with no other body's sphere entered first, the path gets
+  to its periapsis there rather than leaving the sphere or meeting a moon before it, a return falls home rather than
+  climbing far beyond the moon's orbit first, and the periapsis is within 2 km or 5 % of the one wanted. The error gives
+  the reason and the best path found, so a flight plan's `plan` step fails instead of flying it; `keep: true` keeps such
+  a node, with `ok: false` and `problems`. Every such reply has `ok` and `path` (each patch after the node: body, how it
+  ends and when, periapsis reached or not and when, apoapsis beyond the sphere or not), and the arrival gives the
+  periapsis wanted; a return also gives its apoapsis and when the periapsis comes. The return's search no longer settles
+  on a burn that leaves a moon outwards: one from Minmus met the wanted Kerbin periapsis on the far side of an apoapsis
+  beyond Kerbin's sphere, and the craft left for the Sun. Before, these plans scored the first patch around the body by
+  its periapsis alone, warned when there was no encounter and left the node in place.
 - Every part must touch the part it is attached to. `ksp_build` refuses a part whose mount point is more than 5 cm off its
   parent (by its `outset` or `shift`, or a copy round a parent that is not round), where it used to warn: the game joins
   such a part across the gap as if by an invisible stiff arm, and landers had been flown with their legs 0.5 m off their

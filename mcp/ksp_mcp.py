@@ -1427,13 +1427,22 @@ def t_ascent(a):
       as Kerbin on the way home; use it after any long transfer burn); return (from a moon's orbit back
       to its planet with periapsis_km there, default a reentry altitude); match_planes (with the target,
       at the next crossing); match_velocity (with the target at closest approach). Replaces existing
-      nodes (circularize and set_*: 'replaced' lists them, one in the past was never flown). Then fly it with ksp_execute_node.""",
+      nodes (circularize and set_*: 'replaced' lists them, one in the past was never flown). Then fly it with ksp_execute_node.
+      transfer to a body, return and correct check the whole path after the node and say ok: the body
+      is reached with no other body first, the path gets to its periapsis there (it does not leave the
+      sphere or meet a moon before), a return falls home rather than climbing far out first, and the
+      periapsis is within 2 km or 5 % of the one wanted. 'path' lists each patch: body, how it ends and
+      when, periapsis (reached or not, when), apoapsis (beyond the sphere or not). A plan that fails is
+      refused and its node removed, the reason and the best path found in the error (a flight plan's
+      plan step fails); keep=true keeps such a node instead, with ok false and 'problems'.""",
       {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity"),
        "at": desc(STR, "apoapsis or periapsis (circularize, set_*), or 'highest' for match_planes."),
-       "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target.")},
+       "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target."),
+       "keep": desc(BOOL, "transfer to a body, return, correct: keep a node that fails the path check (ok false, problems listed) instead of refusing it.")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
-    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body"), timeout=45))
+    # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
+    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep"), timeout=45))
 
 
 @tool("ksp_node",

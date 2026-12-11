@@ -20,7 +20,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Async("plan", "Create a node for a maneuver. params: {maneuver: circularize|set_apoapsis|set_periapsis|transfer|rendezvous|return|correct|match_planes|match_velocity, at, altitude_km, periapsis_km, body, in_seconds}. rendezvous: for a target craft on nearly the same orbit (a few km away): a phasing burn so that it is met after one to four orbits; its result's meet_in_s is when (plan match_velocity with in_seconds then).", Plan);
+            Rpc.Async("plan", "Create a node for a maneuver. params: {maneuver: circularize|set_apoapsis|set_periapsis|transfer|rendezvous|return|correct|match_planes|match_velocity, at, altitude_km, periapsis_km, body, in_seconds}. rendezvous: for a target craft on nearly the same orbit (a few km away): a phasing burn so that it is met after one to four orbits; its result's meet_in_s is when (plan match_velocity with in_seconds then). transfer (to a body), return and correct check the whole path (ok, problems, path) and refuse a plan that fails, removing its node, unless keep=true.", Plan);
         }
 
         static IEnumerator Plan(Call c)
@@ -78,6 +78,158 @@ namespace AIBridge.Api
                 if (p.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
             }
             return null;
+        }
+
+        // ---------------------------------------------------------------- the path check (FORK: R4-164, R4-165 (r4))
+        // FORK: R4-165 (r4) -- every plan that arrives somewhere is checked along its whole path before it is kept: the patch around
+        // the body aimed at must come (no other body's sphere entered first), must reach its periapsis before it ends (r4 and
+        // upstream scored the first patch around the body by its periapsis alone, though the patch could leave the sphere or meet
+        // a moon before getting there: R4-164, a return from Minmus that left Kerbin's sphere for the Sun), and the periapsis
+        // must be the one wanted. A plan that fails is refused and its node removed (keep=true keeps it); every reply has ok, and
+        // path: each patch after the node, how it ends, its periapsis and whether it is reached, its apoapsis against the sphere.
+
+        /// <summary>FORK: R4-165 (r4) -- when the patch passes its periapsis (on or after its start), or NaN when it climbs away on a hyperbola.</summary>
+        static double PeriapsisUT(Orbit p)
+        {
+            double t0 = p.StartUT;
+            if (p.eccentricity < 1.0) return p.GetNextPeriapsisTime(t0);
+            // (a hyperbola has one periapsis: ahead while the craft falls towards the body, behind once it climbs)
+            if (Vector3d.Dot(p.getRelativePositionAtUT(t0), p.getOrbitalVelocityAtUT(t0)) > 0) return double.NaN;
+            return t0 + Math.Abs(p.getObtAtUT(t0));
+        }
+
+        /// <summary>FORK: R4-165 (r4) -- the patch gets to its periapsis before it ends (leaves the sphere, meets a moon, hits the ground).</summary>
+        static bool ReachesPeriapsis(Orbit p)
+        {
+            double t = PeriapsisUT(p);
+            if (double.IsNaN(t)) return false;
+            return p.patchEndTransition == Orbit.PatchTransitionType.FINAL || t <= p.EndUT + 1.0;
+        }
+
+        /// <summary>FORK: R4-164 (r4) -- a return that first climbs away from the planet, well beyond the moon's orbit, before it falls.</summary>
+        static bool ClimbsFirst(Orbit home, CelestialBody moon)
+        {
+            if (home.eccentricity >= 1.0) return false;
+            bool rising = Vector3d.Dot(home.getRelativePositionAtUT(home.StartUT), home.getOrbitalVelocityAtUT(home.StartUT)) > 0;
+            return rising && home.ApR > moon.orbit.ApR + 2.0 * moon.sphereOfInfluence;
+        }
+
+        static string Ends(Orbit p)
+        {
+            switch (p.patchEndTransition)
+            {
+                case Orbit.PatchTransitionType.FINAL: return "stays";
+                case Orbit.PatchTransitionType.ESCAPE: return "leaves the sphere of influence";
+                case Orbit.PatchTransitionType.ENCOUNTER: return "enters " + (p.nextPatch != null && p.nextPatch.activePatch ? Places.Name(p.nextPatch.referenceBody) : "another body") + "'s sphere of influence";
+                case Orbit.PatchTransitionType.IMPACT: return "hits the ground";
+                case Orbit.PatchTransitionType.MANEUVER: return "reaches the next node";
+                default: return p.patchEndTransition.ToString().ToLowerInvariant();
+            }
+        }
+
+        /// <summary>FORK: R4-165 (r4) -- the body whose sphere the path enters before the one aimed at (by an encounter, not by leaving upwards); null when none.</summary>
+        static CelestialBody EnteredFirst(ManeuverNode node, CelestialBody aim)
+        {
+            int guard = 0;
+            Orbit before = null;
+            for (Orbit p = node.nextPatch; p != null && p.activePatch && guard++ < 8; before = p, p = p.nextPatch)
+            {
+                if (p.referenceBody == aim) return null;
+                if (before != null && before.patchEndTransition == Orbit.PatchTransitionType.ENCOUNTER) return p.referenceBody;
+                if (p.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
+            }
+            return null;
+        }
+
+        /// <summary>FORK: R4-165 (r4) -- each patch after the node, for the reply: the body, how it ends, periapsis (reached or not), apoapsis against the sphere.</summary>
+        static List<object> Path(ManeuverNode node, double now)
+        {
+            var list = new List<object>();
+            int guard = 0;
+            for (Orbit p = node.nextPatch; p != null && p.activePatch && guard++ < 6; p = p.nextPatch)
+            {
+                CelestialBody b = p.referenceBody;
+                var o = new JObj().Add("body", Places.Name(b)).Add("from_in_s", Math.Round(p.StartUT - now)).Add("ends", Ends(p));
+                if (p.patchEndTransition != Orbit.PatchTransitionType.FINAL) o.Add("ends_in_s", Math.Round(p.EndUT - now));
+                double tPe = PeriapsisUT(p);
+                bool reached = ReachesPeriapsis(p);
+                o.Add("periapsis_m", Math.Round(p.PeA)).Add("periapsis_reached", reached);
+                if (reached) o.Add("periapsis_in_s", Math.Round(tPe - now));
+                if (reached && p.PeA < 0) o.Add("note", "the periapsis is below the ground: the path meets the surface");
+                else if (reached && b.atmosphere && p.PeA < b.atmosphereDepth) o.Add("note", "the periapsis is in the air (" + Math.Round(b.atmosphereDepth / 1000.0) + " km top)");
+                if (p.eccentricity < 1.0)
+                {
+                    o.Add("apoapsis_m", Math.Round(p.ApA));
+                    if (b.sphereOfInfluence < double.MaxValue && p.ApR > b.sphereOfInfluence) o.Add("apoapsis_beyond_sphere", true);
+                }
+                list.Add(o);
+                if (p.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
+            }
+            return list;
+        }
+
+        /// <summary>FORK: R4-165 (r4) -- the same path as one sentence, for a refusal.</summary>
+        static string PathText(ManeuverNode node, double now)
+        {
+            var parts = new List<string>();
+            int guard = 0;
+            for (Orbit p = node.nextPatch; p != null && p.activePatch && guard++ < 6; p = p.nextPatch)
+            {
+                string s = Places.Name(p.referenceBody) + " from " + Span(Math.Max(0, p.StartUT - now)) + ": periapsis " + Math.Round(p.PeA / 1000.0, 1) + " km" + (ReachesPeriapsis(p) ? "" : " (not reached)");
+                if (p.eccentricity < 1.0) s += ", apoapsis " + Math.Round(p.ApA / 1000.0) + " km" + (p.referenceBody.sphereOfInfluence < double.MaxValue && p.ApR > p.referenceBody.sphereOfInfluence ? " (beyond its sphere of influence, " + Math.Round(p.referenceBody.sphereOfInfluence / 1000.0) + " km)" : "");
+                if (p.patchEndTransition != Orbit.PatchTransitionType.FINAL) s += ", " + Ends(p) + " in " + Span(Math.Max(0, p.EndUT - now));
+                parts.Add(s);
+                if (p.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
+            }
+            return string.Join("; then ", parts.ToArray());
+        }
+
+        /// <summary>FORK: R4-165 (r4) -- how far the periapsis may be from the one wanted: 2 km or 5 % of its height, the larger.</summary>
+        static double Tolerance(CelestialBody body, double desiredR) => Math.Max(2000.0, 0.05 * Math.Abs(desiredR - body.Radius));
+
+        /// <summary>
+        /// FORK: R4-165 (r4) -- what is wrong with the path to <paramref name="aim"/> (empty: nothing). <paramref name="moon"/>: for a
+        /// return, the moon left, so that a path climbing well beyond its orbit first is refused too (R4-164).
+        /// </summary>
+        static List<string> CheckArrival(ManeuverNode node, CelestialBody aim, double desiredR, CelestialBody moon, out Orbit arrival)
+        {
+            var problems = new List<string>();
+            arrival = null;
+            CelestialBody first = EnteredFirst(node, aim);
+            if (first != null) problems.Add("the path meets " + Places.Name(first) + " before " + Places.Name(aim));
+            arrival = PatchAround(node, aim);
+            if (arrival == null || !arrival.activePatch)
+            {
+                arrival = null;
+                if (first == null) problems.Add("the path does not reach " + Places.Name(aim) + "'s sphere of influence");
+                return problems;
+            }
+            if (!ReachesPeriapsis(arrival))
+                problems.Add("around " + Places.Name(aim) + " the path " + Ends(arrival) + " before it reaches its periapsis (" + Math.Round(arrival.PeA / 1000.0, 1) + " km)"
+                    + (arrival.eccentricity < 1.0 && aim.sphereOfInfluence < double.MaxValue && arrival.ApR > aim.sphereOfInfluence ? ": its apoapsis, " + Math.Round(arrival.ApA / 1000.0) + " km, is beyond the sphere of influence (" + Math.Round(aim.sphereOfInfluence / 1000.0) + " km)" : ""));
+            else if (moon != null && ClimbsFirst(arrival, moon))
+                problems.Add("the path climbs away from " + Places.Name(aim) + " to " + Math.Round(arrival.ApA / 1000.0) + " km, well beyond " + Places.Name(moon) + "'s orbit, before it falls to its periapsis");
+            double miss = Math.Abs(arrival.PeR - desiredR);
+            if (miss > Tolerance(aim, desiredR))
+                problems.Add("the periapsis at " + Places.Name(aim) + " is " + Math.Round(arrival.PeA / 1000.0, 1) + " km, wanted " + Math.Round((desiredR - aim.Radius) / 1000.0, 1) + " km");
+            return problems;
+        }
+
+        /// <summary>
+        /// FORK: R4-165 (r4) -- ok and path in the reply; on problems the node is removed and the call refused (an error, so a flight
+        /// plan's plan step fails), unless keep=true: then the node stays, with ok false and the problems listed.
+        /// </summary>
+        static void Verdict(Call c, PatchedConicSolver solver, ManeuverNode node, JObj result, List<string> problems, double now, string hint)
+        {
+            if (problems.Count == 0) { result.Add("ok", true).Add("path", Path(node, now)); return; }
+            if (c.Args.Bool("keep", false))
+            {
+                result.Add("ok", false).Add("problems", new List<object>(problems.ToArray())).Add("path", Path(node, now));
+                return;
+            }
+            string best = "Best found: " + Math.Round(node.DeltaV.magnitude, 1) + " m/s in " + Span(Math.Max(0, node.UT - now)) + ". Path: " + PathText(node, now) + ".";
+            ClearNodes(solver);
+            throw new ApiException("Refused, and the node removed: " + string.Join("; ", problems.ToArray()) + ". " + best + " " + hint + " (keep=true keeps a node that fails these checks.)");
         }
 
         /// <summary>
@@ -187,7 +339,8 @@ namespace AIBridge.Api
                 if (targetBody != null && blocker == null)
                 {
                     Orbit encounter = PatchAround(node, targetBody);
-                    if (encounter != null) return Math.Abs(encounter.PeR - desired);
+                    // FORK: R4-165 (r4) -- an encounter that leaves (or meets a moon) before its periapsis counts less than one that gets there
+                    if (encounter != null) return (ReachesPeriapsis(encounter) ? 0 : NotReached) + Math.Abs(encounter.PeR - desired);
                 }
                 Orbit planned = node.nextPatch;
                 if (planned == null) return 1e15;
@@ -230,15 +383,23 @@ namespace AIBridge.Api
 
             host.Note("planned transfer to " + target.GetName() + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             var result = new JObj().Add("nodes", NavApi.Nodes(v));
+            if (targetBody == null) { c.Result = result; yield break; }
+            // FORK: R4-165 (r4) -- the path check; upstream and r4 before: a warning, and the node stayed
+            List<string> problems = CheckArrival(node, targetBody, desired, null, out Orbit arrival);
             CelestialBody inTheWay = MetFirst(node, body, targetBody);   // FORK: R4-131 (r4)
-            if (inTheWay != null)
-                result.Add("warning", "The best path found meets " + Places.Name(inTheWay) + " before " + target.GetName() + " (its sphere of influence is in the way at every departure tried, about 16 orbits ahead). Wait an orbit or more and plan again, or change the node by hand (edit_node) and watch target_approach.");
-            else if (targetBody != null && PatchAround(node, targetBody) == null)
-                result.Add("warning", "The search did not find an encounter with " + Places.Name(targetBody) + ". Check that your orbit is roughly circular and in the same plane as the target (match_planes), then plan again.");
-            else if (targetBody != null)
-                result.Add("next_step", "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
+            if (inTheWay != null && problems.Count == 0) problems.Add("the path meets " + Places.Name(inTheWay) + " before " + Places.Name(targetBody));
+            if (arrival != null) result.Add("arrival", new JObj().Add("body", Places.Name(targetBody)).Add("periapsis_m", Math.Round(arrival.PeA)).Add("wanted_periapsis_m", Math.Round(desired - targetBody.Radius)).Add("reaches_its_soi_in_s", Math.Round(arrival.StartUT - now)));
+            if (problems.Count == 0) result.Add("next_step", "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
+            string hint = inTheWay != null || EnteredFirst(node, targetBody) != null
+                ? "Another body is in the way at every departure tried, about 16 orbits ahead: wait an orbit or more and plan again, or change the node by hand (ksp_node edit) and watch target_approach."
+                : "Check that your orbit is roughly circular and in the same plane as the target (match_planes), then plan again.";
+            Verdict(c, solver, node, result, problems, now, hint);
             c.Result = result;
         }
+
+        // FORK: R4-165 (r4) -- in a search's cost: an arrival that does not reach its periapsis, above every arrival that does
+        // and below every path that does not arrive at all (those cost 1e10 or more)
+        const double NotReached = 5e9;
 
         /// <summary>
         /// (Since 2026-10-20.) A rendezvous with a craft on nearly the same orbit: a phasing burn, a little prograde or retrograde,
@@ -384,7 +545,7 @@ namespace AIBridge.Api
                 node.DeltaV = new Vector3d(0, x.Length > 2 ? x[2] : 0, x[1]);
                 solver.UpdateFlightPlan();
                 Orbit arrival = PatchAround(node, target);
-                if (arrival != null) return Math.Abs(arrival.PeR - desired);
+                if (arrival != null) return (ReachesPeriapsis(arrival) ? 0 : NotReached) + Math.Abs(arrival.PeR - desired);   // FORK: R4-165 (r4)
                 Orbit cruise = PatchAround(node, sun);
                 if (cruise == null) return 1e16;
                 double miss = OrbitMath.ClosestApproach(cruise, ot, cruise.StartUT, transferTime * 1.4, out double _);
@@ -406,19 +567,22 @@ namespace AIBridge.Api
             double[] x = { bestUT, dvGuess, 0.0 };
             yield return Search(x, new[] { park.period / 300.0, 6.0, 4.0 }, new[] { 0.002, 0.0002, 0.0002 }, cost, 3000);
 
-            Orbit result = PatchAround(node, target);
             host.Note("planned transfer to " + Places.Name(target) + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s in " + Span(node.UT - now));
             var o = new JObj().Add("nodes", NavApi.Nodes(v));
             o.Add("departure_in", Span(node.UT - now));
+            // FORK: R4-165 (r4) -- the path check; upstream and r4 before: no encounter was a warning ("execute this burn, then correct"), and the node stayed
+            List<string> problems = CheckArrival(node, target, desired, null, out Orbit result);
             if (result != null)
-                o.Add("arrival", new JObj().Add("body", Places.Name(target)).Add("periapsis_m", Math.Round(result.PeA)).Add("reaches_its_soi_in", Span(result.StartUT - now)));
-            else
+                o.Add("arrival", new JObj().Add("body", Places.Name(target)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desired - target.Radius)).Add("reaches_its_soi_in", Span(result.StartUT - now)));
+            string hint = "Wait for the next window and plan again, or keep this burn (keep=true) and plan correct on the way.";
+            if (result == null)
             {
                 Orbit cruise = PatchAround(node, sun);
                 double miss = cruise != null ? OrbitMath.ClosestApproach(cruise, ot, cruise.StartUT, transferTime * 1.4, out double _) : double.NaN;
-                o.Add("warning", "No encounter with " + Places.Name(target) + " was found; the closest pass is about " + Math.Round(miss / 1e6) + " thousand km. Execute this burn, then plan a mid-course correction with add_node / edit_node while watching target_approach.");
+                if (!double.IsNaN(miss)) hint = "The closest pass is about " + Math.Round(miss / 1e6) + " thousand km. " + hint;
             }
-            o.Add("next_step", "warp to=node, execute_node, warp to=soi (several times), fine-tune with a small correction burn if needed, then circularize at periapsis.");
+            if (problems.Count == 0) o.Add("next_step", "warp to=node, execute_node, warp to=soi (several times), fine-tune with a small correction burn if needed, then circularize at periapsis.");
+            Verdict(c, solver, node, o, problems, now, hint);
             c.Result = o;
         }
 
@@ -468,7 +632,8 @@ namespace AIBridge.Api
                 solver.UpdateFlightPlan();
                 Orbit arrival = PatchAround(node, body);
                 // Prefer the smallest burn among those that hit the periapsis.
-                if (arrival != null) return Math.Abs(arrival.PeR - desired) + 0.5 * (Math.Abs(x[0]) + Math.Abs(x[1]) + Math.Abs(x[2]));
+                // FORK: R4-165 (r4) -- one that leaves (or meets a moon) before the periapsis counts less
+                if (arrival != null) return (ReachesPeriapsis(arrival) ? 0 : NotReached) + Math.Abs(arrival.PeR - desired) + 0.5 * (Math.Abs(x[0]) + Math.Abs(x[1]) + Math.Abs(x[2]));
                 Orbit cruise = node.nextPatch;
                 if (cruise == null || targetOrbit == null || cruise.referenceBody != targetOrbit.referenceBody) return 1e16;
                 double span = cruise.eccentricity < 1.0 ? cruise.period : 1e7;
@@ -477,11 +642,12 @@ namespace AIBridge.Api
             double[] x0 = { 0.0, 0.0, 0.0 };
             yield return Search(x0, new[] { 2.0, 2.0, 2.0 }, new[] { 0.0005, 0.0005, 0.0005 }, cost, 2500);
 
-            Orbit result = PatchAround(node, body);
             host.Note("planned course correction: " + Math.Round(node.DeltaV.magnitude, 2) + " m/s");
             var o = new JObj().Add("nodes", NavApi.Nodes(v));
-            if (result == null) o.Add("warning", "The search found no trajectory that reaches " + Places.Name(body) + " from here. The miss may be too large for a small correction.");
-            else o.Add("arrival", new JObj().Add("body", Places.Name(body)).Add("periapsis_m", Math.Round(result.PeA)).Add("inclination_deg", Math.Round(result.inclination, 1)));
+            // FORK: R4-165 (r4) -- the path check; upstream and r4 before: no arrival was a warning, and the node stayed
+            List<string> problems = CheckArrival(node, body, desired, null, out Orbit result);
+            if (result != null) o.Add("arrival", new JObj().Add("body", Places.Name(body)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desired - body.Radius)).Add("inclination_deg", Math.Round(result.inclination, 1)));
+            Verdict(c, solver, node, o, problems, now, "The miss may be too large for a small correction: try an earlier burn (in_seconds), or a larger change by hand (ksp_node) while watching target_approach.");
             c.Result = o;
         }
 
@@ -514,6 +680,8 @@ namespace AIBridge.Api
             ManeuverNode node = solver.AddManeuverNode(now + 120);
             Func<double[], double> cost = x =>
             {
+                // FORK: R4-166 (r4) -- never a burn less than a minute off: the search could walk the node into the past
+                if (x[0] < now + 60.0) return 1e15;
                 node.UT = x[0];
                 node.DeltaV = new Vector3d(0, 0, x[1]);
                 solver.UpdateFlightPlan();
@@ -523,6 +691,10 @@ namespace AIBridge.Api
                     Orbit after = node.nextPatch;
                     return 1e12 - (after != null && after.eccentricity < 1.0 ? after.ApR : 0);
                 }
+                // FORK: R4-164 (r4) -- a burn that leaves the moon outwards can meet the wanted periapsis too, on the far side of an
+                // apoapsis beyond the planet's sphere (the craft leaves for the Sun first) or far beyond the moon's orbit: such a path
+                // costs more than any that falls home, and less than none that escapes the moon; upstream: |PeR - desired| alone
+                if (!ReachesPeriapsis(home) || ClimbsFirst(home, moon)) return 1e11 + Math.Abs(home.PeR - desired);
                 return Math.Abs(home.PeR - desired);
             };
 
@@ -538,11 +710,24 @@ namespace AIBridge.Api
             double[] x = { bestUT, dvGuess * 1.03 };
             yield return Search(x, new[] { o1.period / 150.0, 3.0 }, new[] { 0.05, 0.004 }, cost, 300);
 
-            Orbit result = PatchAround(node, parent);
             host.Note("planned return to " + Places.Name(parent) + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             var o = new JObj().Add("nodes", NavApi.Nodes(v));
-            if (result == null) o.Add("warning", "The search did not find a trajectory that escapes " + Places.Name(moon) + ". Is there enough delta-v, and is the orbit roughly circular?");
-            else o.Add("arrival", new JObj().Add("body", Places.Name(parent)).Add("periapsis_m", Math.Round(result.PeA)).Add("leaves_" + Places.Name(moon).ToLowerInvariant() + "_soi_in_s", Math.Round(result.StartUT - now)));
+            // FORK: R4-164, R4-165 (r4) -- the path check, with the return's own rule (falls home, not out beyond the moon's orbit
+            // first); the reply gives the apoapsis and when the periapsis comes. Upstream and r4 before: a warning only when the
+            // moon was not escaped, and the node stayed
+            List<string> problems = CheckArrival(node, parent, desired, moon, out Orbit result);
+            if (result != null)
+            {
+                var arrival = new JObj().Add("body", Places.Name(parent)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desiredPe))
+                    .Add("leaves_" + Places.Name(moon).ToLowerInvariant() + "_soi_in_s", Math.Round(result.StartUT - now));
+                if (result.eccentricity < 1.0) arrival.Add("apoapsis_m", Math.Round(result.ApA));
+                if (ReachesPeriapsis(result)) arrival.Add("periapsis_in_s", Math.Round(PeriapsisUT(result) - now));
+                o.Add("arrival", arrival);
+            }
+            string hint = result == null
+                ? "Is there enough delta-v, and is the orbit roughly circular?"
+                : "Plan again from a rounder orbit, or make the node by hand (ksp_node add) burning against " + Places.Name(moon) + "'s motion round " + Places.Name(parent) + ", and read its " + Places.Name(parent) + " periapsis and apoapsis before flying it.";
+            Verdict(c, solver, node, o, problems, now, hint);
             c.Result = o;
         }
 
