@@ -2217,7 +2217,7 @@ def sim_copy_params(a, params):
     return hit
 
 
-# FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
+# FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning; R2.1: pitch, placed craft stand up)
 # FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state, cheats, spawn, copy_from_server
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
@@ -2242,7 +2242,7 @@ def sim_copy_params(a, params):
       true_anomaly in degrees. Or like=<craft>: the same orbit as that craft, ahead_m metres ahead of it
       along the orbit (negative: behind; default -1000), or at / true_anomaly. The reply reads the orbit back
       and says how far it is off what you asked (off_by). where=landed: body, lat, lon, heading (the way
-      the craft faces; default 0, north). It is set upright over the spot (height_m: its centre of mass
+      the craft faces; default 0, north), pitch (default 90). It is set upright over the spot (height_m: its centre of mass
       above the ground; by default just over the craft's own size) and lowered gently onto it at a tenth
       of gravity or less, as the game's own Set Position does; not on water. The reply gives the ground's
       slope there. Then the craft is watched by the program "simulation settle" (it flies nothing):
@@ -2254,7 +2254,7 @@ def sim_copy_params(a, params):
       ground, or the sea) or altitude_m (above sea level), speed (horizontal speed over the ground, m/s,
       default 0), heading (its direction, and the way the craft faces; default 0) and vertical_speed (m/s,
       + up, default 0): the top of a hop, the start of a landing at 13 km, an entry at 70 km and 3,000 m/s.
-      The craft is set upright (nose up); the game runs on at once and it falls from there, so have your
+      The craft is set upright (nose up; pitch to change it); the game runs on at once and it falls from there, so have your
       next command ready (ksp_land, ksp_attitude). Every placement reply has stages_warning when the craft
       still has engines in stages not fired yet: a program that stages (ksp_land, the auto stager) fires
       them, launch boosters included; place a craft whose launch stages are spent.
@@ -2362,6 +2362,7 @@ def sim_copy_params(a, params):
        "lat": desc(NUM, "place landed / flight: latitude, degrees."),
        "lon": desc(NUM, "place landed / flight: longitude, degrees."),
        "heading": desc(NUM, "place landed: the way the craft faces; flight: its direction of travel (and facing). Degrees, default 0 (north)."),
+       "pitch": desc(NUM, "place landed / flight: the nose of the part you control from, degrees above the horizon (default 90: straight up, as a rocket or lander stands; 0: level, a plane on its wheels or in level flight). The reply gives the nose's pitch measured after the placement."),
        "height_m": desc(NUM, "place landed: the centre of mass above the ground to lower it from (default: just over the craft's size); flight: above the ground, or the sea."),
        "altitude_m": desc(NUM, "place flight: above sea level (instead of height_m)."),
        "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
@@ -2403,7 +2404,7 @@ def sim_copy_params(a, params):
       title="Simulation: place, spawn, copy, stage, fuel and read back craft; cheats; set the clock")
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
-                   "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
+                   "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "pitch", "height_m", "altitude_m",
                    "speed", "vertical_speed", "settle_s", "ut", "seconds",
                    "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
                    "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked",

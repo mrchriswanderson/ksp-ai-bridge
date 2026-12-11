@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationApi.cs
-// Version: 2.0.2
-// Changed: 2026-12-10 10:21:46 PM PST
+// Version: 2.0.3
+// Changed: 2026-12-11 12:51:27 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 1 (r4): Simulation mode, for tests in a game of one's own. Getting a craft
@@ -508,8 +508,31 @@ namespace AIBridge.Api
                 throw new ApiException("That point of the orbit is " + Math.Round(altitude) + " m up, " + (altitude < ground ? "under" : "at") + " the ground there (" + Math.Round(ground) + " m): choose another point on it (at, true_anomaly) or a higher orbit.");
         }
 
+        /// <summary>
+        /// FORK: cs67 (r4) R2.1 -- the nose (the control part's up, as ksp_vessel's pitch reads it) this many degrees above the horizon
+        /// as the game sets the craft down. The game's Set Position turns the craft by the control part: its "inclination" is that
+        /// nose's pitch (0 lays a rocket on its side: every landed and flight placement did so until R2.1, and the settle report,
+        /// which measures from the attitude it was set in, still called it upright). Default 90: straight up, as a rocket stands.
+        /// </summary>
+        static double PitchAsked(Args a, double lowest)
+        {
+            double p = a.Num("pitch", 90.0);
+            if (!(p >= lowest && p <= 90.0))
+                throw new ApiException("pitch is " + F(lowest, 0) + " to 90: the nose of the part you control from, degrees above the horizon (90, the default: straight up, as a rocket or lander stands; 0: level, as a plane on its wheels).");
+            return p;
+        }
+
+        /// <summary>FORK: cs67 (r4) R2.1 -- the control part's nose above the horizon, degrees (as ksp_vessel's pitch).</summary>
+        static double NosePitch(Vessel v)
+        {
+            Transform t = v != null ? v.ReferenceTransform : null;
+            if (t == null) return double.NaN;
+            Vector3d up = Guidance.Up(v), nose = ((Vector3d)t.up).normalized;
+            return 90.0 - Math.Acos(OrbitMath.Clamp(Vector3d.Dot(up, nose), -1.0, 1.0)) * Deg;
+        }
+
         /// <summary>FORK: cs67 (r4) R2 review -- where=landed's spot and height, worked out and checked with nothing changed (place, before drop_stages_to; spawn, before the craft is made).</summary>
-        sealed class LandedSpot { public CelestialBody Body; public double Lat, Lon, Heading, Terrain, Slope, Height, Settle; }
+        sealed class LandedSpot { public CelestialBody Body; public double Lat, Lon, Heading, Pitch, Terrain, Slope, Height, Settle; }
 
         /// <summary>reference: the craft whose body is the default; reach: the placed craft's, as it will be placed.</summary>
         static LandedSpot LandedAsked(Args a, Vessel reference, double reach)
@@ -517,7 +540,7 @@ namespace AIBridge.Api
             CelestialBody body = BodyArg(a, reference);
             if (!body.hasSolidSurface || body.pqsController == null) throw new ApiException(Places.Name(body) + " has no ground to stand on.");
             if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=landed.");
-            var s = new LandedSpot { Body = body, Lat = a.Num("lat"), Lon = Lon(a.Num("lon")), Heading = Norm360(a.Num("heading", 0)) };
+            var s = new LandedSpot { Body = body, Lat = a.Num("lat"), Lon = Lon(a.Num("lon")), Heading = Norm360(a.Num("heading", 0)), Pitch = PitchAsked(a, 0.0) };
             if (Math.Abs(s.Lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
             s.Terrain = body.TerrainAltitude(s.Lat, s.Lon, true);
             if (body.ocean && s.Terrain < 0)
@@ -537,7 +560,7 @@ namespace AIBridge.Api
             Args a = c.Args;
             LandedSpot spot = LandedAsked(a, v, Reach(v));
             CelestialBody body = spot.Body;
-            double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, terrain = spot.Terrain, slope = spot.Slope, height = spot.Height, settle = spot.Settle;
+            double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, pitch = spot.Pitch, terrain = spot.Terrain, slope = spot.Slope, height = spot.Height, settle = spot.Settle;
             double g = body.gravParameter / Math.Pow(body.Radius + terrain, 2);
             // (the game's ease-in lowers the craft at a fraction of gravity until it is landed: one that brings it down at about 2 m/s)
             double share = OrbitMath.Clamp(4.0 / (2.0 * g * Math.Max(1.0, height)), 0.01, 0.1);
@@ -547,12 +570,14 @@ namespace AIBridge.Api
             string released = LetGo();
             yield return StopWarp();
             v = FlightApi.Active();
-            FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, 0.0, heading, body.ocean, true, share);
+            // (the game's "inclination" is the control part's nose above the horizon: 90 stands it up; R2.1)
+            FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, pitch, heading, body.ocean, true, share);
             // (the craft's axis that points straight up as the game sets it down, in its root part's own terms: its tilt is measured from it)
             Part refPart = v.rootPart;
             Vector3d upThere = ((Vector3d)refPart.transform.position - body.position).normalized;
             Vector3 axis = refPart.transform.InverseTransformDirection((Vector3)upThere);
             string words = "placed '" + v.GetDisplayName() + "' landed on " + Places.Spoken(body) + " at " + F(lat, 4) + ", " + F(lon, 4) + ", facing " + F(heading, 0)
+                + (pitch >= 90.0 ? ", upright" : ", nose " + F(pitch, 0) + " deg above the horizon")
                 + ": lowered from " + F(height, 1) + " m at " + F(share, 3) + " of gravity (ground slope " + F(slope, 1) + " deg)";
             Mark(v, words);
             yield return OffRails(v, 3f);
@@ -562,8 +587,10 @@ namespace AIBridge.Api
                 .Add("landing", slope < 5 ? "flat" : slope < 12 ? "sloping: fine for wide landers, risky for tall ones" : "steep: a lander is likely to tip or slide");
             var lowering = new JObj().Add("from_height_m", Round(height, 1)).Add("gravity_share", Round(share, 3)).Add("about_s", Round(lowerS, 0))
                 .Add("height_above_ground_m", Round(v.radarAltitude, 1));
+            double nose = NosePitch(v);
             c.Result = Reply(words, released)
-                .Add("position", new JObj().Add("body", Places.Name(body)).Add("lat", Round(v.latitude, 5)).Add("lon", Round(v.longitude, 5)).Add("heading", Round(heading, 1)))
+                .Add("position", new JObj().Add("body", Places.Name(body)).Add("lat", Round(v.latitude, 5)).Add("lon", Round(v.longitude, 5)).Add("heading", Round(heading, 1))
+                    .Add("pitch_asked", Round(pitch, 1)).Add("nose_pitch_now", double.IsNaN(nose) ? null : (object)Round(nose, 1)))
                 .Add("ground", ground).Add("lowering", lowering)
                 .Add("settle", settle > 0.0
                     ? "A settle report follows as a flight event, " + F(settle, 0) + " game seconds after touchdown and once the craft has stopped (slower than " + SettleWatch.StillMps + " m/s; at most " + F(SettleWatch.StillCapS, 0) + " s more) (the program 'simulation settle', which flies nothing): the tilt from vertical at the end and at most, the ground's slope under it and at the spot aimed for, the horizontal speed, on the ground or not, upright (tilt " + FellOverDeg + " deg or less) or fallen over, parts destroyed. Wait for it with ksp_wait until {\"program_done\": true}."
@@ -573,13 +600,13 @@ namespace AIBridge.Api
         }
 
         /// <summary>FORK: cs67 (r4) R2 review -- where=flight's spot, height and speed, worked out and checked with nothing changed (as LandedAsked).</summary>
-        sealed class FlightSpot { public CelestialBody Body; public double Lat, Lon, Heading, Height, Speed, Vs; }
+        sealed class FlightSpot { public CelestialBody Body; public double Lat, Lon, Heading, Pitch, Height, Speed, Vs; }
 
         static FlightSpot FlightAsked(Args a, Vessel reference, double reach)
         {
             CelestialBody body = BodyArg(a, reference);
             if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give lat and lon (degrees) for where=flight.");
-            var s = new FlightSpot { Body = body, Lat = a.Num("lat"), Lon = Lon(a.Num("lon")), Heading = Norm360(a.Num("heading", 0)) };
+            var s = new FlightSpot { Body = body, Lat = a.Num("lat"), Lon = Lon(a.Num("lon")), Heading = Norm360(a.Num("heading", 0)), Pitch = PitchAsked(a, -90.0) };
             if (Math.Abs(s.Lat) > 89.9) throw new ApiException("lat is -89.9 to 89.9.");
             // (the game's Set Position measures the height from the ground, or with asl from the sea's surface where the ground is under it)
             double floor = Floor(body, s.Lat, s.Lon);
@@ -599,13 +626,14 @@ namespace AIBridge.Api
             Args a = c.Args;
             FlightSpot spot = FlightAsked(a, v, Reach(v));
             CelestialBody body = spot.Body;
-            double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, height = spot.Height, speed = spot.Speed, vs = spot.Vs;
+            double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, pitch = spot.Pitch, height = spot.Height, speed = spot.Speed, vs = spot.Vs;
 
             int index = FlightGlobals.Bodies.IndexOf(body);
             string released = LetGo();
             yield return StopWarp();
             v = FlightApi.Active();
-            FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, 0.0, heading, body.ocean, false);
+            // (the game's "inclination" is the control part's nose above the horizon: 90 stands it up; R2.1)
+            FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, pitch, heading, body.ocean, false);
             // (The game has set the craft at rest over the ground and leaves the rails next frame. Its orbit set again now from the same
             // position, with the speed asked for added to the ground's own: the game gives it that velocity as it leaves the rails.)
             double ut = Planetarium.GetUniversalTime();
@@ -631,9 +659,11 @@ namespace AIBridge.Api
                 .Add("horizontal_speed", Round(v.horizontalSrfSpeed, 2)).Add("vertical_speed", Round(v.verticalSpeed, 2))
                 .Add("heading_of_travel", flat.magnitude > 0.1 ? Round(Norm360(Math.Atan2(Vector3d.Dot(flat, Guidance.East(v)), Vector3d.Dot(flat, Guidance.North(v))) * Deg), 1) : null)
                 .Add("situation", v.situation.ToString()).Add("orbit", OrbitNow(v));
-            var asked = new JObj().Add("height_m", Round(height, 1)).Add("speed", Round(speed, 2)).Add("heading", Round(heading, 1)).Add("vertical_speed", Round(vs, 2));
+            double noseNow = NosePitch(v);
+            now.Add("nose_pitch", double.IsNaN(noseNow) ? null : (object)Round(noseNow, 1));
+            var asked = new JObj().Add("height_m", Round(height, 1)).Add("speed", Round(speed, 2)).Add("heading", Round(heading, 1)).Add("pitch", Round(pitch, 1)).Add("vertical_speed", Round(vs, 2));
             c.Result = Reply(words, released).Add("now", now).Add("asked", asked)
-                .Add("note", "The game runs on from here: the craft falls (and flies) at once, set upright (nose up) and facing the heading. Have your next command ready (ksp_land, ksp_attitude).")
+                .Add("note", "The game runs on from here: the craft falls (and flies) at once, " + (pitch >= 90.0 ? "set upright (nose up)" : "its nose " + F(pitch, 0) + " deg above the horizon") + " and facing the heading. Have your next command ready (ksp_land, ksp_attitude).")
                 .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
                 .Add("last_event_id", Autopilot.I.Log.LastId);
         }
@@ -1406,4 +1436,10 @@ namespace AIBridge.Api
 // 2026-12-10 - 2.0.2: From the first offline test (r4): no stages_warning when nothing is
 //                     left to drop (the craft's own engines); the settle watch ends when the
 //                     craft it watches is no longer flown (it carried on to the next craft).
+// 2026-12-11 - 2.0.3: R2.1 (r4): place where=landed and where=flight stand the craft up. The
+//                     game's Set Position takes the control part's nose pitch ("inclination")
+//                     and 0 was passed: every placed craft lay on its side, and the settle
+//                     report (tilt from the attitude it was set in) still said upright; a
+//                     lift-off swung it up through the ground. Now pitch (default 90; 0 to 90
+//                     landed, -90 to 90 in flight) and the nose pitch measured after it.
 //-------------------------------------------------------------------------------------/
