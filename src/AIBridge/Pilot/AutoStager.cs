@@ -29,13 +29,20 @@ namespace AIBridge.Pilot
             if (current <= 0 || current - 1 < StopAtStage) return;
             if (Time.realtimeSinceStartup - lastStagedAt < DelayAfter) return;
 
-            if (!ShouldStage(v, current)) { wantSince = -1f; return; }
+            if (!ShouldStage(v, current, out string reason)) { wantSince = -1f; return; }
             if (wantSince < 0f) { wantSince = Time.realtimeSinceStartup; return; }
             // In thick air give the pilot a moment longer to line up with the airflow before dropping anything.
             float delay = v.dynamicPressurekPa > 3.0 ? Mathf.Max(DelayBefore, 0.8f) : DelayBefore;
             if (Time.realtimeSinceStartup - wantSince < delay) return;
-            Fire(ap, "auto-stage");
+            Fire(ap, "auto-stage, " + reason);   // FORK: R4-173 (r4) -- the reason kept (was "auto-stage", and dropped)
         }
+
+        // FORK: R4-173 (r4) -- the reason of the bridge's last staging, for the game's staging event in the same frame or the next
+        static string lastWhy;
+        static int lastWhyFrame = -100;
+
+        /// <summary>R4-173: why the bridge fired the stage the game reports now, or null when the bridge did not.</summary>
+        public static string WhyNow() => Time.frameCount - lastWhyFrame <= 2 ? lastWhy : null;
 
         /// <summary>True from the moment a staging is decided until it has happened.</summary>
         public bool Pending => Enabled && wantSince >= 0f;
@@ -83,7 +90,7 @@ namespace AIBridge.Pilot
         {
             wantSince = -1f;
             lastStagedAt = Time.realtimeSinceStartup;
-            ActivateNextStage(ap);
+            ActivateNextStage(ap, why);
         }
 
         /// <summary>FORK: R4-72 (r4) -- every stage the bridge fires goes through here: the throttle as set now is written into
@@ -91,8 +98,10 @@ namespace AIBridge.Pilot
         /// takes a new throttle into it only on the next frame, so "throttle 0" and "stage" as two flight-plan steps in one
         /// frame dropped a Swivel still at 20 %: it kept burning behind the probe and pushed it (periapsis +35 to -250 km in a
         /// minute), and the warp after it ran into the atmosphere. (R4-48 did this only for a throttle given with stage.)</summary>
-        public static void ActivateNextStage(Autopilot ap)
+        public static void ActivateNextStage(Autopilot ap, string why = null)
         {
+            lastWhy = string.IsNullOrEmpty(why) ? (ap != null && ap.Program != null ? ap.Program.Name : "a bridge command") : why;   // FORK: R4-173 (r4)
+            lastWhyFrame = Time.frameCount;
             Vessel v = FlightGlobals.ActiveVessel;
             if (v != null && v.ctrlState != null)
             {
@@ -114,8 +123,9 @@ namespace AIBridge.Pilot
             StageManager.ActivateNextStage();
         }
 
-        static bool ShouldStage(Vessel v, int current)
+        static bool ShouldStage(Vessel v, int current, out string reason)
         {
+            reason = null;
             var burning = new List<Part>();
             var spent = new List<Part>();
             foreach (Part p in v.parts)
@@ -158,7 +168,11 @@ namespace AIBridge.Pilot
             // beside a burning core are dead weight whether or not an engine waits: a Swivel core with two Hammers under a probe
             // with no engine of its own carried the empty boosters to burnout (periapsis -121 km). Upstream: no staging at all
             // unless an engine was waiting to be lit.
-            if (burning.Count == 0) return engineWaiting;
+            if (burning.Count == 0)
+            {
+                if (engineWaiting) reason = spent.Count > 0 ? "every lit engine has flamed out (" + Titles(spent) + ") and an engine waits in a later stage" : "no engine burns and an engine waits in a later stage";
+                return engineWaiting;
+            }
             if (spent.Count == 0 || !nextHasSeparator) return false;
 
             // Some engines are dry while others still burn: stage only if the next stage drops dry ones and no live ones.
@@ -176,7 +190,26 @@ namespace AIBridge.Pilot
             foreach (Part p in spent) if (dropped.Contains(p)) { dropsSpent = true; break; }
             if (!dropsSpent) return false;
             foreach (Part p in burning) if (dropped.Contains(p)) return false;
+            var dry = new List<Part>();
+            foreach (Part p in spent) if (dropped.Contains(p)) dry.Add(p);
+            reason = "the next stage drops engines that have flamed out (" + Titles(dry) + ") while " + burning.Count + " still burn" + (burning.Count == 1 ? "s" : "");
             return true;
+        }
+
+        // FORK: R4-173 (r4) -- "LV-T45 x2, RT-10" for a reason
+        static string Titles(List<Part> parts)
+        {
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            foreach (Part p in parts)
+            {
+                string t = p.partInfo != null ? p.partInfo.title : p.name;
+                if (!counts.ContainsKey(t)) { counts[t] = 0; order.Add(t); }
+                counts[t]++;
+            }
+            var bits = new List<string>();
+            foreach (string t in order) bits.Add(counts[t] > 1 ? t + " x" + counts[t] : t);
+            return string.Join(", ", bits.ToArray());
         }
 
         static void Collect(Part root, HashSet<Part> into)

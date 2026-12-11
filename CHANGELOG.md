@@ -5,6 +5,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Every staging says who fired it and why: "stage 2 activated by the bridge: auto-stage, the next stage drops engines
+  that have flamed out (RT-10 x2) while 1 still burns", or "(not by the bridge: the player, the game or another mod)".
+  `ksp_control stage` refused with "No stages left" says when the stage list emptied because the craft lost parts (a
+  capsule's decoupler burnt off in an entry while the AI was still thinking, which read like a staging bug).
 - `ksp_land` looks for ground the craft can stand on. Aimed at a spot on an airless world, it reads the slope there and how
   far this craft can lean before it falls (its legs and its centre of mass); ground steeper than 40 % of that lean
   (5 to 12°, or `max_slope_deg`) moves the aim to the nearest flat enough ground within `flat_within_m` (250 m) before the

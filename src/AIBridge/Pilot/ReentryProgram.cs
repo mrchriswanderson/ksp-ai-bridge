@@ -380,7 +380,7 @@ namespace AIBridge.Pilot
             foreach (ModuleParachute c in Chutes(v)) if (c.part.inverseStage > chuteStage) chuteStage = c.part.inverseStage;
             if (chuteStage < 0 || v.currentStage - 1 <= chuteStage) { staged = true; stagingAttitude = false; return; }
             int before = v.parts.Count;
-            AutoStager.ActivateNextStage(ap);   // FORK: R4-72 (r4) -- the throttle as set now goes with the parts that come off
+            AutoStager.ActivateNextStage(ap, "the landing drops what is below the parachutes before the entry");   // FORK: R4-72 (r4) -- the throttle as set now goes with the parts that come off; R4-173 (r4) -- the reason
             lastStageUT = ut;
             ap.Log.Add("staged before entry (stage " + (v.currentStage) + "), " + before + " parts before");
         }

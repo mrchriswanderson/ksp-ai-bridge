@@ -385,7 +385,13 @@ namespace AIBridge.Api
                 // FORK: cs51 -- on the pad a craft with nothing
                 // staged may still be staged, as the space key does: the game's own ActivateNextStage
                 bool onPad = v.situation == Vessel.Situations.PRELAUNCH;
-                if (v.currentStage <= 0 && !onPad) throw new ApiException("No stages left to activate.");
+                // FORK: R4-178 (r4) -- a stage list emptied by parts burnt or broken off says so (a capsule's decoupler burnt off in an
+                // entry while the AI thought; its "No stages left" read like a staging bug)
+                if (v.currentStage <= 0 && !onPad)
+                {
+                    string lost = ap.Log.RecentLosses();
+                    throw new ApiException("No stages left to activate." + (lost != null ? " The stage list emptied as " + lost + ": see ksp_events." : ""));
+                }
                 nothingStaged = v.currentStage <= 0; // FORK: cs51 (N27) -- read before staging: after it the last stage reads 0 too
                 // FORK: R4-48 (r4) -- a throttle given with stage reaches the craft before the split. The game copies the
                 // craft's control state into each part that comes off (Part.decouple), and that state takes a new throttle
@@ -395,7 +401,7 @@ namespace AIBridge.Api
                 // FORK: R4-148 (r4) -- the craft taken before the stage fires, to say afterwards what it did; the stage is the one the
                 // game fires (its stage manager's current stage less one, which v.currentStage follows); upstream: "activated stage " + (v.currentStage - 1)
                 staging = new StageReport(v);
-                ap.Stager.Fire(ap, "commanded");
+                ap.Stager.Fire(ap, "ksp_control stage=true");   // FORK: R4-173 (r4) -- the reason in the stage event (was "commanded")
             }
 
             if (done.Count == 0 && staging == null) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");

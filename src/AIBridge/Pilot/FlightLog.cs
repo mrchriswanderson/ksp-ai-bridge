@@ -130,7 +130,10 @@ namespace AIBridge.Pilot
         void OnStage(int stage)
         {
             lastStageUT = Planetarium.GetUniversalTime();
-            Add("stage " + stage + " activated");
+            // FORK: R4-173 (r4) -- who fired it and why: the bridge's own stagings carry their reason (AutoStager.ActivateNextStage);
+            // any other is the player's, a part's or another mod's
+            string why = AutoStager.WhyNow();
+            Add("stage " + stage + " activated" + (why != null ? " by the bridge: " + why : " (not by the bridge: the player, the game or another mod)"));
         }
 
         // FORK: R4-63 (r4) -- a lost part said which part, where on the craft and why. "part destroyed: FL-T400 Fuel Tank" with
@@ -179,6 +182,20 @@ namespace AIBridge.Pilot
         // FORK: cs67 (r4) R2 -- the parts Simulation mode takes off a craft (drop_stages_to): no "part destroyed" line for them, it says what it took off
         public static readonly HashSet<uint> Removing = new HashSet<uint>();
 
+        // FORK: R4-178 (r4) -- parts the craft flown lost lately (game time of the first and the last, how many, a few titles)
+        public double LostSinceUT = -1e9, LostLastUT = -1e9;
+        public int LostCount;
+        public readonly List<string> LostTitles = new List<string>();
+
+        /// <summary>R4-178: "the craft lost 9 parts (...) in the last 6 s of game time", for a refusal they explain; null if none in 2 minutes.</summary>
+        public string RecentLosses()
+        {
+            double now = Planetarium.GetUniversalTime();
+            if (LostCount == 0 || now - LostLastUT > 120 || now < LostSinceUT) return null;   // (or the clock went back: a revert, a quickload)
+            return "the craft lost " + LostCount + " part" + (LostCount == 1 ? "" : "s") + " (" + string.Join(", ", LostTitles.ToArray()) + (LostCount > LostTitles.Count ? ", ..." : "")
+                + ") from " + Math.Round(now - LostSinceUT) + " s ago, the last " + Math.Round(now - LostLastUT) + " s ago";
+        }
+
         void OnPartDie(Part p)
         {
             if (p == null) return;
@@ -192,6 +209,12 @@ namespace AIBridge.Pilot
                 }
                 dying.Remove(p.flightID);
                 Add(text);
+                // FORK: R4-178 (r4) -- the craft flown's own losses, kept for a refusal that they explain ("No stages left" after the
+                // decoupler burnt off)
+                double now = Planetarium.GetUniversalTime();
+                if (now - LostSinceUT > 120) { LostSinceUT = now; LostCount = 0; LostTitles.Clear(); }
+                LostCount++; LostLastUT = now;
+                if (LostTitles.Count < 6 && p.partInfo != null && !LostTitles.Contains(p.partInfo.title)) LostTitles.Add(p.partInfo.title);
                 return;
             }
             // Parts of a craft just separated from this one (boosters, a dropped stage) going within 200 m: named, so a
