@@ -2088,7 +2088,7 @@ def t_auto_pause(a):
 
 
 # FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
-# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state, cheats
+# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state, cheats, spawn
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
       a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
@@ -2170,6 +2170,19 @@ def t_auto_pause(a):
       Simulation does (by you or the player, at a join, the main menu or another game). While any is
       on, the panel lists them under the switch, and status, state and every reply carry them
       ("simulation_cheats"). A test with a cheat on proves less: say which were on in its report.
+      action=spawn: a craft saved in the VAB or SPH (craft=<name>, as ksp_craft list gives it) added as
+      a NEW craft; the craft you fly stays as it is unless switch=true. where=orbit (the default; the
+      orbit arguments of place) or near (near=<craft> and place's near arguments: a second craft for a
+      docking test); where=landed or flight (place's arguments) parks it in a high orbit, makes it the
+      craft you fly and places it as place does (the game's Set Position moves only the craft flown),
+      and near a craft on the ground does the same beside it. crew as ksp_launch takes it: crew=[names],
+      crew_count, or uncrewed=true (no crew named: empty seats if a probe core flies it, else refused).
+      name=<new name> (default the craft's). drop_stages_to=<n> leaves out the parts that stage n and
+      above would drop (the new craft starts at stage n); activate_engines=true lights the engines of
+      its fired stages once it is flown (needs switch=true or landed/flight). Flying a new craft more
+      than about 2 km away saves the game and loads the flight on it (as ksp_vessels switch does): it
+      is refused when the game will not save now (in the air, under thrust). The reply names the new
+      craft and its id, its orbit (and where it is from the other craft for near), and the crew.
       action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
       back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
       where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
@@ -2180,7 +2193,7 @@ def t_auto_pause(a):
       craft go on and off rails (ran_on_s).
       Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
       and quickload as usual (ksp_flight_save).""",
-      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "cheats", "state"),
+      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "cheats", "state", "spawn"),
        "where": desc(enum("orbit", "landed", "flight", "near"), "place: in an orbit, landed at a spot, in flight over a spot, or near another craft."),
        "vessel": desc(STR, "place (orbit, near), resources, state: another craft than the one flown, by name or id."),
        "body": desc(STR, "place: the body (default: the one the craft is at)."),
@@ -2226,16 +2239,32 @@ def t_auto_pause(a):
        "ignore_max_temperature": desc(BOOL, "cheats: no part overheats."),
        "unbreakable_joints": desc(BOOL, "cheats: no joint between parts breaks."),
        "all": desc(BOOL, "cheats: false switches every one off (true: every one on)."),
+       "craft": desc(STR, "spawn: a craft saved in the VAB or SPH, by name."),
+       "crew": {"type": "array", "items": STR, "description": "spawn: kerbals to put aboard; [] for empty seats."},
+       "crew_count": desc(NUM, "spawn: so many free kerbals aboard instead of names."),
+       "uncrewed": desc(BOOL, "spawn: empty seats."),
+       "name": desc(STR, "spawn: the new craft's name (default: the craft file's)."),
+       "switch": desc(BOOL, "spawn: fly the new craft (where=landed and flight always do)."),
        "ut": desc(NUM, "time: the game time to set."),
        "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
-      title="Simulation: place, stage, fuel and read back a craft; cheats; set the clock")
+      title="Simulation: place, spawn, stage, fuel and read back craft; cheats; set the clock")
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
                    "speed", "vertical_speed", "settle_s", "ut", "seconds",
                    "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
                    "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked",
-                   "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints", "all")
+                   "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints", "all",
+                   "craft", "crew", "name", "switch")
+    if a.get("action") == "spawn":
+        # (as ksp_launch: a count, or empty seats for uncrewed or crew=[])
+        if a.get("crew_count") and not params.get("crew"):
+            params["crew"] = int(a["crew_count"])
+        if a.get("uncrewed") or params.get("crew") == []:
+            params["crew"] = "none"
+        # (flying the new craft may load the flight on it: a scene change)
+        if params.get("switch") or params.get("where") in ("landed", "flight") or params.get("near"):
+            return text(note_events(slow_rpc("sim", params)))
     return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02

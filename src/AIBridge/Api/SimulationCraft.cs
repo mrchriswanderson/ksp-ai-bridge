@@ -303,14 +303,16 @@ namespace AIBridge.Api
 
         static string TankKey(uint partId, string resource) => partId.ToString(CultureInfo.InvariantCulture) + "/" + resource;
 
-        static void RememberAsFlown(Vessel v)
+        /// <summary>The craft's tanks remembered as flown, once (proto: its stored parts, for a craft just added and not loaded).</summary>
+        static void RememberAsFlown(Vessel v, ProtoVessel proto = null)
         {
             if (v == null || asFlown.ContainsKey(v.persistentId)) return;
             var tanks = new Dictionary<string, double>();
-            if (v.loaded)
+            proto = proto ?? v.protoVessel;
+            if (v.loaded && v.parts.Count > 0)
                 foreach (Part p in v.parts) foreach (PartResource r in p.Resources) tanks[TankKey(p.persistentId, r.resourceName)] = r.amount;
-            else if (v.protoVessel != null)
-                foreach (ProtoPartSnapshot s in v.protoVessel.protoPartSnapshots) foreach (ProtoPartResourceSnapshot r in s.resources) tanks[TankKey(s.persistentId, r.resourceName)] = r.amount;
+            else if (proto != null)
+                foreach (ProtoPartSnapshot s in proto.protoPartSnapshots) foreach (ProtoPartResourceSnapshot r in s.resources) tanks[TankKey(s.persistentId, r.resourceName)] = r.amount;
             asFlown[v.persistentId] = tanks;
         }
 

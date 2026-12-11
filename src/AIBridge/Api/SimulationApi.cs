@@ -48,7 +48,7 @@
 //                 its orbit set as the game's Set Orbit sets the flown one's); landed and in
 //                 flight stay for the craft flown (the game's Set Position moves that one).
 //     stages, resources, state: SimulationCraft.cs (drop_stages_to and activate_engines also
-//                 options of place).
+//                 options of place). spawn: SimulationSpawn.cs.
 //     cheats      the game's own CheatOptions (infinite propellant, infinite electricity,
 //                 no crash damage, ignore max temperature, unbreakable joints), each set
 //                 only while Simulation is on; all five off whenever Simulation goes off (by
@@ -99,7 +99,7 @@ namespace AIBridge.Api
             host = h;
             on = false; onFor = null;
             if (h.GetComponent<SimulationWatch>() == null) h.gameObject.AddComponent<SimulationWatch>();
-            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state, cheats
+            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state, cheats, spawn
             Rpc.Async("sim", "Simulation mode (cs67), for tests in a game of your own, offline. params: {action: status|on|off|place|time; "
                 + "place: where: orbit|landed|flight|near, vessel: another craft than the one flown (orbit and near only); orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
                 + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; "
@@ -109,7 +109,8 @@ namespace AIBridge.Api
                 + "stages: drop_stages_to: n (as once stage n has fired, nothing fired), activate_engines; "
                 + "resources: resource (or all), amount: units | 50% | full | empty, preset: full|empty|as_flown, part, stage, include_locked, vessel; "
                 + "cheats: infinite_propellant, infinite_electricity, no_crash_damage, ignore_max_temperature, unbreakable_joints (true|false), all (false: every one off); "
-                + "state: vessel}", Sim);
+                + "state: vessel; "
+                + "spawn: craft (a saved VAB/SPH craft), where: orbit|near|landed|flight with place's arguments, crew: names | a count | none, name, switch, drop_stages_to, activate_engines}", Sim);
         }
 
         // ------------------------------------------------------------------ the switch
@@ -291,8 +292,12 @@ namespace AIBridge.Api
                 case "cheats":
                     yield return CheatsCmd(c);
                     yield break;
+                // FORK: cs67 (r4) R2 -- spawn (SimulationSpawn.cs)
+                case "spawn":
+                    yield return SpawnCmd(c);
+                    yield break;
             }
-            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, cheats, state.");
+            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, cheats, state, spawn.");
         }
 
         static JObj Status(string switched)
@@ -608,19 +613,19 @@ namespace AIBridge.Api
             if (target.LandedOrSplashed || target.situation == Vessel.Situations.PRELAUNCH)
             {
                 if (!flown) throw new ApiException("'" + target.GetDisplayName() + "' is on the ground: a craft is placed beside it landed, and only the craft you fly is placed on the ground. Switch to '" + v.GetDisplayName() + "' first.");
-                JObj beside = NearGround(a, v, target);
+                JObj beside = NearGround(a, Reach(v), target);
                 yield return PlaceLanded(c, v);
                 if (c.Result is JObj landed) landed.Add("near", beside);
                 yield break;
             }
-            NearCheck(a, v, target);
+            NearCheck(a, Reach(v), target);
             string released = flown ? LetGo() : null;
             yield return StopWarp();
             if (flown) v = FlightApi.Active();
             // (the other craft held on rails for the moment, so the place worked out from its orbit is where it is)
             if (target.loaded && !target.packed) target.GoOnRails();
             double ut = Planetarium.GetUniversalTime();
-            NearState(a, v, target, ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where);
+            NearState(a, target, ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where);
             CelestialBody body = target.orbit.referenceBody;
             var o = new Orbit();
             o.UpdateFromStateVectors(r, vel, body, ut);
@@ -659,25 +664,25 @@ namespace AIBridge.Api
             return t;
         }
 
-        /// <summary>Everything near asks for, checked before anything is changed (the place is worked out again at the moment it is set).</summary>
-        static void NearCheck(Args a, Vessel v, Vessel target)
+        /// <summary>Everything near asks for, checked before anything is changed (the place is worked out again at the moment it is set). reach: the placed craft's.</summary>
+        static void NearCheck(Args a, double reach, Vessel target)
         {
             if (!(target.orbit.eccentricity < 1.0)) throw new ApiException("'" + target.GetDisplayName() + "' is on an escape path: near places a craft beside one on a closed orbit.");
             double ut = Planetarium.GetUniversalTime();
-            NearState(a, v, target, ut, out Vector3d r, out Vector3d _, out JObj _, out string _);
+            NearState(a, target, ut, out Vector3d r, out Vector3d _, out JObj _, out string _);
             Vector3d rt = target.orbit.getRelativePositionAtUT(ut);
-            double d = (r - rt).magnitude, need = Reach(v) + Reach(target) + 2.0;
+            double d = (r - rt).magnitude, need = reach + Reach(target) + 2.0;
             if (d < need) throw new ApiException("That is " + F(d, 1) + " m from the other craft's centre, and the two craft reach " + F(need, 1) + " m between them: give distance_m of " + F(Math.Ceiling(need), 0) + " or more.");
             CelestialBody body = target.orbit.referenceBody;
             Vector3d world = body.position + r.xzy;
             double ground = Floor(body, body.GetLatitude(world), Lon(body.GetLongitude(world)));
-            if (r.magnitude - body.Radius < ground + Reach(v) + 20.0) throw new ApiException("That place is at or under the ground: choose another direction or a smaller distance.");
+            if (r.magnitude - body.Radius < ground + reach + 20.0) throw new ApiException("That place is at or under the ground: choose another direction or a smaller distance.");
             double rs = a.Num("rel_speed", 0);
             if (!(rs >= 0.0 && rs <= 500.0)) throw new ApiException("rel_speed is 0 to 500 m/s; rel_direction gives its direction (default toward the other craft).");
         }
 
         /// <summary>The place and velocity near asks for (orbit coordinates) from the other craft's state at ut; where: the words for it.</summary>
-        static void NearState(Args a, Vessel v, Vessel target, double ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where)
+        static void NearState(Args a, Vessel target, double ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where)
         {
             Orbit t = target.orbit;
             Vector3d rt = t.getRelativePositionAtUT(ut), vt = t.getOrbitalVelocityAtUT(ut);
@@ -758,8 +763,8 @@ namespace AIBridge.Api
                 .Add("relative_speed_navball_mps", Round(dv.magnitude, 2));
         }
 
-        /// <summary>Beside a craft on the ground: lat and lon so far from it on a bearing, put into the arguments for the landed placement.</summary>
-        static JObj NearGround(Args a, Vessel v, Vessel target)
+        /// <summary>Beside a craft on the ground: lat and lon so far from it on a bearing, put into the arguments for the landed placement. reach: the placed craft's.</summary>
+        static JObj NearGround(Args a, double reach, Vessel target)
         {
             CelestialBody body = target.mainBody;
             double d = a.Num("distance_m", 50);
@@ -776,7 +781,7 @@ namespace AIBridge.Api
                     default: throw new ApiException("Beside a craft on the ground, direction is north, east, south or west (or give bearing in degrees).");
                 }
             }
-            double need = Reach(v) + Reach(target) + 3.0;
+            double need = reach + Reach(target) + 3.0;
             if (!(d >= need && d <= 20000.0)) throw new ApiException("distance_m is " + F(Math.Ceiling(need), 0) + " (what the two craft reach between them, and a little) up to 20 km here.");
             double radius = body.Radius + Math.Max(0.0, target.altitude), b = bearing / Deg;
             double lat = target.latitude + d * Math.Cos(b) / radius * Deg;
@@ -1300,5 +1305,5 @@ namespace AIBridge.Api
 //                     drop_stages_to and activate_engines; the actions stages, resources
 //                     and state (SimulationCraft.cs); cheats (the game's CheatOptions, all
 //                     off when Simulation goes off; shown in the panel, status, state and
-//                     every reply).
+//                     every reply); spawn (SimulationSpawn.cs).
 //-------------------------------------------------------------------------------------/

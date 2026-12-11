@@ -1038,6 +1038,27 @@ namespace AIBridge.Api
             c.Result = summary;
         }
 
+        // FORK: cs67 (r4) R2 -- for Simulation's spawn: a saved craft found as the launch finds it, and its crew taken by the launch's rule
+        /// <summary>The craft file named, as ksp_launch finds it (this save's VAB and SPH, then the stock craft).</summary>
+        internal static string CraftFile(string name, out EditorFacility facility) => FindCraft(name, out facility);
+
+        /// <summary>
+        /// The crew a launch of this craft would take for the crew argument given (names, a count, "none" or [] for empty seats), by
+        /// the launch's own rule (refused when no crew is named and only crew can fly it). aboard: their names; hired: kerbals hired
+        /// for a count outside a career, or null.
+        /// </summary>
+        internal static VesselCrewManifest LaunchCrew(object crewArg, ConfigNode craftNode, out List<object> aboard, out string hired)
+        {
+            hired = null;
+            CrewAsk ask = AskedCrew(crewArg, craftNode, out List<object> names, out int count);
+            if (ask == CrewAsk.NotNamed) throw new ApiException(NoCrewNamed);
+            VesselCrewManifest manifest = ask == CrewAsk.Names ? ManifestFor(craftNode, names)
+                : ask == CrewAsk.Count ? ManifestOf(craftNode, count, ref hired)
+                : VesselCrewManifest.FromConfigNode(craftNode);
+            aboard = NamesIn(manifest);
+            return manifest;
+        }
+
         // FORK: R4-42 (r4) -- what a launch's crew argument asks for
         /// <summary>Empty: crew "none" (uncrewed=true), an empty list, or a count below 1. Names, Count: those kerbals, so many
         /// free ones. NotNamedProbe: no crew given and a probe core can fly the craft (empty seats). NotNamed: no crew given
