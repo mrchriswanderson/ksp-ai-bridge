@@ -5,6 +5,11 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- More time to act before the air. A warp stops 180 s before an atmosphere entry instead of 30 s (`air_lead_s` sets it,
+  10 to 900 s): on a multiplayer server, where the game never waits for the AI, two of its calls fit. And AI Freeze
+  (Realtime AI off, offline) also holds the game while the craft coasts, with nothing of the AI's flying it, toward the
+  air or the ground within 60 s. An AI that thought 70 s after a warp's 30 s stop found its capsule burnt before its
+  staging command came.
 - Every staging says who fired it and why: "stage 2 activated by the bridge: auto-stage, the next stage drops engines
   that have flamed out (RT-10 x2) while 1 still burns", or "(not by the bridge: the player, the game or another mod)".
   `ksp_control stage` refused with "No stages left" says when the stage list emptied because the craft lost parts (a

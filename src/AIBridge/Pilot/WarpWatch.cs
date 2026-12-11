@@ -14,7 +14,7 @@ namespace AIBridge.Pilot
     /// ksp_warp by time uses it to stop 30 s before (NavApi.WarpCmd, which watches its own warp). Tick, every frame, watches every
     /// other warp on rails: the programs' warp-to, a rate warp, a warp ksp_warp left running, and the player's own; it slows and
     /// stops one that would reach the ground, 30 s before. A rate warp from ksp_warp is also stopped at the end asked for (seconds or
-    /// ut), 30 s before the atmosphere (unless into_atmosphere) and at a sphere-of-influence change; a ksp_wait whose until is met
+    /// ut), 180 s before the atmosphere (air_lead_s; unless into_atmosphere) and at a sphere-of-influence change; a ksp_wait whose until is met
     /// stops it. Each stop is a flight event.
     /// </summary>
     public static class WarpWatch
@@ -22,6 +22,17 @@ namespace AIBridge.Pilot
         const double GroundLead = 30;   // game seconds before the ground at which a warp ends
 
         /// <summary>The highest ground of a body above its sea level (m); 0 when unknown.</summary>
+        /// <summary>
+        /// FORK: R4-178 (r4) -- how long before the air a warp stops by default (was 30 s): time for the AI to act
+        /// after it. Sized for a LunaMultiplayer server, where AI Freeze never holds the game and an AI often thinks 30 to 90 s
+        /// between two calls: two calls fit. ksp_warp's air_lead_s changes it for one warp.
+        /// </summary>
+        public const double AirLead = 180;
+
+        /// <summary>R4-178: a warp's air_lead_s, or the default; 10 to 900 s.</summary>
+        public static double AirLeadOf(Args a) => a != null && a.Has("air_lead_s") ? Math.Max(10, Math.Min(900, a.Num("air_lead_s"))) : AirLead;
+        static double rateAirLead = AirLead;
+
         public static double MaxTerrain(CelestialBody b)
         {
             try { if (b != null && b.pqsController != null) return Math.Max(0, b.pqsController.radiusMax - b.Radius); } catch { }
@@ -105,8 +116,9 @@ namespace AIBridge.Pilot
         public static bool RateArmed => rateArmed;
 
         /// <summary>A rate warp started by ksp_warp: watched for its end, the air and the sphere, besides the ground.</summary>
-        public static void ArmRate(double until, bool intoAir, Vessel v)
+        public static void ArmRate(double until, bool intoAir, Vessel v, double airLead = AirLead)
         {
+            rateAirLead = airLead;   // FORK: R4-178 (r4)
             rateArmed = true;
             rateUntil = until;
             rateIntoAir = intoAir;
@@ -244,8 +256,8 @@ namespace AIBridge.Pilot
                 if (rateArmed && !grounded && !rateIntoAir && v.mainBody.atmosphere && v.altitude > v.mainBody.atmosphereDepth)
                 {
                     double entry = NavApi.AtmosphereEntryUT(v.orbit, now, now + window);
-                    if (!double.IsNaN(entry) && (double.IsNaN(when) || entry - 30 < when))
-                    { when = Math.Max(now, entry - 30); why = "30 s before the craft enters " + Places.Name(v.mainBody) + "'s atmosphere; into_atmosphere=true warps on"; }
+                    if (!double.IsNaN(entry) && (double.IsNaN(when) || entry - rateAirLead < when))   // FORK: R4-178 (r4) -- the warp's lead (was 30 s)
+                    { when = Math.Max(now, entry - rateAirLead); why = rateAirLead + " s before the craft enters " + Places.Name(v.mainBody) + "'s atmosphere; into_atmosphere=true warps on"; }
                 }
                 if (rails && !grounded)
                 {

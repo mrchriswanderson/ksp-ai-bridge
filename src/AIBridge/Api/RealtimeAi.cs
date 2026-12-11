@@ -13,7 +13,8 @@
 //   off (AI Freeze; a new game's default), once the last one has ended and none has begun for
 //   1.5 seconds, the game's own pause
 //   (FlightDriver.SetPause, as its Esc key) holds the flight, and it goes on the moment the
-//   AI's next tool begins. Only while one of the AI's holds or programs flies the ship
+//   AI's next tool begins. Only while one of the AI's holds or programs flies the ship (R4-178, r4: or the craft coasts
+//   toward the air or the ground within 60 s)
 //   (Autopilot.Engaged): not while a flight plan runs (it flies unattended, and its steps
 //   time out on the real clock), nor in time warp (the AI has asked for time to pass), nor
 //   on the pad before lift-off (the AI plans there), nor when the player has taken the
@@ -97,7 +98,7 @@ namespace AIBridge.Api
         static float Wait => autoWait;
 
         /// <summary>The switch's tooltip.</summary>
-        public const string Tip = "Realtime AI on: the game runs on in real time while the AI thinks. Off (AI Freeze): while the AI thinks between its commands and one of its holds or programs flies the ship, the game pauses, and goes on when the AI acts, after a minute at most, or with Esc (not during a flight plan or time warp, nor after Take controls). Each such wait is logged. Kept for this game; off in a new game.";
+        public const string Tip = "Realtime AI on: the game runs on in real time while the AI thinks. Off (AI Freeze): while the AI thinks between its commands and one of its holds or programs flies the ship (or the craft coasts toward the air or the ground within 60 s), the game pauses, and goes on when the AI acts, after a minute at most, or with Esc (not during a flight plan or time warp, nor after Take controls). Each such wait is logged. Kept for this game; off in a new game.";
 
         static BridgeHost host;
         static bool wasBusy, holding, spent, tracking;
@@ -222,7 +223,7 @@ namespace AIBridge.Api
                 .Add("means", Multiplayer.Connected ? "Multiplayer (LunaMultiplayer): the game is never held while you think, whatever is set here."
                     : On ? "Realtime AI is on: the game is never held while you think, whatever is set here."
                     : !active ? "Off for this flight: the game runs on in real time while you think."
-                    : "When your last command ends and no new one starts within " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s, while one of your holds or programs flies the ship (not during a flight plan or time warp, on the pad, or after the player takes the controls), the game is "
+                    : "When your last command ends and no new one starts within " + Math.Round(autoWait, 1).ToString(CultureInfo.InvariantCulture) + " s, while one of your holds or programs flies the ship or the craft coasts toward the air or the ground within 60 s (not during a flight plan or time warp, on the pad, or after the player takes the controls), the game is "
                       + (autoRate > 0f ? "slowed to " + Speed(autoRate) : "paused") + " until your next command begins, at most " + Math.Round(Cap) + " s.");
             return o;
         }
@@ -388,10 +389,42 @@ namespace AIBridge.Api
         /// <summary>In flight, an AI there and in charge, something of its flying the ship (a hold, a program or a flight plan): a gap worth logging.</summary>
         static bool Flying() =>
             host.AiEnabled && HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null
-            && !SceneWatch.Loading && AiStatus.Present && (Autopilot.Engaged || SequenceApi.Running)
+            && !SceneWatch.Loading && AiStatus.Present && (Autopilot.Engaged || SequenceApi.Running || CoastMeets() != null)
             // (never on the pad, before lift-off: the AI plans there, and nothing flies yet; no pause there, so the planning
             // on the pad is not recorded as AI Freeze)
             && FlightGlobals.ActiveVessel.situation != Vessel.Situations.PRELAUNCH;
+
+        // FORK: R4-178 (r4) -- a coast with nothing of the AI's flying, whose path meets the air or the ground within CoastS game
+        // seconds, is held too. A warp stopped 30 s before Kerbin's air; the AI thought 70 s, the game ran on
+        // (only a hold or a program was held), and the capsule burnt with its decoupler before the AI's stage command came.
+        const double CoastS = 60;
+        static string coastText;
+        static float coastAt = -10f;
+
+        /// <summary>What the coast meets within 60 s ("Kerbin's air in 24 s"), or null; worked out at most twice a second.</summary>
+        static string CoastMeets()
+        {
+            float real = Time.realtimeSinceStartup;
+            if (real - coastAt < 0.5f) return coastText;
+            coastAt = real;
+            coastText = null;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null || v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH || v.orbit == null) return null;
+            CelestialBody b = v.mainBody;
+            double now = Planetarium.GetUniversalTime();
+            try
+            {
+                if (b.atmosphere && v.altitude > b.atmosphereDepth)
+                {
+                    double entry = NavApi.AtmosphereEntryUT(v.orbit, now, now + CoastS);
+                    if (!double.IsNaN(entry)) return coastText = Places.Name(b) + "'s air in " + Math.Round(Math.Max(0, entry - now)) + " s";
+                }
+                double impact = WarpWatch.ImpactUT(v.orbit, now, now + CoastS, out double _, out double _, out double _);
+                if (!double.IsNaN(impact)) return coastText = "the ground in " + Math.Round(Math.Max(0, impact - now)) + " s";
+            }
+            catch (Exception) { }
+            return null;
+        }
 
         /// <summary>Why a gap was not held, or null when it may be.</summary>
         static string WhyNot()
@@ -401,7 +434,7 @@ namespace AIBridge.Api
             if (!autoOn || autoRate >= 1f) return "the AI turned its auto pause off for this flight";
             if (!Flying()) return "nothing of the AI's flies the ship";
             if (SequenceApi.Running) return "a flight plan flies the ship";
-            if (!Autopilot.Engaged) return "nothing of the AI's flies the ship";
+            if (!Autopilot.Engaged && CoastMeets() == null) return "nothing of the AI's flies the ship";   // FORK: R4-178 (r4) -- or a coast that meets the air or the ground
             if (TimeWarp.fetch == null || TimeWarp.CurrentRateIndex != 0) return "time warp";
             return null;
         }

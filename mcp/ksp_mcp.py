@@ -1831,7 +1831,7 @@ def wait_vessel_unchanged(before, now):
 # FORK: cs18 -- the warp's traps said where the AI reads
 WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seconds or ut given with the rate
       end it there, slowing down to arrive; a ksp_wait whose until is met ends it too). It also stops 30 s before
-      the ground (on rails), 30 s before the atmosphere unless into_atmosphere=true, and at a sphere-of-influence
+      the ground (on rails), 180 s before the atmosphere (air_lead_s) unless into_atmosphere=true, and at a sphere-of-influence
       change; each stop is a flight event, and the reply's "stops" lists them. A warp while an engine burns under your throttle hold, with no program or flight plan to end
       it: once you think past your response time, the game drops it to 1x (Realtime AI off) or only tells you
       (Realtime AI on), as a flight event."""
@@ -1844,7 +1844,8 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
       time is reached or a flight event occurs (not a contract objective that comes and goes); a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again with the same arguments until it says
       "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.
-      A warp from above the air stops 30 s before the craft enters an atmosphere on the way, checked again as it
+      A warp from above the air stops 180 s before the craft enters an atmosphere (air_lead_s: time to act after it, also
+      where the game is never paused for the AI, on a multiplayer server) on the way, checked again as it
       goes (the orbit may change: a dropped engine still burning), and at the latest on reaching the air (the
       reply's "atmosphere" says so); into_atmosphere=true warps on. A warp never goes into the ground: it stops
       30 s before the path meets the terrain (the reply's "ground" says where), checked again as it goes, and
@@ -1855,10 +1856,13 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
       part=<its core> field=hibernateOnWarp value=true.""" + WARP_TRAPS,
       # FORK: cs18 -- the warp's traps, above
       {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM,
-       "into_atmosphere": BOOL},
+       "into_atmosphere": BOOL,
+       # FORK: R4-178 (r4) -- the stop before the air, settable
+       "air_lead_s": desc(NUM, "Seconds before an atmosphere entry that the warp stops (default 180, 10 to 900): the time you have "
+                               "to stage, turn or start a program before the air. Two of your calls fit in 180 s.")},
       title="Time warp")
 def t_warp(a):
-    params = clean(a, "to", "seconds", "ut", "lead_s", "rate", "into_atmosphere")
+    params = clean(a, "to", "seconds", "ut", "lead_s", "rate", "into_atmosphere", "air_lead_s")
     c = ctx()
     budget = LIMITS.budget()
     result = None
@@ -2120,7 +2124,8 @@ def t_flight_data(a):
       ksp_warp. Refused while the player's Realtime AI switch is on (the game then runs in real time while
       you think; time warp is still allowed); going on (pause=false, speed=1) is always allowed. With
       Realtime AI off (AI Freeze) the game already pauses by itself while you think between commands,
-      while one of your holds or programs flies the ship: no need to pause for that. With neither, says
+      while one of your holds or programs flies the ship, or the craft coasts toward the air or the ground within
+      60 s: no need to pause for that. With neither, says
       how it is: paused and by whom, the speed, the switch.
       Time while you think: either way, fly so that it needs pausing as little as possible. Plan on the
       pad and before each manoeuvre, where nothing is pausing; hand sequences to ksp_flight_plan, which is
@@ -2138,7 +2143,8 @@ def t_time(a):
 @tool("ksp_auto_pause",
       """How the game waits for you while you think, for this flight (AI Freeze). With the player's
       Realtime AI switch off: when your last command ends and no new one starts within response_s
-      (1.5 s by default), while one of your holds or programs flies the ship (not during a flight plan
+      (1.5 s by default), while one of your holds or programs flies the ship, or the craft coasts toward the air
+      or the ground within 60 s (r4; offline only: a multiplayer server is never held) (not during a flight plan
       or time warp, on the pad, or after the player takes the controls), the game is held at rate until
       your next command begins, at most cap_s (the game's, a minute by default). rate 0 (the default) is
       a full pause; 0.1 to 1 is slow motion instead (1: normal speed, no hold). response_s is 0.5 to 15

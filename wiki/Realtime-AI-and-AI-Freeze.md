@@ -23,7 +23,7 @@ On a LunaMultiplayer server there is no choice. LunaMultiplayer's own wiki: "You
 | | While the AI thinks |
 | --- | --- |
 | **Realtime AI on** (green) | The game runs on in real time, as it always did. Each gap of over 1.5 s between the AI's commands in flight is logged. |
-| **Realtime AI off: AI Freeze** | From 1.5 s after one of the AI's tools ends, while one of its holds or programs flies the ship, the game's own pause holds the flight, at most 60 s. It goes on at the AI's next tool, or when the player presses Esc. Never on the pad: planning before lift-off is not held. |
+| **Realtime AI off: AI Freeze** | From 1.5 s after one of the AI's tools ends, while one of its holds or programs flies the ship, or the craft coasts toward the air or the ground within 60 s (r4), the game's own pause holds the flight, at most 60 s. It goes on at the AI's next tool, or when the player presses Esc. Never on the pad: planning before lift-off is not held. |
 
 - **Not after the player steps in:** AI Freeze does not hold the game after the player has pressed Take controls or Pause AI.
 - **At most a minute,** because the AI may have finished and be talking to the player, which the game cannot see.

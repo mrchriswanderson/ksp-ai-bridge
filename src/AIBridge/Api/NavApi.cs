@@ -25,7 +25,7 @@ namespace AIBridge.Api
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
             Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
-            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 30 s before an atmosphere entry unless true)}", WarpCmd);
+            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900)}", WarpCmd);
             Rpc.Async("set_time", "Set the game's clock straight to a later time, without a warp: craft are held on rails for the moment it takes, as a warp holds them (landed ones stay where they stand, orbiting ones go on along their orbits). Forward only. params: {ut, seconds or hours (on from now), sun: degrees above the horizon at the craft (at the space centre outside flight), rising: true (morning, as given) or false (evening)}. On a world whose day is long (Venus's 117 days) the sun reached is a few degrees off the one asked for; the result's sun_deg says where it stands.", SetTimeCmd);
 
             Rpc.Sync("bodies", "Planets and moons with the numbers needed for planning. params: {name}", Bodies).AlwaysAllowed = true;
@@ -1107,9 +1107,9 @@ namespace AIBridge.Api
                 if (index > 0 && v != null)
                 {
                     double rateEnd = a.Has("ut") ? a.Num("ut") : a.Has("seconds") ? now + a.Num("seconds") : double.NaN;
-                    WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v);
+                    WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v, WarpWatch.AirLeadOf(a));   // FORK: R4-178 (r4) -- air_lead_s
                     rated.Add("stops", (double.IsNaN(rateEnd) ? "" : "at UT " + R(rateEnd, 0) + " (slowing down to it); ")
-                        + "30 s before the ground (on rails)" + (a.Bool("into_atmosphere", false) ? "" : ", 30 s before the atmosphere") + ", at a sphere-of-influence change, and when a ksp_wait's until is met; each stop is a flight event");
+                        + "30 s before the ground (on rails)" + (a.Bool("into_atmosphere", false) ? "" : ", " + WarpWatch.AirLeadOf(a) + " s before the atmosphere") + ", at a sphere-of-influence change, and when a ksp_wait's until is met; each stop is a flight event");
                 }
                 c.Result = rated;
                 yield break;
@@ -1152,15 +1152,18 @@ namespace AIBridge.Api
             // and the warp stops at the air at the latest. Before, the game's own stop at 70 km read as "rails refused" and the
             // warp went on in 4x physics warp to the ground.
             bool intoAir = a.Bool("into_atmosphere", false);
+            double airLead = WarpWatch.AirLeadOf(a);   // FORK: R4-178 (r4) -- 180 s by default, air_lead_s
             CelestialBody airBody = v != null ? v.orbit.referenceBody : null;
             bool aboveAir = v != null && !v.LandedOrSplashed && airBody != null && airBody.atmosphere && v.altitude > airBody.atmosphereDepth;
             if (v != null && !v.LandedOrSplashed && !intoAir)
             {
+                // FORK: R4-178 (r4) -- 120 s before the air (was 30): an AI that thought 70 s after a warp's 30 s stop
+                // found its capsule burnt, the decoupler with it
                 double entry = AtmosphereEntryUT(v.orbit, now, target);
-                if (!double.IsNaN(entry) && entry - 30 < target)
+                if (!double.IsNaN(entry) && entry - airLead < target)
                 {
-                    target = Math.Max(now + 1, entry - 30);
-                    airStop = "stopped 30 s before the craft enters " + Places.Name(v.orbit.referenceBody) + "'s atmosphere (UT " + R(entry, 0) + "); into_atmosphere=true warps on";
+                    target = Math.Max(now + 1, entry - airLead);
+                    airStop = "stopped " + airLead + " s before the craft enters " + Places.Name(v.orbit.referenceBody) + "'s atmosphere (UT " + R(entry, 0) + "); into_atmosphere=true warps on";
                 }
             }
             // FORK: R4-159 (r4) -- nor into the ground: a warp by seconds on a Minmus descent (periapsis -1 km) hit 3,123 m terrain at
@@ -1257,11 +1260,11 @@ namespace AIBridge.Api
                     if (airCraft != null && airCraft.orbit.referenceBody == airBody)
                     {
                         double entryNow = AtmosphereEntryUT(airCraft.orbit, ut, target);
-                        if (!double.IsNaN(entryNow) && entryNow - 30 < target - 1)
+                        if (!double.IsNaN(entryNow) && entryNow - airLead < target - 1)   // FORK: R4-178 (r4) -- 120 s (was 30)
                         {
-                            target = Math.Max(ut + 1, entryNow - 30);
+                            target = Math.Max(ut + 1, entryNow - airLead);
                             lastWarpTarget = target;
-                            airStop = "stopped 30 s before the craft enters " + Places.Name(airBody) + "'s atmosphere (UT " + R(entryNow, 0) +
+                            airStop = "stopped " + airLead + " s before the craft enters " + Places.Name(airBody) + "'s atmosphere (UT " + R(entryNow, 0) +
                                       ", found during the warp: the orbit changed after it began); into_atmosphere=true warps on";
                             if (!physicsFallback && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
                             {
