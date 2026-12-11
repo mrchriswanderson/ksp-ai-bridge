@@ -2087,8 +2087,138 @@ def t_auto_pause(a):
     return text(rpc("auto_pause", clean(a, "on", "rate", "response_s", "cap_s")))
 
 
+# FORK: cs67 (r4) R2 -- copy_from_server: a LunaMultiplayer server's stored craft, found here by name or id in the folders
+# that KSP_SIM_SERVER_VESSELS names (each a server's Universe/Vessels folder, or a copy of it; several separated by the
+# system's path separator or "|") and sent to the game as text, with the server's kerbal files for its crew (the Kerbals
+# folder beside it). The game cannot read a server's folders itself.
+SIM_VESSELS_ENV = "KSP_SIM_SERVER_VESSELS"
+STOCK_BODIES = ["Sun", "Kerbin", "Mun", "Minmus", "Moho", "Eve", "Duna", "Ike", "Jool", "Laythe", "Vall", "Bop", "Tylo",
+                "Gilly", "Pol", "Dres", "Eeloo"]
+
+
+def sim_vessel_dirs():
+    out = []
+    for part in (os.environ.get(SIM_VESSELS_ENV) or "").replace("|", os.pathsep).split(os.pathsep):
+        part = os.path.expanduser(part.strip())
+        if part and part not in out:
+            out.append(part)
+    return out
+
+
+def sim_vessel_head(path):
+    """A stored craft's own values (name, type, sit, pid, persistentId, lastUT) and its orbit's body index, read from its file."""
+    info, stack, last = {}, [], ""
+    try:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+            for line in f:
+                s = line.strip()
+                if s.endswith("{") and s != "{":
+                    stack.append(s[:-1].strip())
+                    continue
+                if s == "{":
+                    stack.append(last)
+                    continue
+                if s == "}":
+                    if stack:
+                        stack.pop()
+                    continue
+                if "=" in s:
+                    k, v = [x.strip() for x in s.split("=", 1)]
+                    if not stack and k in ("pid", "persistentId", "name", "type", "sit", "lastUT") and k not in info:
+                        info[k] = v
+                    elif stack == ["ORBIT"] and k == "REF":
+                        info["ref"] = v
+                elif s:
+                    last = s
+    except OSError:
+        return None
+    return info
+
+
+def sim_server_vessels():
+    found = []
+    for d in sim_vessel_dirs():
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.lower().endswith(".txt"):
+                continue
+            path = os.path.join(d, fn)
+            info = sim_vessel_head(path)
+            if not info or "name" not in info:
+                continue
+            info.update({"id": fn[:-4], "file": path, "folder": d})
+            try:
+                info["stored"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(path)))
+            except OSError:
+                pass
+            found.append(info)
+    return found
+
+
+def sim_vessel_line(x):
+    ref = x.get("ref") or ""
+    body = STOCK_BODIES[int(ref)] if ref.isdigit() and int(ref) < len(STOCK_BODIES) else ("body " + ref if ref else "?")
+    return "%s: %s (%s, %s, %s; stored %s)" % (x.get("id"), x.get("name"), x.get("type", "?"), (x.get("sit") or "?").lower(), body, x.get("stored", "?"))
+
+
+def sim_find_vessel(want):
+    dirs = sim_vessel_dirs()
+    if not dirs:
+        raise BridgeError("server_vessel needs the environment variable %s in this MCP server's settings: the folder where a "
+                          "LunaMultiplayer server keeps its stored craft (its Universe/Vessels folder, or a copy of it), or several "
+                          "separated by %r. Without it, give vessel_node (a stored craft's text) or file (a path the game can read)."
+                          % (SIM_VESSELS_ENV, os.pathsep))
+    found = sim_server_vessels()
+    if not found:
+        raise BridgeError("No stored craft in the folders %s names (%s)." % (SIM_VESSELS_ENV, ", ".join(dirs)))
+    w = want.strip().lower()
+    hits = [x for x in found if w in (x["id"].lower(), (x.get("pid") or "").lower(), x.get("persistentId") or "")
+            or w.replace("-", "") == (x.get("pid") or "").lower()]
+    if not hits:
+        hits = [x for x in found if x.get("name", "").lower() == w]
+    if not hits:
+        hits = [x for x in found if w in x.get("name", "").lower()]
+    if not hits:
+        raise BridgeError("No stored craft named or numbered '%s' (server_vessel=list lists them)." % want)
+    if len(hits) > 1:
+        raise BridgeError("%d stored craft match '%s': give the id of one. %s" % (len(hits), want, "; ".join(sim_vessel_line(x) for x in hits[:20])))
+    return hits[0]
+
+
+def sim_copy_params(a, params):
+    """server_vessel: the stored craft's text and its crew's kerbal files put into the call; list: the stored craft, no call."""
+    want = str(a["server_vessel"])
+    if want.strip().lower() in ("list", "?", "*"):
+        if not sim_vessel_dirs():
+            sim_find_vessel(want)  # (raises with how to set the folders)
+        found = sim_server_vessels()
+        return {"server_vessels": [sim_vessel_line(x) for x in found], "count": len(found), "folders": sim_vessel_dirs(),
+                "note": "Copy one with server_vessel=<its id, or a name that only it has>. Bodies by the stock order of their numbers."}
+    hit = sim_find_vessel(want)
+    with open(hit["file"], "r", encoding="utf-8-sig", errors="replace") as f:
+        params["vessel_node"] = f.read()
+    kerbals, names = [], []
+    for line in params["vessel_node"].splitlines():
+        s = line.strip()
+        if s.startswith("crew") and "=" in s and s.split("=", 1)[0].strip() == "crew":
+            n = s.split("=", 1)[1].strip()
+            if n and n not in names:
+                names.append(n)
+    kdir = os.path.join(os.path.dirname(os.path.normpath(hit["folder"])), "Kerbals")
+    for n in names:
+        kp = os.path.join(kdir, n + ".txt")
+        if os.path.isfile(kp):
+            with open(kp, "r", encoding="utf-8-sig", errors="replace") as f:
+                kerbals.append(f.read())
+    if kerbals:
+        params["kerbal_nodes"] = kerbals
+    params["source"] = "the server's stored craft " + hit["id"]
+    return hit
+
+
 # FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
-# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state, cheats, spawn
+# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state, cheats, spawn, copy_from_server
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
       a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
@@ -2183,6 +2313,22 @@ def t_auto_pause(a):
       than about 2 km away saves the game and loads the flight on it (as ksp_vessels switch does): it
       is refused when the game will not save now (in the air, under thrust). The reply names the new
       craft and its id, its orbit (and where it is from the other craft for near), and the crew.
+      action=copy_from_server: a craft from a LunaMultiplayer server's store copied into this game as it
+      is there (parts, fuel and other resources, crew seats, orbit or landing spot), to replay a server
+      situation offline. server_vessel=<name or id> finds it among the stored craft in the folders the
+      environment variable KSP_SIM_SERVER_VESSELS names (in this MCP server's settings: a server's
+      Universe/Vessels folder or a copy of it, several separated by the system's path separator); the
+      server's Kerbals folder beside it gives the crew's traits and levels. server_vessel=list lists
+      them (id, name, type, situation, body, when stored). Or give vessel_node (the stored craft's
+      text) or file (a path the game itself can read). The copy gets new ids, so it clashes with
+      nothing here and can be copied twice; name=<new name> renames it. Its crew are made available
+      here first: a kerbal missing here is made (from the server's file when found), one lost here is
+      brought back, one aboard another craft here is replaced in the seat by a stand-in of the same
+      trait and level (crew_notes says which). Refused when a loaded craft stands where the copy
+      appears (move it first) or the game lacks a part. Its orbit is the stored one, but where it is on
+      it follows this game's clock: ksp_sim action=time ut=<stored_at_ut> puts it, and the planets and
+      moons, where they stood when the server stored it. switch=true flies it. The copy never goes
+      back to the server: Simulation is offline only.
       action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
       back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
       where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
@@ -2193,7 +2339,7 @@ def t_auto_pause(a):
       craft go on and off rails (ran_on_s).
       Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
       and quickload as usual (ksp_flight_save).""",
-      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "cheats", "state", "spawn"),
+      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "cheats", "state", "spawn", "copy_from_server"),
        "where": desc(enum("orbit", "landed", "flight", "near"), "place: in an orbit, landed at a spot, in flight over a spot, or near another craft."),
        "vessel": desc(STR, "place (orbit, near), resources, state: another craft than the one flown, by name or id."),
        "body": desc(STR, "place: the body (default: the one the craft is at)."),
@@ -2243,11 +2389,14 @@ def t_auto_pause(a):
        "crew": {"type": "array", "items": STR, "description": "spawn: kerbals to put aboard; [] for empty seats."},
        "crew_count": desc(NUM, "spawn: so many free kerbals aboard instead of names."),
        "uncrewed": desc(BOOL, "spawn: empty seats."),
-       "name": desc(STR, "spawn: the new craft's name (default: the craft file's)."),
-       "switch": desc(BOOL, "spawn: fly the new craft (where=landed and flight always do)."),
+       "name": desc(STR, "spawn, copy_from_server: the new craft's name (default: the craft file's, the server's)."),
+       "switch": desc(BOOL, "spawn, copy_from_server: fly the new craft (spawn where=landed and flight always do)."),
+       "server_vessel": desc(STR, "copy_from_server: a server's stored craft by name or id, found in the folders KSP_SIM_SERVER_VESSELS names; \"list\" lists them."),
+       "vessel_node": desc(STR, "copy_from_server: a stored craft's VESSEL node as text (instead of server_vessel)."),
+       "file": desc(STR, "copy_from_server: the path of a stored craft's file that the game can read (instead of server_vessel)."),
        "ut": desc(NUM, "time: the game time to set."),
        "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
-      title="Simulation: place, spawn, stage, fuel and read back craft; cheats; set the clock")
+      title="Simulation: place, spawn, copy, stage, fuel and read back craft; cheats; set the clock")
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
@@ -2255,7 +2404,7 @@ def t_sim(a):
                    "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
                    "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked",
                    "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints", "all",
-                   "craft", "crew", "name", "switch")
+                   "craft", "crew", "name", "switch", "vessel_node", "file")
     if a.get("action") == "spawn":
         # (as ksp_launch: a count, or empty seats for uncrewed or crew=[])
         if a.get("crew_count") and not params.get("crew"):
@@ -2265,6 +2414,15 @@ def t_sim(a):
         # (flying the new craft may load the flight on it: a scene change)
         if params.get("switch") or params.get("where") in ("landed", "flight") or params.get("near"):
             return text(note_events(slow_rpc("sim", params)))
+    if a.get("action") == "copy_from_server":
+        hit = sim_copy_params(a, params) if a.get("server_vessel") and not params.get("vessel_node") and not params.get("file") else None
+        if hit is not None and "server_vessels" in hit:
+            return text(hit)
+        result = note_events(slow_rpc("sim", params) if params.get("switch") else rpc("sim", params, timeout=60))
+        if hit is not None and isinstance(result, dict):
+            result["server_file"] = {"id": hit["id"], "name": hit.get("name"), "folder": hit["folder"], "stored": hit.get("stored"),
+                                     "kerbal_files": len(params.get("kerbal_nodes") or [])}
+        return text(result)
     return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02

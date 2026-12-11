@@ -22,6 +22,17 @@
 //                 that body, made the craft flown and placed as the craft flown is
 //                 (PlaceLanded, PlaceInFlight). drop_stages_to leaves the dropped parts out
 //                 of the new craft; activate_engines once it is flown.
+//     copy_from_server  a craft from a LunaMultiplayer server's store (its VESSEL node as text,
+//                 or a file the game can read; the MCP tool finds it by name or id and sends
+//                 it) added as it is there: parts, resources, crew seats, orbit or landing
+//                 spot. New ids so nothing clashes (pid, persistentId; each part's uid,
+//                 persistentId, mission id and launch number; the values holding an old
+//                 flight id pointed at the new one), its crew made available first (from the
+//                 server's kerbal files when given; a stand-in for one aboard another craft
+//                 here), a DISCOVERY node with finite times, then Game.AddVessel, as
+//                 LunaMultiplayer loads a craft (ProtoVessel from the node, Load into the
+//                 flight state; a half-made craft taken out again; seats with no kerbal
+//                 emptied with their names).
 //   FORK: cs67 (r4)
 //-------------------------------------------------------------------------------------/
 using System;
@@ -269,6 +280,332 @@ namespace AIBridge.Api
             }
         }
 
+        // ------------------------------------------------------------------ copy_from_server
+
+        // (values in a stored craft that hold another part's flight id: a science container, a docked port, a docked craft's root)
+        static readonly string[] FlightIdRefs = { "container", "dockUId", "rootUId" };
+
+        static IEnumerator CopyCmd(Call c)
+        {
+            Args a = c.Args;
+            RequireOn("Copying a craft");
+            Vessel active = FlightApi.Active();
+            RequireIdle();
+            if (FlightDriver.Pause) throw new ApiException(Paused);
+            string text = a.Str("vessel_node"), from = a.Str("source");
+            if (string.IsNullOrEmpty(text))
+            {
+                string file = a.Str("file");
+                if (string.IsNullOrEmpty(file))
+                    throw new ApiException("Give vessel_node (a craft's VESSEL node as a LunaMultiplayer server stores it) or file (the path of such a file that the game can read); with ksp_sim, server_vessel=<name or id> finds one among the server's stored craft and sends it.");
+                if (!File.Exists(file)) throw new ApiException("The game finds no file at '" + file + "'.");
+                text = File.ReadAllText(file);
+                if (from == null) from = "the file " + Path.GetFileName(file);
+            }
+            ConfigNode node = VesselNodeIn(text);
+            string serverName = node.GetValue("name") ?? "?";
+            string kind = node.GetValue("type") ?? "";
+            if (kind == "Flag" || kind == "SpaceObject") throw new ApiException("'" + serverName + "' is a " + (kind == "Flag" ? "flag" : "space object") + ": copy_from_server copies craft.");
+            ConfigNode[] parts = node.GetNodes("PART");
+            if (parts.Length == 0) throw new ApiException("That node has no PART: not a stored craft.");
+            var missing = new List<string>();
+            foreach (ConfigNode pn in parts)
+            {
+                string partName = pn.GetValue("name");
+                if ((partName == null || PartLoader.getPartInfoByName(partName) == null) && !missing.Contains(partName ?? "?")) missing.Add(partName ?? "?");
+            }
+            if (missing.Count > 0) throw new ApiException("This game lacks parts the craft is made of: " + string.Join(", ", missing.ToArray()) + " (a mod the server has and this game has not?).");
+            ConfigNode orbitNode = node.GetNode("ORBIT");
+            if (orbitNode == null || !int.TryParse(orbitNode.GetValue("REF"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int refBody) || refBody < 0 || refBody >= FlightGlobals.Bodies.Count)
+                throw new ApiException("The craft's ORBIT node is missing or names no body of this game.");
+            CelestialBody body = FlightGlobals.Bodies[refBody];
+            string sit = (node.GetValue("sit") ?? "").Trim().ToUpperInvariant();
+            bool onGround = sit == "LANDED" || sit == "SPLASHED" || sit == "PRELAUNCH";
+            double now = Planetarium.GetUniversalTime();
+            Vector3d at;
+            if (onGround) at = body.GetWorldSurfacePosition(Value(node, "lat"), Value(node, "lon"), Value(node, "alt"));
+            else
+            {
+                var stored = new Orbit(Value(orbitNode, "INC"), Value(orbitNode, "ECC"), Value(orbitNode, "SMA"), Value(orbitNode, "LAN"), Value(orbitNode, "LPE"), Value(orbitNode, "MNA"), Value(orbitNode, "EPH"), body);
+                at = body.position + stored.getRelativePositionAtUT(now).xzy;
+            }
+            if (double.IsNaN(at.x)) throw new ApiException("The craft's position or orbit in that node is not a number.");
+            // (nothing loaded may stand where the copy appears: a craft on the server's pad, copied while one stands on this game's)
+            foreach (Vessel o in FlightGlobals.VesselsLoaded)
+                if (o != null && (o.CoMD - at).magnitude < Reach(o) + 30.0)
+                    throw new ApiException("The copy would appear " + F((o.CoMD - at).magnitude, 0) + " m from '" + o.GetDisplayName() + "', which stands there in this game: move that craft first (ksp_sim place), then copy.");
+            bool flyIt = a.Bool("switch");
+            bool nearFlown = (active.CoMD - at).magnitude < 2000.0;
+            if (flyIt && !nearFlown)
+            {
+                yield return GameApi.WaitClearToSave();
+                ClearToSaveStatus clear = FlightGlobals.ClearToSave();
+                if (clear != ClearToSaveStatus.CLEAR)
+                    throw new ApiException("switch=true flies the copy, and the game will not save and switch craft right now (" + clear + "): be landed or in a steady orbit with the engines off, or copy without switch.");
+            }
+            string fileUt = node.GetValue("lastUT");
+            // (its crew made available here first: a name the roster cannot find would leave a broken seat)
+            var crewNotes = new List<object>();
+            var crewNames = new List<string>();
+            var made = new List<ProtoCrewMember>();
+            var revived = new Dictionary<ProtoCrewMember, ProtoCrewMember.RosterStatus>();
+            CrewForCopy(node, a.List("kerbal_nodes"), crewNotes, crewNames, made, revived);
+            uint mission = NewIds(node, a.Has("name") ? a.Str("name").Trim() : null, now);
+            string newName = node.GetValue("name") ?? serverName;
+            ProtoVessel pv = AddToGame(node, out string failed);
+            if (pv == null)
+            {
+                foreach (ProtoCrewMember k in made) HighLogic.CurrentGame.CrewRoster.Remove(k);
+                foreach (KeyValuePair<ProtoCrewMember, ProtoCrewMember.RosterStatus> kv in revived) kv.Key.rosterStatus = kv.Value;
+                throw new ApiException("The game could not load the copy: " + failed);
+            }
+            int scrubbed = ScrubNullCrew(pv);
+            foreach (string n in crewNames)
+            {
+                ProtoCrewMember k = HighLogic.CurrentGame.CrewRoster[n];
+                if (k != null) k.rosterStatus = ProtoCrewMember.RosterStatus.Assigned;
+            }
+            Vessel nv = pv.vesselRef;
+            Guid newId = nv.id;
+            FlightRecorder.MarkSimulated(mission);
+            RememberAsFlown(nv, pv);
+            string words = "copied '" + serverName + "' from " + (from ?? "a server's stored craft") + (newName != serverName ? " as '" + newName + "'" : "") + ": " + parts.Length + " parts, "
+                + (onGround ? sit.ToLowerInvariant() + " on " + Places.Spoken(body) : "in an orbit of " + Places.Spoken(body))
+                + (crewNames.Count > 0 ? ", crew " + string.Join(", ", crewNames.ToArray()) : ", no crew");
+            Mark(null, words);
+            yield return new WaitSec(0.5f);
+            nv = FlightGlobals.FindVessel(newId);
+            var copy = new JObj().Add("name", newName).Add("id", nv != null ? (object)nv.persistentId : null).Add("from", from ?? "the node given").Add("server_name", serverName)
+                .Add("parts", parts.Length).Add("situation", sit).Add("body", Places.Name(body)).Add("crew", crewNames)
+                .AddIf(crewNotes.Count > 0, "crew_notes", crewNotes).AddIf(scrubbed > 0, "seats_emptied", scrubbed + " seats named kerbals the game could not find, left empty")
+                .Add("resources", ProtoTotals(pv));
+            if (onGround) copy.Add("position", new JObj().Add("lat", Round(Value(node, "lat"), 5)).Add("lon", Round(Value(node, "lon"), 5)).Add("altitude_m", Round(Value(node, "alt"), 1)));
+            else if (nv != null) copy.Add("orbit", OrbitNow(nv));
+            var o2 = new JObj().Add("done", words).Add("copy", copy)
+                .AddIf(fileUt != null, "stored_at_ut", fileUt).Add("game_ut", Round(now, 1))
+                .Add("time_note", "The copy keeps the stored orbit (or spot); where it is on that orbit follows this game's clock. ksp_sim action=time ut=<stored_at_ut> puts it, and the planets and moons, where they stood when the server stored it.");
+            if (!flyIt)
+            {
+                c.Result = o2.Add("flown", "'" + active.GetDisplayName() + "', as before (switch=true flies the copy)").Add("last_event_id", Autopilot.I.Log.LastId);
+                yield break;
+            }
+            string switchFailed = null;
+            yield return FlyIt(newId, e => switchFailed = e);
+            Vessel flown = FlightGlobals.ActiveVessel;
+            if (switchFailed != null || flown == null || flown.id != newId)
+                o2.Add("switch_failed", switchFailed ?? "the game flies '" + (flown != null ? flown.GetDisplayName() : "?") + "', not the copy");
+            else o2.Add("flown", "the copy '" + flown.GetDisplayName() + "' ('" + active.GetDisplayName() + "' is left where it was)");
+            c.Result = o2.Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        /// <summary>The VESSEL node in a text: the text itself when its values are a craft's (a server's stored craft), else a VESSEL node in it.</summary>
+        static ConfigNode VesselNodeIn(string text)
+        {
+            ConfigNode root;
+            try { root = ConfigNode.Parse(text); }
+            catch (Exception ex) { throw new ApiException("That text is not a KSP ConfigNode: " + ex.Message); }
+            if (root == null) throw new ApiException("That text is not a KSP ConfigNode.");
+            if (root.HasValue("pid") || root.HasNode("PART")) return root;
+            ConfigNode inner = root.GetNode("VESSEL");
+            if (inner != null) return inner;
+            throw new ApiException("No craft in that text: a stored craft (a VESSEL node) has a pid and PART nodes.");
+        }
+
+        static double Value(ConfigNode n, string key) =>
+            double.TryParse(n.GetValue(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double x) ? x : double.NaN;
+
+        /// <summary>
+        /// The copy given new ids, so it clashes with nothing in this game nor with another copy of it: a new craft id (pid) and
+        /// persistent id; for each part a new flight id (uid) and persistent id, a new mission id for each mission id it had and a new
+        /// launch number for each launch number; the values that held an old flight id (the craft's control point "ref", a science
+        /// container, a docked port, a docked craft's root) pointed at the new one. The mission clock kept (lct = now - met), the craft's
+        /// last update now, a DISCOVERY node with finite times (an "Infinity" there fails to load on some systems). The root part's new
+        /// mission id is returned.
+        /// </summary>
+        static uint NewIds(ConfigNode node, string name, double now)
+        {
+            node.SetValue("pid", Guid.NewGuid().ToString("N"), true);
+            node.SetValue("persistentId", FlightGlobals.GetUniquepersistentId().ToString(CultureInfo.InvariantCulture), true);
+            if (!string.IsNullOrEmpty(name)) node.SetValue("name", name, true);
+            int rootIndex = int.TryParse(node.GetValue("root"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ri) ? ri : 0;
+            var uids = new Dictionary<string, string>(StringComparer.Ordinal);
+            var mids = new Dictionary<string, uint>(StringComparer.Ordinal);
+            var launches = new Dictionary<string, uint>(StringComparer.Ordinal);
+            var usedUid = new HashSet<uint>();
+            var usedPid = new HashSet<uint>();
+            uint rootMission = 0;
+            ConfigNode[] parts = node.GetNodes("PART");
+            for (int i = 0; i < parts.Length; i++)
+            {
+                ConfigNode pn = parts[i];
+                uint uid;
+                do { uid = ShipConstruction.GetUniqueFlightID(HighLogic.CurrentGame.flightState); } while (!usedUid.Add(uid));
+                string oldUid = pn.GetValue("uid");
+                if (oldUid != null) uids[oldUid.Trim()] = uid.ToString(CultureInfo.InvariantCulture);
+                pn.SetValue("uid", uid.ToString(CultureInfo.InvariantCulture), true);
+                uint pid;
+                do { pid = FlightGlobals.GetUniquepersistentId(); } while (!usedPid.Add(pid));
+                pn.SetValue("persistentId", pid.ToString(CultureInfo.InvariantCulture), true);
+                string oldMid = (pn.GetValue("mid") ?? "").Trim();
+                if (!mids.TryGetValue(oldMid, out uint mid))
+                {
+                    mid = (uint)Guid.NewGuid().GetHashCode();
+                    if (mid == 0) mid = 1;
+                    mids[oldMid] = mid;
+                }
+                pn.SetValue("mid", mid.ToString(CultureInfo.InvariantCulture), true);
+                if (i == rootIndex) rootMission = mid;
+                string oldLaunch = (pn.GetValue("launchID") ?? "").Trim();
+                if (!launches.TryGetValue(oldLaunch, out uint launch)) launches[oldLaunch] = launch = HighLogic.CurrentGame.launchID++;
+                pn.SetValue("launchID", launch.ToString(CultureInfo.InvariantCulture), true);
+            }
+            string control = node.GetValue("ref");
+            if (control != null && uids.TryGetValue(control.Trim(), out string newControl)) node.SetValue("ref", newControl, true);
+            foreach (ConfigNode pn in parts) RemapFlightIds(pn, uids);
+            double met = Value(node, "met");
+            if (!double.IsNaN(met)) node.SetValue("lct", (now - met).ToString("R", CultureInfo.InvariantCulture), true);
+            node.SetValue("lastUT", now.ToString("R", CultureInfo.InvariantCulture), true);
+            ConfigNode found = node.GetNode("DISCOVERY") ?? node.AddNode("DISCOVERY");
+            Finite(found, "lifetime", "1E+20");
+            Finite(found, "refTime", "1E+20");
+            Finite(found, "lastObservedTime", "0");
+            if (!found.HasValue("state")) found.AddValue("state", "-1");
+            if (!found.HasValue("size")) found.AddValue("size", "0");
+            return rootMission != 0 ? rootMission : (mids.Count > 0 ? new List<uint>(mids.Values)[0] : 0u);
+        }
+
+        static void RemapFlightIds(ConfigNode n, Dictionary<string, string> uids)
+        {
+            foreach (ConfigNode.Value v in n.values)
+                if (v.value != null && Array.IndexOf(FlightIdRefs, v.name) >= 0 && uids.TryGetValue(v.value.Trim(), out string now)) v.value = now;
+            foreach (ConfigNode sub in n.nodes) RemapFlightIds(sub, uids);
+        }
+
+        static void Finite(ConfigNode n, string key, string fallback)
+        {
+            double x = Value(n, key);
+            if (double.IsNaN(x) || double.IsInfinity(x)) n.SetValue(key, fallback, true);
+        }
+
+        /// <summary>
+        /// The copy's crew made available in this game before it is loaded (a name the roster cannot find leaves a broken seat, as
+        /// LunaMultiplayer found): a kerbal missing here made from the server's kerbal node when given (its trait, level, looks), else
+        /// a new kerbal of that name; one lost here (dead, missing) back; one aboard another craft here replaced in the seat by a
+        /// stand-in of the same trait and level. An empty or repeated name leaves its seat empty.
+        /// </summary>
+        static void CrewForCopy(ConfigNode node, List<object> kerbalTexts, List<object> notes, List<string> names, List<ProtoCrewMember> made,
+            Dictionary<ProtoCrewMember, ProtoCrewMember.RosterStatus> revived)
+        {
+            KerbalRoster roster = HighLogic.CurrentGame.CrewRoster;
+            var given = new Dictionary<string, ConfigNode>(StringComparer.Ordinal);
+            if (kerbalTexts != null)
+                foreach (object o in kerbalTexts)
+                {
+                    if (!(o is string t)) continue;
+                    ConfigNode k = null;
+                    try { k = ConfigNode.Parse(t); } catch (Exception) { }
+                    if (k != null && !k.HasValue("name") && k.HasNode("KERBAL")) k = k.GetNode("KERBAL");
+                    string kn = k != null ? k.GetValue("name") : null;
+                    if (!string.IsNullOrEmpty(kn)) given[kn.Trim()] = k;
+                }
+            var seated = new HashSet<string>();
+            foreach (ConfigNode pn in node.GetNodes("PART"))
+            {
+                string[] asked = pn.GetValues("crew");
+                if (asked.Length == 0) continue;
+                var final = new List<string>();
+                foreach (string raw in asked)
+                {
+                    string name = (raw ?? "").Trim();
+                    if (name.Length == 0 || seated.Contains(name)) { notes.Add("a seat named " + (name.Length == 0 ? "no kerbal" : name + " twice") + ": left empty"); continue; }
+                    ProtoCrewMember k = roster.Exists(name) ? roster[name] : null;
+                    if (k == null)
+                    {
+                        if (given.TryGetValue(name, out ConfigNode kn))
+                        {
+                            k = new ProtoCrewMember(HighLogic.CurrentGame.Mode, kn, KerbalTypeOf(kn));
+                            k.rosterStatus = ProtoCrewMember.RosterStatus.Available;
+                            roster.AddCrewMember(k);
+                            notes.Add(name + ": made here from the server's kerbal file (" + k.trait + ", level " + k.experienceLevel + ")");
+                        }
+                        else
+                        {
+                            k = roster.GetNewKerbal(ProtoCrewMember.KerbalType.Crew);
+                            if (!k.ChangeName(name)) notes.Add(name + ": the name could not be given here; " + k.name + " takes the seat");
+                            else notes.Add(name + ": made here as a " + k.trait + " (no kerbal file from the server: trait and level are the game's choice)");
+                            k.rosterStatus = ProtoCrewMember.RosterStatus.Available;
+                        }
+                        made.Add(k);
+                    }
+                    else if (k.rosterStatus == ProtoCrewMember.RosterStatus.Assigned)
+                    {
+                        ProtoCrewMember stand = roster.GetNewKerbal(k.type);
+                        KerbalRoster.SetExperienceTrait(stand, k.trait);
+                        KerbalRoster.SetExperienceLevel(stand, k.experienceLevel);
+                        stand.rosterStatus = ProtoCrewMember.RosterStatus.Available;
+                        notes.Add(name + " is aboard another craft in this game: a stand-in, " + stand.name + " (" + stand.trait + ", level " + stand.experienceLevel + "), takes the seat");
+                        made.Add(stand);
+                        k = stand;
+                    }
+                    else if (k.rosterStatus != ProtoCrewMember.RosterStatus.Available)
+                    {
+                        revived[k] = k.rosterStatus;
+                        notes.Add(name + " was " + k.rosterStatus.ToString().ToLowerInvariant() + " in this game: back, and aboard");
+                        k.rosterStatus = ProtoCrewMember.RosterStatus.Available;
+                    }
+                    seated.Add(k.name);
+                    names.Add(k.name);
+                    final.Add(k.name);
+                }
+                // (the seats written again with the names this game has, in their order)
+                pn.RemoveValues(new[] { "crew" });
+                foreach (string n in final) pn.AddValue("crew", n);
+            }
+        }
+
+        static ProtoCrewMember.KerbalType KerbalTypeOf(ConfigNode kerbal)
+        {
+            string t = kerbal.GetValue("type");
+            if (t == null) return ProtoCrewMember.KerbalType.Crew;
+            try { return (ProtoCrewMember.KerbalType)Enum.Parse(typeof(ProtoCrewMember.KerbalType), t.Trim(), true); }
+            catch (Exception) { return ProtoCrewMember.KerbalType.Crew; }
+        }
+
+        /// <summary>Seats the game left with no kerbal in them (a name it could not find) taken out, each with its name, as LunaMultiplayer does.</summary>
+        static int ScrubNullCrew(ProtoVessel pv)
+        {
+            int n = 0;
+            foreach (ProtoPartSnapshot s in pv.protoPartSnapshots)
+            {
+                if (s.protoModuleCrew == null) continue;
+                for (int i = s.protoModuleCrew.Count - 1; i >= 0; i--)
+                {
+                    if (s.protoModuleCrew[i] != null) continue;
+                    s.protoModuleCrew.RemoveAt(i);
+                    if (s.protoCrewNames != null && i < s.protoCrewNames.Count) s.protoCrewNames.RemoveAt(i);
+                    n++;
+                }
+            }
+            return n;
+        }
+
+        /// <summary>Each resource's amount and room over a craft's stored parts.</summary>
+        static JObj ProtoTotals(ProtoVessel pv)
+        {
+            var amounts = new Dictionary<string, double[]>();
+            var order = new List<string>();
+            foreach (ProtoPartSnapshot s in pv.protoPartSnapshots)
+                foreach (ProtoPartResourceSnapshot r in s.resources)
+                {
+                    if (!amounts.TryGetValue(r.resourceName, out double[] pair)) { amounts[r.resourceName] = pair = new double[2]; order.Add(r.resourceName); }
+                    pair[0] += r.amount;
+                    pair[1] += r.maxAmount;
+                }
+            var o = new JObj();
+            foreach (string name in order) o.Add(name, F(amounts[name][0], 1) + "/" + F(amounts[name][1], 1));
+            return o;
+        }
+
         /// <summary>A parking orbit for a new craft that is placed on the ground or in flight once flown: high, circular, and as far from the craft flown as four points on it allow.</summary>
         static Orbit Parking(CelestialBody body, Vessel active, double ut)
         {
@@ -357,5 +694,5 @@ namespace AIBridge.Api
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-10 - 1.0.0: First version, change set cs67 Release 2 (r4): spawn (a craft from the
 //                     VAB or SPH as a new craft, in an orbit, near a craft, landed or in
-//                     flight).
+//                     flight) and copy_from_server (a server's stored craft, as it is there).
 //-------------------------------------------------------------------------------------/

@@ -48,7 +48,7 @@
 //                 its orbit set as the game's Set Orbit sets the flown one's); landed and in
 //                 flight stay for the craft flown (the game's Set Position moves that one).
 //     stages, resources, state: SimulationCraft.cs (drop_stages_to and activate_engines also
-//                 options of place). spawn: SimulationSpawn.cs.
+//                 options of place). spawn and copy_from_server: SimulationSpawn.cs.
 //     cheats      the game's own CheatOptions (infinite propellant, infinite electricity,
 //                 no crash damage, ignore max temperature, unbreakable joints), each set
 //                 only while Simulation is on; all five off whenever Simulation goes off (by
@@ -99,7 +99,7 @@ namespace AIBridge.Api
             host = h;
             on = false; onFor = null;
             if (h.GetComponent<SimulationWatch>() == null) h.gameObject.AddComponent<SimulationWatch>();
-            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state, cheats, spawn
+            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state, cheats, spawn, copy_from_server
             Rpc.Async("sim", "Simulation mode (cs67), for tests in a game of your own, offline. params: {action: status|on|off|place|time; "
                 + "place: where: orbit|landed|flight|near, vessel: another craft than the one flown (orbit and near only); orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
                 + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; "
@@ -110,7 +110,8 @@ namespace AIBridge.Api
                 + "resources: resource (or all), amount: units | 50% | full | empty, preset: full|empty|as_flown, part, stage, include_locked, vessel; "
                 + "cheats: infinite_propellant, infinite_electricity, no_crash_damage, ignore_max_temperature, unbreakable_joints (true|false), all (false: every one off); "
                 + "state: vessel; "
-                + "spawn: craft (a saved VAB/SPH craft), where: orbit|near|landed|flight with place's arguments, crew: names | a count | none, name, switch, drop_stages_to, activate_engines}", Sim);
+                + "spawn: craft (a saved VAB/SPH craft), where: orbit|near|landed|flight with place's arguments, crew: names | a count | none, name, switch, drop_stages_to, activate_engines; "
+                + "copy_from_server: vessel_node (a stored craft's VESSEL node, as text) | file (a path the game can read), kerbal_nodes: [KERBAL node texts], name, switch, source}", Sim);
         }
 
         // ------------------------------------------------------------------ the switch
@@ -292,12 +293,15 @@ namespace AIBridge.Api
                 case "cheats":
                     yield return CheatsCmd(c);
                     yield break;
-                // FORK: cs67 (r4) R2 -- spawn (SimulationSpawn.cs)
+                // FORK: cs67 (r4) R2 -- spawn, copy_from_server (SimulationSpawn.cs)
                 case "spawn":
                     yield return SpawnCmd(c);
                     yield break;
+                case "copy_from_server":
+                    yield return CopyCmd(c);
+                    yield break;
             }
-            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, cheats, state, spawn.");
+            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, cheats, state, spawn, copy_from_server.");
         }
 
         static JObj Status(string switched)
@@ -1305,5 +1309,5 @@ namespace AIBridge.Api
 //                     drop_stages_to and activate_engines; the actions stages, resources
 //                     and state (SimulationCraft.cs); cheats (the game's CheatOptions, all
 //                     off when Simulation goes off; shown in the panel, status, state and
-//                     every reply); spawn (SimulationSpawn.cs).
+//                     every reply); spawn and copy_from_server (SimulationSpawn.cs).
 //-------------------------------------------------------------------------------------/
