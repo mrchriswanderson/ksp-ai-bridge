@@ -2282,7 +2282,8 @@ def sim_copy_params(a, params):
       Parachutes or fairings in those stages are not set off (the reply lists them). The reply gives
       the parts removed, the mass before and after, the stage now and the engines.
       activate_engines=true lights the engines of the stages that have fired (stage now and above) at
-      throttle 0, so a placed lander can hop or land at once; set the throttle yourself after.
+      throttle 0, so a placed lander can hop or land at once; set the throttle yourself after. Solid
+      motors are never lit (once lit they burn to the end whatever the throttle): drop or empty them.
       action=resources: fill, empty or set a resource in the craft you fly (or vessel=<craft> within
       about 2 km): resource=<name> (LiquidFuel, Oxidizer, MonoPropellant, ElectricCharge ...; none or
       "all": every resource there), and amount: units (the total over the tanks chosen, spread as their
@@ -2375,7 +2376,7 @@ def sim_copy_params(a, params):
        "rel_speed": desc(NUM, "place near: m/s relative to that craft (default 0: keeps the distance)."),
        "rel_direction": desc(STR, "place near: toward (default), away, ahead, behind, above, below, left or right."),
        "drop_stages_to": desc(NUM, "stages, place: the stage the craft is taken to, as once it has fired (the parts dropped before it taken off, nothing fired)."),
-       "activate_engines": desc(BOOL, "stages, place: light the engines of the stages that have fired, at throttle 0."),
+       "activate_engines": desc(BOOL, "stages, place: light the engines of the stages that have fired, at throttle 0 (not solid motors)."),
        "resource": {"type": "array", "items": STR, "description": "resources: the resource or resources to set (none or \"all\": every one there)."},
        "amount": desc(STR, "resources: units (a number, the total over the tanks), a percentage such as \"50%\", \"full\" or \"empty\"."),
        "preset": desc(enum("full", "empty", "as_flown"), "resources: instead of amount; as_flown: back to what the tanks held before Simulation first changed them."),

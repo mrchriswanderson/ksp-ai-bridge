@@ -350,6 +350,8 @@ namespace AIBridge.Pilot
         void OnJointBreak(PartJoint joint, float force)
         {
             if (joint == null || joint.Host == null || !IsActive(joint.Host.vessel)) return;
+            // FORK: cs67 (r4) R2 test -- a joint of a part Simulation mode takes off (drop_stages_to) is not a failure
+            if (Removing.Contains(joint.Host.flightID) || (joint.Target != null && Removing.Contains(joint.Target.flightID))) return;
             // (how far it had been pulled apart when it went, for the account of the craft's strain)
             Api.StructureApi.Broke(joint, force);
             // Decouplers break their own joint when they fire; that is not a failure.

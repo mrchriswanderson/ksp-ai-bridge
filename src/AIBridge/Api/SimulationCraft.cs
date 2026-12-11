@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationCraft.cs
-// Version: 1.0.1
-// Changed: 2026-12-10 09:55:45 PM PST
+// Version: 1.0.2
+// Changed: 2026-12-10 10:21:46 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 2 (r4): Simulation mode (SimulationApi, a partial class): a craft made as a
@@ -172,26 +172,30 @@ namespace AIBridge.Api
                 }
                 if (!decoupler && !engine && p.stagingOn) notFired.Add(p.partInfo.title + " (stage " + p.inverseStage + ")");
             }
+            // FORK: cs67 (r4) R2 test -- the parts named before they die (a destroyed part reads as null: the list came out empty)
+            string goneWords = gone.Count > 0 ? Counted(gone) : null;
             if (gone.Count > 0)
             {
                 // (the farthest from the root first: a part dies with nothing left hanging on it, so nothing is pushed off as a new craft)
                 gone.Sort((x, y) => Depth(y, root).CompareTo(Depth(x, root)));
                 foreach (Part p in gone) Pilot.FlightLog.Removing.Add(p.flightID);
+                // (kept through the frames after it too: a joint of a part taken off broke a frame later, "structural failure")
                 try { foreach (Part p in gone) if (p != null && p.vessel == v) p.Die(); }
-                finally { Pilot.FlightLog.Removing.Clear(); }
+                catch { Pilot.FlightLog.Removing.Clear(); throw; }
             }
             foreach (ModuleDecouplerBase dec in markedFired) if (dec != null) dec.isDecoupled = true;
             v.currentStage = down;
             if (v == FlightGlobals.ActiveVessel && StageManager.Instance != null) StageManager.ResumeFlight(down);
             yield return null;
             yield return null;
+            Pilot.FlightLog.Removing.Clear();
             v = FlightApi.Active();
             string words = gone.Count > 0
-                ? "dropped the stages of '" + v.GetDisplayName() + "' down to stage " + down + ": " + gone.Count + " parts taken off (" + Counted(gone) + "), nothing fired"
+                ? "dropped the stages of '" + v.GetDisplayName() + "' down to stage " + down + ": " + gone.Count + " parts taken off (" + goneWords + "), nothing fired"
                 : "set '" + v.GetDisplayName() + "' to stage " + down + ": no part to take off";
             Mark(v, words);
             report.Add("done", words).Add("stage_now", v.currentStage).Add("next_stage", NextStage(v)).Add("parts_removed", gone.Count)
-                .AddIf(gone.Count > 0, "removed", Counted(gone))
+                .AddIf(gone.Count > 0, "removed", goneWords)
                 .Add("mass_before_t", Round(massBefore, 3)).Add("mass_after_t", Round(MassOf(v.parts), 3)).Add("parts_left", v.parts.Count)
                 .AddIf(notFired.Count > 0, "not_set_off", notFired)
                 .AddIf(notFired.Count > 0, "not_set_off_note", "These parts are in stages counted as fired but were not set off (a parachute not deployed, a fairing still on): set them off by hand if the test needs it (ksp_part_action); staging will not reach them now.")
@@ -205,12 +209,17 @@ namespace AIBridge.Api
             return n;
         }
 
-        /// <summary>The engines of the stages that have fired (stage now and above), lit at throttle 0 (ModuleEngines.Activate, as a staging lights them).</summary>
+        /// <summary>
+        /// The engines of the stages that have fired (stage now and above), lit at throttle 0 (ModuleEngines.Activate, as a staging
+        /// lights them). FORK: cs67 (r4) R2 test -- not a solid motor (its throttle is locked): lit, it burns at full thrust to the end
+        /// whatever the throttle (four separation motors kept by drop_stages_to lifted a lander being lowered to 2.8 km).
+        /// </summary>
         static JObj ActivateEngines(Vessel v)
         {
             var lit = new List<object>();
             var already = new List<object>();
             var stayedOff = new List<object>();
+            var solid = new List<object>();
             foreach (Part p in v.parts)
             {
                 if (p == null || p.inverseStage < v.currentStage) continue;
@@ -219,6 +228,7 @@ namespace AIBridge.Api
                     if (!(m is ModuleEngines e) || !e.isEnabled) continue;
                     string name = p.partInfo.title + " (stage " + p.inverseStage + ")";
                     if (e.EngineIgnited) { already.Add(name); continue; }
+                    if (e.throttleLocked || !e.allowShutdown) { solid.Add(name); continue; }
                     e.Activate();
                     (e.EngineIgnited ? lit : stayedOff).Add(name);
                 }
@@ -232,7 +242,9 @@ namespace AIBridge.Api
             }
             if (already.Count > 0) o.Add("already_lit", already);
             if (stayedOff.Count > 0) o.Add("did_not_light", stayedOff);
-            if (lit.Count == 0 && already.Count == 0 && stayedOff.Count == 0)
+            if (solid.Count > 0)
+                o.Add("not_lit_solid", solid).Add("solid_note", "Solid motors are not lit: once lit they burn at full thrust to the end, whatever the throttle. In a stage counted as fired they would have burned already: drop them, or empty them (ksp_sim action=resources resource=SolidFuel amount=empty part=<id>); light one by hand only if the test needs it (ksp_part_action).");
+            if (lit.Count == 0 && already.Count == 0 && stayedOff.Count == 0 && solid.Count == 0)
                 o.Add("none", "No engine is in a stage that has fired (stage " + v.currentStage + " and above). Give drop_stages_to=<the stage of the engines to use> first, or stage (ksp_control stage).");
             return o;
         }
@@ -249,7 +261,8 @@ namespace AIBridge.Api
                     if (!(m is ModuleEngines e)) continue;
                     list.Add(new JObj().Add("part", p.partInfo.title).Add("id", p.flightID).Add("stage", p.inverseStage).Add("stage_fired", p.inverseStage >= v.currentStage)
                         .Add("lit", e.EngineIgnited).AddIf(e.flameout, "flamed_out", true).Add("thrust_limiter_pct", Round(e.thrustPercentage, 1))
-                        .Add("max_thrust_kn", Round(e.maxThrust, 1)).AddIf(!e.isEnabled, "disabled", true));
+                        .Add("max_thrust_kn", Round(e.maxThrust, 1)).AddIf(!e.isEnabled, "disabled", true)
+                        .AddIf(e.throttleLocked || !e.allowShutdown, "solid", true));  // FORK: cs67 (r4) R2 test -- burns to the end once lit
                 }
             }
             return list;
@@ -557,4 +570,8 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.0.1: Review fixes (r4): resources checks every resource before setting any
 //                     (a refusal changes nothing); stages ends a settle watch before dropping
 //                     stages; ReachAfterDrop for place's checks.
+// 2026-12-10 - 1.0.2: From the first offline test (r4): activate_engines never lights a solid
+//                     motor (four kept separation motors lifted a lander being lowered); the
+//                     parts drop_stages_to takes off named before they go (the list was
+//                     empty); their joints quiet in the flight log for two frames more.
 //-------------------------------------------------------------------------------------/

@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationApi.cs
-// Version: 2.0.1
-// Changed: 2026-12-10 09:55:45 PM PST
+// Version: 2.0.2
+// Changed: 2026-12-10 10:21:46 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 1 (r4): Simulation mode, for tests in a game of one's own. Getting a craft
@@ -1051,6 +1051,11 @@ namespace AIBridge.Api
         static string StagesLeft(Vessel v)
         {
             if (v == null) return null;
+            // FORK: cs67 (r4) R2 test -- nothing left to drop: the engines in stages not fired are the craft's own (a lander's engine
+            // after drop_stages_to read as launch boosters); the warning is for a craft that still carries stages it would drop
+            bool dropsLeft = false;
+            foreach (KeyValuePair<Part, int> kv in DropStageOf(v.parts, v.rootPart)) if (kv.Value >= 0) { dropsLeft = true; break; }
+            if (!dropsLeft) return null;
             var counts = new Dictionary<string, int>();
             var order = new List<string>();
             int n = 0;
@@ -1321,6 +1326,13 @@ namespace AIBridge.Api
 
         public override void Tick(Autopilot ap, Vessel v)
         {
+            // FORK: cs67 (r4) R2 test -- the craft watched destroyed, the game flying another: this watch ends (it carried on, shown as
+            // engaged on the next craft launched from the pad: a destroyed craft reads as null, so the autopilot saw no change of craft)
+            if (v == null || v.rootPart == null || v.rootPart.missionID != mission)
+            {
+                Fail("'" + ship + "' is no longer flown (destroyed, or the game flies " + (v != null ? "'" + v.GetDisplayName() + "'" : "no craft") + "): no settle report");
+                return;
+            }
             double ut = Planetarium.GetUniversalTime();
             tilt = SimulationApi.Tilt(refPart, axis);
             if (double.IsNaN(touchUT))
@@ -1391,4 +1403,7 @@ namespace AIBridge.Api
 //                     flight checks are LandedAsked and FlightAsked (spawn uses them too);
 //                     a craft not loaded gets its size from its stored parts (it counted as
 //                     1 m across); near refuses an escape path before letting go.
+// 2026-12-10 - 2.0.2: From the first offline test (r4): no stages_warning when nothing is
+//                     left to drop (the craft's own engines); the settle watch ends when the
+//                     craft it watches is no longer flown (it carried on to the next craft).
 //-------------------------------------------------------------------------------------/
