@@ -1428,6 +1428,17 @@ namespace AIBridge.Api
             if (target == null) throw new ApiException("No vessel named '" + name + "'. Use vessels to list them.");
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && target == FlightGlobals.ActiveVessel) { c.Result = FlightApi.VesselSummary(target); yield break; }
 
+            // FORK: R4-155 (b) (r4) -- a switch the game will refuse lets nothing go: the save check comes first (was: the autopilot
+            // released and the throttle cut, then the refusal; a settle watch on a lander still being lowered ended). Under acceleration
+            // passes here: letting go cuts the throttle, and WaitClearToSave waits that out as before.
+            if (HighLogic.LoadedScene == GameScenes.FLIGHT && !target.loaded)
+            {
+                ClearToSaveStatus pre = FlightGlobals.ClearToSave(false);
+                if (pre != ClearToSaveStatus.CLEAR && pre != ClearToSaveStatus.NOT_UNDER_ACCELERATION)
+                    throw new ApiException("KSP will not leave this flight for '" + target.GetDisplayName() + "' right now (" + pre + "): the craft flown must be landed, splashed or in a steady orbit first."
+                        + (Autopilot.I.IsEngaged ? " Nothing was changed: the autopilot still flies '" + FlightGlobals.ActiveVessel?.GetDisplayName() + "'." : " Nothing was changed."));
+            }
+
             Autopilot.I.Release("switching vessel", true);
             host.Note("switching to '" + target.GetDisplayName() + "'");
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && target.loaded)

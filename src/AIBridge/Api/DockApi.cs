@@ -92,6 +92,19 @@ namespace AIBridge.Api
             return o;
         }
 
+        // FORK: R4-172 (r4) -- the propellant an RCS thruster reaches none of, or null
+        static string RcsDry(ModuleRCS rcs)
+        {
+            if (rcs.propellants == null || rcs.part == null) return null;
+            foreach (Propellant pr in rcs.propellants)
+            {
+                if (pr == null || pr.name == "ElectricCharge") continue;
+                rcs.part.GetConnectedResourceTotals(pr.id, pr.GetFlowMode(), out double amount, out double _, true);
+                if (amount <= 1e-6) return pr.name;
+            }
+            return null;
+        }
+
         static ModuleDockingNode Pick(List<ModuleDockingNode> ports, string selector, string whose)
         {
             if (string.IsNullOrEmpty(selector)) return null;
@@ -118,13 +131,23 @@ namespace AIBridge.Api
             object grab = KlawApi.Dock(a, v, target, mine, theirs, distance, relative); if (grab != null) return grab;
             if (mine.Count == 0) throw new ApiException("This vessel has no docking port.");
             if (theirs.Count == 0) throw new ApiException("'" + target.GetDisplayName() + "' has no docking port.");
-            int thrusters = 0;
+            int thrusters = 0, canFire = 0;
+            string empty = null;
             foreach (Part p in v.parts)
             {
                 ModuleRCS rcs = p.FindModuleImplementing<ModuleRCS>();
-                if (rcs != null && rcs.rcsEnabled) thrusters++;
+                if (rcs != null && rcs.rcsEnabled)
+                {
+                    thrusters++;
+                    // FORK: R4-172 (r4) -- a thruster that can reach some of each propellant it burns (was: docking with RCS and
+                    // no monopropellant ran 25 minutes doing nothing; the out-of-propellant check needs some at the start)
+                    string dry = RcsDry(rcs);
+                    if (dry == null) canFire++; else if (empty == null) empty = dry;
+                }
             }
             if (thrusters == 0) throw new ApiException("This vessel has no RCS thrusters; docking needs them to move sideways.");
+            if (canFire == 0)
+                throw new ApiException("None of the " + thrusters + " RCS thrusters can fire: they reach no " + empty + " (" + (empty == "MonoPropellant" || empty == "Monopropellant" ? "a monopropellant tank, full and not locked" : "a tank of it") + " is needed). Docking needs them to move sideways.");
 
             ModuleDockingNode my = Pick(mine, a.Str("my_port"), "this vessel"), their = Pick(theirs, a.Str("target_port"), "the target");
             if (my != null && !Free(my)) throw new ApiException("That port of this vessel is not free (" + my.state + ").");

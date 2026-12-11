@@ -5,6 +5,16 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Smaller fixes from the test flights. A program whose craft is destroyed stops instead of flying whatever the game flies
+  next. `ksp_vessels switch` refuses a switch the game will not make (the craft about to crash, in the air) before it lets
+  go of the autopilot. `ksp_sim time` waits until the craft that stood on the ground before the jump are set down again
+  (the game lifts them a little after a long jump) and says so. `ksp_launch` with no craft open in the editor says so and
+  lists the save's craft. An engine left lit with no propellant to reach (a contract's Run Test on a carried engine) is no
+  longer counted as a working engine, and the Run Test reply says the engine is lit, or shuts it down again when it has no
+  fuel. `ksp_dock` refuses when no RCS thruster can reach its propellant (it used to try for 25 minutes); `ksp_drive` has
+  a time limit (`time_limit_s`) and reads a tip-over only once it lasts 1.5 s. `ksp_plan transfer` warns when the burn
+  takes a good part of an orbit (the plan is an instant burn, so a long burn misses: short burns at the periapsis first).
+  `ksp_sim copy_from_server` outside flight says to switch to a craft first.
 - "Finished" now means the goal was met. `ksp_ascent` no longer reports "in orbit" with the periapsis in the air (or, on
   an airless world, under the highest ground): a circularisation that ends that way burns on to round the orbit off at
   the height reached, and says so; it fails if the craft sinks below that height first. An airless `ksp_land` whose craft

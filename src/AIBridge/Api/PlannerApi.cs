@@ -223,6 +223,22 @@ namespace AIBridge.Api
         /// FORK: R4-165 (r4) -- ok and path in the reply; on problems the node is removed and the call refused (an error, so a flight
         /// plan's plan step fails), unless keep=true: then the node stays, with ok false and the problems listed.
         /// </summary>
+        /// <summary>
+        /// FORK: R4-177 (r4) -- the plan is an instant burn; a burn that takes a good part of an orbit gives its delta-v along an arc and
+        /// the path flown is not the one planned (an ion craft's 921 m/s, 658 s transfer from a low circle, 35% of an orbit, missed
+        /// Minmus by 4,677 km). Null when the burn is short or its time unknown.
+        /// </summary>
+        static string LongBurn(Vessel v, double deltaV, double period)
+        {
+            double t = AIBridge.Pilot.Guidance.BurnTime(v, deltaV);
+            if (double.IsNaN(t) || t <= 0 || period <= 0 || double.IsInfinity(period)) return null;
+            double share = t / period;
+            if (share < 0.10) return null;
+            return "The burn takes about " + Math.Round(t) + " s at full throttle, " + Math.Round(share * 100) + "% of an orbit: this plan is an instant burn, so the path flown will miss what it shows"
+                + " (the longer the burn, the worse). Better with a low-thrust craft: raise the orbit in short burns at the periapsis (each under ~5% of an orbit) until a transfer is short"
+                + " compared with the orbit, then plan it; after any long burn, plan correct to fix the arrival.";
+        }
+
         static void Verdict(Call c, PatchedConicSolver solver, ManeuverNode node, JObj result, List<string> problems, double now, string hint)
         {
             if (problems.Count == 0) { result.Add("ok", true).Add("path", Path(node, now)); return; }
@@ -387,6 +403,8 @@ namespace AIBridge.Api
 
             host.Note("planned transfer to " + target.GetName() + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             var result = new JObj().Add("nodes", NavApi.Nodes(v));
+            string longBurn = LongBurn(v, node.DeltaV.magnitude, o1.period);   // FORK: R4-177 (r4)
+            if (longBurn != null) result.Add("long_burn", longBurn);
             if (targetBody == null) { c.Result = result; yield break; }
             // FORK: R4-165 (r4) -- the path check; upstream and r4 before: a warning, and the node stayed
             List<string> problems = CheckArrival(node, targetBody, desired, null, out Orbit arrival);

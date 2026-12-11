@@ -112,11 +112,13 @@ namespace AIBridge.Pilot
 
         // FORK: cs27 -- the craft bound, by id: LunaMultiplayer rebuilds a craft as a new object with the same id
         Guid boundId;
+        string boundName;   // FORK: R4-155 (r4) -- for the release text when the craft is gone
 
         void Bind(Vessel v)
         {
             Vessel = v;
             boundId = v != null ? v.id : Guid.Empty;
+            boundName = v != null ? v.GetDisplayName() : null;
             if (v == null) return;
             hook = OnFlyByWire;
             v.OnFlyByWire += hook;
@@ -162,7 +164,12 @@ namespace AIBridge.Pilot
             Vessel active = FlightGlobals.ActiveVessel;
             if (active != Vessel)
             {
-                bool hadVessel = Vessel != null;
+                // FORK: R4-155 (r4) -- a craft was bound if its id was: a destroyed Vessel reads as null in Unity, so with
+                // "Vessel != null" a program whose craft was destroyed ran on in whatever the game flew next (the settle watch on the
+                // next pad craft); now every program is kept or ended by its own SurvivesVesselChange
+                bool hadVessel = boundId != Guid.Empty;
+                bool gone = hadVessel && Vessel == null;
+                string wasName = boundName;
                 Guid wasId = boundId;
                 Unbind();
                 Bind(active);
@@ -183,7 +190,9 @@ namespace AIBridge.Pilot
                     // the player switched ships.
                     if (Program != null && Program.SurvivesVesselChange(active)) Log.Add("active vessel is now '" + active.GetDisplayName() + "'");
                     else if (Stager.SecondsSinceStaging < 3.0) Log.Add("active vessel is now '" + active.GetDisplayName() + "' after staging");
-                    else Release("active vessel changed to '" + active.GetDisplayName() + "'", false);
+                    else Release(gone
+                        ? "'" + (wasName ?? "the craft") + "' is gone (destroyed, or joined to another craft) and the game now flies '" + active.GetDisplayName() + "'"
+                        : "active vessel changed to '" + active.GetDisplayName() + "'", false);
                 }
             }
 

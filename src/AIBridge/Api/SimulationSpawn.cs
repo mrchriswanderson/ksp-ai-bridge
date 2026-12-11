@@ -302,6 +302,10 @@ namespace AIBridge.Api
         {
             Args a = c.Args;
             RequireOn("Copying a craft");
+            // FORK: R4-179 (r4) -- the copy is made in the flight scene: outside it the refusal names the step (was the general "Not in flight")
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT)
+                throw new ApiException("copy_from_server works in flight: switch to any craft first (ksp_vessels switch, in the "
+                    + GameApi.SceneName(HighLogic.LoadedScene) + " now), then copy; the copy goes where the server has the craft and the game flies it if switch=true.");
             Vessel active = FlightApi.Active();
             RequireIdle();
             if (FlightDriver.Pause) throw new ApiException(Paused);

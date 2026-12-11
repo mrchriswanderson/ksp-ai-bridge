@@ -132,7 +132,7 @@ namespace AIBridge.Api
             }
             o.Add("g_force", R(v.geeForce, 2));
 
-            Guidance.EngineStats(v, out double maxThrust, out double thrust, out double isp, out int burning, out int flamedOut);
+            Guidance.EngineStats(v, out double maxThrust, out double thrust, out double isp, out int burning, out int flamedOut, out int dryLit);
             double g = Guidance.LocalGravity(v);
             var prop = new JObj();
             prop.Add("mass_t", R(v.totalMass, 3));
@@ -144,6 +144,8 @@ namespace AIBridge.Api
             if (isp > 0) prop.Add("isp", R(isp, 0));
             prop.Add("engines_burning", burning);
             if (flamedOut > 0) prop.Add("engines_flamed_out", flamedOut);
+            // FORK: R4-163 (r4) -- lit with no propellant to reach (after a contract's Run Test): not counted above
+            if (dryLit > 0) prop.Add("engines_lit_without_fuel", dryLit + " (not counted in the thrust: they would flame out at the first throttle; 'Shutdown Engine' puts them out)");
             prop.Add("current_stage", v.currentStage);
             VesselDeltaV dv = v.VesselDeltaV;
             if (dv != null && dv.IsReady)

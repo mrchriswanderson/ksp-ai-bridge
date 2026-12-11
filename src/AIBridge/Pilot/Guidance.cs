@@ -101,11 +101,32 @@ namespace AIBridge.Pilot
             return v.mainBody.gravParameter / (r * r);
         }
 
+        /// <summary>
+        /// FORK: R4-163 (r4) -- the propellant an engine can draw none of, by its display name, or null when it can draw all it needs.
+        /// Charge and air are left to their own checks (R4-174's power check; an intake's air comes and goes with speed).
+        /// A contract's Run Test on a carried engine with no fuel left ignites it: the game flames it out only once the throttle asks.
+        /// </summary>
+        public static string DryPropellant(ModuleEngines e)
+        {
+            if (e == null || e.part == null || e.propellants == null) return null;
+            foreach (Propellant pr in e.propellants)
+            {
+                if (pr == null || pr.ignoreForIsp || pr.name == "ElectricCharge" || pr.name == "IntakeAir" || pr.name == "IntakeAtm") continue;
+                e.part.GetConnectedResourceTotals(pr.id, pr.GetFlowMode(), out double amount, out double _, true);
+                if (amount <= 1e-6) return string.IsNullOrEmpty(pr.displayName) ? pr.name : pr.displayName;
+            }
+            return null;
+        }
+
         /// <summary>Thrust the currently ignited engines produce at full throttle here, and their combined Isp.</summary>
-        public static void EngineStats(Vessel v, out double maxThrust, out double currentThrust, out double isp, out int burning, out int flamedOut)
+        public static void EngineStats(Vessel v, out double maxThrust, out double currentThrust, out double isp, out int burning, out int flamedOut) =>
+            EngineStats(v, out maxThrust, out currentThrust, out isp, out burning, out flamedOut, out int _);
+
+        /// <summary>The same, with the ignited engines left out because they can reach none of a propellant (R4-163) counted in dry.</summary>
+        public static void EngineStats(Vessel v, out double maxThrust, out double currentThrust, out double isp, out int burning, out int flamedOut, out int dry)
         {
             maxThrust = currentThrust = 0;
-            burning = flamedOut = 0;
+            burning = flamedOut = dry = 0;
             double flow = 0;
             double pressureAtm = v.staticPressurekPa * PhysicsGlobals.KpaToAtmospheres;
             foreach (Part p in v.parts)
@@ -114,6 +135,7 @@ namespace AIBridge.Pilot
                 {
                     if (!(m is ModuleEngines e) || !e.EngineIgnited || !e.isEnabled) continue;
                     if (e.flameout) { flamedOut++; continue; }
+                    if (DryPropellant(e) != null) { dry++; continue; }   // FORK: R4-163 (r4)
                     burning++;
                     double ispHere = e.atmosphereCurve.Evaluate((float)pressureAtm);
                     double ispVac = e.atmosphereCurve.Evaluate(0f);
@@ -138,7 +160,7 @@ namespace AIBridge.Pilot
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
                 {
-                    if (!(m is ModuleEngines e) || !e.EngineIgnited || !e.isEnabled || e.flameout) continue;
+                    if (!(m is ModuleEngines e) || !e.EngineIgnited || !e.isEnabled || e.flameout || DryPropellant(e) != null) continue;   // FORK: R4-163 (r4) -- dry left out
                     double ispThere = e.atmosphereCurve.Evaluate((float)pressureAtm), ispVac = e.atmosphereCurve.Evaluate(0f);
                     if (ispThere <= 0 || ispVac <= 0) continue;
                     sum += e.maxThrust * (e.thrustPercentage / 100.0) * (ispThere / ispVac);

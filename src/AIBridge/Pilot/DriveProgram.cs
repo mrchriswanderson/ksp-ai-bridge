@@ -20,7 +20,7 @@ namespace AIBridge.Pilot
         enum State { FindForward, FindSteering, Drive, Reverse, Stop }
         State state = State.FindForward;
         bool started;
-        double stateSince, startUT, lastMovingUT, startDistance, airborneSince = -1;
+        double stateSince, startUT, lastMovingUT, startDistance, airborneSince = -1, tippedSince = -1;
         Vector3 forwardAxisLocal = Vector3.up;   // in the vessel's reference frame
         double steerSign = 1, headingAtProbe, integral;
 
@@ -182,9 +182,13 @@ namespace AIBridge.Pilot
 
                     if (Math.Abs(forwardSpeed) > 0.3) lastMovingUT = ut;
                     if (ut - lastMovingUT > 20) { Fail("stuck: not moving for 20 s with " + Math.Round(distance) + " m to go (" + Power(v) + ")"); return; }
-                    if (Vector3.Angle((Vector3)up, v.ReferenceTransform.rotation * UpAxisGuess()) > 70f && ut - stateSince > 3)
+                    // FORK: R4-172 (r4) -- tipped over for 1.5 s, not one sample (a bump read as a tip-over)
+                    float tilt = Vector3.Angle((Vector3)up, v.ReferenceTransform.rotation * UpAxisGuess());
+                    if (tilt > 70f && ut - stateSince > 3) { if (tippedSince < 0) tippedSince = ut; }
+                    else tippedSince = -1;
+                    if (tippedSince >= 0 && ut - tippedSince > 1.5)
                     {
-                        Fail("the rover has tipped over " + Math.Round(distance) + " m from the target");
+                        Fail("the rover has tipped over (" + Math.Round(tilt) + " deg from upright) " + Math.Round(distance) + " m from the target");
                         return;
                     }
                     break;

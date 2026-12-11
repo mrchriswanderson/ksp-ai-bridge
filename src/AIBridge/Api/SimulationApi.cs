@@ -1011,11 +1011,18 @@ namespace AIBridge.Api
             yield return StopWarp();
             var held = new List<Vessel>();
             var onPad = new HashSet<Vessel>();
+            // FORK: R4-156 (r4) -- the craft on the ground before the jump: the reply waits until the game has put them back on it
+            var grounded = new List<Vessel>();
             bool warped = false;
             if (flight)
             {
                 foreach (Vessel one in FlightGlobals.VesselsLoaded)
-                    if (one != null && !one.packed) { if (one.situation == Vessel.Situations.PRELAUNCH) onPad.Add(one); held.Add(one); }
+                    if (one != null && !one.packed)
+                    {
+                        if (one.situation == Vessel.Situations.PRELAUNCH) onPad.Add(one);
+                        if (OnGround(one)) grounded.Add(one);
+                        held.Add(one);
+                    }
                 // (held on rails by the game's own warp at its lowest step for the moment of the jump, as NavApi's set_time does: put on
                 // rails by hand, a craft in range is taken off them again at the next frame)
                 if (held.Count > 0 && TimeWarp.fetch != null)
@@ -1036,6 +1043,17 @@ namespace AIBridge.Api
             yield return new WaitSec(0.4f);
             if (warped) TimeWarp.SetRate(0, true, false);
             yield return new WaitSec(0.5f);
+            // FORK: R4-156 (r4) -- after a long jump the game lifts a landed craft a few metres and sets it down again over some seconds
+            // (a Minmus probe hovered ~8 m after 194 days; a switch meanwhile was refused NOT_WHILE_ABOUT_TO_CRASH): waited for, bounded
+            float settleWaited = 0f;
+            const float SettleLimit = 10f;
+            List<string> notDown = NotDown(grounded);
+            while (notDown.Count > 0 && settleWaited < SettleLimit)
+            {
+                yield return new WaitSec(0.25f);
+                settleWaited += 0.25f;
+                notDown = NotDown(grounded);
+            }
             // (a craft that stood ready on the pad stands ready still: off the rails the game calls it merely landed)
             foreach (Vessel one in onPad) if (one != null && one.loaded && one.situation == Vessel.Situations.LANDED) one.situation = Vessel.Situations.PRELAUNCH;
             double after = Planetarium.GetUniversalTime();
@@ -1048,6 +1066,11 @@ namespace AIBridge.Api
                 .Add("ran_on_s", Round(ranOn, 1))
                 .Add("note", "The jump itself is exactly as asked; the game ran on " + F(ranOn, 1) + " s around it (the craft put on rails and taken off), so a jump and its opposite leave the clock and the craft that much later.")
                 .Add("date", KSPUtil.PrintDateCompact(after, true)).Add("held_on_rails", held.Count);
+            // FORK: R4-156 (r4) -- whether the craft that were on the ground are on it again
+            if (grounded.Count > 0)
+                o.Add("set_down", notDown.Count == 0
+                    ? (settleWaited > 0f ? "the craft on the ground before the jump are down again (" + F(settleWaited, 1) + " s after the jump; the game lifts them a little and sets them down)" : "the craft on the ground before the jump are still down")
+                    : "not down again " + F(SettleLimit, 0) + " s after the jump: " + string.Join(", ", notDown.ToArray()) + " (the game sets them down by itself; a switch or a save is refused until then)");
             if (active != null)
             {
                 if (active.LandedOrSplashed)
@@ -1059,6 +1082,19 @@ namespace AIBridge.Api
         }
 
         // ------------------------------------------------------------------ shared
+
+        // FORK: R4-156 (r4) -- on the ground (the pad, landed or splashed), and the names of those held that are not down
+        static bool OnGround(Vessel v) =>
+            v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED || v.situation == Vessel.Situations.PRELAUNCH;
+
+        static List<string> NotDown(List<Vessel> vessels)
+        {
+            var names = new List<string>();
+            foreach (Vessel v in vessels)
+                if (v != null && v.loaded && v.state != Vessel.State.DEAD && !OnGround(v))
+                    names.Add(v.GetDisplayName() + " (" + v.situation + ", " + F(v.radarAltitude, 1) + " m up)");
+            return names;
+        }
 
         /// <summary>A placement or clock change: a flight event, a line in the panel, and the mission marked simulated.</summary>
         static void Mark(Vessel v, string words)

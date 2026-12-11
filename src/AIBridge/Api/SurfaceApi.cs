@@ -13,7 +13,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m}", Drive);
+            Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m, time_limit_s (default 3x the straight drive + 180 s, 300 at least; 0: none)}", Drive);
             Rpc.Sync("fly", "Aircraft autopilot. params: {mode: takeoff|cruise|goto|land|off, heading, altitude_m, speed, throttle, lat, lon, target, place, runway, approach_speed, glideslope, final_km, rotate_speed, pitch, bank_limit, radius_m, terrain_clearance_m}", Fly);
             Rpc.Sync("terrain", "The ground at a spot: height, slope, biome and what is standing there. params: {lat, lon | target | place | heading, distance_m}", Terrain).AlwaysAllowed = true;
         }
@@ -368,6 +368,10 @@ namespace AIBridge.Api
                 Speed = OrbitMath.Clamp(a.Num("speed", 8), 1, 40),
                 StopDistance = OrbitMath.Clamp(a.Num("stop_distance_m", a.Has("target") ? 25 : 5), 2, 500)
             };
+            // FORK: R4-172 (r4) -- a limit on the whole drive (a rover going round and round obstacles drove on for ever): time_limit_s,
+            // else three times the straight drive at the speed asked plus 3 minutes, 5 minutes at least
+            p2.ReadLimits(a);
+            if (!a.Has("time_limit_s")) p2.TimeLimitS = Math.Max(300, 3 * distance / p2.Speed + 180);
             Autopilot.I.Start(p2);
             JObj status = Autopilot.I.Status();
             status.Add("distance_m", Math.Round(distance));

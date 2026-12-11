@@ -369,6 +369,23 @@ namespace AIBridge.Api
                     }
                 }
                 if (notChecked > 0) o.Add("not_checked", notChecked == presses.Count ? "not checked: what this button does cannot be read from the part" : notChecked + " of " + presses.Count + " presses not checked (what they do cannot be read from the part)");
+                // FORK: R4-163 (r4) -- a contract's Run Test on an engine ignites it: said, and one with no propellant to reach shut down
+                // again (else it counted as a working engine, and the game's stage figures read 0 m/s until 'Shutdown Engine')
+                var tested = new List<object>();
+                foreach (Press x in presses)
+                {
+                    if (!(x.Module is ModuleTestSubject) || x.Part == null) continue;
+                    foreach (PartModule m in x.Part.Modules)
+                    {
+                        if (!(m is ModuleEngines eng) || !eng.EngineIgnited) continue;
+                        string dry = AIBridge.Pilot.Guidance.DryPropellant(eng);
+                        if (dry == null) { tested.Add(x.Part.partInfo.title + ": the test lit the engine; it now counts as a working engine ('Shutdown Engine' puts it out)"); continue; }
+                        BaseEvent off = eng.Events["Shutdown"];
+                        if (off != null) { Multiplayer.PartButton(eng, off.name); off.Invoke(); }
+                        tested.Add(x.Part.partInfo.title + ": the test lit the engine, which can reach no " + dry + (off != null ? ": shut down again, so it is not counted as a working engine" : "; shut it down ('Shutdown Engine')"));
+                    }
+                }
+                if (tested.Count > 0) o.Add("engine_after_test", tested);
                 if (waitedOut) o.Add("note", "the game ran fewer than 2 physics frames in the 1 s waited (paused?): a press may show only once it runs on");
             }
             host.Note("part action '" + want + "' on " + done.Count + " part(s)" + (notDone > 0 ? "; " + notDone + " changed nothing" : ""));

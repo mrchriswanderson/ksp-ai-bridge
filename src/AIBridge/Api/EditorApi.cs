@@ -100,6 +100,20 @@ namespace AIBridge.Api
             }
         }
 
+        // FORK: R4-162 (r4) -- the save's own craft, newest first, for a refusal: "Saved: A (VAB), B (SPH)."
+        static string SavedCraftText(int max = 15)
+        {
+            var files = new List<KeyValuePair<string, EditorFacility>>();
+            foreach (EditorFacility f in new[] { EditorFacility.VAB, EditorFacility.SPH })
+                if (Directory.Exists(ShipsDir(f)))
+                    foreach (string file in Directory.GetFiles(ShipsDir(f), "*.craft")) files.Add(new KeyValuePair<string, EditorFacility>(file, f));
+            if (files.Count == 0) return "This save has no craft of its own (ksp_craft list shows the stock ones too).";
+            files.Sort((x, y) => File.GetLastWriteTimeUtc(y.Key).CompareTo(File.GetLastWriteTimeUtc(x.Key)));
+            var names = new List<string>();
+            for (int i = 0; i < files.Count && i < max; i++) names.Add(Path.GetFileNameWithoutExtension(files[i].Key) + " (" + files[i].Value + ")");
+            return "Saved, newest first: " + string.Join(", ", names.ToArray()) + (files.Count > max ? " and " + (files.Count - max) + " more (ksp_craft list)." : ".");
+        }
+
         static string FindCraft(string name, out EditorFacility facility)
         {
             string want = name.Trim();
@@ -895,8 +909,10 @@ namespace AIBridge.Api
             }
             else
             {
+                // FORK: R4-162 (r4) -- the refusal says why and names the save's craft (was: "Give 'craft' ..., or open one in the editor first.")
                 if (HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null || EditorLogic.fetch.ship == null || EditorLogic.fetch.ship.parts.Count == 0)
-                    throw new ApiException("Give 'craft' (a saved craft name), or open one in the editor first.");
+                    throw new ApiException((HighLogic.LoadedScene == GameScenes.EDITOR ? "The editor is empty" : "No craft is open in the editor (the editor's craft is gone once you leave it)")
+                        + ": craft=<name> launches a saved one. " + SavedCraftText());
                 ShipConstruct ship = EditorLogic.fetch.ship;
                 facility = EditorDriver.editorFacility;
                 EditorLogic.fetch.SetBackup();
