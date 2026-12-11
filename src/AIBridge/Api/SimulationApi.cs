@@ -49,6 +49,12 @@
 //                 flight stay for the craft flown (the game's Set Position moves that one).
 //     stages, resources, state: SimulationCraft.cs (drop_stages_to and activate_engines also
 //                 options of place).
+//     cheats      the game's own CheatOptions (infinite propellant, infinite electricity,
+//                 no crash damage, ignore max temperature, unbreakable joints), each set
+//                 only while Simulation is on; all five off whenever Simulation goes off (by
+//                 the AI or the player, at a join, the main menu, another game). While any is
+//                 on: listed under the switch in the panel, in status and state, and as
+//                 "simulation_cheats" in every reply.
 //   FORK: cs67 (r4)
 //-------------------------------------------------------------------------------------/
 using System;
@@ -93,7 +99,7 @@ namespace AIBridge.Api
             host = h;
             on = false; onFor = null;
             if (h.GetComponent<SimulationWatch>() == null) h.gameObject.AddComponent<SimulationWatch>();
-            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state
+            // FORK: cs67 (r4) R2 -- near, vessel=, drop_stages_to, activate_engines; stages, resources, state, cheats
             Rpc.Async("sim", "Simulation mode (cs67), for tests in a game of your own, offline. params: {action: status|on|off|place|time; "
                 + "place: where: orbit|landed|flight|near, vessel: another craft than the one flown (orbit and near only); orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
                 + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; "
@@ -102,6 +108,7 @@ namespace AIBridge.Api
                 + "time: ut | seconds (+ forward, - back); "
                 + "stages: drop_stages_to: n (as once stage n has fired, nothing fired), activate_engines; "
                 + "resources: resource (or all), amount: units | 50% | full | empty, preset: full|empty|as_flown, part, stage, include_locked, vessel; "
+                + "cheats: infinite_propellant, infinite_electricity, no_crash_damage, ignore_max_temperature, unbreakable_joints (true|false), all (false: every one off); "
                 + "state: vessel}", Sim);
         }
 
@@ -154,6 +161,7 @@ namespace AIBridge.Api
                 if (!on) return null;
                 on = false;
                 Tell("switched off " + by);
+                CheatsOff();  // FORK: cs67 (r4) R2
                 return null;
             }
             string why = WhyNot();
@@ -188,6 +196,7 @@ namespace AIBridge.Api
         {
             on = false;
             Tell("switched off: " + why);
+            CheatsOff();  // FORK: cs67 (r4) R2
         }
 
         static void Tell(string what)
@@ -202,6 +211,9 @@ namespace AIBridge.Api
         {
             if (call == null || call.Error != null || !(call.Result is JObj o) || o.Contains("simulation") || !On) return;
             o.Add("simulation", true);
+            // FORK: cs67 (r4) R2 -- and the game's cheats in force, while any is
+            List<object> cheats = CheatsInForce();
+            if (cheats.Count > 0 && !o.Contains("simulation_cheats")) o.Add("simulation_cheats", cheats);
         }
 
         // ------------------------------------------------------------------ the panel
@@ -213,6 +225,13 @@ namespace AIBridge.Api
             if (!shown) return;
             bool now = PanelLook.ToggleRow(On, PanelLook.Tag(11) + (On ? "<color=" + Orange + ">Simulation</color>" : "Simulation")
                 + " <color=#909090>(offline tests)</color></size>", label);
+            // FORK: cs67 (r4) R2 -- the game's cheats in force, under the switch
+            if (On)
+            {
+                List<object> cheats = CheatsInForce();
+                if (cheats.Count > 0)
+                    GUILayout.Label(PanelLook.Tag(10) + "<color=" + Orange + ">cheats on: " + string.Join(", ", cheats.ConvertAll(x => Convert.ToString(x).Replace('_', ' ')).ToArray()) + "</color></size>", label);
+            }
             if (now == On) return;
             string refused = Set(now, "in the panel");
             if (refused != null) host?.Note("Simulation not switched on: " + refused);
@@ -269,8 +288,11 @@ namespace AIBridge.Api
                 case "state":
                     yield return StateCmd(c);
                     yield break;
+                case "cheats":
+                    yield return CheatsCmd(c);
+                    yield break;
             }
-            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, state.");
+            throw new ApiException("action is one of: status, on, off, place, time, stages, resources, cheats, state.");
         }
 
         static JObj Status(string switched)
@@ -286,7 +308,8 @@ namespace AIBridge.Api
             if (HighLogic.CurrentGame != null) o.Add("game_mode", HighLogic.CurrentGame.Mode.ToString().ToLowerInvariant());
             FlightRecorder.Mission m = FlightRecorder.InFlight ? FlightRecorder.Current : null;
             if (m != null) o.Add("this_mission_simulated", m.Simulated);
-            o.Add("means", On ? "On: place puts the craft you fly in an orbit, on the ground or in flight; time sets the clock either way. Off at a game start, the main menu, another game, or a join."
+            o.Add("cheats", CheatsInForce());  // FORK: cs67 (r4) R2
+            o.Add("means", On ? "On: place puts the craft you fly (or another, vessel=) in an orbit, on the ground, in flight or near another craft; time sets the clock either way; stages, resources, cheats and state edit and read the craft. Off at a game start, the main menu, another game, or a join, and the cheats with it."
                 : why != null ? "Off, and it cannot be on here."
                 : may ? "Off. Switch it on with action=on."
                 : "Off. Only the player can switch it on here (the panel's Simulation switch).");
@@ -790,6 +813,91 @@ namespace AIBridge.Api
             v.IgnoreGForces(20);
         }
 
+        // ------------------------------------------------------------------ cheats (R2)
+
+        /// <summary>FORK: cs67 (r4) R2 -- the game's own test switches (CheatOptions) that Simulation may set, by their names here.</summary>
+        static readonly string[] CheatNames = { "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints" };
+
+        static bool Cheat(string name)
+        {
+            switch (name)
+            {
+                case "infinite_propellant": return CheatOptions.InfinitePropellant;
+                case "infinite_electricity": return CheatOptions.InfiniteElectricity;
+                case "no_crash_damage": return CheatOptions.NoCrashDamage;
+                case "ignore_max_temperature": return CheatOptions.IgnoreMaxTemperature;
+                case "unbreakable_joints": return CheatOptions.UnbreakableJoints;
+            }
+            return false;
+        }
+
+        static void SetCheat(string name, bool value)
+        {
+            switch (name)
+            {
+                case "infinite_propellant": CheatOptions.InfinitePropellant = value; break;
+                case "infinite_electricity": CheatOptions.InfiniteElectricity = value; break;
+                case "no_crash_damage": CheatOptions.NoCrashDamage = value; break;
+                case "ignore_max_temperature": CheatOptions.IgnoreMaxTemperature = value; break;
+                case "unbreakable_joints": CheatOptions.UnbreakableJoints = value; break;
+            }
+        }
+
+        /// <summary>The cheats on now (of the five Simulation sets), by name.</summary>
+        public static List<object> CheatsInForce()
+        {
+            var list = new List<object>();
+            foreach (string n in CheatNames) if (Cheat(n)) list.Add(n);
+            return list;
+        }
+
+        /// <summary>Every one of the five off, as Simulation goes off (by the AI or the player, at a join, the main menu or another game).</summary>
+        static void CheatsOff()
+        {
+            List<object> were = CheatsInForce();
+            if (were.Count == 0) return;
+            foreach (string n in CheatNames) SetCheat(n, false);
+            Tell("cheats switched off with it (" + string.Join(", ", were.ConvertAll(x => Convert.ToString(x)).ToArray()) + ")");
+        }
+
+        /// <summary>action=cheats: each of the five on or off (all=false: every one off); with none given, which are on.</summary>
+        static IEnumerator CheatsCmd(Call c)
+        {
+            Args a = c.Args;
+            bool any = a.Has("all");
+            foreach (string n in CheatNames) if (a.Has(n)) any = true;
+            if (any) RequireOn("A cheat");
+            var turned = new List<string>();
+            if (a.Has("all"))
+            {
+                bool all = a.Bool("all");
+                foreach (string n in CheatNames) if (Cheat(n) != all) { SetCheat(n, all); turned.Add(n.Replace('_', ' ') + (all ? " on" : " off")); }
+            }
+            foreach (string n in CheatNames)
+            {
+                if (!a.Has(n)) continue;
+                bool want = a.Bool(n);
+                if (Cheat(n) == want) continue;
+                SetCheat(n, want);
+                turned.Add(n.Replace('_', ' ') + (want ? " on" : " off"));
+            }
+            var state = new JObj();
+            foreach (string n in CheatNames) state.Add(n, Cheat(n));
+            var o = new JObj();
+            if (turned.Count > 0)
+            {
+                string words = "cheats: " + string.Join(", ", turned.ToArray());
+                Mark(HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null, words);
+                o.Add("done", words);
+            }
+            else if (!any) o.Add("note", "Nothing changed. Give infinite_propellant, infinite_electricity, no_crash_damage, ignore_max_temperature or unbreakable_joints as true or false (all=false: every one off).");
+            else o.Add("done", "nothing to change: they are already so");
+            c.Result = o.Add("cheats", state).Add("in_force", CheatsInForce())
+                .Add("rule", "Only while Simulation is on; every one goes off when Simulation does (by you or the player, at a join, the main menu or another game).")
+                .Add("last_event_id", Autopilot.I.Log.LastId);
+            yield break;
+        }
+
         // ------------------------------------------------------------------ time
 
         static IEnumerator SetClock(Call c)
@@ -1190,5 +1298,7 @@ namespace AIBridge.Api
 // 2026-12-10 - 2.0.0: cs67 Release 2 (r4): place near another craft (where=near) and
 //                     vessel= (another craft than the one flown, orbit and near); place's
 //                     drop_stages_to and activate_engines; the actions stages, resources
-//                     and state (SimulationCraft.cs).
+//                     and state (SimulationCraft.cs); cheats (the game's CheatOptions, all
+//                     off when Simulation goes off; shown in the panel, status, state and
+//                     every reply).
 //-------------------------------------------------------------------------------------/

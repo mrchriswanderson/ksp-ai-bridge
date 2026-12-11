@@ -2088,7 +2088,7 @@ def t_auto_pause(a):
 
 
 # FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
-# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state
+# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown); stages, resources, state, cheats
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
       a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
@@ -2163,7 +2163,13 @@ def t_auto_pause(a):
       action=state: one read-back of a set-up before a run, for the craft you fly or vessel=<craft>:
       the game time, the craft's situation, position and surface velocity, its orbit, mass, stage now
       and next, each stage's parts, mass, resources and delta-v, the engines (stage, lit, thrust
-      limiter), the throttle and SAS.
+      limiter), the throttle and SAS, and the cheats in force.
+      action=cheats: the game's own test switches, only while Simulation is on: infinite_propellant,
+      infinite_electricity, no_crash_damage, ignore_max_temperature, unbreakable_joints, each true or
+      false (all=false: every one off); with none given, says which are on. Every one goes off when
+      Simulation does (by you or the player, at a join, the main menu or another game). While any is
+      on, the panel lists them under the switch, and status, state and every reply carry them
+      ("simulation_cheats"). A test with a cheat on proves less: say which were on in its report.
       action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
       back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
       where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
@@ -2174,7 +2180,7 @@ def t_auto_pause(a):
       craft go on and off rails (ran_on_s).
       Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
       and quickload as usual (ksp_flight_save).""",
-      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "state"),
+      {"action": enum("status", "on", "off", "place", "time", "stages", "resources", "cheats", "state"),
        "where": desc(enum("orbit", "landed", "flight", "near"), "place: in an orbit, landed at a spot, in flight over a spot, or near another craft."),
        "vessel": desc(STR, "place (orbit, near), resources, state: another craft than the one flown, by name or id."),
        "body": desc(STR, "place: the body (default: the one the craft is at)."),
@@ -2214,15 +2220,22 @@ def t_auto_pause(a):
        "part": desc(STR, "resources: one part's tanks (its id or title, as ksp_vessel_parts gives them)."),
        "stage": desc(NUM, "resources: one stage's tanks (the parts dropped when stage k fires count with stage k+1)."),
        "include_locked": desc(BOOL, "resources: also tanks whose flow the player locked."),
+       "infinite_propellant": desc(BOOL, "cheats: engines and RCS use no propellant."),
+       "infinite_electricity": desc(BOOL, "cheats: no electric charge used."),
+       "no_crash_damage": desc(BOOL, "cheats: impacts break nothing."),
+       "ignore_max_temperature": desc(BOOL, "cheats: no part overheats."),
+       "unbreakable_joints": desc(BOOL, "cheats: no joint between parts breaks."),
+       "all": desc(BOOL, "cheats: false switches every one off (true: every one on)."),
        "ut": desc(NUM, "time: the game time to set."),
        "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
-      title="Simulation: place, stage, fuel and read back a craft; set the clock")
+      title="Simulation: place, stage, fuel and read back a craft; cheats; set the clock")
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
                    "speed", "vertical_speed", "settle_s", "ut", "seconds",
                    "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
-                   "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked")
+                   "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked",
+                   "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints", "all")
     return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02

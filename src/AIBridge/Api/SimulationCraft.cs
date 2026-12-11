@@ -24,7 +24,7 @@
 //                 stage's delta-v (the game's own figures, worked out again).
 //     state       one read-back of the set-up: the time, where the craft is and how fast,
 //                 its orbit, mass, stages with their resources and delta-v, engines (lit,
-//                 thrust limiter), cheats.
+//                 thrust limiter), the cheats in force.
 //   A stage's parts, here: the parts the craft drops when stage k fires belong to stage k+1
 //   (whose burn they serve); the parts it never drops to its lowest stage with an engine.
 //   FORK: cs67 (r4)
@@ -462,7 +462,7 @@ namespace AIBridge.Api
             Args a = c.Args;
             Vessel v = Subject(a, out bool flown);
             double ut = Planetarium.GetUniversalTime();
-            var o = new JObj().Add("ut", Round(ut, 1)).Add("date", KSPUtil.PrintDateCompact(ut, true)).Add("simulation", On);
+            var o = new JObj().Add("ut", Round(ut, 1)).Add("date", KSPUtil.PrintDateCompact(ut, true)).Add("simulation", On).Add("cheats", CheatsInForce());
             o.Add("craft", new JObj().Add("name", v.GetDisplayName()).Add("id", v.persistentId).Add("flown", flown).Add("situation", v.situation.ToString())
                 .Add("body", Places.Name(v.mainBody)).Add("loaded", v.loaded));
             var where = new JObj().Add("lat", Round(v.latitude, 5)).Add("lon", Round(v.longitude, 5)).Add("altitude_m", Round(v.altitude, 1));
