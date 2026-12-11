@@ -321,6 +321,9 @@ namespace AIBridge
             // FORK: R4-171 (r4) -- a flight plan's abort_if and until in the physics step too
             try { Api.SequenceApi.PhysicsTick(); }
             catch (Exception ex) { LogWarn("flight plan physics check failed: " + ex.Message); }
+            // FORK: R4-154 (r4) -- ksp_land's science_on_touch, in the first physics step on the ground
+            try { Api.ScienceApi.PhysicsTick(); }
+            catch (Exception ex) { LogWarn("science on touch failed: " + ex.Message); }
             // (how hard the craft is being strained, the worst of which is kept for the AI to ask about)
             try { Api.StructureApi.FixedTick(); }
             catch (Exception) { }

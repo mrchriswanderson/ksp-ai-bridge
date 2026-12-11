@@ -1545,11 +1545,23 @@ def t_execute(a):
        "stage": desc(BOOL, "Atmosphere: drop the stages before the parachutes at entry. Default: yes for capsules, no for craft with legs or wheels."),
        "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
-       "warp": BOOL, **LIMIT_PARAMS},
+       "warp": BOOL, **LIMIT_PARAMS,
+       # FORK: R4-152 (r4) -- ground the craft can stand on
+       "flat_within_m": desc(NUM, "Airless, aimed: when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
+                                  "the aim moves to the nearest flat enough ground within this many metres before the de-orbit burn is planned "
+                                  "(default 250; 0 keeps the spot). The reply's 'ground' gives the slope, the craft's tip angle and the move."),
+       "max_slope_deg": desc(NUM, "Airless, aimed: the steepest ground to land on (default: 40% of how far this craft can lean before it falls, "
+                                  "measured from its legs and centre of mass, between 5 and 12 deg; 8 when it has fewer than three legs)."),
+       # FORK: R4-154 (r4) -- experiments at the first ground contact
+       "science_on_touch": {"type": "array", "items": STR, "description":
+           "Experiments to run in the first physics step the craft is landed or splashed, before a bounce or a slide can take "
+           "the moment away: experiment ids, titles or part names (e.g. [\"seismicScan\"] or [\"sensorAccelerometer\"]). "
+           "What ran, the situation and biome, and later the data are flight events and part of the landing's result."}},
       title="Land")
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
-                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s")))
+                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s",
+                              "science_on_touch", "flat_within_m", "max_slope_deg")))
 
 
 @tool("ksp_terrain",
@@ -1836,7 +1848,11 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
       goes (the orbit may change: a dropped engine still burning), and at the latest on reaching the air (the
       reply's "atmosphere" says so); into_atmosphere=true warps on. A warp never goes into the ground: it stops
       30 s before the path meets the terrain (the reply's "ground" says where), checked again as it goes, and
-      any warp on rails, a program's or the player's own, is slowed and stopped there too (a flight event).""" + WARP_TRAPS,
+      any warp on rails, a program's or the player's own, is slowed and stopped there too (a flight event).
+      Nor does a warp run the battery flat: when the electric charge falls fast enough to reach 5 % of the
+      capacity, the warp ends there (the reply's "charge" gives the charge, the rate, the time to empty, and an
+      awake probe core to set to hibernate in warp). Before a long warp of a probe: ksp_part_action action=set
+      part=<its core> field=hibernateOnWarp value=true.""" + WARP_TRAPS,
       # FORK: cs18 -- the warp's traps, above
       {"to": enum("apoapsis", "periapsis", "node", "soi"), "seconds": NUM, "ut": NUM, "lead_s": NUM, "rate": NUM,
        "into_atmosphere": BOOL},

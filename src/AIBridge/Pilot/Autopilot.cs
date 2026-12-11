@@ -342,6 +342,8 @@ namespace AIBridge.Pilot
             LastProgramSummary = replaced ? p.Name + " stopped: " + p.Result.Substring(9).TrimEnd(')')
                                : p.Name + (p.Failed ? " FAILED: " : " finished: ") + p.Result;
             if (sasHandBack != null) LastProgramSummary += "; " + sasHandBack;  // FORK: R4-69 (r4) -- where the program left SAS
+            string touch = Api.ScienceApi.TouchSummary(p);   // FORK: R4-154 (r4) -- ksp_land's science_on_touch
+            if (touch != null) LastProgramSummary += "; " + touch;
             LastProgramFailed = p.Failed;
             LastProgramVessel = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.id : Guid.Empty; // FORK: N35
             ProgramsFinished++;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AIBridge.Api;
 
 namespace AIBridge.Pilot
@@ -141,7 +142,55 @@ namespace AIBridge.Pilot
         static void Reset()
         {
             rateArmed = false; autoTarget = double.NaN; stopUT = double.NaN; stopWhy = null;
+            ecPrevUT = double.NaN; ecCurUT = double.NaN;   // FORK: R4-153 (r4)
         }
+
+        // FORK: R4-153 (r4) -- the electric charge in a warp: an awake probe core drained a satellite's 210 EC in a 20,000 s coast warp
+        // with no word (the craft dead 2.2 Mm from the Mun). Read every frame (a high warp covers thousands of seconds in one real
+        // second): the charge now against a sample at least 5 game seconds and 0.25 s of real time old gives the rate (at a high
+        // warp that spans whole orbits, sun and shadow together); a fall that reaches 5 % of the capacity within the look-ahead is a
+        // stop like the ground's, and ksp_warp's own loop shortens its warp to it.
+        static double ecPrevUT = double.NaN, ecPrev, ecCurUT = double.NaN, ecCur;
+        static float ecSampledAt = -100f;
+
+        /// <summary>When the charge will be down to 5 % of the capacity (NaN: not falling, or no battery), and the text for the stop.</summary>
+        public static double ChargeStopUT(Vessel v, double now, float real, out string why)
+        {
+            why = null;
+            v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
+            if (max <= 0) return double.NaN;
+            if (double.IsNaN(ecCurUT)) { ecCurUT = now; ecCur = ec; ecSampledAt = real; return double.NaN; }
+            if (real - ecSampledAt >= 0.25f && now - ecCurUT >= 5)
+            {
+                ecPrevUT = ecCurUT; ecPrev = ecCur;
+                ecCurUT = now; ecCur = ec; ecSampledAt = real;
+            }
+            if (double.IsNaN(ecPrevUT) || now - ecPrevUT < 5) return double.NaN;
+            double rate = (ec - ecPrev) / (now - ecPrevUT);
+            if (rate >= -1e-6) return double.NaN;
+            double floor = 0.05 * max;
+            double toFloor = Math.Max(0, (ec - floor) / -rate), toEmpty = ec / -rate;
+            string awake = AwakeCores(v);
+            why = "the electric charge would run out: " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC, falling " + Math.Round(-rate, 4) + " EC/s,"
+                + " empty in " + Span(toEmpty) + "; stopped at 5 % so the craft stays controllable"
+                + (awake != null ? ". Set " + awake + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, extend the solar panels or warp less at a time");
+            return now + toFloor;
+        }
+
+        /// <summary>The probe cores awake in a warp (hibernation not set for it), by title, or null.</summary>
+        static string AwakeCores(Vessel v)
+        {
+            var names = new List<string>();
+            foreach (Part p in v.parts)
+            {
+                ModuleCommand c = p.FindModuleImplementing<ModuleCommand>();
+                if (c != null && c.minimumCrew == 0 && c.hasHibernation && !c.hibernation && !c.hibernateOnWarp && p.partInfo != null && !names.Contains(p.partInfo.title)) names.Add(p.partInfo.title);
+            }
+            return names.Count > 0 ? "the probe core" + (names.Count > 1 ? "s " : " ") + string.Join(", ", names.ToArray()) : null;
+        }
+
+        static string Span(double s) =>
+            s >= 86400 ? Math.Round(s / 21600, 1) + " Kerbin days" : s >= 3600 ? Math.Round(s / 3600, 1) + " h" : s >= 60 ? Math.Round(s / 60) + " min" : Math.Round(s) + " s";
 
         /// <summary>Every frame, from the host.</summary>
         public static void Tick()
@@ -156,7 +205,9 @@ namespace AIBridge.Pilot
             }
             if (real < ownedUntil) return;
             Vessel v = FlightGlobals.ActiveVessel;
-            if (v == null || v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH) return;
+            if (v == null) return;
+            // FORK: R4-153 (r4) -- a craft on the ground is watched for its charge only (was: not watched)
+            bool grounded = v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH;
             double now = Planetarium.GetUniversalTime();
             bool rails = TimeWarp.WarpMode == TimeWarp.Modes.HIGH;
 
@@ -164,6 +215,21 @@ namespace AIBridge.Pilot
             {
                 End("rate warp stopped: the craft left " + Places.Name(rateBody) + "'s sphere of influence for " + Places.Name(v.mainBody) + "'s");
                 return;
+            }
+
+            // FORK: R4-153 (r4) -- the charge, every frame, as a stop like the others when it comes within the look-ahead (8 s of real
+            // time at this rate); a warp-to by the bridge that ends first needs nothing
+            {
+                double charge = ChargeStopUT(v, now, real, out string chargeWhy);
+                double ahead = Math.Max(300, Math.Max(1.0, TimeWarp.CurrentRate) * 8);
+                bool autoFirst = !rateArmed && !double.IsNaN(autoTarget) && autoTarget < charge;
+                if (!double.IsNaN(charge) && charge < now + ahead && !autoFirst && (stopWhy == null || charge < stopUT - 1))
+                {
+                    bool first = stopWhy == null;
+                    stopUT = Math.Max(now, charge); stopWhy = chargeWhy;
+                    if (!rateArmed) { try { TimeWarp.fetch.CancelAutoWarp(); } catch { } autoTarget = double.NaN; }
+                    if (first) Autopilot.I.Log.Add("warp: slowing down, " + chargeWhy, true);
+                }
             }
 
             // what to look for, once a second of real time (cheap enough: the ground is looked up only below the highest terrain)
@@ -175,13 +241,13 @@ namespace AIBridge.Pilot
                 double when = double.NaN;
                 string why = null;
                 if (rateArmed && !double.IsNaN(rateUntil)) { when = rateUntil; why = "reached the end asked for (UT " + Math.Round(rateUntil) + ")"; }
-                if (rateArmed && !rateIntoAir && v.mainBody.atmosphere && v.altitude > v.mainBody.atmosphereDepth)
+                if (rateArmed && !grounded && !rateIntoAir && v.mainBody.atmosphere && v.altitude > v.mainBody.atmosphereDepth)
                 {
                     double entry = NavApi.AtmosphereEntryUT(v.orbit, now, now + window);
                     if (!double.IsNaN(entry) && (double.IsNaN(when) || entry - 30 < when))
                     { when = Math.Max(now, entry - 30); why = "30 s before the craft enters " + Places.Name(v.mainBody) + "'s atmosphere; into_atmosphere=true warps on"; }
                 }
-                if (rails)
+                if (rails && !grounded)
                 {
                     double impact = ImpactUT(v.orbit, now, now + window, out double ground, out double lat, out double lon);
                     if (!double.IsNaN(impact) && (double.IsNaN(when) || impact - GroundLead < when))

@@ -16,7 +16,7 @@ namespace AIBridge.Api
             host = h;
             Rpc.Sync("ascent", "Fly from the ground to a circular orbit. params: {altitude_km, inclination, turn_start_speed, turn_end_altitude_km, turn_shape, max_q_kpa, max_aoa, warp}", Ascent);
             Rpc.Sync("execute_node", "Fly the next maneuver node. params: {warp, autostage, tolerance}", ExecuteNode);
-            Rpc.Sync("land", "Land: powered descent on airless bodies (optionally at a chosen spot), heat shield and parachutes (with engine assist) where there is air. params: {lat, lon | target | place | heading, distance_m, offset_m, clearance_m, touchdown_speed, safety_factor, warp, autostage, periapsis_km, stage, chutes, engines, deorbit}", Land);
+            Rpc.Sync("land", "Land: powered descent on airless bodies (optionally at a chosen spot), heat shield and parachutes (with engine assist) where there is air. params: {lat, lon | target | place | heading, distance_m, offset_m, clearance_m, touchdown_speed, safety_factor, warp, autostage, periapsis_km, stage, chutes, engines, deorbit, science_on_touch: [experiment, ...] run at the first ground contact, flat_within_m (250), max_slope_deg: airless, aimed: the aim moved to ground the craft can stand on}", Land);
             Rpc.Sync("abort_program", "Stop the running autopilot program and cut the throttle.", a => { Autopilot.I.Release("aborted by the AI", true); return Autopilot.I.Status(); });
 
             Rpc.Sync("nodes", "List maneuver nodes and the trajectory each one leads to.", a => Nodes(FlightApi.Active())).AlwaysAllowed = true;
@@ -103,7 +103,15 @@ namespace AIBridge.Api
             CelestialBody body = v.mainBody;
             if (!body.hasSolidSurface) throw new ApiException(Places.Name(body) + " has no surface to land on.");
             bool warp = a.Bool("warp", true), autostage = a.Bool("autostage", true);
-            return body.atmosphere && v.altitude < body.sphereOfInfluence ? LandInAtmosphere(a, v, warp) : LandOnAirless(a, v, warp, autostage);
+            // FORK: R4-154 (r4) -- science_on_touch: experiments run in the first physics step on the ground
+            List<string> touch = a.Strings("science_on_touch");
+            object started = body.atmosphere && v.altitude < body.sphereOfInfluence ? LandInAtmosphere(a, v, warp) : LandOnAirless(a, v, warp, autostage);
+            if (touch.Count > 0 && Autopilot.I.Program != null)
+            {
+                string missing = ScienceApi.ArmTouch(v, touch, Autopilot.I.Program);
+                if (started is JObj so) so.Add("science_on_touch", "armed: " + string.Join(", ", touch.ToArray()) + " at the first ground contact" + (missing != null ? "; " + missing : ""));
+            }
+            return started;
         }
 
         static ManeuverNode ReplaceNodes(Vessel v, double ut, Vector3d worldDv)
@@ -132,6 +140,7 @@ namespace AIBridge.Api
                 NullDrift = a.Bool("null_drift", true)   // FORK: R4-58 (r4) -- the final hover and straight descent
             };
             JObj plan = null;
+            JObj ground = null;   // FORK: R4-152 (r4)
             if (SurfaceApi.HasSpot(a))
             {
                 SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
@@ -143,6 +152,9 @@ namespace AIBridge.Api
                     spot.Lon = beside.Lon;
                     spot.Label = "a spot beside " + spot.Label;
                 }
+                // FORK: R4-152 (r4) -- ground this craft can stand on: the slope at the aim against how far the craft can lean, and the
+                // aim moved to the nearest flat enough ground within flat_within_m (default 250) before the de-orbit burn is planned
+                ground = FlatAim(a, v, body, ref spot);
                 p.HasTarget = true;
                 p.TargetLat = spot.Lat;
                 p.TargetLon = spot.Lon;
@@ -170,6 +182,7 @@ namespace AIBridge.Api
             Autopilot.I.Start(p);
             JObj status = Autopilot.I.Status();
             if (plan != null) status.Add("plan", plan);
+            if (ground != null) status.Add("ground", ground);   // FORK: R4-152 (r4)
             // FORK: R4-146 (r4) -- engines in stages not fired yet when the landing starts: a warning in the reply and a flight event
             // (a flight plan's land step has no reply to read); nothing is refused, since some craft land on a later stage
             string stages = StagesAtLanding(v, autostage, out string stagesEvent);
@@ -179,6 +192,38 @@ namespace AIBridge.Api
                 Autopilot.I.Log.Add("landing: " + stagesEvent);
             }
             return status;
+        }
+
+        /// <summary>
+        /// FORK: R4-152 (r4) -- the slope at the spot aimed for against the slope this craft can land on (FlatGround.SafeSlope of how
+        /// far it can lean, or max_slope_deg), and the spot moved to the nearest ground flat enough within flat_within_m (default
+        /// 250 m; 0 leaves it) when it is too steep: said in the reply's ground and as a flight event.
+        /// </summary>
+        static JObj FlatAim(Args a, Vessel v, CelestialBody body, ref SurfaceApi.Spot spot)
+        {
+            double tip = FlatGround.TipDeg(v, out int legs);
+            double safe = a.Has("max_slope_deg") ? OrbitMath.Clamp(a.Num("max_slope_deg"), 1, 45) : FlatGround.SafeSlope(tip);
+            double within = OrbitMath.Clamp(a.Num("flat_within_m", 250), 0, 2000);
+            double slope = FlatGround.Slope(body, spot.Lat, spot.Lon);
+            var o = new JObj().Add("slope_deg", R(slope, 1)).Add("safe_slope_deg", R(safe, 1));
+            if (!double.IsNaN(tip)) o.Add("tip_deg", R(tip, 1));
+            else o.Add("tip_deg", legs < 3 ? "unknown (fewer than three landing legs): " + R(safe, 0) + " deg taken as safe" : "unknown");
+            if (slope <= safe) return o.Add("aim", "flat enough: kept");
+            if (within <= 0) return o.Add("aim", "steeper than " + R(safe, 1) + " deg, kept (flat_within_m=0): the craft may tip or slide");
+            bool found = FlatGround.Find(body, spot.Lat, spot.Lon, within, safe, out double lat, out double lon, out double newSlope, out double moved);
+            string text;
+            if (moved > 0)
+            {
+                text = (found ? "moved " : "no ground under " + R(safe, 1) + " deg within " + R(within, 0) + " m: moved ") + R(moved, 0) + " m to the "
+                    + (found ? "nearest" : "flattest") + " ground of " + R(newSlope, 1) + " deg (the spot asked for is " + R(slope, 1) + " deg"
+                    + (double.IsNaN(tip) ? "" : "; this craft can lean about " + R(tip, 0) + " deg before it falls") + ")";
+                spot.Lat = lat; spot.Lon = lon;
+                spot.Label = spot.Label + " (" + R(moved, 0) + " m off, on flatter ground)";
+                o.Add("moved_m", R(moved, 0)).Add("aim_slope_deg", R(newSlope, 1));
+            }
+            else text = "no flatter ground within " + R(within, 0) + " m: kept the spot (" + R(slope, 1) + " deg); the craft may tip or slide";
+            Autopilot.I.Log.Add("landing aim: " + text);
+            return o.Add("aim", text);
         }
 
         /// <summary>
@@ -1121,6 +1166,7 @@ namespace AIBridge.Api
             // FORK: R4-159 (r4) -- nor into the ground: a warp by seconds on a Minmus descent (periapsis -1 km) hit 3,123 m terrain at
             // 176 m/s. It stops 30 s before the path meets the terrain (turning under the craft), checked again as the warp goes
             string groundStop = null, groundWhat = null;
+            string chargeStop = null;   // FORK: R4-153 (r4)
             if (v != null && !v.LandedOrSplashed && v.situation != Vessel.Situations.PRELAUNCH)
             {
                 double impact = WarpWatch.ImpactUT(v.orbit, now, target, out double ground, out double glat, out double glon);
@@ -1183,6 +1229,27 @@ namespace AIBridge.Api
                     airStop = "stopped on entering " + Places.Name(airBody) + "'s atmosphere at " + R(airCraft.altitude / 1000, 1) + " km (UT " + R(ut, 0) +
                               "): the orbit changed during the warp and the entry came sooner than computed at the start; into_atmosphere=true warps on";
                     break;
+                }
+                // FORK: R4-153 (r4) -- the charge, every frame: a warp that would run the battery down ends at 5 % of it
+                Vessel eCraft = FlightGlobals.ActiveVessel;
+                if (eCraft != null)
+                {
+                    double chargeAt = WarpWatch.ChargeStopUT(eCraft, ut, Time.realtimeSinceStartup, out string chargeWhy);
+                    // (the estimate moves a little from frame to frame: a new end only when it is clearly earlier)
+                    if (!double.IsNaN(chargeAt) && chargeAt < target - Math.Max(1.0, 0.05 * (target - ut)))
+                    {
+                        target = Math.Max(ut + 1, chargeAt);
+                        lastWarpTarget = target;
+                        if (chargeStop == null) Autopilot.I.Log.Add("warp: ending early, " + chargeWhy, true);
+                        chargeStop = "stopped early: " + chargeWhy;
+                        if (!physicsFallback && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
+                        {
+                            yield return FlightFixes.StopAutoWarp();
+                            PreferRails();
+                            WarpWatch.WarpTo(target);
+                        }
+                        if (Planetarium.GetUniversalTime() >= target - 0.5) { stopped = "arrived"; break; }
+                    }
                 }
                 if (Time.realtimeSinceStartup - lastProgressCheck > 3f)
                 {
@@ -1272,6 +1339,7 @@ namespace AIBridge.Api
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
             if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
+            if (chargeStop != null) o.Add("charge", chargeStop);  // FORK: R4-153 (r4)
             if (stopped == "still warping")
                 o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("next", leaveRunning ? "The warp is still running and will stop by itself; call warp again with the same arguments to keep waiting." : "Call warp again with the same arguments to continue.");
             // FORK: cs14 -- F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp"

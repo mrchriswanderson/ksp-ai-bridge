@@ -410,7 +410,8 @@ namespace AIBridge.Pilot
                             + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle((Vector3d)v.transform.up, up), 1) + " deg)"
                             + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "");
                         string landed = Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
-                               ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch;
+                               ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch
+                               + "; ground slope " + Math.Round(FlatGround.Slope(body, v.latitude, v.longitude), 1) + " deg";   // FORK: R4-152 (r4)
                         // FORK: R4-169 (r4) -- a craft lying more than 30 deg from upright has tipped over: a failure (a flight plan stops), not "landed"
                         double tiltNow = Vector3d.Angle((Vector3d)v.transform.up, up);
                         if (!v.Splashed && tiltNow > TippedDeg) Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + landed);

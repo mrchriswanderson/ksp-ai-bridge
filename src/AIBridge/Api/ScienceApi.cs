@@ -2,7 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using AIBridge.Pilot;   // FORK: R4-154 (r4)
 using KSP.Localization;
+using UnityEngine;
 
 namespace AIBridge.Api
 {
@@ -33,7 +35,8 @@ namespace AIBridge.Api
                     if (!string.IsNullOrEmpty(filter) &&
                         exp.experimentID.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
                         Localizer.Format(exp.experiment.experimentTitle).IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
-                        p.partInfo.title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        p.partInfo.title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        p.partInfo.name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;   // FORK: R4-154 (r4) -- the part's name too (sensorAccelerometer)
                     yield return exp;
                 }
         }
@@ -187,6 +190,18 @@ namespace AIBridge.Api
             var ran = new List<object>();
             var ranParts = new List<Part>();  // FORK: R4-83 (r4)
             var skipped = new List<object>();
+            RunMatching(v, filter, partSelector, every, situation, kindsRun, ran, ranParts, skipped, null);   // FORK: R4-154 (r4) -- the loop shared with science_on_touch
+            if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(!string.IsNullOrEmpty(partSelector) ? "No experiment on the part(s) '" + partSelector + "'" + (string.IsNullOrEmpty(filter) ? "" : " matches '" + filter + "'") + "." :
+                string.IsNullOrEmpty(filter) ? "This vessel carries no science experiments." : "No experiment matches '" + filter + "'.");
+            yield return new WaitSec(1.5f);
+            FinishRun(v, ran, ranParts, skipped, c);
+        }
+
+        /// <summary>FORK: R4-154 (r4) -- Run's loop: each matching experiment run now (gatherData: the situation is read as it starts).</summary>
+        static void RunMatching(Vessel v, string filter, string partSelector, bool every, ExperimentSituations situation, HashSet<string> kindsRun,
+            List<object> ran, List<Part> ranParts, List<object> skipped, List<ModuleScienceExperiment> ranModules)
+        {
+            if (gatherData == null) gatherData = typeof(ModuleScienceExperiment).GetMethod("gatherData", BindingFlags.NonPublic | BindingFlags.Instance);
             foreach (ModuleScienceExperiment exp in new List<ModuleScienceExperiment>(Experiments(v, filter, partSelector)))
             {
                 string title = Localizer.Format(exp.experiment.experimentTitle);
@@ -205,11 +220,13 @@ namespace AIBridge.Api
                 else exp.DeployExperiment();
                 ran.Add(title + " [" + exp.part.flightID + "]");  // FORK: R4-60 (r4) -- which part ran it
                 if (!ranParts.Contains(exp.part)) ranParts.Add(exp.part);
+                ranModules?.Add(exp);
                 kindsRun.Add(exp.experimentID);
             }
-            if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(!string.IsNullOrEmpty(partSelector) ? "No experiment on the part(s) '" + partSelector + "'" + (string.IsNullOrEmpty(filter) ? "" : " matches '" + filter + "'") + "." :
-                string.IsNullOrEmpty(filter) ? "This vessel carries no science experiments." : "No experiment matches '" + filter + "'.");
-            yield return new WaitSec(1.5f);
+        }
+
+        static void FinishRun(Vessel v, List<object> ran, List<Part> ranParts, List<object> skipped, Call c)
+        {
             // FORK: R4-80 (r4) -- the transmit bonus the game's own run gives (with an antenna aboard: its signal now; without one it
             // is filled when the data is sent)
             float bonusNow = SendBonus(v, out bool antennaAboard);
@@ -224,6 +241,100 @@ namespace AIBridge.Api
             if (open.Count > 0) o.Add("doors_left_open", open).Add("doors_note", "Open doors add drag and take heat on entry. Close them before entry with ksp_part_action (the data stays aboard).");
             o.Add("now", Status(v));
             c.Result = o;
+        }
+
+        // ---------------------------------------------------------------- FORK: R4-154 (r4) -- science at the first landed contact
+        // ksp_land science_on_touch: the named experiments run in the first physics step the craft is LANDED or SPLASHED (a reading
+        // counts landed even with the craft lying down, but a bounce or a slide loses the moment: one run 3 s after touchdown read
+        // InSpaceLow after a bounce). The experiment takes its situation as it starts; the data is read 2.5 s later.
+
+        static Guid touchVessel = Guid.Empty;
+        static List<string> touchWanted;
+        static object touchProgram, touchDoneProgram;
+        static string touchText;
+        static List<ModuleScienceExperiment> touchRan;
+        static float touchCollectAt = -1f;
+
+        /// <summary>Armed for the landing program just started; the names that match nothing aboard, or null.</summary>
+        public static string ArmTouch(Vessel v, List<string> names, object program)
+        {
+            var missing = new List<string>();
+            foreach (string n in names)
+            {
+                bool any = false;
+                foreach (ModuleScienceExperiment _ in Experiments(v, n)) { any = true; break; }
+                if (!any) missing.Add(n);
+            }
+            touchVessel = v.id; touchWanted = names; touchProgram = program;
+            touchDoneProgram = null; touchText = null; touchRan = null; touchCollectAt = -1f;
+            return missing.Count > 0 ? "no experiment aboard matches " + string.Join(", ", missing.ToArray()) : null;
+        }
+
+        /// <summary>For the program's result as it ends: what the run at touchdown did, or null.</summary>
+        public static string TouchSummary(object program)
+        {
+            if (program == null) return null;
+            if (touchVessel != Guid.Empty && program == touchProgram) TouchEnd("not run: the landing ended before the craft touched down");
+            return program == touchDoneProgram ? touchText : null;
+        }
+
+        static void TouchEnd(string text)
+        {
+            touchText = "science on touch: " + text;
+            touchDoneProgram = touchProgram;
+            touchVessel = Guid.Empty; touchProgram = null; touchWanted = null;
+            Autopilot.I.Log.Add(touchText, true);
+            host?.Note(touchText);
+        }
+
+        /// <summary>Every physics step, from the host.</summary>
+        public static void PhysicsTick()
+        {
+            if (touchCollectAt > 0f && Time.realtimeSinceStartup >= touchCollectAt) CollectTouch();
+            if (touchVessel == Guid.Empty) return;
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT) { TouchEnd("not run: the flight was left before touchdown"); return; }
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null) return;
+            if (v.id != touchVessel) { TouchEnd("not run: the game flies another craft"); return; }
+            if (Autopilot.I.Program != touchProgram) { TouchEnd("not run: the landing ended before the craft touched down"); return; }
+            if (v.situation != Vessel.Situations.LANDED && v.situation != Vessel.Situations.SPLASHED) return;
+            ExperimentSituations sit = ScienceUtil.GetExperimentSituation(v);
+            var ran = new List<object>(); var parts = new List<Part>(); var skipped = new List<object>(); var modules = new List<ModuleScienceExperiment>();
+            var kinds = new HashSet<string>();
+            foreach (string n in touchWanted) RunMatching(v, n, null, false, sit, kinds, ran, parts, skipped, modules);
+            string biome = null;
+            try { biome = ScienceUtil.GetBiomedisplayName(v.mainBody, ScienceUtil.GetExperimentBiome(v.mainBody, v.latitude, v.longitude)); } catch (Exception) { }
+            string text = "at the first " + (v.situation == Vessel.Situations.SPLASHED ? "splash" : "ground contact") + " (" + sit + (biome != null ? ", " + biome : "") + ")"
+                + (ran.Count > 0 ? " ran " + Join(ran) : " ran nothing") + (skipped.Count > 0 ? "; not run: " + Join(skipped) : "");
+            touchRan = modules;
+            if (modules.Count > 0) touchCollectAt = Time.realtimeSinceStartup + 2.5f;
+            TouchEnd(text);
+        }
+
+        static void CollectTouch()
+        {
+            touchCollectAt = -1f;
+            if (touchRan == null) return;
+            var got = new List<object>();
+            foreach (ModuleScienceExperiment exp in touchRan)
+            {
+                if (exp == null) continue;
+                ScienceData[] data = exp.GetData();
+                if (data != null && data.Length > 0) foreach (ScienceData d in data) got.Add(d.title);
+                else got.Add(Localizer.Format(exp.experiment.experimentTitle) + ": no data yet");
+            }
+            touchRan = null;
+            if (got.Count == 0) return;
+            string line = "data: " + Join(got);
+            if (touchText != null) touchText += "; " + line;
+            Autopilot.I.Log.Add("science on touch, " + line, true);
+        }
+
+        static string Join(List<object> items)
+        {
+            var s = new List<string>();
+            foreach (object o in items) s.Add(Convert.ToString(o));
+            return string.Join(", ", s.ToArray());
         }
 
         /// <summary>FORK: R4-83 (r4) -- parts among these whose animated doors or covers are open or opening (the animation's position
