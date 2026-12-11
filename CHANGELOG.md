@@ -5,6 +5,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- "Finished" now means the goal was met. `ksp_ascent` no longer reports "in orbit" with the periapsis in the air (or, on
+  an airless world, under the highest ground): a circularisation that ends that way burns on to round the orbit off at
+  the height reached, and says so; it fails if the craft sinks below that height first. An airless `ksp_land` whose craft
+  lies more than 30° from upright after touching down fails as "tipped over" instead of finishing "landed", and so does a
+  landing with air for a craft with legs or wheels (a capsule on its side is still a landing). The landing with air keeps
+  its first touchdown's speed, and a leg's bounce no longer sends it back to its descent and restarts the settling.
 - Conditions can be asked to hold for a while: `"for_s": N` beside the conditions of an `until` or an `abort_if`
   (`ksp_wait`, a flight-plan step, a plan) makes them count only once they have held N game seconds without a break. An
   `abort_if` on `g_force` holds 0.25 s unless `for_s` is given: one physics frame at a throttle cut read 8.28 g and stopped

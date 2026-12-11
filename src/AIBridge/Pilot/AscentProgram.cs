@@ -45,6 +45,9 @@ namespace AIBridge.Pilot
         // FORK: R4-161 (r4) -- the circularisation's alignment gate (12 deg, as before): a craft that does not turn back gets a
         // steering throttle for its gimbal, and off longer than the wait limit (60 s, wait_limit_s) the ascent fails with the reason
         readonly AlignGate circGate = new AlignGate { What = "the circularisation burn", FullDeg = 12, Proportional = false };
+        // FORK: R4-169 (r4) -- "in orbit" only with the periapsis above the air (airless: the highest ground); else the burn goes on to
+        // make the orbit round at the height reached (the vertical speed taken out too), and says so
+        bool roundingOff;
 
         public override void Tick(Autopilot ap, Vessel v)
         {
@@ -222,6 +225,32 @@ namespace AIBridge.Pilot
                     Vector3d horizontal = HorizontalPrograde(v);
                     double horizontalSpeed = Vector3d.Dot(v.obt_velocity, horizontal);
                     double remaining = OrbitMath.CircularSpeed(body, r) - horizontalSpeed;
+                    // FORK: R4-169 (r4) -- the periapsis still in the air (or under the ground) when the circularisation ended: burn the whole
+                    // difference to a round orbit at this height, the sinking included
+                    double floorAlt = body.atmosphere ? body.atmosphereDepth : WarpWatch.MaxTerrain(body);
+                    if (roundingOff)
+                    {
+                        if (alt < floorAlt) { ap.SetThrottle(0); Fail("not in orbit: the craft sank to " + Math.Round(alt / 1000, 1) + " km, below " + Math.Round(floorAlt / 1000, 1) + " km, before the orbit could be made round (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)"); break; }
+                        Vector3d need = horizontal * OrbitMath.CircularSpeed(body, r) - v.obt_velocity;
+                        Guidance.EngineStats(v, out double rMax, out double _, out double _, out int _, out int _);
+                        double rAccel = rMax / Math.Max(1e-6, v.totalMass);
+                        ap.FixedDirection = need.normalized;
+                        ap.SetAttitude(AttitudeMode.Fixed);
+                        circGate.LimitS = WaitLimit;
+                        double rShare = circGate.Share(v, ap.AngleError, ut);
+                        WaitingFor = circGate.Waiting(ut);
+                        Phase = "rounding off the orbit, " + Math.Round(need.magnitude, 1) + " m/s to go (periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)" + (WaitingFor != null ? "; " + WaitingFor : "");
+                        if (circGate.TimedOut(ut)) { ap.SetThrottle(0); Fail("could not turn to round off the orbit: " + circGate.TimedOutText(ut) + ". Apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km"); break; }
+                        if (need.magnitude < 0.5 || orbit.PeA > floorAlt + 2000)
+                        {
+                            ap.SetThrottle(0);
+                            Finish("in orbit around " + Places.Name(body) + ": apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km, inclination " + Math.Round(orbit.inclination, 2) + "°; the circularisation left the periapsis under " + Math.Round(floorAlt / 1000, 1) + " km, and the burn went on to raise it");
+                            break;
+                        }
+                        ap.SetThrottle(OrbitMath.Clamp(need.magnitude / Math.Max(0.1, rAccel * 1.2), 0.03, 1.0) * rShare);
+                        CheckPropulsion(ap, v, ut, "while raising the periapsis (" + Math.Round(orbit.PeA / 1000, 1) + " km)");
+                        break;
+                    }
                     Phase = "circularising, " + Math.Round(Math.Max(0, remaining)) + " m/s to go";
                     // Lean against any climb or sink so the orbit ends up round rather than tilted.
                     double lean = OrbitMath.Clamp(-v.verticalSpeed / 60.0, -0.3, 0.3);
@@ -247,6 +276,14 @@ namespace AIBridge.Pilot
 
                     if (remaining <= 0.3 || (orbit.PeA > TargetAltitude - 1500 && orbit.eccentricity < 0.002))
                     {
+                        // FORK: R4-169 (r4) -- not "in orbit" with the periapsis in the air: round the orbit off first
+                        if (orbit.PeA < floorAlt + 500)
+                        {
+                            roundingOff = true;
+                            circGate.Reset();
+                            ap.Log.Add("ascent: the circularisation ended with the periapsis at " + Math.Round(orbit.PeA / 1000, 1) + " km, under " + Math.Round(floorAlt / 1000, 1) + " km (" + (body.atmosphere ? "the air" : "the highest ground") + "): burning on to round the orbit off at " + Math.Round(alt / 1000, 1) + " km");
+                            break;
+                        }
                         ap.SetThrottle(0);
                         Finish("in orbit around " + Places.Name(body) + ": apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km, inclination " + Math.Round(orbit.inclination, 2) + "°");
                         break;

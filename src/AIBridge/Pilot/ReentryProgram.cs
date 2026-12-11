@@ -178,7 +178,7 @@ namespace AIBridge.Pilot
             {
                 state = State.Settled;
                 settledSince = ut;
-                touchdownSpeed = lastSpeed;
+                if (double.IsNaN(touchdownSpeed)) touchdownSpeed = lastSpeed;   // FORK: R4-169 (r4) -- the first touchdown's speed, not a bounce's
                 StopWarp();
                 if (powered != null) { powered.OnEnd(ap); powered = null; }
                 ap.SetThrottle(0);
@@ -324,10 +324,24 @@ namespace AIBridge.Pilot
                 case State.Settled:
                     Phase = "touchdown";
                     ap.SetThrottle(0);
-                    if (!v.LandedOrSplashed) { state = State.Entry; break; }
+                    // FORK: R4-169 (r4) -- as the airless landing (R4-138): a leg's bounce flicking LANDED and back no longer sends it back to the
+                    // entry and restarts the 3 s; within 1.5 m of the ground and slower than 1.5 m/s it stays touched down
+                    if (!v.LandedOrSplashed)
+                    {
+                        if (v.radarAltitude < 1.5 && v.srfSpeed < 1.5) Phase = "touchdown, settling";
+                        else { state = State.Entry; break; }
+                    }
                     if (ut - settledSince > 3.0)
                     {
                         int lost = partsAtStart - v.parts.Count;
+                        // FORK: R4-169 (r4) -- a craft with legs or wheels lying more than 30 deg from upright has tipped over (a capsule on its side is normal)
+                        double tiltNow = Vector3d.Angle((Vector3d)v.transform.up, Guidance.Up(v));
+                        if (!v.Splashed && HasLegsOrWheels(v) && tiltNow > LandProgram.TippedDeg)
+                        {
+                            Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 3) + ", longitude " + Math.Round(v.longitude, 3)
+                                + (double.IsNaN(touchdownSpeed) ? "" : ", touching down at " + Math.Round(touchdownSpeed, 1) + " m/s"));
+                            break;
+                        }
                         Finish((v.Splashed ? "splashed down on " : "landed on ") + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 3) + ", longitude " + Math.Round(v.longitude, 3) +
                                (HasTarget ? ", " + Describe(Api.SurfaceApi.GroundDistance(body, v.latitude, v.longitude, TargetLat, TargetLon)) + " from " + TargetLabel : "") +
                                (double.IsNaN(touchdownSpeed) ? "" : ", touching down at " + Math.Round(touchdownSpeed, 1) + " m/s") + "; peak " + Math.Round(peakG, 1) + " g" +

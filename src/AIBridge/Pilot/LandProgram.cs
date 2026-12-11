@@ -77,6 +77,8 @@ namespace AIBridge.Pilot
         // (upstream: 0 for as long as the turn took), a steering throttle when the craft does not turn back; past the wait limit it is
         // said once (a landing does not stop for it: the final descent takes over at 300 m)
         readonly AlignGate brakeGate = new AlignGate { What = "the braking direction", FullDeg = 8, Proportional = true };
+        /// <summary>FORK: R4-169 (r4) -- beyond this tilt a landed craft has tipped over.</summary>
+        public const double TippedDeg = 30;
         bool brakeGateTold;
 
         /// <summary>Direction over the ground to the target and how far it is, following the curve of the surface.</summary>
@@ -407,8 +409,12 @@ namespace AIBridge.Pilot
                         string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
                             + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle((Vector3d)v.transform.up, up), 1) + " deg)"
                             + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "");
-                        Finish((v.Splashed ? "splashed down on " : "landed on ") + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
-                               ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch);
+                        string landed = Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
+                               ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch;
+                        // FORK: R4-169 (r4) -- a craft lying more than 30 deg from upright has tipped over: a failure (a flight plan stops), not "landed"
+                        double tiltNow = Vector3d.Angle((Vector3d)v.transform.up, up);
+                        if (!v.Splashed && tiltNow > TippedDeg) Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + landed);
+                        else Finish((v.Splashed ? "splashed down on " : "landed on ") + landed);
                     }
                     break;
             }
