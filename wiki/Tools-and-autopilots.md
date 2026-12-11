@@ -6,7 +6,7 @@
 | Talking with you | `ksp_chat` (answer what you typed in the game's panel, or wait for you to say something: see [Talking to the AI](Talking-to-the-AI.md)) |
 | Design | `ksp_parts`, `ksp_part_info`, `ksp_build`, `ksp_craft`, `ksp_launch` (the game's own pre-flight checks first: see [Playing a career](Playing-a-career.md)) |
 | Career | `ksp_contracts`, `ksp_research`, `ksp_milestones`, `ksp_space_center`, `ksp_crew`, `ksp_science` `archive` (see [Playing a career](Playing-a-career.md)) |
-| Telemetry | `ksp_vessel`, `ksp_vessel_parts`, `ksp_structure` (see [Structure and strain](Structure-and-strain.md)), `ksp_air` and `ksp_comms` (see [The air and the radio](The-air-and-the-radio.md)), `ksp_weather`, `ksp_events`, `ksp_bodies`, `ksp_vessels` (`show` opens the Tracking Station on a vessel: it changes the scene; `rename` sets a craft's name and type, as the game's Rename Vessel does), `ksp_terrain`, `ksp_science` |
+| Telemetry | `ksp_vessel`, `ksp_vessel_parts`, `ksp_structure` (see [Structure and strain](Structure-and-strain.md)), `ksp_air` (see [The air](The-air.md)) and `ksp_comms` (see [The radio](The-radio.md)), `ksp_weather`, `ksp_events`, `ksp_bodies`, `ksp_vessels` (`show` opens the Tracking Station on a vessel: it changes the scene; `rename` sets a craft's name and type, as the game's Rename Vessel does), `ksp_terrain`, `ksp_science` |
 | Flying | `ksp_control`, `ksp_attitude` (its `angle_of_attack` mode is a winged craft's re-entry hold: the nose a set angle above the airflow), `ksp_part_action`, `ksp_autopilot` |
 | Refueling | `ksp_resources` (a craft's resources by the craft each part came from, and moving them between its tanks as the game's In/Out buttons do: a tanker docked to a station; see [Refueling](Refueling.md)) |
 | Autopilots | `ksp_ascent`, `ksp_plan`, `ksp_node`, `ksp_execute_node`, `ksp_land`, `ksp_dock`, `ksp_fly`, `ksp_drive`, `ksp_eva` |
@@ -18,7 +18,7 @@
 
 `ksp_status` with `all: true` (since 0.8.1) gives, in one reply, where the game is, the flown vessel's telemetry (as `ksp_vessel`) and the whole weather report (as `ksp_weather`), so that one call shows everything at once.
 
-`ksp_vessel`, and so `ksp_status` `all`, says how much the craft can be steered (`control_level`: full, partial or none) and, where the save needs a signal, whether it has one and how strong (`comms`: connected and the signal, or a note when there is none): a probe out of reach may not be steerable, and science cannot be sent home until it is back in reach ([The air and the radio](The-air-and-the-radio.md)).
+`ksp_vessel`, and so `ksp_status` `all`, says how much the craft can be steered (`control_level`: full, partial or none) and, where the save needs a signal, whether it has one and how strong (`comms`: connected and the signal, or a note when there is none): a probe out of reach may not be steerable, and science cannot be sent home until it is back in reach ([The radio](The-radio.md)).
 
 `ksp_wait` ends on any one of its `until` conditions, which can be any value `watch` knows, above or below a mark (`dv_left_below`, `stage_dv_left_below`, `mach_above`, `warp_rate_above` ...), or an `"all": {...}` group that holds only when every condition in it does. A `ksp_flight_plan` step can also have `require` (checked once before it runs: every condition must hold) and `abort_if` (checked every frame while it runs, at any warp; the plan can have its own): see [Jobs longer than one tool call](Jobs-longer-than-one-tool-call.md#what-stops-a-flight-plan).
 

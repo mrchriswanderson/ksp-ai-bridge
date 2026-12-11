@@ -24,11 +24,11 @@
 **The craft in the air**
 
 * [Structure and strain](Structure-and-strain.md)
-* [The air](The-air-and-the-radio.md#the-air-ksp_air)
+* [The air](The-air.md)
 
 **Radio**
 
-* [The radio](The-air-and-the-radio.md#the-radio-ksp_comms)
+* [The radio](The-radio.md)
 
 **For the AI flying**
 
