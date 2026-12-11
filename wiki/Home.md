@@ -26,12 +26,12 @@ This is the fork's wiki: upstream's pages, changed where this build differs, and
 **The craft in the air**
 
 * [Structure and strain](Structure-and-strain.md): how well a craft is holding together, measured and estimated
-* [The air](The-air-and-the-radio.md#the-air-ksp_air): what the air is doing to a craft, steadying it or upsetting it (`ksp_air`)
+* [The air](The-air.md): what the air is doing to a craft, steadying it or upsetting it (`ksp_air`)
 * The weather: wind, storms and the launch go / no go (`ksp_weather`, in [Tools and autopilots](Tools-and-autopilots.md))
 
 **Radio**
 
-* [The radio](The-air-and-the-radio.md#the-radio-ksp_comms): how far a craft's aerials reach, and whether it is heard from each world (`ksp_comms`)
+* [The radio](The-radio.md): how far a craft's aerials reach, and whether it is heard from each world (`ksp_comms`)
 
 **For the AI flying** (*new*)
 
