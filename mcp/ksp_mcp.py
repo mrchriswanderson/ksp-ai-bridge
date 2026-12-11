@@ -2228,6 +2228,9 @@ def sim_copy_params(a, params):
       shows SIMULATION, ksp_status and the other
       replies carry "simulation": true, and each flight it touches is marked simulated in the flight record
       (ksp_flight_data). Never use it on a server flight: it is for rehearsals and reproductions.
+      Actions (each below): status, on, off; place (orbit, landed, flight, near another craft;
+      vessel= for another craft); time; stages (drop stages, light engines); resources; cheats;
+      state (one read-back); spawn (a VAB/SPH craft as a new craft); copy_from_server.
       action=status (default): on or off, whether it is allowed here and why not, whether you may switch it
       on. action=on: only where this copy of the game allows it (GameData/AIBridge/PluginData/simulation.txt
       with the line simulation_allowed = true); otherwise ask the player to switch Simulation on in the AI
