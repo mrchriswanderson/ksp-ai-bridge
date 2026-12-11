@@ -676,7 +676,8 @@ namespace AIBridge.Api
                 if (reason == null && aiWasOn && host != null && !host.AiEnabled) reason = "the player paused the AI (Pause AI): wait for them to resume it";
                 if (reason == null && TakeControls.Taken != takenAtStart) reason = "the player took the controls (Take controls): the autopilot let go";
                 if (reason == null && inFlightAtStart && HighLogic.LoadedScene != GameScenes.FLIGHT) reason = "the flight scene was left (another scene, a quickload or a revert; now " + GameApi.SceneName(HighLogic.LoadedScene) + ")";
-                if (reason == null && stopOnEvent && Autopilot.I.Log.LastId > firstEvent) reason = "flight event";
+                // FORK: R4-145 (r4) -- a quiet event (a contract objective that comes and goes) ends no wait; upstream: Log.LastId
+                if (reason == null && stopOnEvent && Autopilot.I.Log.LastLoudId > firstEvent) reason = "flight event";
                 // FORK: cs23 -- F34: with no target, distance_to_target_below can never hold, so the wait ends and says so; upstream: it ran to its timeout. Here only, not in Met: a flight plan's step would take it as met
                 if (reason == null && v != null && WantsTarget(until) && (v.targetObject == null || v.targetObject.GetTransform() == null))
                     reason = "the target is gone (no target is set now: a dock, a decouple, a crash, a recovery or LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target";
@@ -1123,7 +1124,8 @@ namespace AIBridge.Api
                 if (ut >= target - 0.5) { stopped = "arrived"; break; }
                 if (Time.realtimeSinceStartup - started > timeout) { stopped = "still warping"; break; }
                 if (c.Abandoned) { stopped = "abandoned"; break; }
-                if (Autopilot.I.Log.LastId > firstEvent && a.Bool("stop_on_event", true)) { stopped = "flight event"; break; }
+                // FORK: R4-145 (r4) -- nor a warp; upstream: Log.LastId
+                if (Autopilot.I.Log.LastLoudId > firstEvent && a.Bool("stop_on_event", true)) { stopped = "flight event"; break; }
                 // (the player has said something: the AI is given it now, and a warp on rails goes on by itself meanwhile)
                 // FORK: R4-51 (r4) -- stop_on_chat false (a flight plan's warp step): the plan goes on, the AI reads the chat in its own wait
                 if (ChatApi.Waiting > 0 && a.Bool("stop_on_chat", true)) { stopped = "still warping"; break; }

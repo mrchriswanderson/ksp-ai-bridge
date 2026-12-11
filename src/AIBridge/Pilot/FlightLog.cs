@@ -31,11 +31,20 @@ namespace AIBridge.Pilot
 
         public int LastId => nextId - 1;
 
-        public void Add(string text)
+        // FORK: R4-145 (r4) -- the id of the last entry that ends a wait or a warp (stop_on_event). A quiet entry is listed and recorded
+        // with the others but ends neither: a contract objective that comes and goes (ContractWatch). Upstream: every entry ended both.
+        int lastLoudId;
+        public int LastLoudId => lastLoudId;
+
+        public void Add(string text) => Add(text, false);
+
+        public void Add(string text, bool quiet)
         {
             double ut = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
             Vessel v = FlightGlobals.ActiveVessel;
-            entries.Add(new Entry { Id = nextId++, UT = ut, MET = v != null ? v.missionTime : 0, Text = text });
+            int id = nextId++;
+            if (!quiet) lastLoudId = id;
+            entries.Add(new Entry { Id = id, UT = ut, MET = v != null ? v.missionTime : 0, Text = text });
             if (entries.Count > 500) entries.RemoveRange(0, entries.Count - 500);
             Autopilot.I?.Narrator.OnLog(text);
         }

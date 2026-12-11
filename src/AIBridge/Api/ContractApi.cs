@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ContractApi.cs
-// Version: 1.4.0
-// Changed: 2026-12-08 05:10:16 PM PST
+// Version: 1.5.0
+// Changed: 2026-12-10 04:05:54 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   Career contracts for the AI: the commands contracts, contract_accept, contract_decline
@@ -13,6 +13,7 @@
 //   are described too.
 //   FORK: cs02
 //   FORK: cs03 -- the milestone
+//   FORK: R4-145 (r4) -- objectives told once held; quiet when they come and go
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -341,7 +342,53 @@ namespace AIBridge.Api
     /// </summary>
     public sealed class ContractWatch : MonoBehaviour
     {
-        readonly Dictionary<ContractParameter, ParameterState> told = new Dictionary<ContractParameter, ParameterState>();
+        // FORK: R4-145 (r4) -- each objective's change is told only once it has held HoldS real seconds (and HoldFrames frames), and
+        // one objective at most once in RepeatS; its "no longer met", and every later change of an objective already told once, is
+        // a quiet event (listed and recorded, but it ends no wait or warp: FlightLog.Add). A satellite contract's "Maintain
+        // stability", which the craft flown meets after ten steady seconds whatever contract it flies for, went "no longer met" at
+        // every warp and burn and "now met" ten seconds after, all through another craft's flight, each a flight event that ended
+        // the AI's wait or cut its warp. An objective's first "now met" and a "failed" still end them, and the contract's own news
+        // (completed, failed, cancelled) is told at once, after any change of its objectives still held back. Upstream (and 1.2.0
+        // to 1.4.0): every change told at once, each ending a wait and a warp.
+        // (The game makes its contracts' objectives anew at each scene change, each starting here as not met, as before; when an
+        // objective was last told, and whether it ever was, is kept by contract and place in the contract, so that holds across.)
+        sealed class Goal
+        {
+            public Contract Contract;
+            public string Key;
+            public ParameterState Told = ParameterState.Incomplete, Seen = ParameterState.Incomplete;  // (Incomplete until seen otherwise)
+            public float SeenAt;
+            public int SeenFrame, Changes;
+        }
+        const float HoldS = 2f, RepeatS = 30f;
+        const int HoldFrames = 10;
+        readonly Dictionary<ContractParameter, Goal> goals = new Dictionary<ContractParameter, Goal>();
+        readonly List<ContractParameter> held = new List<ContractParameter>();
+        readonly Dictionary<string, float> toldAt = new Dictionary<string, float>();
+
+        /// <summary>FORK: R4-145 (r4) -- an objective by its contract and its place among the objectives, the same in every scene.</summary>
+        static string KeyOf(Contract c, ContractParameter p)
+        {
+            string key = c.ContractGuid.ToString("N") + "/";
+            try
+            {
+                string path = "";
+                IContractParameterHost at = p;
+                for (int depth = 0; depth < 16 && at is ContractParameter && at.Parent != null; depth++)
+                {
+                    IContractParameterHost up = at.Parent;
+                    int index = -1;
+                    for (int i = 0; i < up.ParameterCount; i++) if (ReferenceEquals(up[i], at)) { index = i; break; }
+                    if (index < 0) return key + ContractApi.Plain(p.Title);
+                    path = index + "/" + path;
+                    at = up;
+                }
+                return key + path;
+            }
+            catch (Exception) { return key + ContractApi.Plain(p.Title); }
+        }
+
+        float LastTold(Goal g) => toldAt.TryGetValue(g.Key, out float at) ? at : float.NegativeInfinity;
 
         void Start()
         {
@@ -367,33 +414,100 @@ namespace AIBridge.Api
         /// An objective's state, both ways: the game marks some done and not done again while the contract runs (a part
         /// test's altitude and speed windows, as the craft goes in and out of them), so "no longer met" is news as much as
         /// "now met": the moment every one of them is met at once is the moment to act.
+        /// FORK: R4-145 (r4) -- here only seen; told from Update once it has held (see Goal)
         /// </summary>
         void OnParameter(Contract c, ContractParameter p)
         {
             if (c == null || p == null) return;
-            told.TryGetValue(p, out ParameterState was);      // (Incomplete when nothing has been told of it yet)
-            if (p.State == was) return;
-            if (told.Count > 500) told.Clear();
-            told[p] = p.State;
-            string what = ContractApi.Plain(p.Title) + " (" + ContractApi.Plain(c.Title) + ")";
-            if (p.State == ParameterState.Complete) Note("contract objective now met: " + what);
-            else if (p.State == ParameterState.Failed) Note("contract objective failed: " + what);
-            else if (was == ParameterState.Complete) Note("contract objective no longer met: " + what);
+            if (!goals.TryGetValue(p, out Goal g))
+            {
+                if (goals.Count > 500) { goals.Clear(); held.Clear(); }
+                if (toldAt.Count > 500) toldAt.Clear();
+                goals[p] = g = new Goal { Key = KeyOf(c, p) };
+            }
+            g.Contract = c;
+            if (p.State == g.Seen) return;
+            g.Seen = p.State;
+            g.SeenAt = Time.realtimeSinceStartup;
+            g.SeenFrame = Time.frameCount;
+            g.Changes++;
+            if (!held.Contains(p)) held.Add(p);
+        }
+
+        // FORK: R4-145 (r4) -- the changes held back, told in the order seen once each has held long enough and its objective was not
+        // told within RepeatS; one that went back to what was last told is dropped (its changes are counted for the next telling);
+        // those of a contract no longer active are dropped (its own news has said it)
+        void Update()
+        {
+            if (held.Count == 0) return;
+            float now = Time.realtimeSinceStartup;
+            for (int n = 0; n < held.Count; )
+            {
+                ContractParameter p = held[n];
+                if (p == null || !goals.TryGetValue(p, out Goal g) || g.Seen == g.Told || g.Contract == null || g.Contract.ContractState != Contract.State.Active)
+                {
+                    held.RemoveAt(n);
+                    continue;
+                }
+                if (now - g.SeenAt < HoldS || Time.frameCount - g.SeenFrame < HoldFrames || now - LastTold(g) < RepeatS) { n++; continue; }
+                held.RemoveAt(n);
+                Tell(p, g, now);
+            }
+        }
+
+        /// <summary>FORK: R4-145 (r4) -- a contract's objectives still held back, told now, before the contract's own news.</summary>
+        void Flush(Contract c)
+        {
+            if (c == null || held.Count == 0) return;
+            float now = Time.realtimeSinceStartup;
+            for (int n = 0; n < held.Count; )
+            {
+                ContractParameter p = held[n];
+                if (p != null && goals.TryGetValue(p, out Goal g) && g.Contract != c) { n++; continue; }
+                held.RemoveAt(n);
+                if (p != null && goals.TryGetValue(p, out Goal mine) && mine.Seen != mine.Told) Tell(p, mine, now);
+            }
+        }
+
+        /// <summary>FORK: R4-145 (r4) -- an objective's change told (the words as before, from the state last told).</summary>
+        void Tell(ContractParameter p, Goal g, float now)
+        {
+            ParameterState was = g.Told;
+            g.Told = g.Seen;
+            string what = ContractApi.Plain(p.Title) + " (" + ContractApi.Plain(g.Contract?.Title) + ")";
+            string text = g.Seen == ParameterState.Complete ? "contract objective now met: " + what
+                : g.Seen == ParameterState.Failed ? "contract objective failed: " + what
+                : was == ParameterState.Complete ? "contract objective no longer met: " + what
+                : null;
+            if (text == null) return;
+            float last = LastTold(g);
+            bool again = !float.IsNegativeInfinity(last);
+            if (again) text += g.Changes > 1 ? " (again; it changed " + g.Changes + " times in the " + Math.Round(now - last) + " s since it was last told)" : " (again)";
+            bool quiet = g.Seen == ParameterState.Incomplete || (again && g.Seen != ParameterState.Failed);
+            toldAt[g.Key] = now;
+            g.Changes = 0;
+            Note(text, quiet);
         }
 
         // FORK: N29 -- a change another game made, applied here by LunaMultiplayer, is named as the other game's
         static string By() => Multiplayer.ApplyingReceivedContract() ? " (by another game, received)" : "";
         void OnAccepted(Contract c) => Note("contract accepted" + By() + ": " + ContractApi.Plain(c?.Title));
-        void OnCompleted(Contract c) => Note("contract completed" + By() + ": " + ContractApi.Plain(c?.Title) + (c == null ? "" : " (paid " + Math.Round(c.FundsCompletion)
-            + " funds, " + Math.Round(c.ReputationCompletion, 1) + " reputation, " + Math.Round(c.ScienceCompletion, 1) + " science)"));
-        void OnFailed(Contract c) => Note("contract failed" + By() + ": " + ContractApi.Plain(c?.Title));
-        void OnCancelled(Contract c) => Note("contract cancelled" + By() + ": " + ContractApi.Plain(c?.Title));
+        // FORK: R4-145 (r4) -- Flush first: the objectives' last changes before the contract's end
+        void OnCompleted(Contract c)
+        {
+            Flush(c);
+            Note("contract completed" + By() + ": " + ContractApi.Plain(c?.Title) + (c == null ? "" : " (paid " + Math.Round(c.FundsCompletion)
+                + " funds, " + Math.Round(c.ReputationCompletion, 1) + " reputation, " + Math.Round(c.ScienceCompletion, 1) + " science)"));
+        }
+        void OnFailed(Contract c) { Flush(c); Note("contract failed" + By() + ": " + ContractApi.Plain(c?.Title)); }
+        void OnCancelled(Contract c) { Flush(c); Note("contract cancelled" + By() + ": " + ContractApi.Plain(c?.Title)); }
         void OnDeclined(Contract c) => Note("contract declined" + By() + ": " + ContractApi.Plain(c?.Title));
 
-        static void Note(string text)
+        // FORK: R4-145 (r4) -- quiet: listed, but it ends no wait or warp
+        static void Note(string text, bool quiet = false)
         {
             BridgeHost.Log(text);
-            try { Autopilot.I?.Log?.Add(text); }
+            try { Autopilot.I?.Log?.Add(text, quiet); }
             catch (Exception ex) { BridgeHost.LogWarn("contracts: " + ex.Message); }
         }
     }
@@ -418,4 +532,11 @@ namespace AIBridge.Api
 // 2026-12-08 - 1.4.0: R4-46 (token diet): the offers in list as one line each (id, title,
 //                     what all of it pays, when the offer ends) unless detail=true; id
 //                     gives one contract in full as before.
+// 2026-12-10 - 1.5.0: R4-145: an objective's change is told once it has held 2 s, and one
+//                     objective at most once in 30 s; "no longer met", and every later
+//                     change of an objective told before, is a quiet event that ends no wait
+//                     or warp (a satellite contract's "Maintain stability" flipped at every
+//                     warp and burn of another craft). The first "now met", "failed" and
+//                     the contract's own news are as before; an ending contract's held-back
+//                     objectives are told before its news.
 //-------------------------------------------------------------------------------------/

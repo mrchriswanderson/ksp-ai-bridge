@@ -1696,11 +1696,13 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
 
 # FORK: R4-26 (r4) -- chat_says (in WAIT_CONDITIONS and WAIT_ENDS); R4-9 (r4) -- waits outside flight and the call budget
 # FORK: R4-13 (r4) -- warp_gate_open (in WAIT_CONDITIONS)
+# FORK: R4-145 (r4) -- a contract objective that comes and goes ends no wait
 @tool("ksp_wait",
       """Wait in real time until something happens, instead of polling. Returns as soon as any condition in
       'until' holds, a flight event occurs (staging, explosion, SOI change, a program or flight-plan step
       ending), or timeout_s passes; the reply says which, with brief telemetry and every event since your
-      last call. Conditions: """ + WAIT_CONDITIONS + """
+      last call. A contract objective's "no longer met", and any later change of one already reported
+      ("again"), is listed but ends no wait. Conditions: """ + WAIT_CONDITIONS + """
       Example: {"until": {"program_done": true}, "timeout_s": 600}. Ask for as long as you like (up to an
       hour): the server knows how long this client lets a call run and returns "timeout" when that
       budget ends, so simply call again. The budget grows as longer calls prove to work.
@@ -1712,7 +1714,7 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       # FORK: cs18 -- A: "all" groups in the schema's words; sec. 3.10: the wait's ends, above
       {"until": {"type": "object", "description": "Conditions, any of which ends the wait; \"all\": {...} holds only when every condition inside it does."},
        "timeout_s": desc(NUM, "Real seconds to wait at most (default 120). The reply's call_budget_s tells you how long one call can currently last."),
-       "stop_on_event": desc(BOOL, "Return early on any new flight event (default true)."),
+       "stop_on_event": desc(BOOL, "Return early on a new flight event (default true); a contract objective that comes and goes does not count."),
        "watch": {"type": "array", "items": STR, "description": "Values to sample through the wait, e.g. [\"altitude\", \"apoapsis\", \"pitch\"]."},
        "every_s": desc(NUM, "Real seconds between samples (default: the wait over 40).")},
       read_only=True, title="Wait")
@@ -1757,10 +1759,11 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (to, 
       (Realtime AI on), as a flight event."""
 
 
+# FORK: R4-145 (r4) -- a contract objective that comes and goes ends no warp
 @tool("ksp_warp",
       """Time warp. Give one of: to (apoapsis, periapsis, node, soi), seconds, ut, or rate (0 to 7, where 0
       is normal speed). Warping to a node stops a minute before it by default (lead_s). It returns when the
-      time is reached or a flight event occurs; a warp that outlasts this client's call budget reports
+      time is reached or a flight event occurs (not a contract objective that comes and goes); a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again with the same arguments until it says
       "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.
       A warp from above the air stops 30 s before the craft enters an atmosphere on the way, checked again as it
@@ -2147,6 +2150,7 @@ def t_sim(a):
     return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02
+# FORK: R4-145 (r4) -- objectives told once held 2 s; which of their events end a wait or a warp
 @tool("ksp_contracts",
       """Career contracts. action=list shows the active contracts in full: what each pays (advance, on
       completion, on failure), its deadline, and every objective with its state and, where the game holds one,
@@ -2156,9 +2160,12 @@ def t_sim(a):
       on active contracts applies); decline turns one down; cancel ends an active one and costs its failure
       penalties (confirm=true). Accept a contract only when the mission in hand will complete it, and say which
       and why with ksp_chat reply; decline or cancel only when the player asks. ksp_events reports each
-      objective as "now met" or "no longer met" as it happens: some hold only while a condition lasts (a part
-      test's altitude and speed windows), and the moment all of them are met at once is the moment to act (stage
-      the part). A completed contract pays at once. In a career, list them before planning a mission: their
+      objective as "now met" or "no longer met" once the change has held 2 s, and one objective at most once
+      in 30 s: some hold only while a condition lasts (a part test's altitude and speed windows; a satellite's
+      "maintain stability", which any craft flown meets after ten steady seconds and loses at each warp or
+      burn), and the moment all of them are met at once is the moment to act (stage the part). An objective's
+      first "now met" and a "failed" end a ksp_wait or a warp; its "no longer met" and its later changes
+      (marked "again") are listed but end neither. A completed contract pays at once. In a career, list them before planning a mission: their
       objectives say what to fly and where, and the game marks each one done as it happens.""",
       {"action": enum("list", "accept", "decline", "cancel"),
        "id": desc(STR, "The contract: its id from list, or a unique part of its title. With list: that one contract in full."),
