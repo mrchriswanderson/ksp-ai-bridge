@@ -2088,6 +2088,7 @@ def t_auto_pause(a):
 
 
 # FORK: cs67 (r4) -- ksp_sim: Simulation mode (the switch, place, time), for tests in a game of your own, offline (R1.1: settle waits until stopped, exact clock jump, stages_warning)
+# FORK: cs67 (r4) R2 -- place near another craft, vessel= (another craft than the one flown)
 @tool("ksp_sim",
       """Simulation mode, for tests in a game of your own (offline): put the craft in the state a test needs in
       a second, instead of flying it there. Allowed only in a game not connected to a LunaMultiplayer server
@@ -2124,6 +2125,20 @@ def t_auto_pause(a):
       next command ready (ksp_land, ksp_attitude). Every placement reply has stages_warning when the craft
       still has engines in stages not fired yet: a program that stages (ksp_land, the auto stager) fires
       them, launch boosters included; place a craft whose launch stages are spent.
+      where=near (or just near=<craft>): beside another craft, for docking and grapple tests. In space:
+      distance_m (default 200) and direction: ahead, behind (default), above, below, left or right, in
+      that craft's orbit frame (ahead along its path, above away from the body, left its orbit's
+      normal), or frame=craft (its own: forward the way its control point faces, top, left; it must be
+      within about 2 km); or offset_m=[ahead, above, left] in metres instead. rel_speed (m/s, default
+      0) and rel_direction: toward (default), away, or one of the six directions. Velocities are in
+      that craft's turning orbit frame, so rel_speed 0 keeps the distance (a craft ahead on the same
+      orbit stays ahead). The other craft becomes the target. The reply reads back distance_m, the
+      offset, closing_mps, relative_velocity_mps (in that frame) and relative_speed_navball_mps (the
+      plain difference, as the navball's target mode shows it). Beside a craft on the ground: landed,
+      distance_m (default 50) to the north, east (default), south or west of it (or bearing in
+      degrees), lowered and watched as where=landed. vessel=<craft>: place another craft than the
+      one you fly, where=orbit or near only (landed and in flight move the craft you fly: switch to
+      it first); a craft on the ground cannot be moved this way.
       action=time: the game's clock set at once to ut=<game time>, or moved by seconds=<+N forward, -N
       back>; in flight, at the Space Center or in the tracking station. The planets and moons move to
       where they are then; craft in orbit move along their orbits, landed ones stay where they stand. In
@@ -2135,7 +2150,8 @@ def t_auto_pause(a):
       Every placement and clock change is a flight event ("simulation: placed ..."). Checkpoints: quicksave
       and quickload as usual (ksp_flight_save).""",
       {"action": enum("status", "on", "off", "place", "time"),
-       "where": desc(enum("orbit", "landed", "flight"), "place: in an orbit, landed at a spot, or in flight over a spot."),
+       "where": desc(enum("orbit", "landed", "flight", "near"), "place: in an orbit, landed at a spot, in flight over a spot, or near another craft."),
+       "vessel": desc(STR, "place (orbit, near): another craft than the one flown, by name or id."),
        "body": desc(STR, "place: the body (default: the one the craft is at)."),
        "apoapsis_km": desc(NUM, "place orbit: apoapsis above sea level, km."),
        "periapsis_km": desc(NUM, "place orbit: periapsis above sea level, km."),
@@ -2157,13 +2173,22 @@ def t_auto_pause(a):
        "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
        "vertical_speed": desc(NUM, "place flight: m/s, + up, - down (default 0)."),
        "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report, which then also waits until the craft has stopped (default 30; 0: no report)."),
+       "near": desc(STR, "place near: the craft to put this one beside (name or id)."),
+       "distance_m": desc(NUM, "place near: metres from that craft (default 200 in space, 50 on the ground)."),
+       "direction": desc(STR, "place near: ahead, behind (default), above, below, left, right; beside a craft on the ground: north, east (default), south, west."),
+       "bearing": desc(NUM, "place near a craft on the ground: compass degrees from it (instead of direction)."),
+       "offset_m": {"type": "array", "items": NUM, "description": "place near: [ahead, above, left] metres from that craft (frame=craft: [forward, top, left]), instead of distance_m and direction."},
+       "frame": desc(enum("orbit", "craft"), "place near: the other craft's orbit frame (default) or its own axes."),
+       "rel_speed": desc(NUM, "place near: m/s relative to that craft (default 0: keeps the distance)."),
+       "rel_direction": desc(STR, "place near: toward (default), away, ahead, behind, above, below, left or right."),
        "ut": desc(NUM, "time: the game time to set."),
        "seconds": desc(NUM, "time: seconds to move the clock, + forward, - back.")},
       title="Simulation: place the craft, set the clock")
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "height_m", "altitude_m",
-                   "speed", "vertical_speed", "settle_s", "ut", "seconds")
+                   "speed", "vertical_speed", "settle_s", "ut", "seconds",
+                   "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction")
     return text(note_events(rpc("sim", params, timeout=60)))
 
 # FORK: cs02

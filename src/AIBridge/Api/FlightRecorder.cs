@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.9.0
-// Changed: 2026-12-10 12:02:05 PM PST
+// Version: 1.10.0
+// Changed: 2026-12-10 05:09:36 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -458,8 +458,15 @@ namespace AIBridge.Api
         /// <summary>FORK: cs67 (r4) -- the craft's mission marked simulated (Simulation mode placed it or set the clock): kept for good.</summary>
         public static void MarkSimulated(Vessel v)
         {
-            if (v == null || v.rootPart == null) return;
-            uint id = v.rootPart.missionID;
+            // FORK: cs67 (r4) R2 -- a craft not loaded (placed by name, spawned, copied): its mission from its stored root part
+            if (v == null) return;
+            uint id = MissionOf(v);
+            if (id != 0) MarkSimulated(id);
+        }
+
+        /// <summary>FORK: cs67 (r4) R2 -- a mission marked simulated by its id (a craft just spawned or copied, before anything flies it).</summary>
+        public static void MarkSimulated(uint id)
+        {
             Mission m = Find(id);
             if (m == null) { simPending.Add(id); return; }
             m.Simulated = true;
@@ -1217,4 +1224,7 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.9.0: cs68 (r4), R4-136: a mission launched offline with allow_gap (parts not
 //                     touching what they are attached to) marked "launched_with_gaps" with
 //                     how many (MarkGaps), in flights.json and flight_data.
+// 2026-12-10 - 1.10.0: cs67 Release 2 (r4): MarkSimulated takes a craft that is not loaded
+//                     (its mission from its stored root part) or a mission id (a craft just
+//                     spawned or copied by Simulation mode).
 //-------------------------------------------------------------------------------------/

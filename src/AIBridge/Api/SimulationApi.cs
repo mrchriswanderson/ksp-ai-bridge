@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/SimulationApi.cs
-// Version: 1.1.0
-// Changed: 2026-12-10 11:31:47 AM PST
+// Version: 2.0.0
+// Changed: 2026-12-10 05:09:36 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs67 Release 1 (r4): Simulation mode, for tests in a game of one's own. Getting a craft
@@ -37,6 +37,16 @@
 //   flight plan runs, and while the game is paused. Each placement and clock change is a
 //   flight event ("simulation: placed ...") and marks the mission simulated in the flight
 //   recorder (FlightRecorder.MarkSimulated).
+//   Release 2 (r4): craft from elsewhere, and every craft editable.
+//     near        place beside another craft (where=near, near=<craft>): its position and
+//                 velocity worked out from the other craft's at that moment, in its orbit's
+//                 frame (ahead, above, left) or its own (forward, top, left), with a relative
+//                 velocity in that turning frame (a craft ahead on the same orbit keeps its
+//                 distance), then set as an orbit (state vectors). Beside a craft on the
+//                 ground: landed, so far to the north, east, south or west of it.
+//     vessel=     an orbit or near placement for a craft other than the one flown (on rails:
+//                 its orbit set as the game's Set Orbit sets the flown one's); landed and in
+//                 flight stay for the craft flown (the game's Set Position moves that one).
 //   FORK: cs67 (r4)
 //-------------------------------------------------------------------------------------/
 using System;
@@ -51,7 +61,8 @@ using UnityEngine;
 namespace AIBridge.Api
 {
     /// <summary>cs67: Simulation mode: the switch, the craft flown placed anywhere, and the game's clock set either way (offline only).</summary>
-    public static class SimulationApi
+    // FORK: cs67 (r4) R2 -- partial: the craft's stages, resources and state in SimulationCraft.cs, spawn and copy_from_server in SimulationSpawn.cs
+    public static partial class SimulationApi
     {
         /// <summary>The panel's orange, for the tag and the switch's words while on.</summary>
         public const string Orange = "#ff9a3c";
@@ -80,9 +91,12 @@ namespace AIBridge.Api
             host = h;
             on = false; onFor = null;
             if (h.GetComponent<SimulationWatch>() == null) h.gameObject.AddComponent<SimulationWatch>();
+            // FORK: cs67 (r4) R2 -- near, vessel=
             Rpc.Async("sim", "Simulation mode (cs67), for tests in a game of your own, offline. params: {action: status|on|off|place|time; "
-                + "place: where: orbit|landed|flight; orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
-                + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; time: ut | seconds (+ forward, - back)}", Sim);
+                + "place: where: orbit|landed|flight|near, vessel: another craft than the one flown (orbit and near only); orbit: body, apoapsis_km, periapsis_km | altitude_km | sma_km, ecc; inclination, lan, argpe, at: periapsis|apoapsis, true_anomaly, like: craft, ahead_m; "
+                + "landed: body, lat, lon, heading, height_m, settle_s; flight: body, lat, lon, height_m | altitude_m, speed, heading, vertical_speed; "
+                + "near: near: craft, distance_m, direction: ahead|behind|above|below|left|right (on the ground: north|east|south|west, or bearing), offset_m: [ahead, above, left], frame: orbit|craft, rel_speed, rel_direction: toward|away|ahead|...; "
+                + "time: ut | seconds (+ forward, - back)}", Sim);
         }
 
         // ------------------------------------------------------------------ the switch
@@ -285,31 +299,81 @@ namespace AIBridge.Api
         {
             Args a = c.Args;
             RequireOn("Placing a craft");
-            Vessel v = FlightApi.Active();
+            // FORK: cs67 (r4) R2 -- vessel=<craft>: another craft than the one flown, put in an orbit or near a craft
+            Vessel v = Subject(a, out bool flown);
             RequireIdle();
             if (FlightDriver.Pause) throw new ApiException(Paused);
-            string where = (a.Str("where") ?? "").Trim().ToLowerInvariant();
+            string where = (a.Str("where") ?? (a.Has("near") ? "near" : "")).Trim().ToLowerInvariant();
+            if (where != "orbit" && where != "landed" && where != "flight" && where != "near") throw new ApiException("Give where: orbit, landed, flight or near.");
+            if (!flown)
+            {
+                if (where == "landed" || where == "flight")
+                    throw new ApiException("where=" + where + " places the craft you fly only (the game's Set Position moves that one): switch to '" + v.GetDisplayName() + "' first (ksp_vessels switch), or put it in an orbit or near a craft (where=orbit, near).");
+                if (v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH)
+                    throw new ApiException("'" + v.GetDisplayName() + "' is on the ground: only the craft you fly is placed from the ground. Switch to it first (ksp_vessels switch).");
+            }
             switch (where)
             {
-                case "orbit": yield return PlaceInOrbit(c, v); yield break;
+                case "orbit": yield return PlaceInOrbit(c, v, flown); yield break;
                 case "landed": yield return PlaceLanded(c, v); yield break;
                 case "flight": yield return PlaceInFlight(c, v); yield break;
+                case "near": yield return PlaceNear(c, v, flown); yield break;
             }
-            throw new ApiException("Give where: orbit, landed or flight.");
         }
 
-        static IEnumerator PlaceInOrbit(Call c, Vessel v)
+        /// <summary>FORK: cs67 (r4) R2 -- the craft an action is for: vessel=<name or id>, else the one flown. flown: it is the one flown.</summary>
+        static Vessel Subject(Args a, out bool flown)
+        {
+            Vessel active = FlightApi.Active();
+            flown = true;
+            if (!a.Has("vessel")) return active;
+            Vessel v = NavApi.FindVessel(a.Str("vessel"));
+            if (v == null) throw new ApiException("No craft named '" + a.Str("vessel") + "' (ksp_vessels lists them, with their ids).");
+            flown = v == active;
+            return v;
+        }
+
+        static IEnumerator PlaceInOrbit(Call c, Vessel v, bool flown)
         {
             Args a = c.Args;
             double ut = Planetarium.GetUniversalTime();
-            CelestialBody body;
-            double sma, ecc, inc, lan, argPe, mean;
-            string like = null;
+            // FORK: cs67 (r4) R2 -- the orbit asked for worked out and checked in OrbitAsked (spawn uses it too)
+            OrbitAsked(a, v, v, ut, out CelestialBody body, out double sma, out double ecc, out double inc, out double lan, out double argPe, out double mean, out string like);
+            string released = flown ? LetGo() : null;
+            yield return StopWarp();
+            if (flown) v = FlightApi.Active();
+            ApplyOrbit(v, flown, body, ecc, sma, inc, lan, mean, argPe);
+            string words = "placed '" + v.GetDisplayName() + "' in " + OrbitWords(body, sma, ecc) + (like != null ? ", the orbit of '" + like + "'" : "");
+            Mark(v, words);
+            if (flown) { yield return OffRails(v, 3f); v = FlightApi.Active(); }
+            else yield return new WaitSec(0.3f);
+            Orbit o = v.orbit;
+            var asked = new JObj().Add("body", Places.Name(body)).Add("apoapsis_km", Round((sma * (1.0 + ecc) - body.Radius) / 1000.0, 3))
+                .Add("periapsis_km", Round((sma * (1.0 - ecc) - body.Radius) / 1000.0, 3)).Add("sma_km", Round(sma / 1000.0, 3)).Add("ecc", Round(ecc, 5))
+                .Add("inclination_deg", Round(inc, 3)).Add("lan_deg", Round(lan, 3)).Add("argpe_deg", Round(argPe, 3));
+            if (like != null) asked.Add("like", like);
+            var off = new JObj().Add("sma_pct", Round(100.0 * Math.Abs(o.semiMajorAxis - sma) / sma, 4))
+                .Add("apoapsis_m", Round(o.ApA - (sma * (1.0 + ecc) - body.Radius), 1)).Add("periapsis_m", Round(o.PeA - (sma * (1.0 - ecc) - body.Radius), 1))
+                .Add("inclination_deg", Round(o.inclination - inc, 3));
+            c.Result = Reply(words, released).AddIf(!flown, "craft", v.GetDisplayName()).Add("orbit", OrbitNow(v)).Add("asked", asked).Add("off_by", off)
+                .AddIf(flown && StagesLeft(v) != null, "stages_warning", StagesLeft(v))
+                .Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        /// <summary>
+        /// FORK: cs67 (r4) R2 -- (from R1's PlaceInOrbit) the orbit where=orbit asks for: its elements (degrees; the mean anomaly in
+        /// radians at ut), checked (closed, inside the sphere of influence, the point placed 100 m or more above the ground).
+        /// reference: the craft whose body is the default; self: the craft placed, which like may not name (null: a new craft).
+        /// </summary>
+        static void OrbitAsked(Args a, Vessel reference, Vessel self, double ut, out CelestialBody body, out double sma, out double ecc, out double inc,
+            out double lan, out double argPe, out double mean, out string like)
+        {
+            like = null;
             if (a.Has("like"))
             {
                 Vessel other = NavApi.FindVessel(a.Str("like"));
                 if (other == null) throw new ApiException("No craft named '" + a.Str("like") + "' (ksp_vessels lists them).");
-                if (other == v) throw new ApiException("like names the craft you fly: name the craft whose orbit to copy.");
+                if (other == self) throw new ApiException("like names the craft being placed: name the craft whose orbit to copy.");
                 if (other.LandedOrSplashed) throw new ApiException("'" + other.GetDisplayName() + "' is on the ground: like copies an orbit.");
                 Orbit oo = other.orbit;
                 if (oo.eccentricity >= 1.0) throw new ApiException("'" + other.GetDisplayName() + "' is not on a closed orbit (it is escaping): like copies a closed orbit.");
@@ -327,7 +391,7 @@ namespace AIBridge.Api
             }
             else
             {
-                body = BodyArg(a, v);
+                body = BodyArg(a, reference);
                 if (a.Has("sma_km"))
                 {
                     sma = a.Num("sma_km") * 1000.0;
@@ -361,27 +425,6 @@ namespace AIBridge.Api
             double ground = Floor(body, body.GetLatitude(world), Lon(body.GetLongitude(world)));
             if (altitude < ground + 100.0)
                 throw new ApiException("That point of the orbit is " + Math.Round(altitude) + " m up, " + (altitude < ground ? "under" : "at") + " the ground there (" + Math.Round(ground) + " m): choose another point on it (at, true_anomaly) or a higher orbit.");
-
-            int index = FlightGlobals.Bodies.IndexOf(body);
-            string released = LetGo();
-            yield return StopWarp();
-            v = FlightApi.Active();
-            FlightGlobals.fetch.SetShipOrbit(index, ecc, sma, inc, lan, mean, argPe, 0.0);
-            string words = "placed '" + v.GetDisplayName() + "' in " + OrbitWords(body, sma, ecc) + (like != null ? ", the orbit of '" + like + "'" : "");
-            Mark(v, words);
-            yield return OffRails(v, 3f);
-            v = FlightApi.Active();
-            Orbit o = v.orbit;
-            var asked = new JObj().Add("body", Places.Name(body)).Add("apoapsis_km", Round((sma * (1.0 + ecc) - body.Radius) / 1000.0, 3))
-                .Add("periapsis_km", Round((sma * (1.0 - ecc) - body.Radius) / 1000.0, 3)).Add("sma_km", Round(sma / 1000.0, 3)).Add("ecc", Round(ecc, 5))
-                .Add("inclination_deg", Round(inc, 3)).Add("lan_deg", Round(lan, 3)).Add("argpe_deg", Round(argPe, 3));
-            if (like != null) asked.Add("like", like);
-            var off = new JObj().Add("sma_pct", Round(100.0 * Math.Abs(o.semiMajorAxis - sma) / sma, 4))
-                .Add("apoapsis_m", Round(o.ApA - (sma * (1.0 + ecc) - body.Radius), 1)).Add("periapsis_m", Round(o.PeA - (sma * (1.0 - ecc) - body.Radius), 1))
-                .Add("inclination_deg", Round(o.inclination - inc, 3));
-            c.Result = Reply(words, released).Add("orbit", OrbitNow(v)).Add("asked", asked).Add("off_by", off)
-                .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
-                .Add("last_event_id", Autopilot.I.Log.LastId);
         }
 
         static IEnumerator PlaceLanded(Call c, Vessel v)
@@ -490,6 +533,228 @@ namespace AIBridge.Api
                 .Add("note", "The game runs on from here: the craft falls (and flies) at once, set upright (nose up) and facing the heading. Have your next command ready (ksp_land, ksp_attitude).")
                 .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
                 .Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        // ------------------------------------------------------------------ near (R2)
+
+        /// <summary>
+        /// FORK: cs67 (r4) R2 -- where=near: the craft put beside another one. In space its position and velocity are worked out
+        /// from the other craft's at that moment (orbit coordinates, as Orbit gives them): the offset in the other craft's orbit
+        /// frame (ahead along its velocity, above away from the body, left its orbit's normal) or its own (forward the way its
+        /// control point faces, top, left); the velocity the other craft's, plus that frame's turning (omega x offset: a craft
+        /// ahead on the same orbit keeps its distance), plus rel_speed toward it or another way; then set as an orbit. Beside a
+        /// craft on the ground: a landed placement so far from it to the north, east, south or west.
+        /// </summary>
+        static IEnumerator PlaceNear(Call c, Vessel v, bool flown)
+        {
+            Args a = c.Args;
+            Vessel target = NearTarget(a, v);
+            if (target.LandedOrSplashed || target.situation == Vessel.Situations.PRELAUNCH)
+            {
+                if (!flown) throw new ApiException("'" + target.GetDisplayName() + "' is on the ground: a craft is placed beside it landed, and only the craft you fly is placed on the ground. Switch to '" + v.GetDisplayName() + "' first.");
+                JObj beside = NearGround(a, v, target);
+                yield return PlaceLanded(c, v);
+                if (c.Result is JObj landed) landed.Add("near", beside);
+                yield break;
+            }
+            NearCheck(a, v, target);
+            string released = flown ? LetGo() : null;
+            yield return StopWarp();
+            if (flown) v = FlightApi.Active();
+            // (the other craft held on rails for the moment, so the place worked out from its orbit is where it is)
+            if (target.loaded && !target.packed) target.GoOnRails();
+            double ut = Planetarium.GetUniversalTime();
+            NearState(a, v, target, ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where);
+            CelestialBody body = target.orbit.referenceBody;
+            var o = new Orbit();
+            o.UpdateFromStateVectors(r, vel, body, ut);
+            if (!(o.eccentricity < 1.0)) throw new ApiException("That relative speed would put the craft on an escape path: give a smaller rel_speed.");
+            ApplyOrbit(v, flown, body, o.eccentricity, o.semiMajorAxis, o.inclination, o.LAN, o.getMeanAnomalyAtUT(ut), o.argumentOfPeriapsis);
+            double rs = a.Num("rel_speed", 0);
+            string rd = (a.Str("rel_direction") ?? "toward").Trim().ToLowerInvariant();
+            string words = "placed '" + v.GetDisplayName() + "' " + where + " '" + target.GetDisplayName() + "'"
+                + (rs > 0.0 ? ", moving " + F(rs, 2) + " m/s " + (rd == "toward" ? "toward it" : rd == "away" ? "away from it" : rd) : ", at rest beside it");
+            Mark(v, words);
+            if (flown)
+            {
+                FlightGlobals.fetch.SetVesselTarget(target, true);
+                yield return OffRails(v, 3f);
+                v = FlightApi.Active();
+            }
+            else yield return new WaitSec(0.3f);
+            // (the other craft back off the rails, when it is close enough to be flown, before the distance is read)
+            float until = Time.realtimeSinceStartup + 3f;
+            while (target != null && target.loaded && target.packed && Time.realtimeSinceStartup < until) yield return null;
+            c.Result = Reply(words, released).AddIf(!flown, "craft", v.GetDisplayName()).Add("near", NearNow(v, target)).Add("asked", asked)
+                .AddIf(flown, "target", "'" + target.GetDisplayName() + "' is set as the target")
+                .Add("note", "relative_velocity_mps is in the other craft's turning orbit frame (ahead, above, left): 0 there keeps the distance; relative_speed_navball_mps is the plain difference of the two velocities, as the navball's target mode shows it (a craft ahead on the same orbit reads a little there).")
+                .Add("orbit", OrbitNow(v))
+                .AddIf(flown && StagesLeft(v) != null, "stages_warning", StagesLeft(v))
+                .Add("last_event_id", Autopilot.I.Log.LastId);
+        }
+
+        static Vessel NearTarget(Args a, Vessel v)
+        {
+            string name = a.Str("near");
+            if (string.IsNullOrEmpty(name)) throw new ApiException("Give near: the craft to place beside (its name or id, ksp_vessels).");
+            Vessel t = NavApi.FindVessel(name);
+            if (t == null) throw new ApiException("No craft named '" + name + "' (ksp_vessels lists them).");
+            if (t == v) throw new ApiException("near names the craft being placed: name another craft.");
+            return t;
+        }
+
+        /// <summary>Everything near asks for, checked before anything is changed (the place is worked out again at the moment it is set).</summary>
+        static void NearCheck(Args a, Vessel v, Vessel target)
+        {
+            if (!(target.orbit.eccentricity < 1.0)) throw new ApiException("'" + target.GetDisplayName() + "' is on an escape path: near places a craft beside one on a closed orbit.");
+            double ut = Planetarium.GetUniversalTime();
+            NearState(a, v, target, ut, out Vector3d r, out Vector3d _, out JObj _, out string _);
+            Vector3d rt = target.orbit.getRelativePositionAtUT(ut);
+            double d = (r - rt).magnitude, need = Reach(v) + Reach(target) + 2.0;
+            if (d < need) throw new ApiException("That is " + F(d, 1) + " m from the other craft's centre, and the two craft reach " + F(need, 1) + " m between them: give distance_m of " + F(Math.Ceiling(need), 0) + " or more.");
+            CelestialBody body = target.orbit.referenceBody;
+            Vector3d world = body.position + r.xzy;
+            double ground = Floor(body, body.GetLatitude(world), Lon(body.GetLongitude(world)));
+            if (r.magnitude - body.Radius < ground + Reach(v) + 20.0) throw new ApiException("That place is at or under the ground: choose another direction or a smaller distance.");
+            double rs = a.Num("rel_speed", 0);
+            if (!(rs >= 0.0 && rs <= 500.0)) throw new ApiException("rel_speed is 0 to 500 m/s; rel_direction gives its direction (default toward the other craft).");
+        }
+
+        /// <summary>The place and velocity near asks for (orbit coordinates) from the other craft's state at ut; where: the words for it.</summary>
+        static void NearState(Args a, Vessel v, Vessel target, double ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where)
+        {
+            Orbit t = target.orbit;
+            Vector3d rt = t.getRelativePositionAtUT(ut), vt = t.getOrbitalVelocityAtUT(ut);
+            string frame = (a.Str("frame") ?? "orbit").Trim().ToLowerInvariant();
+            Axes(target, frame, rt, vt, out Vector3d ax0, out Vector3d ax1, out Vector3d ax2);
+            Vector3d offset;
+            asked = new JObj().Add("near", target.GetDisplayName()).Add("frame", frame);
+            if (a.Has("offset_m"))
+            {
+                List<object> l = a.List("offset_m");
+                if (l == null || l.Count != 3 || !(l[0] is double) || !(l[1] is double) || !(l[2] is double))
+                    throw new ApiException("offset_m is three numbers in metres: [ahead, above, left] (frame=craft: [forward, top, left]).");
+                double x = (double)l[0], y = (double)l[1], z = (double)l[2];
+                offset = ax0 * x + ax1 * y + ax2 * z;
+                asked.Add("offset_m", new List<object> { x, y, z });
+                where = F(offset.magnitude, 0) + " m (" + F(x, 0) + " ahead, " + F(y, 0) + " above, " + F(z, 0) + " left) from";
+            }
+            else
+            {
+                double d = a.Num("distance_m", 200);
+                if (!(d > 0.0 && d <= 100000.0)) throw new ApiException("distance_m is above 0, up to 100 km.");
+                string dir = (a.Str("direction") ?? "behind").Trim().ToLowerInvariant();
+                offset = Dir(dir, ax0, ax1, ax2) * d;
+                asked.Add("distance_m", d).Add("direction", dir);
+                where = F(d, 0) + " m " + (dir == "ahead" ? "ahead of" : dir == "behind" ? "behind" : dir == "left" ? "to the left of" : dir == "right" ? "to the right of" : dir + " of");
+            }
+            Vector3d omega = Vector3d.Cross(rt, vt) / rt.sqrMagnitude;
+            double rs = a.Num("rel_speed", 0);
+            string rd = (a.Str("rel_direction") ?? "toward").Trim().ToLowerInvariant();
+            Vector3d relDir = rd == "toward" ? -offset.normalized : rd == "away" ? offset.normalized : Dir(rd, ax0, ax1, ax2);
+            r = rt + offset;
+            vel = vt + Vector3d.Cross(omega, offset) + relDir * rs;
+            asked.Add("rel_speed", rs).Add("rel_direction", rd);
+        }
+
+        /// <summary>The other craft's orbit frame (ahead, above, left) or its own (forward, top, left), in orbit coordinates.</summary>
+        static void Axes(Vessel target, string frame, Vector3d rt, Vector3d vt, out Vector3d ax0, out Vector3d ax1, out Vector3d ax2)
+        {
+            Vector3d ahead = vt.normalized, left = Vector3d.Cross(rt, vt).normalized;
+            Vector3d above = Vector3d.Cross(ahead, left).normalized;
+            if (frame == "orbit") { ax0 = ahead; ax1 = above; ax2 = left; return; }
+            if (frame != "craft") throw new ApiException("frame is orbit (ahead along its path, above away from the body, left) or craft (forward the way its control point faces, top, left).");
+            Transform t = target.loaded ? target.ReferenceTransform : null;
+            if (t == null) throw new ApiException("frame=craft needs '" + target.GetDisplayName() + "' loaded (within about 2 km of the craft you fly): use frame=orbit.");
+            // (a craft's control point: up is its forward, -forward its top, as the navball reads it; world to orbit coordinates is xzy)
+            ax0 = ((Vector3d)t.up).xzy.normalized;
+            ax1 = (-(Vector3d)t.forward).xzy.normalized;
+            ax2 = (-(Vector3d)t.right).xzy.normalized;
+        }
+
+        static Vector3d Dir(string word, Vector3d ax0, Vector3d ax1, Vector3d ax2)
+        {
+            switch (word)
+            {
+                case "ahead": case "forward": return ax0;
+                case "behind": case "back": return -ax0;
+                case "above": case "top": case "up": return ax1;
+                case "below": case "bottom": case "down": return -ax1;
+                case "left": return ax2;
+                case "right": return -ax2;
+            }
+            throw new ApiException("'" + word + "' is not a direction here: ahead, behind, above, below, left or right (rel_direction also toward or away).");
+        }
+
+        /// <summary>Where the craft is from the other one now, read from both orbits as the game has them.</summary>
+        static JObj NearNow(Vessel v, Vessel target)
+        {
+            double now = Planetarium.GetUniversalTime();
+            Vector3d rt = target.orbit.getRelativePositionAtUT(now), vt = target.orbit.getOrbitalVelocityAtUT(now);
+            Vector3d dr = v.orbit.getRelativePositionAtUT(now) - rt, dv = v.orbit.getOrbitalVelocityAtUT(now) - vt;
+            Axes(target, "orbit", rt, vt, out Vector3d ahead, out Vector3d above, out Vector3d left);
+            Vector3d turning = dv - Vector3d.Cross(Vector3d.Cross(rt, vt) / rt.sqrMagnitude, dr);
+            double dist = dr.magnitude;
+            return new JObj().Add("craft", target.GetDisplayName()).Add("distance_m", Round(dist, 1))
+                .Add("offset_m", new JObj().Add("ahead", Round(Vector3d.Dot(dr, ahead), 1)).Add("above", Round(Vector3d.Dot(dr, above), 1)).Add("left", Round(Vector3d.Dot(dr, left), 1)))
+                .Add("closing_mps", Round(dist > 0.01 ? -Vector3d.Dot(dv, dr / dist) : 0.0, 2))
+                .Add("relative_velocity_mps", new JObj().Add("ahead", Round(Vector3d.Dot(turning, ahead), 2)).Add("above", Round(Vector3d.Dot(turning, above), 2)).Add("left", Round(Vector3d.Dot(turning, left), 2)))
+                .Add("relative_speed_navball_mps", Round(dv.magnitude, 2));
+        }
+
+        /// <summary>Beside a craft on the ground: lat and lon so far from it on a bearing, put into the arguments for the landed placement.</summary>
+        static JObj NearGround(Args a, Vessel v, Vessel target)
+        {
+            CelestialBody body = target.mainBody;
+            double d = a.Num("distance_m", 50);
+            double bearing;
+            if (a.Has("bearing")) bearing = Norm360(a.Num("bearing"));
+            else
+            {
+                switch ((a.Str("direction") ?? "east").Trim().ToLowerInvariant())
+                {
+                    case "north": bearing = 0; break;
+                    case "east": bearing = 90; break;
+                    case "south": bearing = 180; break;
+                    case "west": bearing = 270; break;
+                    default: throw new ApiException("Beside a craft on the ground, direction is north, east, south or west (or give bearing in degrees).");
+                }
+            }
+            double need = Reach(v) + Reach(target) + 3.0;
+            if (!(d >= need && d <= 20000.0)) throw new ApiException("distance_m is " + F(Math.Ceiling(need), 0) + " (what the two craft reach between them, and a little) up to 20 km here.");
+            double radius = body.Radius + Math.Max(0.0, target.altitude), b = bearing / Deg;
+            double lat = target.latitude + d * Math.Cos(b) / radius * Deg;
+            double lon = target.longitude + d * Math.Sin(b) / (radius * Math.Max(0.01, Math.Cos(target.latitude / Deg))) * Deg;
+            if (Math.Abs(lat) > 89.9) throw new ApiException("That is too near a pole: choose another bearing.");
+            a.Map["body"] = body.bodyName;
+            a.Map["lat"] = lat;
+            a.Map["lon"] = Lon(lon);
+            return new JObj().Add("craft", target.GetDisplayName()).Add("distance_m", Round(d, 1)).Add("bearing_deg", Round(bearing, 1))
+                .Add("its_position", new JObj().Add("lat", Round(target.latitude, 5)).Add("lon", Round(target.longitude, 5)));
+        }
+
+        /// <summary>
+        /// FORK: cs67 (r4) R2 -- a craft put on an orbit (degrees; the mean anomaly in radians at this moment): the craft flown by the
+        /// game's own Set Orbit (FlightGlobals.SetShipOrbit); another one held on rails and its orbit set as that does for the flown
+        /// one (Orbit.SetOrbit, OrbitDriver.updateFromParameters, the unpacking held off 10 frames, the g forces ignored 20).
+        /// </summary>
+        static void ApplyOrbit(Vessel v, bool flown, CelestialBody body, double ecc, double sma, double inc, double lan, double mean, double argPe)
+        {
+            if (flown)
+            {
+                FlightGlobals.fetch.SetShipOrbit(FlightGlobals.Bodies.IndexOf(body), ecc, sma, inc, lan, mean, argPe, 0.0);
+                return;
+            }
+            if (v.loaded && !v.packed) v.GoOnRails();
+            v.Landed = false;
+            v.Splashed = false;
+            v.orbit.SetOrbit(inc, ecc, sma, lan, argPe, mean, Planetarium.GetUniversalTime(), body);
+            v.orbitDriver.updateFromParameters();
+            // (a craft not loaded keeps the situation it is given until it is)
+            double air = body.atmosphere ? body.atmosphereDepth : 0.0;
+            v.situation = ecc >= 1.0 ? Vessel.Situations.ESCAPING : v.orbit.PeA > air ? Vessel.Situations.ORBITING : Vessel.Situations.SUB_ORBITAL;
+            OrbitPhysicsManager.HoldVesselUnpack(10);
+            v.IgnoreGForces(20);
         }
 
         // ------------------------------------------------------------------ time
