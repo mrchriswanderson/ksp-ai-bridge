@@ -382,7 +382,7 @@ namespace AIBridge.Api
             {
                 if (staging != null) o.Add("stages_dropped", staging);
                 if (light) o.Add("engines_lit", ActivateEngines(FlightApi.Active()));
-                if (staging != null || light) o.Add("last_event_id", Autopilot.I.Log.LastId);
+                if (staging != null || light) { o.Remove("last_event_id"); o.Add("last_event_id", Autopilot.I.Log.LastId); }
             }
         }
 
@@ -626,8 +626,9 @@ namespace AIBridge.Api
             string released = flown ? LetGo() : null;
             yield return StopWarp();
             if (flown) v = FlightApi.Active();
-            // (the other craft held on rails for the moment, so the place worked out from its orbit is where it is)
-            if (target.loaded && !target.packed) target.GoOnRails();
+            // (the other craft held on rails for the moment, so the place worked out from its orbit is where it is; the craft flown,
+            // when it is the other one, is left as it is: its orbit follows it each physics frame)
+            if (target.loaded && !target.packed && target != FlightGlobals.ActiveVessel) target.GoOnRails();
             double ut = Planetarium.GetUniversalTime();
             NearState(a, target, ut, out Vector3d r, out Vector3d vel, out JObj asked, out string where);
             CelestialBody body = target.orbit.referenceBody;
