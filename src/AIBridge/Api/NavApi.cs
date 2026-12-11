@@ -25,7 +25,7 @@ namespace AIBridge.Api
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
             Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
-            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900)}", WarpCmd);
+            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900), charge_stop (default true: ends before the battery runs down)}", WarpCmd);
             Rpc.Async("set_time", "Set the game's clock straight to a later time, without a warp: craft are held on rails for the moment it takes, as a warp holds them (landed ones stay where they stand, orbiting ones go on along their orbits). Forward only. params: {ut, seconds or hours (on from now), sun: degrees above the horizon at the craft (at the space centre outside flight), rising: true (morning, as given) or false (evening)}. On a world whose day is long (Venus's 117 days) the sun reached is a few degrees off the one asked for; the result's sun_deg says where it stands.", SetTimeCmd);
 
             Rpc.Sync("bodies", "Planets and moons with the numbers needed for planning. params: {name}", Bodies).AlwaysAllowed = true;
@@ -144,8 +144,10 @@ namespace AIBridge.Api
             if (SurfaceApi.HasSpot(a))
             {
                 SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
+                double besideLat = double.NaN, besideLon = double.NaN;   // FORK: R4-152 (r4) -- the vessel landed beside, kept off by the flat-ground search
                 if (a.Has("target"))
                 {
+                    besideLat = spot.Lat; besideLon = spot.Lon;
                     // Next to the other vessel, not on top of it.
                     SurfaceApi.Spot beside = SurfaceApi.Offset(body, spot.Lat, spot.Lon, a.Num("offset_heading", 90), OrbitMath.Clamp(a.Num("offset_m", 80), 20, 5000));
                     spot.Lat = beside.Lat;
@@ -154,7 +156,7 @@ namespace AIBridge.Api
                 }
                 // FORK: R4-152 (r4) -- ground this craft can stand on: the slope at the aim against how far the craft can lean, and the
                 // aim moved to the nearest flat enough ground within flat_within_m (default 250) before the de-orbit burn is planned
-                ground = FlatAim(a, v, body, ref spot);
+                ground = FlatAim(a, v, body, ref spot, besideLat, besideLon);
                 p.HasTarget = true;
                 p.TargetLat = spot.Lat;
                 p.TargetLon = spot.Lon;
@@ -199,18 +201,21 @@ namespace AIBridge.Api
         /// far it can lean, or max_slope_deg), and the spot moved to the nearest ground flat enough within flat_within_m (default
         /// 250 m; 0 leaves it) when it is too steep: said in the reply's ground and as a flight event.
         /// </summary>
-        static JObj FlatAim(Args a, Vessel v, CelestialBody body, ref SurfaceApi.Spot spot)
+        static JObj FlatAim(Args a, Vessel v, CelestialBody body, ref SurfaceApi.Spot spot, double besideLat, double besideLon)
         {
-            double tip = FlatGround.TipDeg(v, out int legs);
+            double tip = FlatGround.TipDeg(v, out int legs, out bool stowed);
             double safe = a.Has("max_slope_deg") ? OrbitMath.Clamp(a.Num("max_slope_deg"), 1, 45) : FlatGround.SafeSlope(tip);
             double within = OrbitMath.Clamp(a.Num("flat_within_m", 250), 0, 2000);
+            // (beside a vessel: never nearer to it than half the offset asked for, 20 m at least)
+            double keepOff = double.IsNaN(besideLat) ? 0 : Math.Max(20, OrbitMath.Clamp(a.Num("offset_m", 80), 20, 5000) / 2);
             double slope = FlatGround.Slope(body, spot.Lat, spot.Lon);
             var o = new JObj().Add("slope_deg", R(slope, 1)).Add("safe_slope_deg", R(safe, 1));
             if (!double.IsNaN(tip)) o.Add("tip_deg", R(tip, 1));
-            else o.Add("tip_deg", legs < 3 ? "unknown (fewer than three landing legs): " + R(safe, 0) + " deg taken as safe" : "unknown");
+            else o.Add("tip_deg", legs < 3 ? "unknown (fewer than three landing legs): " + R(safe, 0) + " deg taken as safe"
+                : stowed ? "unknown with the legs folded: " + R(safe, 0) + " deg taken as safe (max_slope_deg sets it)" : "unknown");
             if (slope <= safe) return o.Add("aim", "flat enough: kept");
             if (within <= 0) return o.Add("aim", "steeper than " + R(safe, 1) + " deg, kept (flat_within_m=0): the craft may tip or slide");
-            bool found = FlatGround.Find(body, spot.Lat, spot.Lon, within, safe, out double lat, out double lon, out double newSlope, out double moved);
+            bool found = FlatGround.Find(body, spot.Lat, spot.Lon, within, safe, out double lat, out double lon, out double newSlope, out double moved, besideLat, besideLon, keepOff);
             string text;
             if (moved > 0)
             {
@@ -1170,6 +1175,8 @@ namespace AIBridge.Api
             // 176 m/s. It stops 30 s before the path meets the terrain (turning under the craft), checked again as the warp goes
             string groundStop = null, groundWhat = null;
             string chargeStop = null;   // FORK: R4-153 (r4)
+            bool chargeWatch = a.Bool("charge_stop", true);
+            double chargeTarget = double.NaN;
             if (v != null && !v.LandedOrSplashed && v.situation != Vessel.Situations.PRELAUNCH)
             {
                 double impact = WarpWatch.ImpactUT(v.orbit, now, target, out double ground, out double glat, out double glon);
@@ -1211,6 +1218,7 @@ namespace AIBridge.Api
             int settleTries = 0;
             string stopped = null;
             int firstEvent = Autopilot.I.Log.LastId;
+            double baseTarget = target;   // FORK: R4-153 (r4) -- the end without a charge cut
             while (stopped == null)
             {
                 WarpWatch.OwnByWarpCmd();   // FORK: R4-159 (r4) -- this loop watches its own warp
@@ -1233,18 +1241,33 @@ namespace AIBridge.Api
                               "): the orbit changed during the warp and the entry came sooner than computed at the start; into_atmosphere=true warps on";
                     break;
                 }
-                // FORK: R4-153 (r4) -- the charge, every frame: a warp that would run the battery down ends at 5 % of it
-                Vessel eCraft = FlightGlobals.ActiveVessel;
+                // FORK: R4-153 (r4) -- the charge, every frame: a warp that would run the battery down ends at 5 % of it, once that
+                // comes within the look-ahead (8 s of real time at this rate, 300 game seconds at least); the cut is lifted again when
+                // the charge no longer falls toward it (review 2026-12-11: a reading in a shadow cut a warp for good). charge_stop=false: none
+                Vessel eCraft = chargeWatch ? FlightGlobals.ActiveVessel : null;
                 if (eCraft != null)
                 {
                     double chargeAt = WarpWatch.ChargeStopUT(eCraft, ut, Time.realtimeSinceStartup, out string chargeWhy);
-                    // (the estimate moves a little from frame to frame: a new end only when it is clearly earlier)
-                    if (!double.IsNaN(chargeAt) && chargeAt < target - Math.Max(1.0, 0.05 * (target - ut)))
+                    double ahead = Math.Max(300, Math.Max(1.0, TimeWarp.CurrentRate) * 8);
+                    bool cut = !double.IsNaN(chargeAt) && chargeAt < ut + ahead && chargeAt < baseTarget - 1;
+                    double want = cut ? Math.Max(ut + 1, chargeAt) : baseTarget;
+                    if (!cut && chargeStop != null && Math.Abs(want - target) <= 0.5) chargeStop = null;
+                    // (the estimate moves a little from frame to frame: a new end only when it clearly differs)
+                    if (Math.Abs(want - target) > Math.Max(1.0, 0.05 * Math.Max(0, Math.Min(want, target) - ut)))
                     {
-                        target = Math.Max(ut + 1, chargeAt);
+                        if (cut)
+                        {
+                            if (chargeStop == null) Autopilot.I.Log.Add("warp: ending early, " + chargeWhy, true);
+                            chargeStop = "stopped early: " + chargeWhy;
+                            chargeTarget = want;
+                        }
+                        else if (chargeStop != null)
+                        {
+                            Autopilot.I.Log.Add("warp: going on to the end asked for: the charge no longer falls toward empty", true);
+                            chargeStop = null;
+                        }
+                        target = want;
                         lastWarpTarget = target;
-                        if (chargeStop == null) Autopilot.I.Log.Add("warp: ending early, " + chargeWhy, true);
-                        chargeStop = "stopped early: " + chargeWhy;
                         if (!physicsFallback && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
                         {
                             yield return FlightFixes.StopAutoWarp();
@@ -1324,6 +1347,9 @@ namespace AIBridge.Api
                         WarpWatch.WarpTo(target);
                     }
                     lastProgressCheck = Time.realtimeSinceStartup;
+                    // FORK: R4-153 (r4) -- the end the warp keeps when no charge cut is on: the air and ground stops just found go into it
+                    if (chargeStop == null) baseTarget = target;
+                    else if (target < chargeTarget - 0.5) baseTarget = Math.Min(baseTarget, target);
                     lastUT = ut;
                 }
             }

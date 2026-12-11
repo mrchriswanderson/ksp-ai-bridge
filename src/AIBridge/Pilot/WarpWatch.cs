@@ -131,6 +131,8 @@ namespace AIBridge.Pilot
         // the stop being flown: when, and why (null: none yet)
         static double stopUT = double.NaN;
         static string stopWhy;
+        static bool stopIsCharge;                       // FORK: R4-153 (r4) -- the stop is the charge's (it may be lifted)
+        static double chargeCutAuto = double.NaN;       // (the bridge warp-to it cut, to go on with when lifted)
         static float nextCheck;
 
         /// <summary>Stop the bridge's rate warp now (a ksp_wait whose until is met); what was done, or null if none ran.</summary>
@@ -148,12 +150,12 @@ namespace AIBridge.Pilot
             BridgeHost.Instance?.Note(text);
             rateArmed = false;
             autoTarget = double.NaN;
-            stopUT = double.NaN; stopWhy = null;
+            stopUT = double.NaN; stopWhy = null; stopIsCharge = false; chargeCutAuto = double.NaN;
         }
 
         static void Reset()
         {
-            rateArmed = false; autoTarget = double.NaN; stopUT = double.NaN; stopWhy = null;
+            rateArmed = false; autoTarget = double.NaN; stopUT = double.NaN; stopWhy = null; stopIsCharge = false; chargeCutAuto = double.NaN;
             ecPrevUT = double.NaN; ecCurUT = double.NaN;   // FORK: R4-153 (r4)
         }
 
@@ -171,22 +173,44 @@ namespace AIBridge.Pilot
             why = null;
             v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
             if (max <= 0) return double.NaN;
-            if (double.IsNaN(ecCurUT)) { ecCurUT = now; ecCur = ec; ecSampledAt = real; return double.NaN; }
-            if (real - ecSampledAt >= 0.25f && now - ecCurUT >= 5)
+            double floor = 0.05 * max;
+            // (told once at the floor: no stop again until the charge is back above 10 %, so a warp to sunrise can be made)
+            if (belowTold) { if (ec > 2 * floor) belowTold = false; else return double.NaN; }
+            // (review 2026-12-11: the rate over a tenth of an orbit (of a day on the ground), 5 to 600 game seconds; over 5 s at
+            // a low warp a shadow's fall was taken for the whole orbit's)
+            double cycle = v.LandedOrSplashed ? v.mainBody.rotationPeriod : (v.orbit != null ? v.orbit.period : double.NaN);
+            double span = double.IsNaN(cycle) || double.IsInfinity(cycle) || cycle <= 0 ? 60 : Math.Max(5, Math.Min(600, 0.1 * cycle));
+            if (double.IsNaN(ecCurUT) || now < ecCurUT) { ecCurUT = now; ecCur = ec; ecSampledAt = real; ecPrevUT = double.NaN; return double.NaN; }
+            if (real - ecSampledAt >= 0.25f && now - ecCurUT >= span)
             {
                 ecPrevUT = ecCurUT; ecPrev = ecCur;
                 ecCurUT = now; ecCur = ec; ecSampledAt = real;
             }
-            if (double.IsNaN(ecPrevUT) || now - ecPrevUT < 5) return double.NaN;
+            if (double.IsNaN(ecPrevUT) || now - ecPrevUT < span) return double.NaN;
             double rate = (ec - ecPrev) / (now - ecPrevUT);
             if (rate >= -1e-6) return double.NaN;
-            double floor = 0.05 * max;
+            // (in the dark with panels out: the sun will charge it again; not a stop)
+            if (PanelsDark(v)) return double.NaN;
             double toFloor = Math.Max(0, (ec - floor) / -rate), toEmpty = ec / -rate;
+            if (toFloor <= 0) belowTold = true;
             string awake = AwakeCores(v);
             why = "the electric charge would run out: " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC, falling " + Math.Round(-rate, 4) + " EC/s,"
                 + " empty in " + Span(toEmpty) + "; stopped at 5 % so the craft stays controllable"
                 + (awake != null ? ". Set " + awake + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, extend the solar panels or warp less at a time");
             return now + toFloor;
+        }
+
+        static bool belowTold;
+
+        /// <summary>R4-153 (review): solar panels out and none of them making charge (the craft in a shadow, or at night).</summary>
+        static bool PanelsDark(Vessel v)
+        {
+            bool any = false;
+            double flow = 0;
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleDeployableSolarPanel sp && sp.deployState == ModuleDeployablePart.DeployState.EXTENDED) { any = true; flow += sp.flowRate; }
+            return any && flow < 1e-4;
         }
 
         /// <summary>The probe cores awake in a warp (hibernation not set for it), by title, or null.</summary>
@@ -238,9 +262,17 @@ namespace AIBridge.Pilot
                 if (!double.IsNaN(charge) && charge < now + ahead && !autoFirst && (stopWhy == null || charge < stopUT - 1))
                 {
                     bool first = stopWhy == null;
-                    stopUT = Math.Max(now, charge); stopWhy = chargeWhy;
-                    if (!rateArmed) { try { TimeWarp.fetch.CancelAutoWarp(); } catch { } autoTarget = double.NaN; }
+                    stopUT = Math.Max(now, charge); stopWhy = chargeWhy; stopIsCharge = true;
+                    if (!rateArmed && !double.IsNaN(autoTarget)) { chargeCutAuto = autoTarget; try { TimeWarp.fetch.CancelAutoWarp(); } catch { } autoTarget = double.NaN; }
                     if (first) Autopilot.I.Log.Add("warp: slowing down, " + chargeWhy, true);
+                }
+                // (review 2026-12-11: lifted again when the charge no longer falls toward the floor; a bridge warp-to it cut goes on)
+                else if (stopIsCharge && stopWhy != null && (double.IsNaN(charge) || charge > now + ahead * 1.5))
+                {
+                    stopIsCharge = false; stopUT = double.NaN; stopWhy = null;
+                    Autopilot.I.Log.Add("warp: going on, the charge no longer falls toward empty", true);
+                    if (!double.IsNaN(chargeCutAuto) && chargeCutAuto > now + 1) WarpTo(chargeCutAuto);
+                    chargeCutAuto = double.NaN;
                 }
             }
 
@@ -272,7 +304,7 @@ namespace AIBridge.Pilot
                 if (why != null && (stopWhy == null || when < stopUT - 1))
                 {
                     bool first = stopWhy == null;
-                    stopUT = when; stopWhy = why;
+                    stopUT = when; stopWhy = why; stopIsCharge = false;
                     // (an automatic warp-to would set the rate back each frame: the watch flies the rate itself from here)
                     if (!rateArmed) { try { TimeWarp.fetch.CancelAutoWarp(); } catch { } autoTarget = double.NaN; rateArmed = false; }
                     if (first && !why.StartsWith("reached the end")) Autopilot.I.Log.Add("warp: slowing down, " + why, true);   // (quiet: the stop itself ends a wait)

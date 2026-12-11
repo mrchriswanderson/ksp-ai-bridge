@@ -15,17 +15,19 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   `ksp_control stage` refused with "No stages left" says when the stage list emptied because the craft lost parts (a
   capsule's decoupler burnt off in an entry while the AI was still thinking, which read like a staging bug).
 - `ksp_land` looks for ground the craft can stand on. Aimed at a spot on an airless world, it reads the slope there and how
-  far this craft can lean before it falls (its legs and its centre of mass); ground steeper than 40 % of that lean
-  (5 to 12°, or `max_slope_deg`) moves the aim to the nearest flat enough ground within `flat_within_m` (250 m) before the
-  de-orbit burn is planned. The reply's `ground` gives the slope, the lean and the move, and the landing's result gives
+  far this craft can lean before it falls (its legs, measured when they are down, and its centre of mass); ground steeper
+  than 40 % of that lean (5 to 12°; 8° with the legs folded; or `max_slope_deg`) moves the aim to the nearest flat enough
+  ground within `flat_within_m` (250 m), never onto the vessel it lands beside, before the de-orbit burn is planned. The reply's `ground` gives the slope, the lean and the move, and the landing's result gives
   the slope it came down on. Landers had come down cleanly on 18-20° Mun ground and tipped, hopped and slid 45-65 m.
 - `ksp_land science_on_touch`: experiments named there run in the first physics step the craft is landed or splashed,
   so a bounce or a slide off steep ground no longer takes the landed reading away (one run 3 s after touchdown read "in
   space low" after a bounce). What ran, the situation and biome, and the data a moment later are flight events and part of
   the landing's result. Experiments are found by id, title, part title or part name.
 - No warp runs the battery flat. The warp watch reads the electric charge in every frame of a warp, `ksp_warp`'s own or
-  any other: when it falls fast enough to reach 5 % of the capacity, the warp ends there, saying the charge, the rate and
-  the time to empty, and naming a probe core that is not set to hibernate in warp (a satellite's 210 EC were gone in a
+  any other: when it falls fast enough to reach 5 % of the capacity (the rate measured over a tenth of an orbit; not in a
+  shadow with the panels out; lifted again when the charge stops falling; `charge_stop=false` turns it off for a warp),
+  the warp ends there, saying the charge, the rate and the time to empty, and naming a probe core that is not set to
+  hibernate in warp (a satellite's 210 EC were gone in a
   20,000 s coast with no word, the craft dead 2.2 Mm from the Mun).
 - Smaller fixes from the test flights. A program whose craft is destroyed stops instead of flying whatever the game flies
   next. `ksp_vessels switch` refuses a switch the game will not make (the craft about to crash, in the air) before it lets

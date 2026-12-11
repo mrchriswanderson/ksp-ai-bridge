@@ -33,12 +33,13 @@ namespace AIBridge.Pilot
 
         /// <summary>
         /// How far the craft can lean before its centre of mass passes over an edge of its feet (degrees), NaN when it has fewer
-        /// than three legs. Each foot is a leg's suspension point (its wheel collider's transform; a leg still stowed sits nearer
-        /// the craft, so the figure is on the safe side); the craft's axis is the control point's up, as the landing flies it.
+        /// than three legs or its legs are not all down. Each foot is a leg's wheel collider point lowered by the wheel's radius
+        /// (the contact); the craft's axis is the control point's up, as the landing flies it. Folded legs are not measured
+        /// (review of 2026-12-11: a folded foot sits high, so the lean came out too large, the unsafe way): stowed is "unknown".
         /// </summary>
-        public static double TipDeg(Vessel v, out int legs)
+        public static double TipDeg(Vessel v, out int legs, out bool stowed)
         {
-            legs = 0;
+            legs = 0; stowed = false;
             if (v == null || v.parts == null) return double.NaN;
             Vector3d up = v.ReferenceTransform != null ? (Vector3d)v.ReferenceTransform.up : (Vector3d)v.transform.up;
             var feet = new List<Vector3d>();
@@ -47,11 +48,14 @@ namespace AIBridge.Pilot
                 if (p == null) continue;
                 ModuleWheelBase wheel = p.FindModuleImplementing<ModuleWheelBase>();
                 if (wheel == null || wheel.wheelType != WheelType.LEG) continue;
+                ModuleWheels.ModuleWheelDeployment deploy = p.FindModuleImplementing<ModuleWheels.ModuleWheelDeployment>();
+                if (deploy != null && Math.Abs(deploy.position - deploy.deployedPosition) > 0.05f) stowed = true;
                 Transform t = string.IsNullOrEmpty(wheel.wheelColliderTransformName) ? null : p.FindModelTransform(wheel.wheelColliderTransformName);
-                feet.Add(t != null ? (Vector3d)t.position : (Vector3d)p.transform.position);
+                Vector3d foot = t != null ? (Vector3d)t.position : (Vector3d)p.transform.position;
+                feet.Add(foot - up * Math.Max(0f, wheel.radius));
             }
             legs = feet.Count;
-            if (feet.Count < 3) return double.NaN;
+            if (feet.Count < 3 || stowed) return double.NaN;
             Vector3d com = v.CoMD;
             // the plane across the axis: two directions in it
             Vector3d x = Vector3d.Cross(up, Math.Abs(Vector3d.Dot(up, Vector3d.right)) < 0.9 ? Vector3d.right : Vector3d.forward).normalized;
@@ -95,23 +99,40 @@ namespace AIBridge.Pilot
         /// The nearest spot within radius metres whose slope is at most maxSlope, searched on rings 20 m apart (eight points on
         /// the first, more on each next); none: the flattest spot found, and false.
         /// </summary>
-        public static bool Find(CelestialBody b, double lat, double lon, double radius, double maxSlope, out double bestLat, out double bestLon, out double bestSlope, out double moved)
+        /// <summary>The ground distance in metres between two nearby spots (flat, small-angle: within a few km).</summary>
+        static double Apart(CelestialBody b, double lat1, double lon1, double lat2, double lon2)
+        {
+            double cosLat = Math.Max(0.05, Math.Cos(lat1 * Math.PI / 180.0));
+            double dy = (lat2 - lat1) * Math.PI / 180.0 * b.Radius, dx = (lon2 - lon1) * Math.PI / 180.0 * b.Radius * cosLat;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>
+        /// The nearest spot within radius metres whose slope is at most maxSlope, searched on rings 20 m apart out to 250 m and
+        /// 50 m apart beyond, points on a ring 20 m apart or a tenth of its radius (at most 3,000 spots: a search to 2 km once
+        /// sampled 254,000 heights in one frame); none: the flattest spot found, and false. A spot nearer than keepOff metres to
+        /// (offLat, offLon) is passed over (the vessel to land beside: a ring at the offset once ran over it).
+        /// </summary>
+        public static bool Find(CelestialBody b, double lat, double lon, double radius, double maxSlope, out double bestLat, out double bestLon, out double bestSlope, out double moved,
+            double offLat = double.NaN, double offLon = double.NaN, double keepOff = 0)
         {
             bestLat = lat; bestLon = lon; moved = 0;
             bestSlope = Slope(b, lat, lon);
             if (bestSlope <= maxSlope) return true;
             double flattest = bestSlope, fLat = lat, fLon = lon, fMoved = 0;
             double cosLat = Math.Max(0.05, Math.Cos(lat * Math.PI / 180.0));
-            const double ring = 20.0;
-            for (double r = ring; r <= radius + 0.1; r += ring)
+            int spots = 0;
+            for (double r = 20.0; r <= radius + 0.1 && spots < 3000; r += r < 250 ? 20.0 : 50.0)
             {
-                int count = Math.Max(8, (int)Math.Round(2 * Math.PI * r / ring));
+                int count = Math.Max(8, (int)Math.Round(2 * Math.PI * r / Math.Max(20.0, r * 0.1)));
                 double foundSlope = double.MaxValue, foundLat = 0, foundLon = 0;
                 for (int k = 0; k < count; k++)
                 {
                     double ang = 2 * Math.PI * k / count;
                     double dLat = r * Math.Cos(ang) / b.Radius * 180.0 / Math.PI;
                     double dLon = r * Math.Sin(ang) / b.Radius * 180.0 / Math.PI / cosLat;
+                    if (keepOff > 0 && !double.IsNaN(offLat) && Apart(b, offLat, offLon, lat + dLat, lon + dLon) < keepOff) continue;
+                    spots++;
                     double s = Slope(b, lat + dLat, lon + dLon);
                     // (under the sea is no landing place)
                     if (b.ocean && b.TerrainAltitude(lat + dLat, lon + dLon, true) < 0) continue;
@@ -129,4 +150,6 @@ namespace AIBridge.Pilot
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // 2026-12-11 - 1.0.0: First version (R4-152, r4): the slope at a spot, a craft's tip angle in flight, the nearest flat ground
+// 2026-12-11 - 1.0.1: Review: folded legs not measured (unknown), feet lowered by the wheel radius; the search kept off the
+//                     vessel to land beside, and capped at 3,000 spots with sparser rings beyond 250 m
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
