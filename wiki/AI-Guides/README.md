@@ -3,7 +3,6 @@ name: ai-guides
 description: The index of the AI guides -- short pages for any AI that flies Kerbal Space Program with the KSP AI Bridge -- which tool does which job, and the traps already hit. Served to any connected AI over MCP. Read it to find the right guide.
 metadata:
   status: current -- living guides, updated with each release's tools
-  owner: the owner
   written: 2026-12-03
 ---
 

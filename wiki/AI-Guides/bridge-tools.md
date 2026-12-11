@@ -3,7 +3,6 @@ name: bridge-tools
 description: Which KSP AI Bridge tool does which job, the traps the flights have found with them and what to do instead, and how the game treats the AI's time while it thinks (Realtime AI, AI Freeze). For any AI flying with the bridge. Read it before using a tool for something new.
 metadata:
   status: current -- a living guide; updated with each release's tools
-  owner: the owner
   written: 2026-12-03
 ---
 
