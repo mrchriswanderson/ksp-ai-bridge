@@ -106,12 +106,16 @@ namespace AIBridge.Api
             return p.patchEndTransition == Orbit.PatchTransitionType.FINAL || t <= p.EndUT + 1.0;
         }
 
-        /// <summary>FORK: R4-164 (r4) -- a return that first climbs away from the planet, well beyond the moon's orbit, before it falls.</summary>
+        /// <summary>
+        /// FORK: R4-164 (r4) -- a return that first climbs away from the planet, more than halfway from the moon's orbit to the edge of
+        /// the planet's sphere, before it falls. (A return from an inclined moon orbit can leave the moon's sphere still rising a little,
+        /// its apoapsis some way beyond the moon's orbit: that one falls home and is kept.)
+        /// </summary>
         static bool ClimbsFirst(Orbit home, CelestialBody moon)
         {
             if (home.eccentricity >= 1.0) return false;
             bool rising = Vector3d.Dot(home.getRelativePositionAtUT(home.StartUT), home.getOrbitalVelocityAtUT(home.StartUT)) > 0;
-            return rising && home.ApR > moon.orbit.ApR + 2.0 * moon.sphereOfInfluence;
+            return rising && home.ApR > 0.5 * (moon.orbit.ApR + moon.referenceBody.sphereOfInfluence);
         }
 
         static string Ends(Orbit p)
@@ -683,7 +687,11 @@ namespace AIBridge.Api
                 // FORK: R4-166 (r4) -- never a burn less than a minute off: the search could walk the node into the past
                 if (x[0] < now + 60.0) return 1e15;
                 node.UT = x[0];
-                node.DeltaV = new Vector3d(0, 0, x[1]);
+                // FORK: R4-166 (r4) -- a normal part too (x[2]): from an inclined moon orbit a prograde burn leaves sideways speed round the
+                // planet that keeps the periapsis high (a 20 degree Minmus orbit: Kerbin periapsis 1,321 km at best, its patch inclined
+                // 70.7 degrees); upstream: prograde only
+                double normal = x.Length > 2 ? x[2] : 0;
+                node.DeltaV = new Vector3d(0, normal, x[1]);
                 solver.UpdateFlightPlan();
                 Orbit home = PatchAround(node, parent);
                 if (home == null)
@@ -695,7 +703,9 @@ namespace AIBridge.Api
                 // apoapsis beyond the planet's sphere (the craft leaves for the Sun first) or far beyond the moon's orbit: such a path
                 // costs more than any that falls home, and less than none that escapes the moon; upstream: |PeR - desired| alone
                 if (!ReachesPeriapsis(home) || ClimbsFirst(home, moon)) return 1e11 + Math.Abs(home.PeR - desired);
-                return Math.Abs(home.PeR - desired);
+                // (a little for the sideways part, so that it is used only where it pays: a metre per second of it moves the periapsis
+                // by far more than half a metre)
+                return Math.Abs(home.PeR - desired) + 0.5 * Math.Abs(normal);
             };
 
             double bestUT = now + 120, bestCost = double.MaxValue;
@@ -707,8 +717,8 @@ namespace AIBridge.Api
                 if (value < bestCost) { bestCost = value; bestUT = ut; }
                 if ((n & 3) == 0) yield return null;
             }
-            double[] x = { bestUT, dvGuess * 1.03 };
-            yield return Search(x, new[] { o1.period / 150.0, 3.0 }, new[] { 0.05, 0.004 }, cost, 300);
+            double[] x = { bestUT, dvGuess * 1.03, 0.0 };   // FORK: R4-166 (r4) -- and the normal part, from 0; upstream: two variables, 300 tries
+            yield return Search(x, new[] { o1.period / 150.0, 3.0, 3.0 }, new[] { 0.05, 0.004, 0.004 }, cost, 600);
 
             host.Note("planned return to " + Places.Name(parent) + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             var o = new JObj().Add("nodes", NavApi.Nodes(v));

@@ -16,6 +16,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   on a burn that leaves a moon outwards: one from Minmus met the wanted Kerbin periapsis on the far side of an apoapsis
   beyond Kerbin's sphere, and the craft left for the Sun. Before, these plans scored the first patch around the body by
   its periapsis alone, warned when there was no encounter and left the node in place.
+- `ksp_plan return` burns partly sideways (normal) where that helps, so it reaches the wanted periapsis from an inclined
+  moon orbit too: from a 20° Minmus orbit a prograde-only burn left so much sideways speed round Kerbin that the best
+  periapsis was 1,321 km (the path check refused it). Its search no longer moves the burn to less than a minute ahead.
 - Every part must touch the part it is attached to. `ksp_build` refuses a part whose mount point is more than 5 cm off its
   parent (by its `outset` or `shift`, or a copy round a parent that is not round), where it used to warn: the game joins
   such a part across the gap as if by an invisible stiff arm, and landers had been flown with their legs 0.5 m off their
