@@ -73,6 +73,7 @@ namespace AIBridge.Api
                 same.Add("note", "This ascent is already under way and was left running. Wait for it with wait until program_done.");
                 return same;
             }
+            p.ReadLimits(a);   // FORK: R4-167 (r4) -- wait_limit_s, time_limit_s
             Autopilot.I.Start(p);
             return Autopilot.I.Status();
         }
@@ -86,6 +87,11 @@ namespace AIBridge.Api
             string path = NodeProgram.PathProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime());
             if (path != null) throw new ApiException(path + " Nothing was burned: plan a node before that point.");
             var p = new NodeProgram { UseWarp = a.Bool("warp", true), AutoStage = a.Bool("autostage", true), Tolerance = OrbitMath.Clamp(a.Num("tolerance", 0.02), 0.005, 5) };
+            // FORK: R4-167, R4-168 (r4) -- the limits, and a node whose burn should have started long ago refused in the reply
+            p.ReadLimits(a);
+            if (a.Has("late_limit_s")) p.LateLimitS = OrbitMath.Clamp(a.Num("late_limit_s"), 0, 3600);
+            string late = NodeProgram.LateProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime(), p.LateLimitS);
+            if (late != null) throw new ApiException(late);
             Autopilot.I.Start(p);
             return Autopilot.I.Status();
         }
@@ -159,6 +165,8 @@ namespace AIBridge.Api
                 }
                 else if (!inOrbit) plan = new JObj().Add("note", "Already on the way down: steering for the target with the braking burn only.");
             }
+            p.ReadLimits(a);   // FORK: R4-167 (r4) -- wait_limit_s, time_limit_s
+            if (p.Prelude != null) p.Prelude.WaitLimitS = p.WaitLimitS;
             Autopilot.I.Start(p);
             JObj status = Autopilot.I.Status();
             if (plan != null) status.Add("plan", plan);
@@ -303,6 +311,8 @@ namespace AIBridge.Api
                 throw new ApiException("The periapsis (" + R(v.orbit.PeA / 1000) + " km) is above the atmosphere (" + R(body.atmosphereDepth / 1000) + " km). Lower it first, or allow the de-orbit burn.");
             if (SurfaceApi.HasSpot(a) && !p.HasTarget)
                 plan.Add("note", "Not aiming: a spot can only be aimed for from orbit, before the de-orbit burn. This lands under the current track.");
+            p.ReadLimits(a);   // FORK: R4-167 (r4) -- wait_limit_s, time_limit_s
+            if (p.Prelude != null) p.Prelude.WaitLimitS = p.WaitLimitS;
             Autopilot.I.Start(p);
             JObj status = Autopilot.I.Status();
             if (plan.Count > 0) status.Add("plan", plan);
@@ -860,8 +870,14 @@ namespace AIBridge.Api
             double dvLeft = FlightFixes.DvLeft(v);
             if (!double.IsNaN(dvLeft)) o.Add("dv_left", R(dvLeft, 0));
             JObj ap = Autopilot.I.Status();
-            if (Autopilot.I.Program != null) o.Add("autopilot", Autopilot.I.Program.Name + ": " + Autopilot.I.Program.Phase);
+            if (Autopilot.I.Program != null)
+            {
+                o.Add("autopilot", Autopilot.I.Program.Name + ": " + Autopilot.I.Program.Phase);
+                // FORK: R4-167, R4-173 (r4) -- what the program waits for, and how far the craft points from where it is held
+                if (Autopilot.I.Program.WaitingFor != null) o.Add("waiting_for", Autopilot.I.Program.WaitingFor);
+            }
             else if (ap["last_program"] != null) o.Add("last_program", ap["last_program"]);
+            if (ap["pointing_error_deg"] != null) o.Add("pointing_error_deg", ap["pointing_error_deg"]);
             string plan = SequenceApi.Summary();
             if (plan != null) o.Add("flight_plan", plan);
             return o;

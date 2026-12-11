@@ -70,6 +70,7 @@ namespace AIBridge.Api
                 o.Add("dropped", report);
             }
             if (light) o.Add("engines_lit", ActivateEngines(v));
+            else if (drop) { string unlit = UnlitFiredEngines(v); if (unlit != null) o.Add("engines_not_lit", unlit); }   // FORK: R4-176 (r4)
             o.Add("stage_now", v.currentStage).Add("next_stage", NextStage(v)).Add("staging", Staging(v)).Add("engines", EngineList(v));
             if (!drop && !light)
                 o.Add("note", "Nothing changed. drop_stages_to=<n> makes the craft as it is once stage n has fired (the parts its decouplers and launch clamps drop taken off, nothing fired); activate_engines=true lights the engines of the stages that have fired, at throttle 0.");
@@ -214,6 +215,27 @@ namespace AIBridge.Api
         /// lights them). FORK: cs67 (r4) R2 test -- not a solid motor (its throttle is locked): lit, it burns at full thrust to the end
         /// whatever the throttle (four separation motors kept by drop_stages_to lifted a lander being lowered to 2.8 km).
         /// </summary>
+        /// <summary>
+        /// FORK: R4-176 (r4) -- after drop_stages_to without activate_engines: the engines of the stages that have fired that are not lit
+        /// (the drop fires nothing), and how to light them; null when there are none. execute_node failed "no engine is running" on a
+        /// placed craft whose Swivel was never lit (a test bot).
+        /// </summary>
+        static string UnlitFiredEngines(Vessel v)
+        {
+            if (v == null) return null;
+            var names = new List<string>();
+            foreach (Part p in v.parts)
+            {
+                if (p == null || p.inverseStage < v.currentStage) continue;
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleEngines e && e.isEnabled && !e.EngineIgnited && !e.throttleLocked && e.allowShutdown)
+                    { names.Add(p.partInfo.title + " (stage " + p.inverseStage + ")"); break; }
+            }
+            if (names.Count == 0) return null;
+            return string.Join(", ", names.ToArray()) + ": in a stage that has fired, but not lit (the drop fires nothing). activate_engines=true lights them (at throttle 0), "
+                + "or ksp_part_action do=\"Activate Engine\"; until then execute_node finds no engine running.";
+        }
+
         static JObj ActivateEngines(Vessel v)
         {
             var lit = new List<object>();

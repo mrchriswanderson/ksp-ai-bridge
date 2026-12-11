@@ -73,6 +73,11 @@ namespace AIBridge.Pilot
         bool started, stagerWasOn, warping, gearCommanded, railsWarping, nearWarping;
         double bottomOffset, bottomAge = 1e9, settledSince = -1, noThrustSince = -1, startDv, targetAltitude, distance = double.NaN, coastSince = -1;
         Vector3d toTarget;
+        // FORK: R4-167 (r4) -- the untargeted braking through the alignment gate: thrust by the cosine of the error beyond 8 deg
+        // (upstream: 0 for as long as the turn took), a steering throttle when the craft does not turn back; past the wait limit it is
+        // said once (a landing does not stop for it: the final descent takes over at 300 m)
+        readonly AlignGate brakeGate = new AlignGate { What = "the braking direction", FullDeg = 8, Proportional = true };
+        bool brakeGateTold;
 
         /// <summary>Direction over the ground to the target and how far it is, following the curve of the surface.</summary>
         void Locate(Vessel v, Vector3d up)
@@ -89,11 +94,13 @@ namespace AIBridge.Pilot
         {
             double ut = Planetarium.GetUniversalTime();
             CelestialBody body = v.mainBody;
+            WaitingFor = null;   // FORK: R4-167 (r4) -- set again below while the braking waits for the craft to turn
             if (Prelude != null)
             {
                 // The de-orbit burn runs as a program of its own; this one takes over when it is done.
                 Prelude.Tick(ap, v);
                 Phase = "de-orbit burn: " + Prelude.Phase;
+                WaitingFor = Prelude.WaitingFor;
                 if (!Prelude.Done) return;
                 Prelude.OnEnd(ap);
                 if (Prelude.Failed) { Fail("de-orbit burn failed: " + Prelude.Result); return; }
@@ -253,8 +260,12 @@ namespace AIBridge.Pilot
                     Vector3d direction = (-horizontalVelocity.normalized * Math.Sqrt(1.0 - sin * sin) + up * sin).normalized;
                     ap.FixedDirection = direction;
                     ap.SetAttitude(AttitudeMode.Fixed);
-                    bool aligned = !double.IsNaN(ap.AngleError) && ap.AngleError < 8.0;
-                    ap.SetThrottle(aligned ? OrbitMath.Clamp(horizontalSpeed / Math.Max(0.5, thrustAccel * 1.5), 0.1, 1.0) : 0.0);
+                    // FORK: R4-167 (r4) -- the gate (upstream: full within 8 deg, else 0)
+                    brakeGate.LimitS = WaitLimit;
+                    double share = brakeGate.Share(v, ap.AngleError, ut);
+                    WaitingFor = brakeGate.Waiting(ut);
+                    if (brakeGate.TimedOut(ut) && !brakeGateTold) { brakeGateTold = true; ap.Log.Add("landing: " + brakeGate.TimedOutText(ut) + "; braking on at a share of the thrust"); }
+                    ap.SetThrottle(OrbitMath.Clamp(horizontalSpeed / Math.Max(0.5, thrustAccel * 1.5), 0.1, 1.0) * share);
                     if (height < 300 && descentRate > 5)
                     {
                         // Ran out of room: stop worrying about sideways speed and save the ship.

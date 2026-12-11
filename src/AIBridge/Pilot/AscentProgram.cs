@@ -42,12 +42,16 @@ namespace AIBridge.Pilot
         bool steerOn;
         double steerOffSince = -1, steerHeldSince = -1;
         int steerCount;
+        // FORK: R4-161 (r4) -- the circularisation's alignment gate (12 deg, as before): a craft that does not turn back gets a
+        // steering throttle for its gimbal, and off longer than the wait limit (60 s, wait_limit_s) the ascent fails with the reason
+        readonly AlignGate circGate = new AlignGate { What = "the circularisation burn", FullDeg = 12, Proportional = false };
 
         public override void Tick(Autopilot ap, Vessel v)
         {
             CelestialBody body = v.mainBody;
             double ut = Planetarium.GetUniversalTime();
             if (startedAt < 0) Begin(ap, v, ut);
+            WaitingFor = null;   // FORK: R4-161 (r4) -- set again below while the circularisation waits
             Orbit orbit = v.orbit;
             double alt = v.altitude;
             bool hasAir = body.atmosphere && alt < body.atmosphereDepth;
@@ -226,8 +230,20 @@ namespace AIBridge.Pilot
 
                     Guidance.EngineStats(v, out double maxThrust, out double _, out double _, out int burning, out int _);
                     double accel = maxThrust / Math.Max(1e-6, v.totalMass);
-                    bool aligned = double.IsNaN(ap.AngleError) || ap.AngleError < 12;
-                    ap.SetThrottle(aligned ? OrbitMath.Clamp(remaining / Math.Max(0.1, accel * 1.2), 0.03, 1.0) : 0.0);
+                    // FORK: R4-161 (r4) -- the gate: upstream held the throttle at 0 beyond 12 deg with no limit, and a craft that turns only
+                    // under thrust never came back (88 s stuck at 36 deg while it fell)
+                    circGate.LimitS = WaitLimit;
+                    double share = circGate.Share(v, ap.AngleError, ut);
+                    WaitingFor = circGate.Waiting(ut);
+                    if (WaitingFor != null) Phase = "circularising, " + Math.Round(Math.Max(0, remaining)) + " m/s to go; " + WaitingFor;
+                    if (circGate.TimedOut(ut))
+                    {
+                        ap.SetThrottle(0);
+                        Fail("could not turn onto the circularisation burn: " + circGate.TimedOutText(ut) + ". Orbit now: apoapsis " + Math.Round(orbit.ApA / 1000, 1)
+                            + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km" + (orbit.PeA < (body.atmosphere ? body.atmosphereDepth : 0) ? " (not in orbit: it comes back down)" : ""));
+                        break;
+                    }
+                    ap.SetThrottle(OrbitMath.Clamp(remaining / Math.Max(0.1, accel * 1.2), 0.03, 1.0) * share);
 
                     if (remaining <= 0.3 || (orbit.PeA > TargetAltitude - 1500 && orbit.eccentricity < 0.002))
                     {

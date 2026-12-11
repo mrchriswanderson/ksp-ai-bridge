@@ -398,6 +398,7 @@ namespace AIBridge.Api
             {
                 if (staging != null) o.Add("stages_dropped", staging);
                 if (light) o.Add("engines_lit", ActivateEngines(FlightApi.Active()));
+                else if (staging != null) { string unlit = UnlitFiredEngines(FlightApi.Active()); if (unlit != null) o.Add("engines_not_lit", unlit); }   // FORK: R4-176 (r4)
                 if (staging != null || light) { o.Remove("last_event_id"); o.Add("last_event_id", Autopilot.I.Log.LastId); }
             }
         }

@@ -5,6 +5,32 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Burns wait for the craft to point, with a limit, and say so. One alignment gate is shared by `ksp_execute_node`, the
+  ascent's circularisation, the braking for parachutes and the airless landing's braking: while the craft turns, the
+  throttle waits (a braking burn pushes with the share that goes the right way, the cosine of the error); a craft that
+  does not turn back by itself gets a small throttle (10 %) so its engine's gimbal can turn it, as a craft with no reaction
+  wheel needs. Before, each held the throttle at 0 beyond its own angle with no time limit, and the phase still said
+  "burning" or "circularising": an ascent sat 88 s at throttle 0, 36° off, while the craft fell. Status and the
+  `ksp_wait` brief show `waiting_for` ("throttle 0 while turning: 34° off the burn for 12 s") and the pointing error; a
+  flight event says it after 5 s. `wait_limit_s` (default 60 s) bounds it: past it the burn and the ascent fail with the
+  reason, the braking for parachutes is given up, and the airless braking says so and goes on. `time_limit_s` stops any
+  of these programs after that many game seconds.
+- `ksp_execute_node` opens the throttle once the craft points within 5° of the burn (20° after that, 45° for the last
+  20 m/s), late rather than off the burn; before, it burned at the planned start whatever the angle, and a burn under
+  20 m/s counted as aligned within 45° from its start (a 19.1 m/s de-orbit swept 125° in its 4 s burn and landed 12 km
+  short). The warp ends early enough for the craft to turn round (12 s plus its turning time, at most 45 s). A node more
+  than `late_limit_s` in the past (default 30 s) is refused; before, it was burned at once and reported "burn complete".
+  The result gives the peak pointing error under thrust and how late the throttle opened. The throttle cut for a craft
+  that the thrust turns away now needs half a second off the burn (one frame's jolt at staging used to cut it to 40 %
+  for the rest of the burn). `tolerance` is passed by the tool.
+- Electric engines: `ksp_execute_node` says before the burn when the charge will not last (the charge the burn needs,
+  what is stored, what the panels and generators make now, panels not extended), names an empty battery when the engine
+  stops (it said "ran out of propellant" with the xenon there) and where the orbit is left, and lights such an engine
+  again at the next `ksp_execute_node`; before, it stayed flamed out until it was shut down and activated by hand.
+- After `ksp_sim` drops stages without `activate_engines`, the reply lists the fired stages' engines that are not lit
+  (`engines_not_lit`), and `ksp_execute_node`'s "no engine is running" names them and how to light them.
+- `ksp_ascent` passes `max_aoa` (read by the plugin, not passed before).
+
 - `ksp_plan` checks the whole path of a transfer to a body, a return and a correction before it keeps the node, and
   refuses one that fails, removing the node: the body is reached with no other body's sphere entered first, the path gets
   to its periapsis there rather than leaving the sphere or meeting a moon before it, a return falls home rather than

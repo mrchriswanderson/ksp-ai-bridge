@@ -200,6 +200,7 @@ namespace AIBridge.Pilot
                     BridgeHost.LogWarn("program " + Program.Name + " failed: " + ex);
                     Program.Fail("internal error: " + ex.Message);
                 }
+                if (Program != null && !Program.Done) WatchProgram(Program);
                 if (Program != null && Program.Done) EndProgram();
             }
             if (Plane.Enabled)
@@ -211,6 +212,28 @@ namespace AIBridge.Pilot
 
             if (Throttle.HasValue && FlightInputHandler.state != null)
                 FlightInputHandler.state.mainThrottle = (float)Throttle.Value;
+        }
+
+        // FORK: R4-167 (r4) -- pattern A: the whole program's time limit, and a flight event once a wait has lasted 5 s
+        double waitingSince = -1;
+        bool waitingLogged;
+
+        void WatchProgram(Program p)
+        {
+            double ut = Planetarium.GetUniversalTime();
+            if (p.TimeLimitS > 0 && ut - p.StartedUT > p.TimeLimitS)
+            {
+                SetThrottle(0);
+                p.Fail("time limit of " + Math.Round(p.TimeLimitS) + " s reached (time_limit_s), in phase '" + p.Phase + "'" + (p.WaitingFor != null ? ", " + p.WaitingFor : ""));
+                return;
+            }
+            if (p.WaitingFor == null) { waitingSince = -1; waitingLogged = false; return; }
+            if (waitingSince < 0) waitingSince = ut;
+            if (!waitingLogged && ut - waitingSince > 5.0)
+            {
+                waitingLogged = true;
+                Log.Add(p.Name + ": " + p.WaitingFor);
+            }
         }
 
         // ------------------------------------------------------------------ commands
@@ -281,6 +304,7 @@ namespace AIBridge.Pilot
                 EndProgram();
             }
             Program = program;
+            waitingSince = -1; waitingLogged = false;   // FORK: R4-167 (r4)
             TrimInAir = false;  // FORK: cs32 -- F37: the attitude command's trim is not carried into a program
             program.StartedUT = Planetarium.GetUniversalTime();
             Log.Add("program started: " + program.Name);
@@ -555,7 +579,7 @@ namespace AIBridge.Pilot
 
         string DescribeState()
         {
-            if (Program != null) return Program.Name + ": " + Program.Phase;
+            if (Program != null) return Program.Name + ": " + Program.Phase + (Program.WaitingFor != null ? " (" + Program.WaitingFor + ")" : "");  // FORK: R4-167 (r4)
             if (Plane.Enabled) return Plane.Describe();
             if (Mode != AttitudeMode.Off) return "holding " + ModeName(Mode) + (Throttle.HasValue ? ", throttle " + Math.Round(Throttle.Value * 100) + "%" : "");
             if (Throttle.HasValue) return "throttle " + Math.Round(Throttle.Value * 100) + "%";
@@ -572,6 +596,9 @@ namespace AIBridge.Pilot
                 o.Add("program", Program.Name);
                 o.Add("phase", Program.Phase);
                 o.Add("running_s", Math.Round(Planetarium.GetUniversalTime() - Program.StartedUT, 1));
+                // FORK: R4-167 (r4) -- what holds it up, and its limits
+                if (Program.WaitingFor != null) { o.Add("waiting_for", Program.WaitingFor); o.Add("wait_limit_s", Math.Round(Program.WaitLimit)); }
+                if (Program.TimeLimitS > 0) o.Add("time_limit_s", Math.Round(Program.TimeLimitS));
                 JObj detail = Program.Detail();
                 if (detail != null && detail.Count > 0) o.Add("detail", detail);
             }
@@ -633,6 +660,23 @@ namespace AIBridge.Pilot
         public bool Done, Failed;
         public string Result = "";
         public double StartedUT;
+
+        // FORK: R4-167 (r4) -- pattern A of the real-time review: what the program is held up by, and two limits. WaitingFor is set by
+        // the program each step while it holds back (the throttle cut while the craft turns: "throttle 0 while turning: 34° off the
+        // burn for 12 s") and null when it is not; it shows in the status, the wait brief and, after 5 s, as a flight event.
+        // WaitLimitS bounds one such wait (NaN: the program's default; what happens at the limit is the program's: a burn fails, a
+        // landing gives up that way down); TimeLimitS bounds the whole program in game seconds (0: none; time_limit_s on the tools).
+        public string WaitingFor;
+        public double WaitLimitS = double.NaN, TimeLimitS;
+        public virtual double DefaultWaitLimitS => 60;
+        public double WaitLimit => double.IsNaN(WaitLimitS) ? DefaultWaitLimitS : WaitLimitS;
+
+        /// <summary>Read wait_limit_s and time_limit_s from a command's arguments.</summary>
+        public void ReadLimits(Args a)
+        {
+            if (a.Has("wait_limit_s")) WaitLimitS = OrbitMath.Clamp(a.Num("wait_limit_s"), 5, 3600);
+            if (a.Has("time_limit_s")) TimeLimitS = Math.Max(0, a.Num("time_limit_s"));
+        }
 
         public abstract void Tick(Autopilot ap, Vessel v);
         public virtual JObj Detail() => null;

@@ -38,6 +38,17 @@ namespace AIBridge.Pilot
         // FORK: R4-75 (r4) -- the burn across stages (Guidance.StagedBurn), kept while the game works its stage figures out again
         double stagedTotal = double.NaN, stagedHalf = double.NaN, stagedFirstDv, stagedShort;
         int stagedStages;
+        // FORK: R4-160, R4-167 (r4) -- the alignment gate: the throttle opens once the craft is within StartDeg of the burn (5 deg; the
+        // 20/45 deg of the burn after that), late rather than off the burn; a craft that does not turn back gets a steering throttle
+        // for its gimbal; off longer than the wait limit (60 s, wait_limit_s), the burn fails with the reason
+        const double StartDeg = 5.0;
+        readonly AlignGate gate = new AlignGate { What = "the burn", Proportional = false };
+        bool opened;
+        double plannedStartUT = double.NaN, burnStateUT = double.NaN, openedUT = double.NaN, peakUnderThrust, offThrottle = -1, warpLead = -1;
+        // FORK: R4-168 (r4) -- a node more than LateLimitS in the past is refused (late_limit_s)
+        public double LateLimitS = 30;
+        // FORK: R4-174 (r4) -- electric engines: what the burn needs against what the craft holds and makes, said before the burn
+        string powerNote;
 
         ManeuverNode Node(Vessel v)
         {
@@ -68,6 +79,13 @@ namespace AIBridge.Pilot
                 // later, after the entry, warped a crewed craft into the air at 3,000 m/s)
                 string path = PathProblem(v, node, ut);
                 if (path != null) { Fail(path + " Nothing was burned: plan a node before that point."); return; }
+                // FORK: R4-168 (r4) -- a node whose burn should have started long ago is not flown somewhere else on the orbit
+                string late = LateProblem(v, node, ut, LateLimitS);
+                if (late != null) { Fail(late); return; }
+                gate.LimitS = WaitLimit;
+                // FORK: R4-174 (r4) -- an electric engine left flamed out by an empty battery is lit again once there is charge
+                string relit = Power.RelightElectric(v);
+                if (relit != null) ap.Log.Add(relit);
                 stagerWasOn = ap.Stager.Enabled;
                 if (AutoStage) ap.Stager.Enabled = true;
             }
@@ -93,7 +111,7 @@ namespace AIBridge.Pilot
                 if (ut - noThrustSince > 8.0 && (v.currentStage <= 0 || !AutoStage || !nextLights))
                 {
                     Fail("no engine is running (none lit, out of fuel, shut down or lost) and " + (nextLights && AutoStage ? "no stage is left" : "the next stage lights no engine, so nothing was staged")
-                        + "; " + Math.Round(remaining, 1) + " m/s of the burn remain");
+                        + "; " + Math.Round(remaining, 1) + " m/s of the burn remain" + Power.UnlitEnginesText(v));   // FORK: R4-176, R4-174 (r4)
                     return;
                 }
                 if (state != State.Burn) { ap.SetAttitude(AttitudeMode.Maneuver); ap.SetThrottle(0); return; }
@@ -101,6 +119,12 @@ namespace AIBridge.Pilot
             }
             else noThrustSince = -1;
             if (!double.IsNaN(stagedTotal)) burnTime = stagedTotal;
+            // FORK: R4-174 (r4) -- once, with the burn's length known: an electric engine's charge for the whole burn
+            if (powerNote == null && burnTime > 0 && state != State.Burn)
+            {
+                powerNote = Power.BurnCheck(v, burnTime) ?? "";
+                if (powerNote.Length > 0) ap.Log.Add("execute node: " + powerNote);
+            }
 
             // FORK: R4-133 v2 (r4) -- a short burn on one stage stretched to MinBurnS (a lower throttle), its start moved to stay centred
             double cap0 = state != State.Burn && (double.IsNaN(stagedTotal) || stagedStages <= 1) ? ShortBurnCap(burnTime) : 1.0;
@@ -154,11 +178,17 @@ namespace AIBridge.Pilot
                         state = State.Burn;
                         burnDirection = burn.normalized;
                         throttleCap = Math.Min(throttleCap, shortCap);   // FORK: R4-133 v2 (r4)
+                        plannedStartUT = startUT;   // FORK: R4-168 (r4)
+                        burnStateUT = ut;
+                        gate.Reset();
                         break;
                     }
-                    if (UseWarp && !warpRequested && wait > 30)
+                    // FORK: R4-160 (r4) -- the warp ends early enough for the craft to turn round before the burn (its attitude can drift
+                    // in the warp: about 100 deg off after a 10,000 s warp); upstream: 12 s
+                    if (warpLead < 0) warpLead = WarpLead(v);
+                    if (UseWarp && !warpRequested && wait > warpLead + 18)
                     {
-                        TimeWarp.fetch.WarpTo(startUT - 12);
+                        TimeWarp.fetch.WarpTo(startUT - warpLead);
                         warpRequested = true;
                     }
                     else if (wait < 10 && TimeWarp.CurrentRateIndex != 0) CancelWarp();
@@ -185,26 +215,50 @@ namespace AIBridge.Pilot
                             + " m/s still shown): the node kept moving. Check the orbit and plan again. " + Describe(v.orbit));
                         return;
                     }
-                    bool aligned = double.IsNaN(ap.AngleError) || ap.AngleError < (remaining > 20 ? 20 : 45);
+                    // FORK: R4-160, R4-167 (r4) -- the alignment gate: within 5 deg before the throttle first opens, then the burn's 20 deg
+                    // (45 for the last 20 m/s); upstream opened at the planned start whatever the angle, and a burn under 20 m/s counted as
+                    // aligned within 45 deg from its start (a test bot's 19.1 m/s de-orbit swept 125 deg in its 4 s burn)
+                    gate.FullDeg = !opened ? StartDeg : remaining > 20 ? 20 : 45;
+                    double share = gate.Share(v, ap.AngleError, ut);
+                    bool aligned = share >= 1.0;
+                    if (aligned && !opened) { opened = true; openedUT = ut; }
+                    WaitingFor = gate.Waiting(ut);
+                    if (gate.IsOff) Phase = (gate.Steering ? "steering onto the burn, " : opened ? "burn held while the craft turns back, " : "turning onto the burn before it starts, ")
+                                            + Round(ap.AngleError) + "° off, " + Math.Round(remaining, 1) + " m/s to go";
+                    if (gate.TimedOut(ut))
+                    {
+                        ap.SetThrottle(0);
+                        Fail("could not hold the burn: " + gate.TimedOutText(ut) + ". " + (burnedDv < 0.5 ? "Nothing was burned" : "About " + Math.Round(burnedDv) + " m/s of " + Math.Round(totalDv, 1) + " were given")
+                            + "; the node is left for another try (wait_limit_s sets the limit). " + Describe(v.orbit));
+                        return;
+                    }
                     // FORK: R4-133 (r4) -- the craft was on the burn under thrust and is off it now: the thrust turns it (its centre of
                     // mass off the thrust line: an off-centre part, a tank draining on one side) faster than it can turn back. Said once
                     // with the numbers, and the throttle held lower for the rest of the burn (40% of the throttle it had, each time it happens).
                     // A 2.1 t probe with an RA-2 relay on one side tumbled in a 5 s, 127.6 m/s burn: 137 m/s given, the orbit off.
-                    if (aligned && lastThrottle > 0.3) heldUnderThrust = true;
-                    else if (!aligned && heldUnderThrust && lastThrottle > 0.3 && !directionFrozen)
+                    // FORK: R4-168 (r4) -- only after half a second off: one physics frame 20 deg off (a staging jolt) cut the throttle to
+                    // 40% for the rest of the burn. The throttle it had as it went off is the one counted.
+                    if (aligned) { if (lastThrottle > 0.3) heldUnderThrust = true; offThrottle = -1; }
+                    else
                     {
-                        heldUnderThrust = false;
-                        turnAways++;
-                        throttleCap = Math.Max(0.05, Math.Min(throttleCap, lastThrottle) * 0.4);
-                        ap.Log.Add("the thrust turns the craft off the burn (" + (double.IsNaN(ap.AngleError) ? "?" : Math.Round(ap.AngleError).ToString()) + "° off at "
-                            + Math.Round(lastThrottle * 100) + "% throttle, " + Math.Round(accel, 1) + " m/s² at full): its centre of mass is off the thrust line (an off-centre part, a tank draining on one side) or it turns too weakly. "
-                            + "The throttle is held at most " + Math.Round(throttleCap * 100) + "% for the rest of this burn. Next build: balance the craft (parts in opposite pairs, heavy ones on the axis), or set a thrust limiter (ksp_part_action) on a light craft with a strong engine");
+                        if (offThrottle < 0) offThrottle = lastThrottle;
+                        if (heldUnderThrust && offThrottle > 0.3 && !directionFrozen && gate.OffFor(ut) >= 0.5)
+                        {
+                            heldUnderThrust = false;
+                            turnAways++;
+                            throttleCap = Math.Max(0.05, Math.Min(throttleCap, offThrottle) * 0.4);
+                            ap.Log.Add("the thrust turns the craft off the burn (" + (double.IsNaN(ap.AngleError) ? "?" : Math.Round(ap.AngleError).ToString()) + "° off at "
+                                + Math.Round(offThrottle * 100) + "% throttle, " + Math.Round(accel, 1) + " m/s² at full): its centre of mass is off the thrust line (an off-centre part, a tank draining on one side) or it turns too weakly. "
+                                + "The throttle is held at most " + Math.Round(throttleCap * 100) + "% for the rest of this burn. Next build: balance the craft (parts in opposite pairs, heavy ones on the axis), or set a thrust limiter (ksp_part_action) on a light craft with a strong engine");
+                        }
                     }
                     // Ease off towards the end; the floor keeps a trickle of thrust that is fine enough to stop within centimetres per second.
                     double floor = OrbitMath.Clamp(0.25 / Math.Max(0.1, accel), 0.002, 0.02);
-                    double throttle = aligned ? OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, throttleCap) : 0.0;
+                    double throttle = OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, throttleCap) * share;
                     ap.SetThrottle(throttle);
                     lastThrottle = throttle;
+                    // FORK: R4-168 (r4) -- the worst pointing error while the engine pushed, for the result
+                    if (throttle > 0.02 && !double.IsNaN(ap.AngleError)) peakUnderThrust = Math.Max(peakUnderThrust, ap.AngleError);
 
                     minRemaining = Math.Min(minRemaining, remaining);
                     bool passed = Vector3d.Dot(burn, burnDirection) < 0 || remaining > minRemaining + Math.Max(0.5, totalDv * 0.02);
@@ -217,6 +271,7 @@ namespace AIBridge.Pilot
                         Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given, " + Math.Round(remaining, 2) + " m/s residual)"
                             + (turnAways > 0 ? "; the thrust turned the craft off the burn " + turnAways + (turnAways == 1 ? " time" : " times") + ", the throttle was held at most " + Math.Round(throttleCap * 100) + "%" : "")   // FORK: R4-133 (r4)
                             + (shortCap < 1.0 && turnAways == 0 ? "; a short burn on a strong engine, flown at most " + Math.Round(shortCap * 100) + "% throttle to last about " + MinBurnS + " s" : "")   // FORK: R4-133 v2 (r4)
+                            + BurnQuality(ut)   // FORK: R4-168 (r4)
                             + ". " + Describe(o));
                         return;
                     }
@@ -226,7 +281,11 @@ namespace AIBridge.Pilot
                         if (ut - noThrustSince > 6.0)
                         {
                             ap.SetThrottle(0);
-                            Fail("ran out of propellant with " + Math.Round(remaining, 1) + " m/s of the burn remaining. " + Describe(v.orbit));
+                            // FORK: R4-174 (r4) -- an electric engine stopped by an empty battery says so (upstream: "ran out of propellant")
+                            string power = Power.OutOfChargeText(v);
+                            Fail((power ?? "ran out of propellant") + " with " + Math.Round(remaining, 1) + " m/s of the burn remaining"
+                                + (power != null ? " (about " + Math.Round(burnedDv) + " m/s given). Recharge (extend the panels, wait in the sunlight), then plan the rest and burn again: execute_node lights the engine again" : "")
+                                + ". " + Describe(v.orbit) + AirWarning(v.orbit));
                         }
                     }
                     break;
@@ -235,6 +294,59 @@ namespace AIBridge.Pilot
         }
 
         static string Round(double v) => double.IsNaN(v) ? "?" : Math.Round(v, 1).ToString();
+
+        // FORK: R4-168 (r4) -- how the burn went against the plan: how late the throttle opened, the worst pointing error under thrust,
+        // and how long the gate held it back; upstream's "burn complete, 0.02 m/s residual" read as success for a burn flown elsewhere
+        string BurnQuality(double ut)
+        {
+            string s = "; peak pointing error under thrust " + Math.Round(peakUnderThrust, 1) + "°";
+            double late = !double.IsNaN(openedUT) && !double.IsNaN(plannedStartUT) ? openedUT - plannedStartUT : double.NaN;
+            double turning = !double.IsNaN(openedUT) && !double.IsNaN(burnStateUT) ? openedUT - burnStateUT : 0;
+            if (!double.IsNaN(late) && late > 1.0) s += "; the throttle opened " + Math.Round(late, 1) + " s after the planned start" + (turning > 1.0 ? " (" + Math.Round(turning, 1) + " s turning onto the burn)" : " (the node was too near for a centred burn)");
+            if (gate.LongestOffS > 2.0 && opened && gate.PeakOffError > 0) s += "; held back up to " + Math.Round(gate.LongestOffS, 1) + " s while the craft turned (up to " + Math.Round(gate.PeakOffError) + "° off)";
+            if (!string.IsNullOrEmpty(powerNote)) s += "; " + powerNote;
+            return s;
+        }
+
+        /// <summary>
+        /// FORK: R4-168 (r4) -- a node more than limit seconds in the past: refused (null: in time). Counted from the node itself, not
+        /// from its burn's start, so a long burn put at "now" still flies (its late start is in the result).
+        /// </summary>
+        internal static string LateProblem(Vessel v, ManeuverNode node, double now, double limit)
+        {
+            double late = now - node.UT;
+            if (late <= limit) return null;
+            double dv = node.GetBurnVector(v.orbit).magnitude;
+            return "The node was " + Math.Round(late) + " s ago (" + Math.Round(dv, 1) + " m/s): flown now, the burn would happen at another point on the orbit and miss what was planned."
+                + " Nothing was burned; plan the manoeuvre again (late_limit_s, now " + Math.Round(limit) + " s, allows an older node).";
+        }
+
+        /// <summary>
+        /// FORK: R4-160 (r4) -- the seconds before the burn's start at which the warp ends: 12, plus the time to turn the craft through
+        /// 90 deg with the torque it has without thrust (its attitude drifts in the warp), at most 45.
+        /// </summary>
+        static double WarpLead(Vessel v)
+        {
+            try
+            {
+                Vector3 torque = Autopilot.AvailableTorque(v);
+                Vector3 moi = v.MOI;
+                double a = Math.Min(torque.x / Math.Max(moi.x, 1e-3f), torque.z / Math.Max(moi.z, 1e-3f));   // rad/s², pitch and yaw
+                if (!(a > 1e-4)) return 45;
+                const double wmax = 0.30, theta = Math.PI / 2;
+                double turn = Math.Sqrt(theta * a) < wmax ? 2.0 * Math.Sqrt(theta / a) : theta / wmax + wmax / a;
+                return OrbitMath.Clamp(12 + 1.5 * turn, 12, 45);
+            }
+            catch { return 12; }
+        }
+
+        static string AirWarning(Orbit o)
+        {
+            CelestialBody b = o.referenceBody;
+            if (o.PeA < 0) return " The orbit meets the ground.";
+            if (b.atmosphere && o.PeA < b.atmosphereDepth) return " The periapsis is inside " + Places.Name(b) + "'s atmosphere (" + Math.Round(b.atmosphereDepth / 1000.0) + " km).";
+            return "";
+        }
 
         static string Describe(Orbit o)
         {

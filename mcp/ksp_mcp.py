@@ -1388,6 +1388,18 @@ def t_autopilot(a):
     return text(rpc("autostage", {"on": action == "autostage_on"}))
 
 
+# FORK: R4-167 (r4) -- the programs' limits (pattern A of the real-time review), shared by ascent, execute_node and land
+LIMIT_PARAMS = {
+    "wait_limit_s": desc(NUM, "Longest the program waits for the craft to turn onto a burn before it gives up that way (default 60 s; "
+                              "execute_node and the ascent then fail with the reason, a landing goes on another way)."),
+    "time_limit_s": desc(NUM, "Stop the program (throttle 0, failed) after this many game seconds from its start (default: none)."),
+}
+ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a braking burn pushes with the share
+      that goes the right way); a craft that does not turn back by itself gets a small throttle so its engine's
+      gimbal can turn it. Status and ksp_wait show 'waiting_for' ("throttle 0 while turning: 34° off the burn
+      for 12 s"), a flight event says it after 5 s, and wait_limit_s bounds it."""
+
+
 @tool("ksp_ascent",
       """Autopilot: fly from the launch pad (or the surface of any body) to a circular orbit. Handles
       ignition, the gravity turn, staging, coasting and the circularisation burn. Returns at once; follow
@@ -1401,7 +1413,9 @@ def t_autopilot(a):
       more before the turn. The coast out of the air points into the airflow while the air still pushes, and
       when the craft turns away with the engine off, the engine runs at 20% to steer it back (its gimbal); if
       the craft cannot hold that (more than 25° off for 3 s) a "coast:" event says so with the apoapsis,
-      warp stays off, and the apoapsis is topped up once it points again (another event).""",
+      warp stays off, and the apoapsis is topped up once it points again (another event).
+      The circularisation burn opens within 12° of its direction. """ + ALIGN_GATE_TEXT + """
+      Past the limit the ascent fails, saying why and where the orbit is.""",
       {"altitude_km": desc(NUM, "Orbit altitude; default is just above the atmosphere (80 km for Kerbin)."),
        "inclination": desc(NUM, "Orbit inclination in degrees; 0 is equatorial eastward, negative launches southward."),
        "turn_start_speed": desc(NUM, "Speed in m/s at which to start pitching over (default 60). Raise for low-TWR rockets."),
@@ -1410,10 +1424,14 @@ def t_autopilot(a):
        "max_q_kpa": desc(NUM, "Throttle back above this dynamic pressure (default 45; 0 disables)."),
        "warp": desc(BOOL, "Use time warp while coasting (default true)."),
        # FORK: R4-56 (r4) -- anyway: fly a craft lying far from upright
-       "anyway": desc(BOOL, "Start even when the craft on the ground lies more than 45° from upright (default false).")},
+       "anyway": desc(BOOL, "Start even when the craft on the ground lies more than 45° from upright (default false)."),
+       # FORK: R4-173 (r4) -- max_aoa, read by the C# but not passed before
+       "max_aoa": desc(NUM, "Largest angle from the airflow the turn may hold in the air, degrees (default 5, 1 to 30)."),
+       **LIMIT_PARAMS},
       title="Ascent to orbit")
 def t_ascent(a):
-    return text(rpc("ascent", clean(a, "altitude_km", "inclination", "turn_start_speed", "turn_end_altitude_km", "turn_shape", "max_q_kpa", "warp", "anyway")))
+    return text(rpc("ascent", clean(a, "altitude_km", "inclination", "turn_start_speed", "turn_end_altitude_km", "turn_shape", "max_q_kpa", "warp", "anyway",
+                               "max_aoa", "wait_limit_s", "time_limit_s")))
 
 
 @tool("ksp_plan",
@@ -1473,10 +1491,21 @@ def t_node(a):
       (staging if a stage runs dry; a burn across stages is timed for each stage's thrust and mass, half its
       delta-v before the node) and removes the node. Returns at once; follow it with ksp_wait
       until={"program_done": true}. It refuses a node beyond an SOI change, the ground or the atmosphere
-      (in its reply, nothing burned), fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.""",
-      {"warp": BOOL, "autostage": BOOL}, title="Execute node")
+      (in its reply, nothing burned), fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.
+      It refuses a node more than late_limit_s in the past (default 30 s). The warp
+      ends early enough for the craft to turn round. The throttle opens once the craft points within 5° of
+      the burn (then 20°, 45° for the last 20 m/s), late rather than off the burn. """ + ALIGN_GATE_TEXT + """
+      Past the limit the burn fails and the node stays. The result gives the peak pointing error under
+      thrust and how late the throttle opened. Electric engines: it says before the burn when the charge
+      will not last (EC needed, stored, made now), names an empty battery when the engine stops, and
+      lights such an engine again at the next execute_node.""",
+      {"warp": BOOL, "autostage": BOOL,
+       # FORK: R4-168, R4-173 (r4)
+       "late_limit_s": desc(NUM, "Refuse a node more than this many seconds in the past (default 30)."),
+       "tolerance": desc(NUM, "m/s of the burn left at which it ends (default 0.02, 0.005 to 5)."),
+       **LIMIT_PARAMS}, title="Execute node")
 def t_execute(a):
-    return text(rpc("execute_node", clean(a, "warp", "autostage")))
+    return text(rpc("execute_node", clean(a, "warp", "autostage", "late_limit_s", "tolerance", "wait_limit_s", "time_limit_s")))
 
 
 @tool("ksp_land",
@@ -1500,7 +1529,9 @@ def t_execute(a):
       when the craft still has engines in stages not fired yet, saying which, their stage and thrust, and
       whether they sit below the active engine (a lander still carrying its transfer stage). The landing
       stages by itself when the running engines are spent and fires them in order; stage away what it will
-      not use before you start it (ksp_control stage), unless the craft is meant to land on them.""",
+      not use before you start it (ksp_control stage), unless the craft is meant to land on them.
+      Braking: """ + ALIGN_GATE_TEXT + """ Past the limit braking for the parachutes is
+      given up (the parachutes, or the engine as the last resort); the airless braking says so and goes on.""",
       # FORK: R4-146 (r4) -- stages_warning, above
       {"lat": NUM, "lon": NUM, "target": desc(STR, "A landed vessel to come down beside (name or id)."),
        "place": desc(STR, "On Kerbin: launchpad, runway, island_runway..."),
@@ -1514,11 +1545,11 @@ def t_execute(a):
        "stage": desc(BOOL, "Atmosphere: drop the stages before the parachutes at entry. Default: yes for capsules, no for craft with legs or wheels."),
        "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
-       "warp": BOOL},
+       "warp": BOOL, **LIMIT_PARAMS},
       title="Land")
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
-                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift")))
+                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s")))
 
 
 @tool("ksp_terrain",
