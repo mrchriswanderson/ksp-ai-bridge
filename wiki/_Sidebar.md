@@ -1,5 +1,7 @@
 **[KSP AI Bridge](Home.md)**
 
+* [About this fork](About-this-fork.md)
+
 **Setting up**
 
 * [The long description](The-long-description.md)
