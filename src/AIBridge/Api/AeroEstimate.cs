@@ -106,8 +106,86 @@ namespace AIBridge.Api
             }
             else if (verdict == "barely stable")
                 o.Add("note", "Barely stable " + Where(worst, phases.Count) + " (the air's push acts only " + R(worst.Margin, 2) + " m behind the centre of mass, at Mach " + R(worst.MarginMach, 2) + "): a gust or a hard turn in thick air may tip it over. Fins at the bottom give margin.");
+            // FORK: R4-147 (r4) -- a blunt part on top, bare to the air, which the verdict does not see (BluntTop)
+            string top = BluntTop(ship, axis);
+            if (top != null) o.Add("top_warning", top);
             o.Add("how", "an estimate from the game's own drag and lift figures, the airflow 4 degrees off the nose at Mach 0.5 to 2; it matters while a stage flies in thick air (below about 25 km on Kerbin)");
             return o;
+        }
+
+        /// <summary>
+        /// FORK: R4-147 (r4) -- a warning when the part at the top of the craft is blunt and bare to the air, or null: a scanner, a dish
+        /// or an antenna, or a part with no node on top (nothing can be stacked on it, so no nose cone) and without a nose cone's
+        /// shape (its forward face's drag figure 0.7 or more, where a nose cone's or a capsule's is 0.35 to 0.6; not a nose cone or
+        /// other aero part, a packed parachute or a docking port, which are made to be there), with no fairing or bay round it. The estimate tips the craft only 4 degrees off the airflow, where such a part's drag acts nearly along the
+        /// craft and turns it little: a stack topped by a bare M700 survey scanner on a probe core's top node was "stable" here, and
+        /// in a test was held to 26 degrees off the airflow at Mach 1.08, then turned over at Mach 0.8, 5.3 km up; inside a fairing
+        /// the same craft flew straight. A warning rather than more drag in the estimate: how far ahead such a part pushes when the
+        /// craft is turned well off the airflow cannot be checked against the game at 4 degrees.
+        /// </summary>
+        static string BluntTop(ShipConstruct ship, Vector3 axis)
+        {
+            // the part reaching highest along the axis; a small one (an antenna whip, a thermometer) is passed over for the one under it
+            Part top = null;
+            double best = double.NegativeInfinity;
+            foreach (Part p in ship.parts)
+            {
+                if (p == null || p.partInfo == null || p.DragCubes == null || p.DragCubes.None) continue;
+                if (p.DragCubes.WeightedArea[FaceAhead(p, axis)] < 0.05f) continue;
+                double h = Highest(p, axis);
+                if (h > best) { best = h; top = p; }
+            }
+            if (top == null) return null;
+            var bases = new HashSet<Part>();
+            HashSet<Part> covered = EditorApi.UnderFairings(ship, bases);
+            if (covered.Contains(top) || bases.Contains(top) || top.ShieldedFromAirstream) return null;
+
+            AttachNode onTop = null;
+            foreach (AttachNode node in top.attachNodes)
+                if (node.nodeType == AttachNode.NodeType.Stack && Vector3.Dot(top.transform.TransformDirection(node.orientation).normalized, axis) > 0.7f) onTop = node;
+            string kind = null;
+            if (top.FindModuleImplementing<ModuleOrbitalSurveyor>() != null || top.FindModuleImplementing<ModuleResourceScanner>() != null) kind = "a scanner";
+            else if (IsAntenna(top)) kind = "an antenna or dish";
+            else if (onTop == null && top.partInfo.category != PartCategories.Aero && top.FindModuleImplementing<ModuleParachute>() == null && top.FindModuleImplementing<ModuleDockingNode>() == null)
+            {
+                float drag = top.DragCubes.WeightedDrag[FaceAhead(top, axis)];
+                if (drag >= 0.7f) kind = "a blunt part (its forward face's drag figure is " + R(drag, 2) + "; a nose cone's is 0.35 to 0.6)";
+            }
+            if (kind == null) return null;
+            string nose = onTop == null ? " (nothing can be stacked on it, so no nose cone)" : onTop.attachedPart == null ? " (its top node is free: a nose cone fits there)" : "";
+            return "The top of the craft is " + top.partInfo.title + ", " + kind + ", bare to the air" + nose + ". This estimate tips the craft 4 degrees off the airflow, "
+                + "where such a part's drag counts for little; turned further, as an ascent's turn does near Mach 1, it pushes far ahead of the centre of mass and can turn the craft over "
+                + "though the verdict says stable (a stack topped by a bare M700 survey scanner turned over at Mach 0.8 in a test; inside a fairing it flew straight). "
+                + "Put it inside a fairing (a fairing base under the payload, its shell closed over the top) and build again" + (onTop != null && onTop.attachedPart == null ? ", or a nose cone on its top node" : "") + ".";
+        }
+
+        /// <summary>FORK: R4-147 (r4) -- the drag cube face of the part that looks along the craft's axis, toward its nose.</summary>
+        static int FaceAhead(Part p, Vector3 axis) => FaceToward(p.partTransform.InverseTransformDirection(axis));
+
+        /// <summary>FORK: R4-147 (r4) -- how far along the axis the part's shape reaches (the box round its prefab's meshes, PartGeometry), or its origin.</summary>
+        static double Highest(Part p, Vector3 axis)
+        {
+            double most = Vector3.Dot(p.transform.position, axis);
+            PartGeometry g = PartGeometry.For(p.partInfo);
+            if (g == null) return most;
+            Bounds b = g.Bounds;
+            for (int n = 0; n < 8; n++)
+            {
+                Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((n & 1) == 0 ? -1f : 1f, (n & 2) == 0 ? -1f : 1f, (n & 4) == 0 ? -1f : 1f));
+                most = Math.Max(most, Vector3.Dot(p.transform.TransformPoint(corner), axis));
+            }
+            return most;
+        }
+
+        /// <summary>FORK: R4-147 (r4) -- an aerial of the craft's own (a deployable antenna or dish, or a transmitter that is not a probe core's or a pod's internal one).</summary>
+        static bool IsAntenna(Part p)
+        {
+            foreach (PartModule m in p.Modules)
+            {
+                if (m is ModuleDeployableAntenna) return true;
+                if (m is ModuleDataTransmitter t && t.antennaType != AntennaType.INTERNAL) return true;
+            }
+            return false;
         }
 
         static string Where(Look l, int phases) => phases > 1 ? "with stage " + l.Stage + (l.End ? " nearly empty" : " full") : (l.End ? "with the tanks nearly empty" : "with full tanks");
@@ -250,4 +328,7 @@ namespace AIBridge.Api
 //-------------------------------------------------------------------------------------/
 // 2026-12-09 - R4-90 (r4): new file. Aerodynamic stability estimate for the reply to a build: where the air's push
 //   acts against the centre of mass, stage by stage, Mach 0.5 to 2, from the game's drag cubes, body lift and wing curves.
+// 2026-12-10 - R4-147 (r4): top_warning, when the part at the top is blunt and bare to the air (a scanner, a dish or an
+//   antenna, or a part nothing stacks on without a nose cone's shape) and no fairing or bay is round it: a stack topped by
+//   a bare M700 scanner was "stable" here and turned over at Mach 0.8 in a test. A fairing is the remedy given.
 //-------------------------------------------------------------------------------------/

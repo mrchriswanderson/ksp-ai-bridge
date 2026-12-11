@@ -614,7 +614,8 @@ namespace AIBridge.Api
         /// interstage nodes up its inside; for an interstage, only as far as the part it ends on), and those bases themselves: what
         /// cannot be seen does not look wrong.
         /// </summary>
-        static HashSet<Part> UnderFairings(ShipConstruct ship, HashSet<Part> bases)
+        // FORK: R4-147 (r4) -- internal: AeroEstimate's blunt top check asks it too
+        internal static HashSet<Part> UnderFairings(ShipConstruct ship, HashSet<Part> bases)
         {
             var hidden = new HashSet<Part>();
             foreach (Part p in ship.parts)

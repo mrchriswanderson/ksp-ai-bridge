@@ -963,6 +963,7 @@ def t_part_info(a):
 # FORK: cs11 -- the pre-flight checks in the reply
 # FORK: R4-66 (r4) -- ring copies turn with their parent copy; the landing_stance block; shift/outset, openings, feet direction
 # FORK: cs68 (r4) -- a part off what it is attached to is refused (was a warning); the attach test in 'preflight'
+# FORK: R4-147 (r4) -- aero_stability's top_warning
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
@@ -1030,6 +1031,10 @@ comes. A craft that looks right is usually one that is right: one diameter down 
 where the diameter changes instead of a step; a nose cone on everything that has a blunt top; boosters and
 fins in matched pairs or rings at one height; engines the width of the tank they are under; nothing
 sticking out that does not need to. A payload narrower than the stage under it goes inside a fairing.
+The reply's aero_stability has "top_warning" when the top part is blunt and bare to the air (a scanner, a dish
+or an antenna, or a part nothing stacks on that has no nose cone's shape): its verdict does not see that, and
+such a craft can turn over near Mach 1 though "stable" (one topped by a bare M700 scanner did at Mach 0.8).
+Put that part inside a fairing.
 
 Fairings: put a fairing base (ksp_parts search "fairing": fairingSize1 is 1.25 m, fairingSize2 2.5 m,
 fairingSize3 3.75 m) under the payload, where the upper stage begins:
