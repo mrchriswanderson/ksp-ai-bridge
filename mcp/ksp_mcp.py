@@ -1165,8 +1165,10 @@ def t_vessel(a):
 
 @tool("ksp_vessel_parts",
       """Parts of the vessel in flight (or of the craft open in the editor) with their state: engine running
-      or flamed out, parachute stowed or deployed, panels extended, fuel in each tank, and the id used by
-      ksp_part_action.""",
+      or flamed out, parachute stowed or deployed, panels extended, a fairing's panels on or gone, fuel in
+      each tank, and the id used by ksp_part_action. In flight stage_fired marks a part whose stage has
+      fired: the game numbers the stages again after each staging, so a fired part's stage number changes.""",
+      # FORK: R4-148 (r4) -- a fairing's panels and stage_fired, above
       {"search": STR, "kind": desc(STR, "engine, tank, decoupler, parachute, solar_panel, antenna, experiment, docking_port, landing_leg, wheel, rcs, light, command, fairing...")},
       read_only=True, title="Vessel parts")
 def t_vessel_parts(a):
@@ -1327,7 +1329,14 @@ def t_events(a):
       RCS translation x / y / z or wheel_steer / wheel_throttle (each -1 to 1) held for 'seconds'.
       Prefer ksp_attitude for pointing and the autopilot tools for whole maneuvers. A program ending turns
       SAS on (stability assist) to hold the craft, unless sas=false was sent while it ran; its result says
-      which.""",
+      which. stage=true is answered once the staging has taken effect (a few physics frames): "staging" has
+      the stage fired, parts and mass (with resources) before and after, separated (the parts now on another
+      craft, by craft), destroyed, deployed (changes on parts still on the craft: "fairing jettisoned", where
+      the fairing's base part stays on the craft; a shroud jettisoned; a parachute armed; a decoupler that
+      fired with nothing coming off) and ignited (engines lit), and "warning" when nothing separated,
+      deployed or ignited, with what the stage held and why a part of it may have done nothing. The same
+      line is a flight event (for a flight plan's control step).""",
+      # FORK: R4-148 (r4) -- the staging report, above
       {"throttle": NUM, "stage": BOOL, "sas": BOOL, "sas_mode": STR, "rcs": BOOL, "gear": BOOL, "lights": BOOL, "brakes": BOOL,
        "abort": BOOL, "action_group": NUM, "pitch": NUM, "yaw": NUM, "roll": NUM, "x": NUM, "y": NUM, "z": NUM,
        "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM},

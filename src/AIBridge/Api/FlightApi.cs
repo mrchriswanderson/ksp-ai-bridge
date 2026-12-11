@@ -24,7 +24,8 @@ namespace AIBridge.Api
                 return new JObj().Add("columns", Autopilot.TraceColumns).Add("rows", rows);
             }).AlwaysAllowed = true;
             Rpc.Sync("vessel", "Telemetry for the active vessel. params: {full}", a => VesselSummary(Active(), a.Bool("full", false))).AlwaysAllowed = true;
-            Rpc.Sync("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z, wheel_steer, wheel_throttle, seconds}", Control);
+            // FORK: R4-148 (r4) -- Async: a staging is answered once it has taken effect (StageReport); upstream: Rpc.Sync
+            Rpc.Async("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z, wheel_steer, wheel_throttle, seconds}", Control);
             Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, aoa, max_turn_rate}", Attitude);  // FORK: cs32 -- aoa
             Rpc.Sync("autostage", "Automatic staging when engines burn out. params: {on, stop_at_stage}", AutoStage);
             Rpc.Sync("events", "Flight events since an id (staging, explosions, SOI changes...). params: {since}", Events).AlwaysAllowed = true;
@@ -308,8 +309,10 @@ namespace AIBridge.Api
 
         // ---------------------------------------------------------------- controls
 
-        static object Control(Args a)
+        // FORK: R4-148 (r4) -- a coroutine: a staging is answered once it has taken effect, with what it did; upstream: static object Control(Args a)
+        static System.Collections.IEnumerator Control(Call c)
         {
+            Args a = c.Args;
             Vessel v = Active();
             Autopilot ap = Autopilot.I;
             var done = new List<string>();
@@ -371,6 +374,8 @@ namespace AIBridge.Api
                 done.Add("stick input held for " + seconds + " s");
             }
 
+            StageReport staging = null;  // FORK: R4-148 (r4)
+            bool nothingStaged = false;
             if (a.Bool("stage", false))
             {
                 if (TimeWarp.CurrentRate > 1.01f && TimeWarp.WarpMode == TimeWarp.Modes.HIGH) throw new ApiException("Cannot stage during on-rails time warp. Set warp to 1x first.");
@@ -379,21 +384,35 @@ namespace AIBridge.Api
                 // staged may still be staged, as the space key does: the game's own ActivateNextStage
                 bool onPad = v.situation == Vessel.Situations.PRELAUNCH;
                 if (v.currentStage <= 0 && !onPad) throw new ApiException("No stages left to activate.");
-                int firing = v.currentStage - 1;
-                bool nothingStaged = v.currentStage <= 0; // FORK: cs51 (N27) -- read before staging: after it the last stage reads 0 too
+                nothingStaged = v.currentStage <= 0; // FORK: cs51 (N27) -- read before staging: after it the last stage reads 0 too
                 // FORK: R4-48 (r4) -- a throttle given with stage reaches the craft before the split. The game copies the
                 // craft's control state into each part that comes off (Part.decouple), and that state takes a new throttle
                 // only on the next frame: an engine dropped with throttle=0 in the same call kept burning at the old
                 // throttle and pushed the craft from behind (a Terrier at 40% under a retrograde payload).
                 if (a.Has("throttle") && v.ctrlState != null && ap.Throttle.HasValue) v.ctrlState.mainThrottle = (float)ap.Throttle.Value;
+                // FORK: R4-148 (r4) -- the craft taken before the stage fires, to say afterwards what it did; the stage is the one the
+                // game fires (its stage manager's current stage less one, which v.currentStage follows); upstream: "activated stage " + (v.currentStage - 1)
+                staging = new StageReport(v);
                 ap.Stager.Fire(ap, "commanded");
-                done.Add(nothingStaged ? "staged with nothing staged, as the space key does (the launch counts once the craft leaves the pad)" : "activated stage " + firing);
             }
 
-            if (done.Count == 0) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");
+            if (done.Count == 0 && staging == null) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");
+            // FORK: R4-148 (r4) -- what the staging did, once it has taken effect (a few physics frames: a decoupler's new craft comes a
+            // frame later): in the reply and the flight log (a flight plan's control step has no reply to read). "activated stage 1"
+            // alone left a test's AI sure that a fairing jettisoned at that stage had never come off (its base part stays on the craft).
+            JObj staged = null;
+            if (staging != null)
+            {
+                yield return staging.Settle();
+                staged = staging.Result(out string said, out string warning);
+                done.Add((nothingStaged ? "staged with nothing staged, as the space key does (the launch counts once the craft leaves the pad)" : "activated stage " + staging.Stage) + ": " + said);
+                Autopilot.I.Log.Add("staging: stage " + staging.Stage + ": " + said, warning == null);
+            }
             host.Note(string.Join(", ", done.ToArray()));
             // FORK: cs14 -- F11: the throttle as set; upstream read v.ctrlState.mainThrottle, which the game updates a frame later
-            return new JObj().Add("done", done).Add("current_stage", v.currentStage).Add("throttle", FlightFixes.Throttle(v));
+            var o = new JObj().Add("done", done);
+            if (staged != null) o.Add("staging", staged);  // FORK: R4-148 (r4)
+            c.Result = o.Add("current_stage", v.currentStage).Add("throttle", FlightFixes.Throttle(v));
         }
 
         static float Stick(Args a, string key) => (float)Math.Max(-1, Math.Min(1, a.Num(key, 0)));

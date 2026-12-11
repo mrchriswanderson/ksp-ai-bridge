@@ -113,7 +113,14 @@ namespace AIBridge.Api
             o.Add("title", p.partInfo.title);
             List<string> kinds = Kinds(p);
             if (kinds.Count > 0) o.Add("kind", string.Join(",", kinds.ToArray()));
-            if (p.inverseStage >= 0 && (p.hasStagingIcon || (p.stackIcon != null && p.stackIcon.StageIcon != null))) o.Add("stage", p.inverseStage);
+            if (p.inverseStage >= 0 && (p.hasStagingIcon || (p.stackIcon != null && p.stackIcon.StageIcon != null)))
+            {
+                o.Add("stage", p.inverseStage);
+                // FORK: R4-148 (r4) -- in flight, a stage already fired: the game moves a fired stage's icons into the group of its highest
+                // stage and numbers the stack again, so a fired part's stage number changes (a jettisoned fairing's base read "stage 0" in a
+                // test, and was taken for one never fired); the stages fired are the current stage and those above it
+                if (!InEditor && p.vessel != null && p.inverseStage >= p.vessel.currentStage) o.Add("stage_fired", true);
+            }
 
             var state = new List<string>();
             foreach (PartModule m in p.Modules)
@@ -132,6 +139,10 @@ namespace AIBridge.Api
                         break;
                     case ModuleDecouplerBase d:
                         if (d.isDecoupled) state.Add("decoupled");
+                        break;
+                    // FORK: R4-148 (r4) -- a fairing's panels: a stock procedural fairing throws them off (they are not parts) and keeps its base
+                    case ModuleProceduralFairing f:
+                        if (!InEditor) state.Add(PartChanges.Look(f) == PartChanges.NoPanels ? "fairing panels gone (jettisoned, or none made; the base part stays)" : "fairing panels on");
                         break;
                     case ModuleScienceExperiment exp:
                         state.Add(exp.GetScienceCount() > 0 ? "has data" : exp.Deployed ? "used" : "ready");
