@@ -247,7 +247,7 @@ namespace AIBridge.Pilot
         /// <summary>
         /// FORK: R4-190 (r4) -- a packed parachute's drag area Mach by Mach as it would be in the open state named by <paramref name="cube"/>
         /// (SEMIDEPLOYED, DEPLOYED): that cube alone weighted, nothing hidden by neighbours (the module sets the occlusion multiplier 0 when
-        /// open), the air along the canopy (ModuleParachute turns the drag vector into the canopy's axis; GetArea takes the -Y face). The
+        /// open), the air along the part's Z axis (ModuleParachute turns the drag vector with LookRotation of the canopy's forward axis). The
         /// weights, occlusion and drag-vector rotation are put back as they were. False when the part has no such cube.
         /// </summary>
         /// <summary>
@@ -278,9 +278,14 @@ namespace AIBridge.Pilot
                 d.SetOcclusionMultiplier(0f);
                 if (rotate) d.SetDragVectorRotation(false);
                 Refresh(p);
+                // FORK: R4-190 (r4) -- the air along the part's Z axis: ModuleParachute turns the drag vector with
+                // Quaternion.LookRotation of the canopy's forward axis, which aims Z, not Y. Measured in flight (the flight log's
+                // 'drag area as the game flies it'): two Mk12-R drogues 27.27 and 28.98 and two Mk2-R mains 762.9 and 700.1 against
+                // 57.84 and 1,676.5 read along Y (x2.0 to x2.4, and a touchdown at 2.7 m/s on paper against 3.5 flown); the Z faces of
+                // their open cubes are 2.13 times smaller than the Y faces (27.2 for the drogue along Z).
                 for (int n = 0; n < Steps; n++)
                 {
-                    d.SetDrag(Vector3.up, (float)(n * MachStep));
+                    d.SetDrag(Vector3.forward, (float)(n * MachStep));
                     into[n] = d.AreaDrag;
                 }
                 return true;
