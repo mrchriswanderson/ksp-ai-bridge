@@ -180,6 +180,8 @@ namespace AIBridge.Api
             double now = Planetarium.GetUniversalTime();
             if (c.ContractState == Contract.State.Active && c.DateDeadline > 0) o.Add("deadline_in_days", Days(c.DateDeadline - now));
             if (c.ContractState == Contract.State.Offered && c.DateExpire > 0) o.Add("expires_in_days", Days(c.DateExpire - now));
+            // FORK: R4-62 (r4) -- an offer's deadline: the days it gives once accepted (offers showed only when the offer ends)
+            if (c.ContractState == Contract.State.Offered) o.Add("deadline_after_accepting_days", c.TimeDeadline > 0 ? (object)Days(c.TimeDeadline) : "none");
             if (c.ContractState == Contract.State.Offered) o.Add("can_decline", c.CanBeDeclined());
             if (c.ContractState == Contract.State.Active) o.Add("can_cancel", c.CanBeCancelled());
             if (full) o.Add("description", Plain(c.Description));
@@ -210,6 +212,7 @@ namespace AIBridge.Api
             if (c.ScienceCompletion + ps > 0) line += ", " + Math.Round(c.ScienceCompletion + ps, 1) + " science";
             if (c.ReputationCompletion + pr > 0) line += ", " + Math.Round(c.ReputationCompletion + pr, 1) + " reputation";
             if (c.DateExpire > 0) line += "; offer ends in " + Days(c.DateExpire - Planetarium.GetUniversalTime()) + " days";
+            line += c.TimeDeadline > 0 ? "; " + Days(c.TimeDeadline) + " days to finish once accepted" : "; no deadline once accepted";   // FORK: R4-62 (r4)
             return line;
         }
 
@@ -254,6 +257,7 @@ namespace AIBridge.Api
             var milestones = new List<object>();
             var seen = new HashSet<object>();
             double? tolerance = null;
+            var orbitsRead = new List<Orbit>();   // FORK: R4-62 (r4)
 
             for (Type t = holder.GetType(); t != null && t != typeof(ContractParameter) && t != typeof(Contract) && t != typeof(object); t = t.BaseType)
             {
@@ -264,13 +268,13 @@ namespace AIBridge.Api
                     catch (Exception) { continue; }
                     if (v == null) continue;
                     if (f.Name == "deviationWindow" && (v is float || v is double)) { tolerance = Convert.ToDouble(v); continue; }
-                    if (v is string || !(v is IEnumerable list)) { Collect(v, bodies, parts, orbits, waypoints, situations, milestones, seen); continue; }
+                    if (v is string || !(v is IEnumerable list)) { Collect(v, bodies, parts, orbits, waypoints, situations, milestones, seen, orbitsRead); continue; }
                     int n = 0;
                     foreach (object item in list)
                     {
                         if (item == null) continue;
                         if (++n > 20) break;
-                        Collect(item, bodies, parts, orbits, waypoints, situations, milestones, seen);
+                        Collect(item, bodies, parts, orbits, waypoints, situations, milestones, seen, orbitsRead);
                     }
                 }
             }
@@ -280,13 +284,16 @@ namespace AIBridge.Api
             if (parts.Count > 0) o.Add("parts", parts);
             if (orbits.Count > 0) o.Add("orbits", orbits);
             if (tolerance != null) o.Add("orbit_tolerance", Math.Round(tolerance.Value, 3));
+            // FORK: R4-62 (r4) -- what the tolerance means (a percent, not metres or degrees), read from VesselUtilities.VesselAtOrbit
+            if (tolerance != null && orbitsRead.Count > 0) o.Add("orbit_tolerance_means", ToleranceMeans(orbitsRead[0], tolerance.Value));
             if (waypoints.Count > 0) o.Add("waypoints", waypoints);
             if (situations.Count > 0) o.Add("situations", situations);
             if (milestones.Count > 0) o.Add("milestones", milestones);
             return o;
         }
 
-        static void Collect(object v, List<object> bodies, List<object> parts, List<object> orbits, List<object> waypoints, List<object> situations, List<object> milestones, HashSet<object> seen)
+        static void Collect(object v, List<object> bodies, List<object> parts, List<object> orbits, List<object> waypoints, List<object> situations, List<object> milestones, HashSet<object> seen,
+            List<Orbit> orbitsRead)
         {
             if (v is OrbitDriver driver) v = driver.orbit;
             if (v == null || !(v is Vessel.Situations) && !seen.Add(v)) return;
@@ -300,14 +307,18 @@ namespace AIBridge.Api
                     break;
                 case Orbit orbit:
                     if (orbit.referenceBody == null) break;
-                    orbits.Add(new JObj()
+                    var oo = new JObj()
                         .Add("body", orbit.referenceBody.bodyName)
                         .Add("apoapsis_m", Math.Round(orbit.ApA))
                         .Add("periapsis_m", Math.Round(orbit.PeA))
                         .Add("inclination_deg", Math.Round(orbit.inclination, 2))
                         .Add("eccentricity", Math.Round(orbit.eccentricity, 4))
                         .Add("ascending_node_deg", Math.Round(orbit.LAN, 2))
-                        .Add("argument_of_periapsis_deg", Math.Round(orbit.argumentOfPeriapsis, 2)));
+                        .Add("argument_of_periapsis_deg", Math.Round(orbit.argumentOfPeriapsis, 2));
+                    // FORK: R4-62 (r4) -- an equatorial target is checked on its periapsis longitude, the angle the game compares
+                    if (Equatorial(orbit)) oo.Add("periapsis_longitude_deg", Math.Round(PeriapsisLongitude(orbit), 2));
+                    orbits.Add(oo);
+                    orbitsRead.Add(orbit);
                     break;
                 case FinePrint.Waypoint w:
                     waypoints.Add(new JObj()
@@ -328,6 +339,39 @@ namespace AIBridge.Api
                         .Add("crew", m.manned == FinePrint.Utilities.MannedStatus.MANNED ? "crewed" : m.manned == FinePrint.Utilities.MannedStatus.UNMANNED ? "uncrewed" : "either"));
                     break;
             }
+        }
+
+        // FORK: R4-62 (r4) -- the game's orbit check (FinePrint VesselUtilities.VesselAtOrbit, read from its IL): the tolerance is a percent
+        // (a value of 1 or less is a fraction); apoapsis and periapsis each within it of the mean of the two (or within the Satellite
+        // MinimumDeviationWindow, 750 m), the inclination within it of 90 deg; an equatorial target (inclination within 1 deg of 0 or
+        // 180) compares the periapsis longitude (node + argument of periapsis; node - argument when retrograde), any other the
+        // ascending node (within it of 360 deg) and then the argument of periapsis; the periapsis angle only when the target's
+        // eccentricity is over 0.05, within it of 360 deg.
+        static bool Equatorial(Orbit t) => Math.Abs(t.inclination) % 180.0 < 1.0;
+
+        static double PeriapsisLongitude(Orbit t)
+        {
+            double l = Math.Abs(t.inclination) % 360.0 < 1.0 ? t.LAN + t.argumentOfPeriapsis : t.LAN - t.argumentOfPeriapsis;
+            l %= 360.0;
+            return l < 0 ? l + 360.0 : l;
+        }
+
+        static string ToleranceMeans(Orbit t, double tolerance)
+        {
+            double f = Math.Max(0, Math.Min(100, tolerance));
+            if (f > 1) f /= 100;
+            string pct = Math.Round(f * 100, 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string Deg(double d) => Math.Round(d, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + " deg";
+            double floorM = 750;
+            try { floorM = FinePrint.ContractDefs.Satellite.MinimumDeviationWindow; } catch (Exception) { }
+            string s = "a percent: apoapsis and periapsis each within " + pct + " % of the target's (or within " + Math.Round(floorM) + " m), inclination within " + Deg(f * 90);
+            bool eq = Equatorial(t);
+            if (!eq) s += ", ascending node within " + Deg(f * 360);
+            if (t.eccentricity > 0.05)
+                s += eq ? ", periapsis_longitude_deg within " + Deg(f * 360) + " (equatorial: ascending node " + (Math.Abs(t.inclination) % 360.0 < 1.0 ? "+" : "-") + " argument of periapsis)"
+                        : ", argument of periapsis within " + Deg(f * 360);
+            else s += "; the periapsis's direction is not checked (eccentricity 0.05 or less)";
+            return s + ".";
         }
 
         static double Days(double seconds) => Math.Round(seconds / (GameSettings.KERBIN_TIME ? 21600.0 : 86400.0), 1);
