@@ -1034,7 +1034,8 @@ sticking out that does not need to. A payload narrower than the stage under it g
 The reply's aero_stability has "top_warning" when the top part is blunt and bare to the air (a scanner, a dish
 or an antenna, or a part nothing stacks on that has no nose cone's shape): its verdict does not see that, and
 such a craft can turn over near Mach 1 though "stable" (one topped by a bare M700 scanner did at Mach 0.8).
-Put that part inside a fairing.
+Put that part inside a fairing. A small probe core alone on top heats in the climb too (a bare OKTO reached
+80 % of the heat that destroys it 87 s after launch): a nose cone over it, or a fairing.
 
 Fairings: put a fairing base (ksp_parts search "fairing": fairingSize1 is 1.25 m, fairingSize2 2.5 m,
 fairingSize3 3.75 m) under the payload, where the upper stage begins:
@@ -1396,8 +1397,8 @@ LIMIT_PARAMS = {
 }
 ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a braking burn pushes with the share
       that goes the right way); a craft that does not turn back by itself gets a small throttle so its engine's
-      gimbal can turn it. Status and ksp_wait show 'waiting_for' ("throttle 0 while turning: 34° off the burn
-      for 12 s"), a flight event says it after 5 s, and wait_limit_s bounds it."""
+      gimbal can turn it (from the burn's planned start, not from the call). Status and ksp_wait show 'waiting_for'
+      ("throttle 0 while turning: 34° off the burn for 12 s"), a flight event says it after 5 s, and wait_limit_s bounds it."""
 
 
 @tool("ksp_ascent",
@@ -1510,7 +1511,7 @@ def t_node(a):
       ends early enough for the craft to turn round. The throttle opens once the craft points within 5° of
       the burn (then 20°, 45° for the last 20 m/s), late rather than off the burn. """ + ALIGN_GATE_TEXT + """
       Past the limit the burn fails and the node stays. The result gives the peak pointing error under
-      thrust and how late the throttle opened. Electric engines: it says before the burn when the charge
+      thrust and how late the throttle opened; the m/s given and the error while the gimbal steered are told apart. Electric engines: it says before the burn when the charge
       will not last (EC needed, stored, made now), names an empty battery when the engine stops, and
       lights such an engine again at the next execute_node.""",
       {"warp": BOOL, "autostage": BOOL,

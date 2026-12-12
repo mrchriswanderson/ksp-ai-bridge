@@ -12,6 +12,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   the burn alone). `ksp_plan correct` with no time given on the way out to a moon tries that point too and keeps the cheapest
   burn that passes. `ksp_warp`'s `warped_s` counts only the time gone forward, with `clock_set_back_s` when the clock was set
   back during the warp (it read -4,594.8 s after a spawn in a sandbox).
+- `ksp_execute_node` tells the gimbal's steering apart: a craft that cannot turn by itself is steered onto the burn by its
+  engine's gimbal at a small throttle from the burn's planned start, and the result now gives the m/s spent so and the worst
+  pointing error while steering apart from the burn's own (a 40 m/s node read 46 m/s given and a 90.3° peak error, all from the
+  steering). The build guide says a bare probe core on top heats in the climb.
 - A return from a moon finds its window. `ksp_plan return` takes `in_seconds` or `ut` (the burn is searched from then;
   both were ignored), and `max_dv` searches ahead over half the moon's orbit for the earliest return within it, said in
   `window` with the cheapest found; a return that comes home on a hyperbola is refused when its periapsis is above the air, and warned of (its speed at the edge of the air) when it dips into it. From a polar Minmus orbit a return cost 653 m/s after a survey and none under

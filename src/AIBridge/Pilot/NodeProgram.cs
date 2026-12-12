@@ -29,6 +29,10 @@ namespace AIBridge.Pilot
         // FORK: R4-52 (r4) -- the body the node was planned around, and the dv given while burning (thrust / mass over game time)
         CelestialBody startBody;
         double burnedDv, lastBurnUT = -1;
+        // FORK: R4-181 (r4) -- the dv given and the worst pointing error while the gimbal steered the craft onto the burn at a small
+        // throttle, told apart (a retest's 40 m/s node read 46 m/s given and a 90.3 deg peak error, all of it from the steering)
+        double steerDv, peakSteering;
+        bool lastSteering;
         // FORK: R4-133 (r4) -- the thrust turning the craft away from the burn: the throttle cap after each time, how many times,
         // and whether the craft has been on the burn under thrust since the last time (and the throttle set last)
         double throttleCap = 1.0, lastThrottle;
@@ -232,7 +236,12 @@ namespace AIBridge.Pilot
                     Guidance.EngineStats(v, out double maxThrust, out double thrustNow, out double _, out int burning, out int _);
                     double accel = maxThrust / Math.Max(1e-6, v.totalMass);
                     // FORK: R4-52 (r4) -- at most the planned dv and a margin: a node that keeps moving (its vector swung) is not chased
-                    if (lastBurnUT >= 0) burnedDv += thrustNow / Math.Max(1e-6, v.totalMass) * Math.Max(0, ut - lastBurnUT);
+                    if (lastBurnUT >= 0)
+                    {
+                        double step = thrustNow / Math.Max(1e-6, v.totalMass) * Math.Max(0, ut - lastBurnUT);
+                        burnedDv += step;
+                        if (lastSteering) steerDv += step;   // FORK: R4-181 (r4)
+                    }
                     lastBurnUT = ut;
                     if (burnedDv > totalDv * 1.25 + 15.0)
                     {
@@ -285,7 +294,13 @@ namespace AIBridge.Pilot
                     ap.SetThrottle(throttle);
                     lastThrottle = throttle;
                     // FORK: R4-168 (r4) -- the worst pointing error while the engine pushed, for the result
-                    if (throttle > 0.02 && !double.IsNaN(ap.AngleError)) peakUnderThrust = Math.Max(peakUnderThrust, ap.AngleError);
+                    // FORK: R4-181 (r4) -- the steering's own error apart
+                    lastSteering = gate.Steering && throttle > 0.02;
+                    if (throttle > 0.02 && !double.IsNaN(ap.AngleError))
+                    {
+                        if (gate.Steering) peakSteering = Math.Max(peakSteering, ap.AngleError);
+                        else peakUnderThrust = Math.Max(peakUnderThrust, ap.AngleError);
+                    }
 
                     minRemaining = Math.Min(minRemaining, remaining);
                     bool passed = Vector3d.Dot(burn, burnDirection) < 0 || remaining > minRemaining + Math.Max(0.5, totalDv * 0.02);
@@ -295,7 +310,9 @@ namespace AIBridge.Pilot
                         Orbit o = v.orbit;
                         RemoveNode(node);
                         // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
-                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given, " + Math.Round(remaining, 2) + " m/s residual)"
+                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given"
+                            + (steerDv >= 0.5 ? ", " + Math.Round(steerDv, 0) + " of them while the gimbal steered the craft onto the burn" : "")   // FORK: R4-181 (r4)
+                            + ", " + Math.Round(remaining, 2) + " m/s residual)"
                             + (turnAways > 0 ? "; the thrust turned the craft off the burn " + turnAways + (turnAways == 1 ? " time" : " times") + ", the throttle was held at most " + Math.Round(throttleCap * 100) + "%" : "")   // FORK: R4-133 (r4)
                             + (shortCap < 1.0 && turnAways == 0 ? "; a short burn on a strong engine, flown at most " + Math.Round(shortCap * 100) + "% throttle to last about " + MinBurnS + " s" : "")   // FORK: R4-133 v2 (r4)
                             + BurnQuality(ut)   // FORK: R4-168 (r4)
@@ -326,7 +343,9 @@ namespace AIBridge.Pilot
         // and how long the gate held it back; upstream's "burn complete, 0.02 m/s residual" read as success for a burn flown elsewhere
         string BurnQuality(double ut)
         {
-            string s = "; peak pointing error under thrust " + Math.Round(peakUnderThrust, 1) + "°";
+            string s = "; peak pointing error under thrust " + Math.Round(peakUnderThrust, 1) + "°"
+                // FORK: R4-181 (r4) -- the steering at a small throttle is not the burn: its error apart
+                + (peakSteering > 0 ? " after the steering (up to " + Math.Round(peakSteering, 1) + "° while the gimbal steered the craft onto the burn at a small throttle)" : "");
             double late = !double.IsNaN(openedUT) && !double.IsNaN(plannedStartUT) ? openedUT - plannedStartUT : double.NaN;
             double turning = !double.IsNaN(openedUT) && !double.IsNaN(burnStateUT) ? openedUT - burnStateUT : 0;
             if (!double.IsNaN(late) && late > 1.0) s += "; the throttle opened " + Math.Round(late, 1) + " s after the planned start" + (turning > 1.0 ? " (" + Math.Round(turning, 1) + " s turning onto the burn)" : " (the node was too near for a centred burn)");
