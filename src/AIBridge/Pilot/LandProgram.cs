@@ -88,6 +88,40 @@ namespace AIBridge.Pilot
         public const double TippedDeg = 30;
         bool brakeGateTold;
 
+        // FORK: R4-195 (r4) -- lift-offs after a touchdown. A lander aimed 16 m from a wreck of the crew's own craft came down with legs on
+        // the ground and on the wreck's parts: the game flicked LANDED/SUB_ORBITAL hundreds of times, each flick more than 1 m above the
+        // ground below sent the program back to its final descent and the hover lifted it again, for 14 minutes and 700 m/s. From the
+        // third lift-off there is no hover, and a craft low and slow stays touched down wherever it rests (on parts, on a rock).
+        int liftOffs;
+        double firstLiftUT = -1, stillSince = -1;
+        bool heldUp;
+        const int BounceLimit = 3;
+
+        /// <summary>
+        /// FORK: R4-195 (r4) -- the craft on <paramref name="body"/> resting within <paramref name="within"/> m of <paramref name="at"/>
+        /// (landed, splashed or on the pad: wrecks, debris, flags, kerbals), nearest first, as "name (N m)", or null; not <paramref name="self"/>.
+        /// </summary>
+        public static string CraftNear(CelestialBody body, Vector3d at, Vessel self, double within, out double nearest)
+        {
+            nearest = double.NaN;
+            if (body == null || FlightGlobals.Vessels == null) return null;
+            var found = new List<KeyValuePair<double, string>>();
+            foreach (Vessel o in FlightGlobals.Vessels)
+            {
+                if (o == null || o == self || o.mainBody != body || o.vesselType == VesselType.SpaceObject) continue;
+                if (!o.LandedOrSplashed && o.situation != Vessel.Situations.PRELAUNCH) continue;
+                Vector3d pos = o.loaded ? o.GetWorldPos3D() : body.GetWorldSurfacePosition(o.latitude, o.longitude, o.altitude);
+                double d = (pos - at).magnitude;
+                if (d <= within) found.Add(new KeyValuePair<double, string>(d, o.GetDisplayName() + (o.vesselType == VesselType.Flag ? " (a flag)" : o.vesselType == VesselType.Debris ? " (debris)" : "") + " (" + Math.Round(d) + " m)"));
+            }
+            if (found.Count == 0) return null;
+            found.Sort((x, y) => x.Key.CompareTo(y.Key));
+            nearest = found[0].Key;
+            var names = new List<string>();
+            foreach (KeyValuePair<double, string> f in found) if (names.Count < 4) names.Add(f.Value);
+            return string.Join(", ", names.ToArray()) + (found.Count > 4 ? " and " + (found.Count - 4) + " more" : "");
+        }
+
         /// <summary>Direction over the ground to the target and how far it is, following the curve of the surface.</summary>
         void Locate(Vessel v, Vector3d up)
         {
@@ -340,7 +374,7 @@ namespace AIBridge.Pilot
                     // that bounced on a slope after touching down at 0.1 m/s sideways "gave up after 20 s" at once)
                     if (band && !straightDown && horizontalSpeed < DriftOk && tilt < TiltOk) { straightDown = true; hoverSince = -1; }
                     if (straightDown && (horizontalSpeed > 2 * DriftOk || tilt > 2 * TiltOk)) straightDown = false;
-                    bool hold = band && !straightDown && !hoverGaveUp;
+                    bool hold = band && !straightDown && !hoverGaveUp && liftOffs < BounceLimit;   // FORK: R4-195 (r4) -- no hover after bounces
                     // FORK: R4-130 (r4) -- on a small body the hover may last longer (it costs little: gravity's worth of delta-v a
                     // second) and leans harder: a lean's push sideways is gravity times the lean, so the same lean nulled a drift
                     // three times slower on Minmus than on the Mun (2.6 m/s took longer than the 20 s allowed)
@@ -399,6 +433,24 @@ namespace AIBridge.Pilot
                     }
                     else behindSince = -1;
                     ap.SetThrottle(throttle);
+                    // FORK: R4-195 (r4) -- held up by something the game does not call ground (another craft's parts, a rock): still and low
+                    // for 3 s while the engine gives under half the weight; the game never says LANDED there, and the program sat in its
+                    // final descent
+                    if (height < 10.0 && v.srfSpeed < 0.3 && Math.Abs(v.verticalSpeed) < 0.2 && throttle * thrustAccel * lift < 0.5 * gravity)
+                    {
+                        if (stillSince < 0) stillSince = ut;
+                        if (ut - stillSince > 3.0)
+                        {
+                            stillSince = -1; heldUp = true;
+                            if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle((Vector3d)v.transform.up, up); }
+                            ap.SetThrottle(0);
+                            state = State.Settled;
+                            settledSince = ut;
+                            ap.Log.Add("landing: resting " + Math.Round(height, 1) + " m above the ground below, held up by something that is not the ground"
+                                + (CraftNear(body, v.GetWorldPos3D(), v, 100, out double _) is string by ? " (craft within 100 m: " + by + ")" : ""), true);
+                        }
+                    }
+                    else stillSince = -1;
                     break;
                 }
 
@@ -412,14 +464,32 @@ namespace AIBridge.Pilot
                     if (!v.LandedOrSplashed)
                     {
                         if (height < 1.0 && v.srfSpeed < 1.0) Phase = "touchdown, the legs settling";
-                        else { state = State.FinalDescent; settledSince = -1; break; }
+                        // FORK: R4-195 (r4) -- after BounceLimit lift-offs: low and slow, it rests on something that is not the ground
+                        else if ((liftOffs >= BounceLimit || heldUp) && height < 10.0 && v.srfSpeed < 3.0 && v.verticalSpeed > -3.0) Phase = "touchdown, resting " + Math.Round(height, 1) + " m above the ground below";
+                        else
+                        {
+                            state = State.FinalDescent; settledSince = -1;
+                            // FORK: R4-195 (r4) -- counted, and said once at the limit with the craft nearby
+                            liftOffs++;
+                            if (firstLiftUT < 0) firstLiftUT = ut;
+                            if (liftOffs == BounceLimit)
+                            {
+                                string near = CraftNear(body, v.GetWorldPos3D(), v, 100, out double _);
+                                ap.Log.Add("landing: the legs touched down and lifted off " + liftOffs + " times in " + Math.Round(ut - firstLiftUT) + " s"
+                                    + (near != null ? "; craft resting within 100 m: " + near + " (their parts can hold the legs off the ground)" : "")
+                                    + ": no more hovering; it comes down straight and stays down when low and slow", true);
+                            }
+                            break;
+                        }
                     }
                     if (ut - settledSince > 2.5 && (v.srfSpeed < 0.5 || ut - settledSince > 10.0))
                     {
                         // FORK: R4-58 (r4) -- the touchdown's speeds and tilt, the tilt now, and a hover that ran out
                         string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
                             + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle((Vector3d)v.transform.up, up), 1) + " deg)"
-                            + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "");
+                            + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "")
+                            + (liftOffs > 0 ? "; it lifted off again " + liftOffs + " time" + (liftOffs == 1 ? "" : "s") + " after touching down" : "")   // FORK: R4-195 (r4)
+                            + (!v.LandedOrSplashed && height >= 1.0 ? "; resting " + Math.Round(height, 1) + " m above the ground below (on parts or a rock): " + (CraftNear(body, v.GetWorldPos3D(), v, 100, out double _) ?? "no other craft within 100 m") : "");
                         string landed = Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
                                ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch
                                + "; ground slope " + Math.Round(FlatGround.Slope(body, v.latitude, v.longitude), 1) + " deg";   // FORK: R4-152 (r4)

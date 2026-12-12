@@ -143,6 +143,8 @@ namespace AIBridge.Api
             };
             JObj plan = null;
             JObj ground = null;   // FORK: R4-152 (r4)
+            string nearAim = null;   // FORK: R4-195 (r4)
+            double nearRadius = 100;
             if (SurfaceApi.HasSpot(a))
             {
                 SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
@@ -164,6 +166,9 @@ namespace AIBridge.Api
                 p.TargetLon = spot.Lon;
                 p.TargetLabel = spot.Label;
                 double terrain = Math.Max(0, body.TerrainAltitude(spot.Lat, spot.Lon, true));
+                // FORK: R4-195 (r4) -- craft resting near the aim (beside a craft asked for: nearer than half the offset)
+                nearRadius = a.Has("target") ? Math.Min(100, 0.5 * OrbitMath.Clamp(a.Num("offset_m", 80), 20, 5000)) : 100;
+                nearAim = LandProgram.CraftNear(body, body.GetWorldSurfacePosition(spot.Lat, spot.Lon, terrain), v, nearRadius, out double _);
                 bool inOrbit = v.orbit.eccentricity < 1.0 && v.orbit.PeA > terrain + 4000;
                 if (inOrbit && a.Bool("deorbit", true))
                 {
@@ -187,6 +192,15 @@ namespace AIBridge.Api
             JObj status = Autopilot.I.Status();
             if (plan != null) status.Add("plan", plan);
             if (ground != null) status.Add("ground", ground);   // FORK: R4-152 (r4)
+            // FORK: R4-195 (r4) -- a wreck of the crew's own craft 16 m from the aim held a lander's legs off the ground: it bounced and hovered
+            // for 14 minutes and spent 700 m/s. Said, nothing refused
+            if (nearAim != null)
+            {
+                status.Add("craft_near_aim", "Resting within " + R(nearRadius, 0) + " m of the aim: " + nearAim + ". Their parts can catch the legs and hold the craft off the ground"
+                    + " (a lander aimed 16 m from a wreck bounced on it for 14 minutes and spent 700 m/s). Aim 100 m or more from them, or remove them first from the space centre"
+                    + " (ksp_vessels terminate; the game does not leave a flight while the flown craft is landing or moving near the ground).");
+                Autopilot.I.Log.Add("landing: craft within " + R(nearRadius, 0) + " m of the aim: " + nearAim);
+            }
             // FORK: R4-146 (r4) -- engines in stages not fired yet when the landing starts: a warning in the reply and a flight event
             // (a flight plan's land step has no reply to read); nothing is refused, since some craft land on a later stage
             string stages = StagesAtLanding(v, autostage, out string stagesEvent);

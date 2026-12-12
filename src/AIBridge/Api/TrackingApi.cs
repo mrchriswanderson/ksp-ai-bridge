@@ -137,7 +137,10 @@ namespace AIBridge.Api
                     throw new ApiException("Not while the autopilot or a flight plan flies this craft: the tracking station is another scene and would end them. To watch " + v.GetDisplayName() + " from the flight, take a screenshot (or use camera) with view=map and focus=\"" + v.GetDisplayName() + "\".");
                 ClearToSaveStatus clear = FlightGlobals.ClearToSave();
                 if (clear != ClearToSaveStatus.CLEAR)
-                    throw new ApiException("The game will not leave the flight now: " + FlightGlobals.GetNotClearToSaveStatusReason(clear, "") + ".");
+                    // FORK: R4-195 (r4) -- the reason is the FLOWN craft's (a terminate of a wreck read as refused for the wreck)
+                    throw new ApiException("The game will not leave the flight now: " + FlightGlobals.GetNotClearToSaveStatusReason(clear, "") + ". That is the craft being flown"
+                        + (FlightGlobals.ActiveVessel != null ? " (" + FlightGlobals.ActiveVessel.GetDisplayName() + ")" : "") + ", not " + v.GetDisplayName()
+                        + ": the tracking station opens once it is settled (landed and still, or in a stable orbit).");
             }
             else if (scene != GameScenes.SPACECENTER)
                 throw new ApiException("The tracking station opens on a vessel from the space centre or a flight, not from " + GameApi.SceneName(scene) + ".");
