@@ -711,7 +711,10 @@ namespace AIBridge.Api
             if (c.Args.Has("in_seconds")) ut = now + Math.Max(30, c.Args.Num("in_seconds"));
             else if (c.Args.Has("ut")) ut = c.Args.Num("ut");
             // By default burn soon, but after leaving the sphere of influence the vessel is still climbing out of.
-            else if (orbit.referenceBody != body && orbit.patchEndTransition == Orbit.PatchTransitionType.ESCAPE) ut = orbit.EndUT + 900;
+            // FORK: R4-194 (r4) -- only when the body arrived at lies outside that sphere (home from a moon): a transfer to Minmus over-burnt
+            // by 10 m/s missed it and became an escape from Kerbin, and the correction was searched after leaving Kerbin, where no burn
+            // reaches Minmus ('the path does not reach Minmus's sphere of influence'; in_seconds=44000 found 41.9 m/s)
+            else if (orbit.referenceBody != body && orbit.patchEndTransition == Orbit.PatchTransitionType.ESCAPE && !Within(body, orbit.referenceBody)) ut = orbit.EndUT + 900;
             else
             {
                 ut = now + 600;
@@ -723,6 +726,15 @@ namespace AIBridge.Api
                     double cheap = CheapCorrectionUT(orbit, now);
                     double end = orbit.patchEndTransition == Orbit.PatchTransitionType.FINAL ? double.MaxValue : orbit.EndUT;
                     if (!double.IsNaN(cheap) && cheap > ut + 600 && cheap < end - 1800 && cheap - now < orbit.timeToAp) { times.Add(cheap); times.Add(0.5 * (ut + cheap)); }
+                    // FORK: R4-194 (r4) -- no cheap point before the path leaves (an open path, or one whose cheap point lies beyond the sphere,
+                    // as after the over-burn): a third and two thirds of the way to the closest approach, as transfer's second node does
+                    else if (body.orbit != null)
+                    {
+                        double span = Math.Min(end, now + (orbit.eccentricity < 1.0 ? orbit.period : 2.0 * body.orbit.period)) - now;
+                        OrbitMath.ClosestApproach(orbit, body.orbit, now, span, out double tClose);
+                        double reach = tClose - now;
+                        if (reach > 3600) { times.Add(now + reach / 3.0); times.Add(now + reach * 2.0 / 3.0); }
+                    }
                 }
             }
             times.Insert(0, ut);
@@ -845,6 +857,14 @@ namespace AIBridge.Api
 
         /// <summary>FORK: R4-187 (r4) -- a moon of a planet (not the sun, not a planet).</summary>
         static bool IsMoon(CelestialBody b) => b != null && b.referenceBody != null && b.referenceBody != b && b.referenceBody != Planetarium.fetch.Sun && b != Planetarium.fetch.Sun;
+
+        /// <summary>FORK: R4-194 (r4) -- whether <paramref name="b"/> lies inside <paramref name="outer"/>'s sphere of influence (a moon of it, or a moon's moon).</summary>
+        static bool Within(CelestialBody b, CelestialBody outer)
+        {
+            for (int guard = 0; b != null && b.referenceBody != null && b.referenceBody != b && guard < 8; guard++, b = b.referenceBody)
+                if (b.referenceBody == outer) return true;
+            return false;
+        }
 
         /// <summary>FORK: R4-187 (r4) -- the periapsis wanted at a moon by default (transfer's, since r3): 20 km over its air, else 10 % of its radius, 15 km at least.</summary>
         static double MoonDefaultPe(CelestialBody b) => b.atmosphere ? b.atmosphereDepth + 20000 : Math.Max(15000, b.Radius * 0.1);
