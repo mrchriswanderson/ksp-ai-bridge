@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace AIBridge.Pilot
@@ -23,6 +24,12 @@ namespace AIBridge.Pilot
         double stateSince, startUT, lastMovingUT, startDistance, airborneSince = -1, tippedSince = -1;
         Vector3 forwardAxisLocal = Vector3.up;   // in the vessel's reference frame
         double steerSign = 1, headingAtProbe, integral;
+        // FORK: R4-110 (r4) -- the steering's sign checked while driving: since when the heading error has been watched, its size
+        // then, how often the sign was turned round
+        double steerWatchSince = -1, steerWatchError;
+        int steerFlips;
+        // FORK: R4-113 (r4) -- the wheels damaged when the drive began (by persistentId)
+        HashSet<uint> damagedAtStart;
 
         static double Wrap(double deg) { while (deg > 180) deg -= 360; while (deg < -180) deg += 360; return deg; }
 
@@ -58,8 +65,28 @@ namespace AIBridge.Pilot
                 startDistance = TargetVector(v).magnitude;
                 v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
                 if (v.ActionGroups[KSPActionGroup.SAS]) v.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
+                // FORK: R4-113 (r4)
+                damagedAtStart = new HashSet<uint>();
+                List<Part> already = DamagedWheels(v);
+                foreach (Part p in already) damagedAtStart.Add(p.persistentId);
+                if (already.Count > 0) ap.Log.Add("drive: " + Titles(already) + " already damaged at the start (ksp_eva repair, an engineer with a repair kit)");
             }
             if (!v.IsControllable) { Fail("lost control of the rover (no power, crew or signal)"); return; }
+            // FORK: R4-113 (r4) -- a wheel damaged on the way stops the drive and says which (a rover that hit the SPH slab at 13.5 m/s
+            // damaged a wheel, and the drives after it failed as "not moving" and "no contact" with no word of it)
+            if (damagedAtStart != null)
+            {
+                var hit = new List<Part>();
+                foreach (Part p in DamagedWheels(v)) if (!damagedAtStart.Contains(p.persistentId)) hit.Add(p);
+                if (hit.Count > 0)
+                {
+                    ap.WheelThrottle = 0; ap.WheelSteer = 0;
+                    v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
+                    Fail("a wheel was damaged: " + Titles(hit) + ", at " + Math.Round(v.srfSpeed, 1) + " m/s, " + Math.Round(TargetVector(v).magnitude) + " m from the target. Brakes are on."
+                         + " A damaged wheel neither drives nor steers properly: repair it (ksp_eva repair, an engineer with a repair kit) before driving on");
+                    return;
+                }
+            }
 
             Vector3d up = Guidance.Up(v);
             Vector3d toFinal = TargetVector(v);
@@ -100,7 +127,7 @@ namespace AIBridge.Pilot
                     }
                     else if (ut - stateSince > 8)
                     {
-                        Fail("the wheels do not move the rover (" + Power(v) + ")");
+                        Fail("the wheels do not move the rover (" + Power(v) + ")" + DamagedText(v));   // FORK: R4-113 (r4)
                     }
                     break;
                 }
@@ -113,7 +140,12 @@ namespace AIBridge.Pilot
                     if (Math.Abs(turned) > 2.0 || ut - stateSince > 4)
                     {
                         // A positive stick that turned the rover left (heading decreasing) is the usual case.
-                        steerSign = turned > 0 ? -1 : 1;
+                        // FORK: R4-110 (r4) -- a turn of 2 deg or less in 4 s says nothing (a heavy rover from its brakes, creeping): the usual
+                        // sign is kept and checked while driving. Upstream took the sign of whatever it turned, noise included: with the
+                        // wrong one the steering drove the nose away until the error sat at 180 deg, and the rover ran straight away from
+                        // the target (twice, its distance to go growing from 53 to 108 m)
+                        if (Math.Abs(turned) > 2.0) steerSign = turned > 0 ? -1 : 1;
+                        else ap.Log.Add("drive: the steering test turned the rover only " + Math.Round(turned, 1) + " deg in 4 s; the usual steering is assumed and checked on the way");
                         state = State.Drive; stateSince = ut; integral = 0;
                     }
                     break;
@@ -179,9 +211,10 @@ namespace AIBridge.Pilot
 
                     double authority = OrbitMath.Clamp(6.0 / Math.Max(1.0, Math.Abs(forwardSpeed)), 0.12, 1.0);
                     ap.WheelSteer = (float)(steerSign * -OrbitMath.Clamp(error / 25.0, -1, 1) * authority);
+                    CheckSteering(ap, ut, error, forwardSpeed);   // FORK: R4-110 (r4)
 
                     if (Math.Abs(forwardSpeed) > 0.3) lastMovingUT = ut;
-                    if (ut - lastMovingUT > 20) { Fail("stuck: not moving for 20 s with " + Math.Round(distance) + " m to go (" + Power(v) + ")"); return; }
+                    if (ut - lastMovingUT > 20) { Fail("stuck: not moving for 20 s with " + Math.Round(distance) + " m to go (" + Power(v) + ")" + DamagedText(v)); return; }   // FORK: R4-113 (r4)
                     // FORK: R4-172 (r4) -- tipped over for 1.5 s, not one sample (a bump read as a tip-over)
                     float tilt = Vector3.Angle((Vector3)up, v.ReferenceTransform.rotation * UpAxisGuess());
                     if (tilt > 70f && ut - stateSince > 3) { if (tippedSince < 0) tippedSince = ut; }
@@ -231,6 +264,54 @@ namespace AIBridge.Pilot
 
         double lastLookUT = -1;
         string blockedBy;
+
+        /// <summary>
+        /// FORK: R4-110 (r4) -- the steering's sign checked on the way: while the rover rolls forward with the steering hard over (the
+        /// target more than 30 deg off the nose) the heading error must fall; grown by 10 deg in 5 s, or still beyond 150 deg and not
+        /// falling, the sign is turned round, at most twice in a drive, each said in a flight event.
+        /// </summary>
+        void CheckSteering(Autopilot ap, double ut, double error, double forwardSpeed)
+        {
+            double size = Math.Abs(error);
+            if (size <= 30 || forwardSpeed < 0.5 || steerFlips >= 2 || detouring) { steerWatchSince = -1; return; }
+            if (steerWatchSince < 0) { steerWatchSince = ut; steerWatchError = size; return; }
+            if (ut - steerWatchSince < 5) return;
+            bool grew = size > steerWatchError + 10, stuckBehind = steerWatchError > 150 && size > 150 && size > steerWatchError - 3;
+            if (grew || stuckBehind)
+            {
+                steerSign = -steerSign;
+                steerFlips++;
+                integral = 0;
+                ap.Log.Add("drive: the target went from " + Math.Round(steerWatchError) + " to " + Math.Round(size) + " deg off the nose in " + Math.Round(ut - steerWatchSince) + " s with the steering hard over: steering the other way");
+            }
+            steerWatchSince = ut;
+            steerWatchError = size;
+        }
+
+        /// <summary>FORK: R4-113 (r4) -- the wheels the game counts as damaged (ModuleWheelDamage.isDamaged).</summary>
+        static List<Part> DamagedWheels(Vessel v)
+        {
+            var list = new List<Part>();
+            foreach (Part p in v.parts)
+            {
+                ModuleWheels.ModuleWheelDamage d = p.FindModuleImplementing<ModuleWheels.ModuleWheelDamage>();
+                if (d != null && d.isDamaged) list.Add(p);
+            }
+            return list;
+        }
+
+        static string DamagedText(Vessel v)
+        {
+            List<Part> d = DamagedWheels(v);
+            return d.Count == 0 ? "" : "; damaged wheel" + (d.Count > 1 ? "s" : "") + ": " + Titles(d) + " (ksp_eva repair, an engineer with a repair kit)";
+        }
+
+        static string Titles(List<Part> parts)
+        {
+            var names = new List<string>();
+            foreach (Part p in parts) names.Add(p.partInfo != null ? p.partInfo.title : p.name);
+            return string.Join(", ", names.ToArray());
+        }
 
         /// <summary>
         /// Choose a way round whatever is ahead: the open direction closest to the line to the target, on

@@ -1631,7 +1631,9 @@ def t_terrain(a):
       lon, a landed vessel as target, a place (launchpad, runway...), or heading + distance_m. It learns
       which way this rover's wheels drive and steer, holds 'speed' (default 8 m/s; rovers flip when turned
       fast), and finds its own way round buildings, other vessels, steep banks and drops, backing up when
-      it has to. If it ends up boxed in it stops and says what is in the way. Returns at once; ksp_wait
+      it has to. If it ends up boxed in it stops and says what is in the way. If the target keeps falling
+      further off the nose with the steering hard over it steers the other way (said in a flight event);
+      a wheel damaged on the way stops it with the brakes on and names the wheel. Returns at once; ksp_wait
       until={"program_done": true}. Needs powered wheels and electric charge.""",
       {"lat": NUM, "lon": NUM, "target": STR, "place": STR, "heading": NUM, "distance_m": NUM,
        "speed": desc(NUM, "m/s, default 8."), "stop_distance_m": desc(NUM, "How close counts as arrived (default 5; 25 for a vessel)."),

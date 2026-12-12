@@ -5,6 +5,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_drive` no longer drives away from its target when its steering test says nothing: a heavy rover that turned under 2°
+  in the test took the sign of the noise, steered the nose away until the target sat behind it, and ran straight away (its
+  distance to go grew from 53 to 108 m, twice). A test that small keeps the usual steering, and on the way the steering turns
+  round (at most twice, each said) when the target keeps falling further off the nose with the wheels hard over. A wheel
+  damaged on the way stops the drive with the brakes on and names it; a wheel damaged before is said at the start and in a
+  "not moving" failure.
 - `ksp_vessel` says when the game's delta-v cannot be trusted because spent engines are still on (`dv_note`): an ascent that
   kept two dry boosters on read 6,628 m/s just after their flameout, more than the 4,640 at lift-off, and 1,271 once they
   were staged away.
