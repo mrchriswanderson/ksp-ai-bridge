@@ -247,7 +247,7 @@ namespace AIBridge.Api
 
         /// <summary>The note after RateInPhysics: why, and the rate the game now runs at.</summary>
         public static string WhyRate(Vessel v) =>
-            "on-rails warp was not allowed or would not burn here (" + Refusal(v, 0) + "), used physics warp: " + Math.Round(TimeWarp.CurrentRate, 1) + "x";
+            "on-rails warp was not allowed or would not burn here (" + Refusal(v, 0) + "), used physics warp: running at " + Math.Round(TimeWarp.CurrentRate, 1) + "x as measured now (rate_x is the step set; the game runs slower when it cannot keep up)";   // FORK: R4-170 (r4) test note (check T1)
 
         /// <summary>Whether the game now runs a physics warp (above 1x in its physics mode): a warp by rate's reply then says why.</summary>
         public static bool InPhysicsWarp => TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.LOW;

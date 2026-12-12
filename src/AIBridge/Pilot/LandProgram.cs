@@ -471,7 +471,10 @@ namespace AIBridge.Pilot
             double vacuum = Guidance.ThrustAt(v, 0), there = planAccel * v.totalMass;
             Fail("thrust is too weak to land here: the engines give " + Math.Round(there, 1) + " kN where the vessel would land" +
                  (body.atmosphere && vacuum > there * 1.05 ? " (" + Math.Round(vacuum, 1) + " kN in a vacuum: the air there takes the rest)" : "") +
-                 ", " + Math.Round(planAccel, 2) + " m/s² against gravity of " + Math.Round(g, 2) + " m/s²; come down under parachutes (land with stage: true), or land where the air is thinner");
+                 ", " + Math.Round(planAccel, 2) + " m/s² against gravity of " + Math.Round(g, 2) + " m/s²; "
+                 // FORK: R4-152 (r4) test note (check j) -- no parachute or thinner-air advice on an airless world
+                 + (body.atmosphere ? "come down under parachutes (land with stage: true), or land where the air is thinner"
+                    : "with no air here only the engines can land it: a stronger stage, a lighter craft, or thrust limiters back at 100%"));
             return true;
         }
 

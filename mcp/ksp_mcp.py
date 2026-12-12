@@ -2259,8 +2259,14 @@ def sim_find_vessel(want):
         hits = [x for x in found if w in x.get("name", "").lower()]
     if not hits:
         raise BridgeError("No stored craft named or numbered '%s' (server_vessel=list lists them)." % want)
+    # FORK: R4-179 (r4) test note -- one craft stored in several server folders: the newest copy, said; several craft: each with its folder
+    if len(hits) > 1 and len(set(x["id"] for x in hits)) == 1:
+        newest = max(hits, key=lambda x: os.path.getmtime(x["file"]) if os.path.exists(x["file"]) else 0)
+        newest = dict(newest)
+        newest["note"] = "the same craft is stored in %d folders; the newest copy is used (%s)" % (len(hits), newest.get("folder"))
+        return newest
     if len(hits) > 1:
-        raise BridgeError("%d stored craft match '%s': give the id of one. %s" % (len(hits), want, "; ".join(sim_vessel_line(x) for x in hits[:20])))
+        raise BridgeError("%d stored craft match '%s': give the id of one. %s" % (len(hits), want, "; ".join(sim_vessel_line(x) + " in " + str(x.get("folder")) for x in hits[:20])))
     return hits[0]
 
 
@@ -2291,7 +2297,7 @@ def sim_copy_params(a, params):
                 kerbals.append(f.read())
     if kerbals:
         params["kerbal_nodes"] = kerbals
-    params["source"] = "the server's stored craft " + hit["id"]
+    params["source"] = "the server's stored craft " + hit["id"] + (" (" + hit["note"] + ")" if hit.get("note") else "")
     return hit
 
 

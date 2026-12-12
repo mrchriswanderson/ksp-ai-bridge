@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using KSP.UI.Screens;
 using AIBridge.Api;
 using UnityEngine;
@@ -281,7 +282,8 @@ namespace AIBridge.Pilot
                         {
                             roundingOff = true;
                             circGate.Reset();
-                            ap.Log.Add("ascent: the circularisation ended with the periapsis at " + Math.Round(orbit.PeA / 1000, 1) + " km, under " + Math.Round(floorAlt / 1000, 1) + " km (" + (body.atmosphere ? "the air" : "the highest ground") + "): burning on to round the orbit off at " + Math.Round(alt / 1000, 1) + " km");
+                            // FORK: R4-169 (r4) test note (check C1) -- in metres: "periapsis at 70 km, under 70 km" was a rounding
+                            ap.Log.Add("ascent: the circularisation ended with the periapsis at " + Math.Round(orbit.PeA).ToString("N0", CultureInfo.InvariantCulture) + " m, under " + Math.Round(floorAlt).ToString("N0", CultureInfo.InvariantCulture) + " m (" + (body.atmosphere ? "the air" : "the highest ground") + "): burning on to round the orbit off at " + Math.Round(alt / 1000, 1) + " km");
                             break;
                         }
                         ap.SetThrottle(0);
