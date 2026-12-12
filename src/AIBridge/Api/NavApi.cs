@@ -1393,8 +1393,11 @@ namespace AIBridge.Api
             if (!leaveRunning) yield return FlightFixes.WaitWarpDown();
             for (int n = 0; n < 5; n++) yield return null;
             clockStep();
-            var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(forwardS, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
-            if (backS >= 1.0) o.Add("clock_set_back_s", R(backS, 1)).Add("clock_note", "the game clock was set back " + R(backS, 0) + " s during this warp (a spawn, a quickload or a sync): warped_s counts only the time gone forward");
+            // FORK: R4-185 (r4) test note (T5) -- a few seconds back at a warp's end is the game trimming its overshoot (3.1 s after a
+            // 259,200 s warp): netted, not told; 30 s or more is something else setting the clock back
+            bool setBack = backS >= 30.0;
+            var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(setBack ? forwardS : forwardS - backS, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
+            if (setBack) o.Add("clock_set_back_s", R(backS, 1)).Add("clock_note", "the game clock was set back " + R(backS, 0) + " s during this warp (a spawn, a quickload or a sync): warped_s counts only the time gone forward");
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
             if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
             // FORK: R4-153 (r4) -- with the charge at the stop (check H2: the text said 5 % where the warp had stopped at 1 %)

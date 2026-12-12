@@ -334,7 +334,7 @@ namespace AIBridge.Api
             double desired;
             if (targetBody != null)
             {
-                double defaultPe = targetBody.atmosphere ? targetBody.atmosphereDepth + 20000 : Math.Max(15000, targetBody.Radius * 0.1);
+                double defaultPe = MoonDefaultPe(targetBody);   // FORK: R4-187 (r4) -- shared with correct
                 desired = targetBody.Radius + (c.Args.Has("periapsis_km") ? c.Args.Num("periapsis_km") * 1000.0 : defaultPe);
             }
             else desired = c.Args.Num("distance_m", 0);
@@ -435,6 +435,8 @@ namespace AIBridge.Api
             if (fix != null)   // FORK: R4-187 (r4)
                 result.Add("correction", new JObj().Add("in_s", Math.Round(fix.UT - now)).Add("dv_m_s", Math.Round(fix.DeltaV.magnitude, 1))
                         .Add("total_dv_m_s", Math.Round(node.DeltaV.magnitude + fix.DeltaV.magnitude, 1)).Add("tilt_deg", Math.Round(tiltDeg, 1))
+                        // FORK: R4-187 (r4) test note (T1) -- planned 8.2 m/s, it came to 41.6 after a transfer burn flown 1.2 m/s over
+                        .Add("estimate", "the correction depends strongly on how exactly the transfer burn is flown (in a test, 8.2 m/s planned came to 41.6 m/s after a burn 1.2 m/s over): plan correct again after the burn, and fly the transfer burn to a small residual")
                         .Add("why", (tiltDeg >= 1.0 ? "the burn alone passes " + Places.Name(targetBody) + " by (its orbit is tilted " + Math.Round(tiltDeg, 1) + " deg to yours)" : "the burn alone does not give the periapsis wanted at " + Places.Name(targetBody))
                             + "; the second node, on the coast where a correction costs least, carries the path to it"))
                     .Add("tried", TriesList(fixTries, now));
@@ -677,7 +679,9 @@ namespace AIBridge.Api
                 if (body == null && v.orbit.eccentricity >= 1.0 && v.mainBody != Planetarium.fetch.Sun) body = v.mainBody;
                 if (body == null) throw new ApiException("Say which body to arrive at: set it as the target, or pass body (e.g. \"Kerbin\" on the way home).");
             }
-            double defaultPe = body.atmosphere ? body.atmosphereDepth + 30000 : Math.Max(20000, body.Radius * 0.15);
+            // FORK: R4-187 (r4) test note (T3) -- at a moon the same default as transfer's (15 km at Minmus): a correction after a transfer
+            // aimed again at 20 km, the planets' default
+            double defaultPe = IsMoon(body) ? MoonDefaultPe(body) : body.atmosphere ? body.atmosphereDepth + 30000 : Math.Max(20000, body.Radius * 0.15);
             double desired = body.Radius + (c.Args.Has("periapsis_km") ? c.Args.Num("periapsis_km") * 1000.0 : defaultPe);
 
             double now = Planetarium.GetUniversalTime();
@@ -719,6 +723,12 @@ namespace AIBridge.Api
         }
 
         // ---------------------------------------------------------------- FORK: R4-187 (r4) -- the correction's search, time and choice
+
+        /// <summary>FORK: R4-187 (r4) -- a moon of a planet (not the sun, not a planet).</summary>
+        static bool IsMoon(CelestialBody b) => b != null && b.referenceBody != null && b.referenceBody != b && b.referenceBody != Planetarium.fetch.Sun && b != Planetarium.fetch.Sun;
+
+        /// <summary>FORK: R4-187 (r4) -- the periapsis wanted at a moon by default (transfer's, since r3): 20 km over its air, else 10 % of its radius, 15 km at least.</summary>
+        static double MoonDefaultPe(CelestialBody b) => b.atmosphere ? b.atmosphereDepth + 20000 : Math.Max(15000, b.Radius * 0.1);
 
         /// <summary>
         /// FORK: R4-187 (r4) -- where on a coast out to a moon a correction costs least. A burn across the plane at true anomaly v moves
@@ -801,12 +811,15 @@ namespace AIBridge.Api
 
         static string WhenText(List<CorrectionTry> tries, double chosenUT)
         {
+            // FORK: R4-187 (r4) test note (T3) -- the chosen burn named first; the 600 s one only as the comparison (it read as the choice)
+            double now = Planetarium.GetUniversalTime();
             CorrectionTry soon = tries[0], chosen = null;
             foreach (CorrectionTry t in tries) if (Math.Abs(t.UT - chosenUT) < 1.0) chosen = t;
-            if (chosen == null || chosen == soon) return "soon: no later time tried was cheaper";
-            return "where the coast's distance equals its semi-major axis or on the way there, the cheapest of the times tried"
-                + (soon.Ok ? " (" + Math.Round(soon.Dv.magnitude, 1) + " m/s if burnt " + Math.Round(soon.UT - Planetarium.GetUniversalTime()) + " s from now)" : "")
-                + "; in_seconds or ut sets the time instead";
+            if (chosen == null) return "the least burn of the times tried";
+            string s = "chosen: " + Math.Round(chosen.Dv.magnitude, 1) + " m/s in " + Math.Round(chosen.UT - now) + " s, "
+                + (chosen.Ok ? "the cheapest of the times tried that passes the path check" : "the least burn of the times tried (none passes the path check)");
+            if (soon != chosen && soon.Ok) s += "; burnt in " + Math.Round(soon.UT - now) + " s it would cost " + Math.Round(soon.Dv.magnitude, 1) + " m/s";
+            return s + "; in_seconds or ut sets the time instead";
         }
 
         // ---------------------------------------------------------------- return from a moon
