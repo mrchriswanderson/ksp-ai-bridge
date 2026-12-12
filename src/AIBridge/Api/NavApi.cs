@@ -397,7 +397,9 @@ namespace AIBridge.Api
                     plan.Add("aiming_at", spot.Label).Add("predicted_miss_m", R(aim.MissDistance, 0)).Add("lands_in_s", R(aim.LandUT - now, 0)).Add("predicted_peak_g", R(aim.PeakG, 1))
                         .Add("plane_change_deg", R(aim.Tilt, 2)).Add("mass_at_entry_t", R(model.Mass, 3)).Add("parts_at_entry", model.Parts).Add("drag_area_mach3", R(model.Area(3), 2))
                         .Add("note", p.PoweredAim ? "Braking on the engine closes in on the spot itself, as on an airless world: expect tens of metres."
-                             : "The landing point is predicted with the game's own drag figures for a descent without engine thrust: allow a kilometre or two. Parachutes are held until 3.5 km up so they do not drag it short.");
+                             : "The landing point is predicted with the game's own drag figures for a descent without engine thrust. predicted_miss_m is how close the search got on paper, not how close it lands:"
+                               + " allow a kilometre or two (aimed tests with the attitude held to the parachutes: 0.9 to 1.6 km). Parachutes are held until 3.5 km up so they do not drag it short.")   // FORK: R4-189 (r4) test note (C2)
+                        .Add("expected_within_m", p.PoweredAim ? 100 : 2000);
                 }
                 ManeuverNode node = ReplaceNodes(v, ut, dv);
                 // FORK: R4-188, R4-189 (r4) -- where the de-orbit comes down (not aimed: it had no prediction) and whether the charge holds

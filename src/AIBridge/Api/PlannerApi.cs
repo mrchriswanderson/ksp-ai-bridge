@@ -830,7 +830,8 @@ namespace AIBridge.Api
                 else
                 {
                     double miss = Vector3d.Angle(l.Direction, spotDir) * Math.PI / 180.0 * body.Radius;
-                    o.Add("predicted_miss_m", Math.Round(miss)).Add("landing", NavApi.LandingJson(l, model, now));
+                    // FORK: R4-189 (r4) test note (C2) -- on paper; the landing itself comes within a kilometre or two from close in
+                    o.Add("predicted_miss_m", Math.Round(miss)).Add("expected_within_m", 2000).Add("landing", NavApi.LandingJson(l, model, now));
                     if (miss > within) problems.Add("the landing is predicted " + Math.Round(miss / 1000.0, 1) + " km from " + spot.Label + " (aim_within_km " + Math.Round(within / 1000.0) + "): the closest this burn time and corridor reach");
                 }
             }
