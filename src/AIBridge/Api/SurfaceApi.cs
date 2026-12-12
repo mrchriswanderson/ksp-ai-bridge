@@ -333,6 +333,10 @@ namespace AIBridge.Api
                 double distance = GroundDistance(body, v.latitude, v.longitude, spot.Lat, spot.Lon);
                 o.Add("distance_m", Math.Round(distance));
                 if (distance > 1) o.Add("bearing", Math.Round(Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon), 1));
+                // FORK: R4-117 (r4) -- heading and distance_m are measured from the craft as it is now, so asked again while it moves the
+                // spot moves with it and distance_m stays the one given (read as "the distance does not fall")
+                if (a.Has("distance_m") && !a.Has("lat") && !a.Has("lon") && !a.Has("target") && !a.Has("place"))
+                    o.Add("spot_note", "heading and distance_m are measured from where the craft is now: asked again after it moves, the spot moves with it. To follow this spot, ask by its lat and lon (above).");
                 // Buildings and runways are not part of the terrain; near the vessel a ray finds them.
                 if (distance < 30000)
                 {
