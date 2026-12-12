@@ -1603,7 +1603,8 @@ def t_execute(a):
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
        # FORK: R4-188 (r4) -- read only
        "predict": desc(BOOL, "Atmosphere: only predict where the craft comes down on its path (maneuver nodes included) and start nothing."),
-       "warp": BOOL, **LIMIT_PARAMS,
+       "warp": desc(BOOL, "Default true: on-rails warp through the coast, to a few minutes before the arrival and then to just before the braking; in the fall, a 3x physics warp only where the game is in its physics-warp mode already (in air). Airless worlds: the fall after the braking is not warped. false: no warp."),   # FORK: R4-108 (r4)
+       **LIMIT_PARAMS,
        # FORK: R4-152 (r4) -- ground the craft can stand on
        "flat_within_m": desc(NUM, "Airless, aimed: when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
                                   "the aim moves to the nearest flat enough ground within this many metres before the de-orbit burn is planned "
