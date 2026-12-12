@@ -1444,12 +1444,17 @@ def t_ascent(a):
       it is met after one to eight orbits; the result's meet_in_s says when: plan
       match_velocity with in_seconds then; transfer would wait days for the phase to come round);
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
-      as Kerbin on the way home; use it after any long transfer burn); return (from a moon's orbit back
+      as Kerbin on the way home; use it after any long transfer burn; on the way out to a moon with no
+      in_seconds or ut it tries 600 s from now and the coast's cheap point, keeps the cheapest that
+      passes, and says so in 'tried' and 'when'); return (from a moon's orbit back
       to its planet with periapsis_km there, default a reentry altitude; in_seconds or ut: searched from
       then; max_dv: the earliest return within it, searched ahead over half the moon's orbit, since from
       a polar orbit the plane lines up with the moon's motion only twice in each of its orbits: the reply's
       'window' says when, and the cheapest found); match_planes (with the target,
-      at the next crossing); match_velocity (with the target at closest approach). Replaces existing
+      at the next crossing); match_velocity (with the target at closest approach). A transfer to a moon
+      whose orbit is tilted to yours (Minmus) that the burn alone cannot reach gets a second node, a
+      correction at the coast's cheap point ('correction': in_s, dv_m_s, total_dv_m_s; correction=false:
+      the burn alone); after the transfer burn plan correct again, from the path as flown. Replaces existing
       nodes (circularize and set_*: 'replaced' lists them, one in the past was never flown). Then fly it with ksp_execute_node.
       transfer to a body, return and correct check the whole path after the node and say ok: the body
       is reached with no other body first, the path gets to its periapsis there (it does not leave the
@@ -1463,12 +1468,15 @@ def t_ascent(a):
        "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target."),
        "keep": desc(BOOL, "transfer to a body, return, correct: keep a node that fails the path check (ok false, problems listed) instead of refusing it."),
        "ut": desc(NUM, "return: search the burn from this game time."),
-       "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit).")},
+       "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit)."),
+       "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
     # FORK: R4-183, R4-184 (r4) -- return: ut, max_dv
-    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv"), timeout=90 if a.get("max_dv") is not None else 45))
+    # FORK: R4-187 (r4) -- transfer: correction; transfer and correct may search a correction at several times: 90 s
+    slow = a.get("max_dv") is not None or a.get("maneuver") in ("transfer", "hohmann", "transfer_to_target", "correct", "correction", "course_correction")
+    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction"), timeout=90 if slow else 45))
 
 
 @tool("ksp_node",

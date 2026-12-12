@@ -1230,10 +1230,20 @@ namespace AIBridge.Api
             string stopped = null;
             int firstEvent = Autopilot.I.Log.LastId;
             double baseTarget = target;   // FORK: R4-153 (r4) -- the end without a charge cut
+            // FORK: R4-185 (r4) -- warped_s counts the time gone forward frame by frame; the clock set back meanwhile (ksp_sim spawn put a
+            // sandbox clock 19,439 s back, the reply read warped_s -4,594.8) is told apart
+            double seenUT = now, forwardS = 0, backS = 0;
+            Action clockStep = () =>
+            {
+                double t = Planetarium.GetUniversalTime();
+                if (t >= seenUT) forwardS += t - seenUT; else backS += seenUT - t;
+                seenUT = t;
+            };
             while (stopped == null)
             {
                 WarpWatch.OwnByWarpCmd();   // FORK: R4-159 (r4) -- this loop watches its own warp
                 yield return null;
+                clockStep();
                 double ut = Planetarium.GetUniversalTime();
                 if (ut >= target - 0.5) { stopped = "arrived"; break; }
                 if (Time.realtimeSinceStartup - started > timeout) { stopped = "still warping"; break; }
@@ -1382,7 +1392,9 @@ namespace AIBridge.Api
             // FORK: cs14 -- F24: an ended warp answers once the game's rate has eased to 1x and the craft is off rails, at most 5 s; it said "arrived" while the warp still slowed, and a staging step after it was refused
             if (!leaveRunning) yield return FlightFixes.WaitWarpDown();
             for (int n = 0; n < 5; n++) yield return null;
-            var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
+            clockStep();
+            var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(forwardS, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
+            if (backS >= 1.0) o.Add("clock_set_back_s", R(backS, 1)).Add("clock_note", "the game clock was set back " + R(backS, 0) + " s during this warp (a spawn, a quickload or a sync): warped_s counts only the time gone forward");
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
             if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
             // FORK: R4-153 (r4) -- with the charge at the stop (check H2: the text said 5 % where the warp had stopped at 1 %)

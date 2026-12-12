@@ -5,6 +5,13 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- A transfer to Minmus reaches it. Minmus's orbit is tilted 6° to Kerbin's equator, and a transfer burn alone passed it
+  by thousands of km unless Minmus was near the crossing of the planes on arrival, so the plan was refused. `ksp_plan transfer`
+  now adds a second node, a correction where it costs least (where the coast's distance equals its semi-major axis: about
+  37,000 s after the burn, 12 to 14 m/s against 58 to 64 m/s soon after it), with `correction` in the reply (`correction: false`:
+  the burn alone). `ksp_plan correct` with no time given on the way out to a moon tries that point too and keeps the cheapest
+  burn that passes. `ksp_warp`'s `warped_s` counts only the time gone forward, with `clock_set_back_s` when the clock was set
+  back during the warp (it read -4,594.8 s after a spawn in a sandbox).
 - A return from a moon finds its window. `ksp_plan return` takes `in_seconds` or `ut` (the burn is searched from then;
   both were ignored), and `max_dv` searches ahead over half the moon's orbit for the earliest return within it, said in
   `window` with the cheapest found; a return that comes home on a hyperbola is refused when its periapsis is above the air, and warned of (its speed at the edge of the air) when it dips into it. From a polar Minmus orbit a return cost 653 m/s after a survey and none under
