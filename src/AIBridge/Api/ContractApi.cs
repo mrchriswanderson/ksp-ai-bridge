@@ -227,6 +227,8 @@ namespace AIBridge.Api
                     .Add("funds_failure", Math.Round(p.FundsFailure)).Add("reputation_failure", Math.Round(p.ReputationFailure, 1)));
             JObj targets = Targets(p);
             if (targets.Count > 0) o.Add("targets", targets);
+            string testBy = TestBy(p);   // FORK: R4-98 (r4)
+            if (testBy != null) o.Add("test_by", testBy);
             if (p.ParameterCount > 0)
             {
                 var subs = new List<object>();
@@ -234,6 +236,20 @@ namespace AIBridge.Api
                 o.Add("objectives", subs);
             }
             return o;
+        }
+
+        /// <summary>FORK: R4-98 (r4) -- how a part test counts, from the part's ModuleTestSubject: a decoupler's test counts only when it is
+        /// staged (useStaging, no Run Test button), and its part-menu Decouple did not count (a TS-12 separator test).</summary>
+        static string TestBy(ContractParameter p)
+        {
+            if (!(p is Contracts.Parameters.PartTest pt) || pt.tgtPartInfo == null || pt.tgtPartInfo.partPrefab == null) return null;
+            if (pt.hauled) return "carry the part there; no test is run";
+            ModuleTestSubject t = pt.tgtPartInfo.partPrefab.FindModuleImplementing<ModuleTestSubject>();
+            if (t == null) return null;
+            if (t.useStaging && !t.useEvent) return "stage it there (ksp_control stage=true, or a flight plan's staging step): its own part-menu button (Decouple, Activate) does not count";
+            if (t.useEvent && !t.useStaging) return "its Run Test button there (ksp_part_action do=\"Run Test\"); staging does not count";
+            if (t.useEvent && t.useStaging) return "stage it there, or its Run Test button (ksp_part_action do=\"Run Test\")";
+            return null;
         }
 
         // FORK: cs54 -- the objectives' own rewards, sub-objectives included (N21)
