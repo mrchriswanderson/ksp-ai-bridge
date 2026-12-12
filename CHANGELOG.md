@@ -16,6 +16,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   engine's gimbal at a small throttle from the burn's planned start, and the result now gives the m/s spent so and the worst
   pointing error while steering apart from the burn's own (a 40 m/s node read 46 m/s given and a 90.3° peak error, all from the
   steering). The build guide says a bare probe core on top heats in the climb.
+- Entry predictions use the game's own air temperature. The day/night share of the temperature offset was a copy that
+  left out how the game stretches it at every latitude and its season terms, so away from the equator the predicted swing
+  in air temperature and density was too narrow (by about cos latitude: 0.7 at 45°). The bridge now asks the game
+  (`CelestialBody.GetAtmoThermalStats`, `GetFullTemperature`).
 - A return from a moon finds its window. `ksp_plan return` takes `in_seconds` or `ut` (the burn is searched from then;
   both were ignored), and `max_dv` searches ahead over half the moon's orbit for the earliest return within it, said in
   `window` with the cheapest found; a return that comes home on a hyperbola is refused when its periapsis is above the air, and warned of (its speed at the edge of the air) when it dips into it. From a polar Minmus orbit a return cost 653 m/s after a survey and none under

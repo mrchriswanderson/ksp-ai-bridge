@@ -186,19 +186,23 @@ namespace AIBridge.Pilot
         {
             try
             {
+                // FORK: R4-180 (r4) -- the game's own offset: CelestialBody.GetAtmoThermalStats, called as FlightIntegrator.CalculateSunBodyFlux
+                // calls it (sun vector normalised from the place, sun dot against the up axis; the flux part, getBodyFlux, is not needed).
+                // Upstream re-implemented it with the raw day/night share (1 + dot) / 2: the game stretches that share to 0..1 at every
+                // latitude (between the sun's highest and lowest there) and adds the season terms (axialTemperatureSunBiasCurve and
+                // axialTemperatureSunMultCurve on the sun's angle to the axis). Equal at the equator; at latitude phi upstream's day/night
+                // swing in air temperature, and so in density, was narrowed by about cos phi (0.7 at 45 deg).
                 Vector3d up = body.GetSurfaceNVector(lat, lon);
                 CelestialBody sun = Planetarium.fetch.Sun;
                 Vector3d sunVector = (sun.position - (body.position + up * body.Radius)).normalized;
-                Vector3d lagged = Quaternion.AngleAxis(45f * Mathf.Sign((float)body.rotationPeriod), body.bodyTransform.up) * (Vector3)up;
-                double sunShare = (1.0 + Vector3d.Dot(sunVector, lagged)) * 0.5;
-                float absLat = (float)Math.Abs(lat);
-                return body.latitudeTemperatureBiasCurve.Evaluate(absLat) + body.latitudeTemperatureSunMultCurve.Evaluate(absLat) * sunShare;
+                body.GetAtmoThermalStats(false, sun, sunVector, Vector3d.Dot(sunVector, up), up, 0.0, out double offset, out double _, out double _);
+                return double.IsNaN(offset) ? 0 : offset;
             }
             catch { return 0; }
         }
 
-        public static double Temperature(CelestialBody body, double altitude, double offset) =>
-            body.GetTemperature(altitude) + body.atmosphereTemperatureSunMultCurve.Evaluate((float)altitude) * offset;
+        // FORK: R4-180 (r4) -- the game's own: CelestialBody.GetFullTemperature(altitude, offset) is this same sum (read in its IL)
+        public static double Temperature(CelestialBody body, double altitude, double offset) => body.GetFullTemperature(altitude, offset);
 
         public static bool Land(Orbit orbit, double fromUT, EntryModel model, double groundAltitude, double temperatureOffset, out Vector3d groundDirection, out double landUT, out double peakG)
         {
