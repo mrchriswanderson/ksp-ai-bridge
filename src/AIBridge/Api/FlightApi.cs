@@ -66,6 +66,20 @@ namespace AIBridge.Api
         // FORK: R4-23 (r4)
         public const string NoControlSourceNote = "No control source: no kerbal in a command pod and no probe core aboard, so the craft cannot be steered (not a matter of signal).";
 
+        /// <summary>FORK: R4-116 (r4) -- the aerials not out (retracted, moving or broken), said beside "no signal": a folded aerial adds
+        /// nothing to the craft's reach, and the no-signal note did not name it. Null when every aerial is out (or there is none).</summary>
+        public static string AerialsNotOut(Vessel v)
+        {
+            if (v == null) return null;
+            var names = new List<string>();
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleDeployableAntenna a && a.deployState != ModuleDeployablePart.DeployState.EXTENDED)
+                        names.Add(p.partInfo.title + " [" + p.flightID + "] " + a.deployState.ToString().ToLowerInvariant());
+            if (names.Count == 0) return null;
+            return "aerials not out, adding nothing to the reach: " + string.Join(", ", names.ToArray()) + " (extend with ksp_part_action, its Extend button; a broken one is lost)";
+        }
+
         /// <summary>A part that can command the craft: a probe core (minimumCrew 0), or a command pod with enough kerbals in it.</summary>
         public static bool HasControlSource(Vessel v)
         {
@@ -101,6 +115,7 @@ namespace AIBridge.Api
                 else comms.Add("note", v.GetCrewCount() > 0 ? "No signal: the crew can fly it, but science cannot be sent home (ksp_comms)."
                     : level == Vessel.ControlLevel.FULL ? "No signal: science cannot be sent home until it is back in reach (ksp_comms)."
                     : "No signal: the probe has " + (level == Vessel.ControlLevel.NONE ? "no" : "only partial") + " control until it is back in reach or a relay is in sight (ksp_comms).");
+                if (!v.connection.IsConnected && HasControlSource(v)) { string folded = AerialsNotOut(v); if (folded != null) comms.Add("aerials", folded); }   // FORK: R4-116 (r4)
                 o.Add("comms", comms);
             }
             if (v.packed) o.Add("on_rails", true);

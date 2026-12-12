@@ -468,7 +468,12 @@ namespace AIBridge.Api
                     }
                     o.Add("now", now);
                     if (needed && !link.IsConnected && !FlightApi.HasControlSource(v)) notes.Add(FlightApi.NoControlSourceNote);   // FORK: R4-23 (r4) -- not the signal's fault
-                    else if (needed && !link.IsConnected) notes.Add(link.ControlState == VesselControlState.KerbalNone || link.ControlState == VesselControlState.Kerbal ? "No signal: the crew can still fly it, but science cannot be sent." : "No signal: a probe cannot be steered until it is back in reach or a relay is in sight.");
+                    else if (needed && !link.IsConnected)
+                    {
+                        notes.Add(link.ControlState == VesselControlState.KerbalNone || link.ControlState == VesselControlState.Kerbal ? "No signal: the crew can still fly it, but science cannot be sent." : "No signal: a probe cannot be steered until it is back in reach or a relay is in sight.");
+                        string folded = FlightApi.AerialsNotOut(v);   // FORK: R4-116 (r4)
+                        if (folded != null) notes.Add("No signal, and " + folded + ".");
+                    }
                 }
             }
             if (notes.Count > 0) o.Add("notes", notes);
