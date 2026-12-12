@@ -136,6 +136,9 @@ namespace AIBridge.Api
                     object craftSize = typeof(CraftWithinSizeLimits).GetField("craftSize", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(size);
                     if (craftSize is Vector3 cs) outcome.Craft.Add("size_m", Size(cs));
                     if (sizeLimit.x < 1e9f) outcome.Craft.Add("size_limit_m", Size(sizeLimit));
+                    // FORK: R4-193 (r4) -- outside a career the buildings have no limits: what a career's would need
+                    if (craftSize is Vector3 measured && HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode != Game.Modes.CAREER)
+                        outcome.Craft.Add("career_levels", CareerLevels(g, pad, hall, measured, ship != null ? ship.GetTotalMass() : template.totalMass, ship != null ? ship.parts.Count : template.partCount));
                 }
             }
             if (ship != null) tests.Add(Test("experimental_parts", new ExperimentalPartsAvailable(ship)));
@@ -236,6 +239,30 @@ namespace AIBridge.Api
             try { description = Plain(test.GetWarningDescription()); } catch (Exception) { }
             var o = new JObj().Add("test", name).Add("title", title).Add("description", description);
             (string.IsNullOrEmpty(proceed) ? outcome.Stops : outcome.Warnings).Add(o);
+        }
+
+        /// <summary>
+        /// FORK: R4-193 (r4) -- the lowest level of each building a career would need for this craft (size and mass at the pad or runway,
+        /// parts in the VAB or SPH), from the game's own limits (GameVariables, levels 1 to 3). A sandbox or science game has none: a craft
+        /// rehearsed there, 41.3 m tall, was refused by a career's level 2 pad (36 m) on the server.
+        /// </summary>
+        static JObj CareerLevels(GameVariables g, bool pad, SpaceCenterFacility hall, Vector3 size, double mass, int parts)
+        {
+            string site = pad ? "launch_pad" : "runway";
+            string building = hall == SpaceCenterFacility.SpaceplaneHangar ? "sph" : "vab";
+            int siteLevel = 0, hallLevel = 0;
+            for (int n = 0; n < 3 && siteLevel == 0; n++)
+            {
+                float level = n / 2f;
+                Vector3 limit = g.GetCraftSizeLimit(level, pad);
+                if (size.x <= limit.x && size.y <= limit.y && size.z <= limit.z && mass <= g.GetCraftMassLimit(level, pad)) siteLevel = n + 1;
+            }
+            for (int n = 0; n < 3 && hallLevel == 0; n++)
+                if (parts <= g.GetPartCountLimit(n / 2f, hall == SpaceCenterFacility.VehicleAssemblyBuilding)) hallLevel = n + 1;
+            var o = new JObj().Add(site, siteLevel > 0 ? "level " + siteLevel : "none (too big or heavy for level 3)").Add(building, hallLevel > 0 ? "level " + hallLevel : "none (too many parts for level 3)");
+            Vector3 lim = g.GetCraftSizeLimit(siteLevel > 1 ? (siteLevel - 2) / 2f : 0f, pad);
+            if (siteLevel > 1) o.Add("why", "level " + (siteLevel - 1) + " takes " + Math.Round(lim.y, 1) + " m high, " + Math.Round(lim.x, 1) + " m wide, " + Math.Round(g.GetCraftMassLimit((siteLevel - 2) / 2f, pad), 0) + " t");
+            return o.Add("note", "this game has no building limits; a career's are these (the server's career: check its building levels)");
         }
 
         static JObj Size(Vector3 v) => new JObj().Add("width", Math.Round(v.x, 1)).Add("height", Math.Round(v.y, 1)).Add("length", Math.Round(v.z, 1));

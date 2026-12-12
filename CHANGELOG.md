@@ -5,6 +5,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Outside a career, `preflight` says which building levels a career would need for the craft (`career_levels`: the launch
+  pad or runway level for its size and mass, the VAB or SPH level for its parts). A sandbox has no building limits, and a
+  craft rehearsed there, 41.3 m tall, was refused by a career's level 2 pad (36 m).
 - `ksp_land` hops to a far spot instead of creeping there. Aimed from a short ballistic hop on Minmus (15 km, begun nearly
   straight up), the landing held its height and crept toward the spot at 25 m/s for 700 s, hovering at a twentieth of the
   throttle: 340 of the hop's 460 m/s (twice; an ideal hop costs about 176). More than 3 km from the spot and slow, it now flies

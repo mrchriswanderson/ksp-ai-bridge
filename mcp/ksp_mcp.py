@@ -967,7 +967,8 @@ def t_part_info(a):
 BUILD_DESCRIPTION = """Design and assemble a craft, save it and open it in the editor. Returns mass, cost and the stock
 delta-v and thrust-to-weight for every stage, plus design warnings. Build, read the numbers, adjust, build again.
 'preflight' in the reply is the game's own pre-flight checks for it, as its Launch button runs them (part count
-against the VAB's or SPH's level, size and mass against the pad's or runway's, experimental parts, cost, a
+against the VAB's or SPH's level, size and mass against the pad's or runway's (outside a career, which has
+no building limits, craft.career_levels says the lowest levels a career would need), experimental parts, cost, a
 control source, with the crew the editor puts aboard: control_checked_with says which; an uncrewed launch needs
 a probe core, so check it with ksp_launch check_only=true uncrewed=true), and the bridge's own test that every
 part touches the part it is attached to ('attached'; any part off it is listed in 'gaps'): 'stops' would refuse the launch,
