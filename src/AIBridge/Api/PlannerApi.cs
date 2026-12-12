@@ -729,24 +729,67 @@ namespace AIBridge.Api
                 return Math.Abs(home.PeR - desired) + 0.5 * Math.Abs(normal);
             };
 
-            double bestUT = now + 120, bestCost = double.MaxValue;
-            const int slots = 36;
-            for (int n = 0; n < slots; n++)
+            // FORK: R4-184 (r4) -- ut or in_seconds: the burn is searched from then (upstream: always from now + 120 s; both were ignored)
+            double start = c.Args.Has("ut") ? Math.Max(now + 60, c.Args.Num("ut")) : c.Args.Has("in_seconds") ? now + Math.Max(60, c.Args.Num("in_seconds")) : now + 120;
+            var first = new ReturnTry { DvGuess = dvGuess };
+            yield return ReturnSlots(cost, start, o1.period, first, 4);
+            yield return ReturnSearch(cost, first, o1.period, node);
+            ReturnTry chosen = first;
+            // FORK: R4-183 (r4) -- max_dv: the earliest return within it, searched ahead over half the moon's orbit. From a polar orbit the
+            // plane lines up with the moon's motion only twice in each of its orbits (round Minmus every 538,655 s): right after a survey
+            // a return cost 653-693 m/s and 98,600 s later it was refused (best 1,952); a guessed later time cost 182
+            double maxDv = c.Args.Has("max_dv") ? c.Args.Num("max_dv") : double.NaN;
+            string window = null;
+            if (!double.IsNaN(maxDv) && !ReturnFits(first, maxDv))
             {
-                double ut = now + 120 + o1.period * n / slots;
-                double value = cost(new[] { ut, dvGuess * 1.03 });
-                if (value < bestCost) { bestCost = value; bestUT = ut; }
-                if ((n & 3) == 0) yield return null;
+                double horizon = moon.orbit.period / 2.0;
+                const int windows = 48;
+                double bestT = start, bestScan = double.MaxValue;
+                var probe = new ReturnTry { DvGuess = dvGuess };
+                for (int k = 1; k <= windows; k++)
+                {
+                    yield return ReturnSlots(cost, start + horizon * k / windows, o1.period, probe, 10);
+                    if (probe.Cost < bestScan) { bestScan = probe.Cost; bestT = start + horizon * k / windows; }
+                }
+                var aligned = new ReturnTry { DvGuess = dvGuess };
+                yield return ReturnSlots(cost, bestT, o1.period, aligned, 10);
+                yield return ReturnSearch(cost, aligned, o1.period, node);
+                ReturnTry best = aligned.Dv < first.Dv || !first.FallsHome ? aligned : first;
+                if (ReturnFits(aligned, maxDv))
+                {
+                    // the earliest within max_dv: halved back toward the start (four steps)
+                    chosen = aligned;
+                    double lo = start, hi = bestT;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        double mid = (lo + hi) / 2.0;
+                        var t = new ReturnTry { DvGuess = dvGuess };
+                        yield return ReturnSlots(cost, mid, o1.period, t, 10);
+                        yield return ReturnSearch(cost, t, o1.period, node);
+                        if (ReturnFits(t, maxDv)) { chosen = t; hi = mid; } else lo = mid;
+                    }
+                    window = "searched ahead: from " + (start > now + 121 ? "the time asked" : "now") + " the return costs " + (first.FallsHome ? Math.Round(first.Dv) + " m/s" : "more than any path home")
+                        + "; the earliest within max_dv " + Math.Round(maxDv) + " m/s is in " + Math.Round(chosen.X[0] - now) + " s (" + Math.Round(chosen.Dv) + " m/s); the cheapest in the next "
+                        + Math.Round(horizon) + " s (half " + Places.Name(moon) + "'s orbit) is in " + Math.Round(aligned.X[0] - now) + " s (" + Math.Round(aligned.Dv) + " m/s)";
+                }
+                else
+                {
+                    chosen = best;
+                    window = "searched ahead " + Math.Round(horizon) + " s (half " + Places.Name(moon) + "'s orbit): no return within max_dv " + Math.Round(maxDv) + " m/s; the cheapest is in "
+                        + Math.Round(best.X[0] - now) + " s (" + Math.Round(best.Dv) + " m/s)";
+                }
+                cost(chosen.X);
             }
-            double[] x = { bestUT, dvGuess * 1.03, 0.0 };   // FORK: R4-166 (r4) -- and the normal part, from 0; upstream: two variables, 300 tries
-            yield return Search(x, new[] { o1.period / 150.0, 3.0, 3.0 }, new[] { 0.05, 0.004, 0.004 }, cost, 600);
 
             host.Note("planned return to " + Places.Name(parent) + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             var o = new JObj().Add("nodes", NavApi.Nodes(v));
+            if (window != null) o.Add("window", window);   // FORK: R4-183 (r4)
             // FORK: R4-164, R4-165 (r4) -- the path check, with the return's own rule (falls home, not out beyond the moon's orbit
             // first); the reply gives the apoapsis and when the periapsis comes. Upstream and r4 before: a warning only when the
             // moon was not escaped, and the node stayed
             List<string> problems = CheckArrival(node, parent, desired, moon, out Orbit result);
+            // FORK: R4-183 (r4) -- over max_dv is a problem like the path's (refused unless keep=true)
+            if (!double.IsNaN(maxDv) && node.DeltaV.magnitude > maxDv + 0.5) problems.Add("the burn is " + Math.Round(node.DeltaV.magnitude) + " m/s, over max_dv " + Math.Round(maxDv) + " m/s");
             if (result != null)
             {
                 var arrival = new JObj().Add("body", Places.Name(parent)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desiredPe))
@@ -761,6 +804,38 @@ namespace AIBridge.Api
             Verdict(c, solver, node, o, problems, now, hint);
             c.Result = o;
         }
+
+        // ---------------------------------------------------------------- FORK: R4-183 (r4) -- a return tried from one time
+
+        sealed class ReturnTry { public double DvGuess, UT, Cost = double.MaxValue, Dv = double.MaxValue; public double[] X; public bool FallsHome; }
+
+        /// <summary>The best of 36 burn times over one orbit from 'from', with the first guess of the burn (the return's first look).</summary>
+        static IEnumerator ReturnSlots(Func<double[], double> cost, double from, double period, ReturnTry r, int yieldEvery)
+        {
+            const int slots = 36;
+            r.Cost = double.MaxValue; r.UT = from;
+            for (int n = 0; n < slots; n++)
+            {
+                double ut = from + period * n / slots;
+                double value = cost(new[] { ut, r.DvGuess * 1.03 });
+                if (value < r.Cost) { r.Cost = value; r.UT = ut; }
+                if (n % yieldEvery == 0) yield return null;
+            }
+        }
+
+        /// <summary>The full search from the best slot: the burn (time, prograde, normal), its size and whether it falls home.</summary>
+        static IEnumerator ReturnSearch(Func<double[], double> cost, ReturnTry r, double period, ManeuverNode node)
+        {
+            double[] x = { r.UT, r.DvGuess * 1.03, 0.0 };   // FORK: R4-166 (r4) -- and the normal part, from 0; upstream: two variables, 300 tries
+            yield return Search(x, new[] { period / 150.0, 3.0, 3.0 }, new[] { 0.05, 0.004, 0.004 }, cost, 600);
+            r.Cost = cost(x);
+            r.X = x;
+            r.Dv = node.DeltaV.magnitude;
+            r.FallsHome = r.Cost < 1e10;
+        }
+
+        /// <summary>Falls home near the periapsis wanted (within 10 km: the path check says the rest) and within max_dv.</summary>
+        static bool ReturnFits(ReturnTry r, double maxDv) => r.FallsHome && r.Cost < 10000 && r.Dv <= maxDv;
 
         // ---------------------------------------------------------------- plane and velocity matching
 

@@ -1445,7 +1445,10 @@ def t_ascent(a):
       match_velocity with in_seconds then; transfer would wait days for the phase to come round);
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
       as Kerbin on the way home; use it after any long transfer burn); return (from a moon's orbit back
-      to its planet with periapsis_km there, default a reentry altitude); match_planes (with the target,
+      to its planet with periapsis_km there, default a reentry altitude; in_seconds or ut: searched from
+      then; max_dv: the earliest return within it, searched ahead over half the moon's orbit, since from
+      a polar orbit the plane lines up with the moon's motion only twice in each of its orbits: the reply's
+      'window' says when, and the cheapest found); match_planes (with the target,
       at the next crossing); match_velocity (with the target at closest approach). Replaces existing
       nodes (circularize and set_*: 'replaced' lists them, one in the past was never flown). Then fly it with ksp_execute_node.
       transfer to a body, return and correct check the whole path after the node and say ok: the body
@@ -1458,11 +1461,14 @@ def t_ascent(a):
       {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity"),
        "at": desc(STR, "apoapsis or periapsis (circularize, set_*), or 'highest' for match_planes."),
        "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target."),
-       "keep": desc(BOOL, "transfer to a body, return, correct: keep a node that fails the path check (ok false, problems listed) instead of refusing it.")},
+       "keep": desc(BOOL, "transfer to a body, return, correct: keep a node that fails the path check (ok false, problems listed) instead of refusing it."),
+       "ut": desc(NUM, "return: search the burn from this game time."),
+       "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
-    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep"), timeout=45))
+    # FORK: R4-183, R4-184 (r4) -- return: ut, max_dv
+    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv"), timeout=90 if a.get("max_dv") is not None else 45))
 
 
 @tool("ksp_node",
