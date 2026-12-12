@@ -1106,7 +1106,9 @@ namespace AIBridge.Api
                 // FORK: cs14 -- F14: burning, or held at 1x on rails, physics warp instead, and why whenever it is physics warp; the mode "none" at 1x; the rate set, not the game's rate still easing to it; upstream: left at 1x and called "on_rails", and the rate of the moment
                 bool inPhysics = burningNow || FlightFixes.RateInPhysics(v, index);
                 if (inPhysics) yield return new WaitSec(0.3f);
-                var rated = new JObj().Add("rate", FlightFixes.RateSet()).Add("mode", FlightFixes.ModeName());
+                // FORK: R4-170 (r4) test note (check i) -- the index asked for beside the multiplier it gives ("rate" read 100 for rate 4)
+                var rated = new JObj().Add("rate", TimeWarp.CurrentRateIndex).Add("rate_x", FlightFixes.RateSet()).Add("mode", FlightFixes.ModeName());
+                if (TimeWarp.CurrentRateIndex != index) rated.Add("rate_asked", index);
                 if (FlightFixes.InPhysicsWarp) rated.Add("note", FlightFixes.WhyRate(v));
                 // FORK: R4-170 (r4) -- a rate warp is watched: its end (seconds or ut with rate), the air, the sphere, the ground on rails
                 if (index > 0 && v != null)

@@ -82,8 +82,9 @@ namespace AIBridge.Pilot
         /// <summary>The ground meeting in words, for a stop's text.</summary>
         public static string GroundText(Vessel v, double impact, double ground, double lat, double lon, double now)
         {
-            return "the craft would meet the ground on " + Places.Name(v.mainBody) + " in " + KSPUtil.PrintTimeCompact(Math.Max(0, impact - now), false)
-                + " (terrain " + Math.Round(ground) + " m at latitude " + Math.Round(lat, 2) + ", longitude " + Math.Round(lon, 2) + "; periapsis " + Math.Round(v.orbit.PeA) + " m)";
+            // FORK: R4-159 (r4) test note (check h) -- the time said with the moment it counts from ("in 00:24:53" read as time left)
+            return "the craft would meet the ground on " + Places.Name(v.mainBody) + " at UT " + Math.Round(impact) + ", " + KSPUtil.PrintTimeCompact(Math.Max(0, impact - now), false)
+                + " after UT " + Math.Round(now) + " when this was found (terrain " + Math.Round(ground) + " m at latitude " + Math.Round(lat, 2) + ", longitude " + Math.Round(lon, 2) + "; periapsis " + Math.Round(v.orbit.PeA) + " m)";
         }
 
         // ------------------------------------------------------------------ the watch
