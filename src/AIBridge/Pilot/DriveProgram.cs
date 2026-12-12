@@ -72,6 +72,23 @@ namespace AIBridge.Pilot
                 if (already.Count > 0) ap.Log.Add("drive: " + Titles(already) + " already damaged at the start (ksp_eva repair, an engineer with a repair kit)");
             }
             if (!v.IsControllable) { Fail("lost control of the rover (no power, crew or signal)"); return; }
+            // FORK: R4-111 (r4) -- the charge watched: a flight event at a quarter left, a stop (brakes on, at the end) at a tenth (half the
+            // start's when it began lower), before a probe rover runs flat and loses control (a stuck rover drew 6.3 EC/s)
+            ChargeOf(v, out double chargeNow, out double chargeMax);
+            if (chargeMax > 0)
+            {
+                if (chargeAtStart < 0) chargeAtStart = chargeNow;
+                if (!lowChargeSaid && chargeNow < 0.25 * chargeMax && chargeAtStart >= 0.25 * chargeMax)
+                {
+                    lowChargeSaid = true;
+                    ap.Log.Add("drive: electric charge down to " + Math.Round(chargeNow) + " of " + Math.Round(chargeMax) + " (a quarter); the drive stops at a tenth");
+                }
+                if (chargeNow < Math.Min(0.10 * chargeMax, 0.5 * chargeAtStart))
+                {
+                    Fail("electric charge low: " + Math.Round(chargeNow) + " of " + Math.Round(chargeMax) + " left, " + Math.Round(TargetVector(v).magnitude) + " m from the target. Brakes are on; let it charge (ksp_wait) and drive again.");
+                    return;
+                }
+            }
             // FORK: R4-113 (r4) -- a wheel damaged on the way stops the drive and says which (a rover that hit the SPH slab at 13.5 m/s
             // damaged a wheel, and the drives after it failed as "not moving" and "no contact" with no word of it)
             if (damagedAtStart != null)
@@ -421,6 +438,18 @@ namespace AIBridge.Pilot
             }
             upAxisLocal = best;
             return best;
+        }
+
+        // FORK: R4-111 (r4)
+        double chargeAtStart = -1;
+        bool lowChargeSaid;
+
+        static void ChargeOf(Vessel v, out double ec, out double max)
+        {
+            ec = 0; max = 0;
+            foreach (Part p in v.parts)
+                foreach (PartResource r in p.Resources)
+                    if (r.resourceName == "ElectricCharge" && r.flowState) { ec += r.amount; max += r.maxAmount; }
         }
 
         static string Power(Vessel v)

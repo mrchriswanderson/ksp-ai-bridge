@@ -1640,6 +1640,7 @@ def t_terrain(a):
     return text(rpc("terrain", clean(a, "lat", "lon", "body", "target", "place", "heading", "distance_m")))
 
 
+# FORK: R4-111 (r4) -- the charge stop and how to stop a drive
 @tool("ksp_drive",
       """Autopilot: drive a rover over the ground to a spot and stop there with the brakes on. Give lat and
       lon, a landed vessel as target, a place (launchpad, runway...), or heading + distance_m. It learns
@@ -1648,7 +1649,9 @@ def t_terrain(a):
       it has to. If it ends up boxed in it stops and says what is in the way. If the target keeps falling
       further off the nose with the steering hard over it steers the other way (said in a flight event);
       a wheel damaged on the way stops it with the brakes on and names the wheel. Returns at once; ksp_wait
-      until={"program_done": true}. Needs powered wheels and electric charge.""",
+      until={"program_done": true}. Needs powered wheels and electric charge: a flight event says when a quarter
+      is left, and the drive stops (brakes on) at a tenth. To stop a drive yourself: ksp_autopilot action=abort
+      (the brakes go on).""",
       {"lat": NUM, "lon": NUM, "target": STR, "place": STR, "heading": NUM, "distance_m": NUM,
        "speed": desc(NUM, "m/s, default 8."), "stop_distance_m": desc(NUM, "How close counts as arrived (default 5; 25 for a vessel)."),
        # FORK: R4-172 (r4) -- a limit on the whole drive
