@@ -167,8 +167,12 @@ namespace AIBridge.Pilot
         // second): the charge now against a sample at least 5 game seconds and 0.25 s of real time old gives the rate (at a high
         // warp that spans whole orbits, sun and shadow together); a fall that reaches 5 % of the capacity within the look-ahead is a
         // stop like the ground's, and ksp_warp's own loop shortens its warp to it.
-        static double ecPrevUT = double.NaN, ecPrev, ecCurUT = double.NaN, ecCur;
-        static float ecSampledAt = -100f;
+        // (R4-153 retest of 1b3a2ed: samples were taken at most every 0.25 s of real time and the rate needed one a whole span
+        // old, so at 10,000x the first rate came after some 5,000 game seconds: a 110 EC probe was found at 1.2 EC. Now a sample
+        // whenever the game's clock has moved a fiftieth of the span (1 s at least), whatever the real time, and two rates: over
+        // the last 5 game seconds or more (steady drain: no solar panel out) and over the span (panels out: sun and shadow
+        // averaged); with panels out the short one counts too when it would reach the floor within two spans)
+        static readonly List<double> ecUTs = new List<double>(), ecVals = new List<double>();
 
         /// <summary>When the charge will be down to 5 % of the capacity (NaN: not falling, or no battery), and the text for the stop.</summary>
         public static double ChargeStopUT(Vessel v, double now, float real, out string why)
@@ -183,19 +187,34 @@ namespace AIBridge.Pilot
             // a low warp a shadow's fall was taken for the whole orbit's)
             double cycle = v.LandedOrSplashed ? v.mainBody.rotationPeriod : (v.orbit != null ? v.orbit.period : double.NaN);
             double span = double.IsNaN(cycle) || double.IsInfinity(cycle) || cycle <= 0 ? 60 : Math.Max(5, Math.Min(600, 0.1 * cycle));
-            if (double.IsNaN(ecCurUT) || now < ecCurUT || v.id != ecVessel)
+            int last = ecUTs.Count - 1;
+            if (last < 0 || now < ecUTs[last] || v.id != ecVessel)
             {
                 ecVessel = v.id; belowTold = false;
-                ecCurUT = now; ecCur = ec; ecSampledAt = real; ecPrevUT = double.NaN; return double.NaN;
+                ecUTs.Clear(); ecVals.Clear();
+                ecUTs.Add(now); ecVals.Add(ec);
+                return double.NaN;
             }
-            if (real - ecSampledAt >= 0.25f && now - ecCurUT >= span)
+            if (now - ecUTs[last] >= Math.Max(1.0, span / 50))
             {
-                ecPrevUT = ecCurUT; ecPrev = ecCur;
-                ecCurUT = now; ecCur = ec; ecSampledAt = real;
+                ecUTs.Add(now); ecVals.Add(ec);
+                // (one sample a span old or more is kept, for the long rate)
+                while (ecUTs.Count > 2 && (now - ecUTs[1] >= span || ecUTs.Count > 120)) { ecUTs.RemoveAt(0); ecVals.RemoveAt(0); }
             }
-            if (double.IsNaN(ecPrevUT) || now - ecPrevUT < span) return double.NaN;
-            double rate = (ec - ecPrev) / (now - ecPrevUT);
-            if (rate >= -1e-6) return double.NaN;
+            int sh = -1;
+            for (int i = ecUTs.Count - 1; i >= 0; i--) if (now - ecUTs[i] >= 5) { sh = i; break; }
+            if (sh < 0) return double.NaN;
+            double shortRate = (ec - ecVals[sh]) / (now - ecUTs[sh]);
+            double longRate = now - ecUTs[0] >= span ? (ec - ecVals[0]) / (now - ecUTs[0]) : double.NaN;
+            bool panels = PanelsOut(v);
+            double rate;
+            if (!panels) rate = shortRate;
+            else
+            {
+                bool steep = shortRate < -1e-6 && (ec - floor) / -shortRate < 2 * span;
+                rate = !double.IsNaN(longRate) ? (steep ? Math.Min(longRate, shortRate) : longRate) : (steep ? shortRate : double.NaN);
+            }
+            if (double.IsNaN(rate) || rate >= -1e-6) return double.NaN;
             // (in the dark with panels out: the sun will charge it again; not a stop)
             if (PanelsDark(v)) return double.NaN;
             double toFloor = Math.Max(0, (ec - floor) / -rate), toEmpty = ec / -rate;
@@ -205,6 +224,15 @@ namespace AIBridge.Pilot
                 + " empty in " + Span(toEmpty) + "; the warp ends at about 5 % so the craft stays controllable"
                 + (awake != null ? ". Set " + awake + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, extend the solar panels or warp less at a time");
             return now + toFloor;
+        }
+
+        /// <summary>R4-153: any solar panel extended (its charge comes and goes with the sun).</summary>
+        static bool PanelsOut(Vessel v)
+        {
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleDeployableSolarPanel sp && sp.deployState == ModuleDeployablePart.DeployState.EXTENDED) return true;
+            return false;
         }
 
         static bool belowTold;
