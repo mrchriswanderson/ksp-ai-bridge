@@ -1251,7 +1251,9 @@ namespace AIBridge.Api
                 {
                     double chargeAt = WarpWatch.ChargeStopUT(eCraft, ut, Time.realtimeSinceStartup, out string chargeWhy);
                     double ahead = Math.Max(300, Math.Max(1.0, TimeWarp.CurrentRate) * 8);
-                    bool cut = !double.IsNaN(chargeAt) && chargeAt < ut + ahead && chargeAt < baseTarget - 1;
+                    // (check H2: once cut, the cut stays while the charge still falls toward the floor before the end: the look-ahead
+                    // shrinks as the warp slows for the cut, and lifting the cut on that alone made it go on and stop four times)
+                    bool cut = !double.IsNaN(chargeAt) && chargeAt < baseTarget - 1 && (chargeStop != null || chargeAt < ut + ahead);
                     double want = cut ? Math.Max(ut + 1, chargeAt) : baseTarget;
                     if (!cut && chargeStop != null && Math.Abs(want - target) <= 0.5) chargeStop = null;
                     // (the estimate moves a little from frame to frame: a new end only when it clearly differs)
@@ -1370,7 +1372,18 @@ namespace AIBridge.Api
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(Planetarium.GetUniversalTime() - now, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
             if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
-            if (chargeStop != null) o.Add("charge", chargeStop);  // FORK: R4-153 (r4)
+            // FORK: R4-153 (r4) -- with the charge at the stop (check H2: the text said 5 % where the warp had stopped at 1 %)
+            if (chargeStop != null)
+            {
+                Vessel cv = FlightGlobals.ActiveVessel;
+                string atStop = "";
+                if (cv != null)
+                {
+                    cv.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ecNow, out double ecMax);
+                    if (ecMax > 0) atStop = "; at the stop " + Math.Round(ecNow, 1) + " of " + Math.Round(ecMax, 1) + " EC (" + Math.Round(100 * ecNow / ecMax) + " %)";
+                }
+                o.Add("charge", chargeStop + atStop);
+            }
             if (stopped == "still warping")
                 o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("next", leaveRunning ? "The warp is still running and will stop by itself; call warp again with the same arguments to keep waiting." : "Call warp again with the same arguments to continue.");
             // FORK: cs14 -- F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp"

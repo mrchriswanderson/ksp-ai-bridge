@@ -195,8 +195,8 @@ namespace AIBridge.Pilot
             double toFloor = Math.Max(0, (ec - floor) / -rate), toEmpty = ec / -rate;
             if (toFloor <= 0) belowTold = true;
             string awake = AwakeCores(v);
-            why = "the electric charge would run out: " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC, falling " + Math.Round(-rate, 4) + " EC/s,"
-                + " empty in " + Span(toEmpty) + "; stopped at 5 % so the craft stays controllable"
+            why = "the electric charge would run out: " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC when this was found, falling " + Math.Round(-rate, 4) + " EC/s,"
+                + " empty in " + Span(toEmpty) + "; the warp ends at about 5 % so the craft stays controllable"
                 + (awake != null ? ". Set " + awake + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, extend the solar panels or warp less at a time");
             return now + toFloor;
         }
@@ -268,7 +268,8 @@ namespace AIBridge.Pilot
                     if (first) Autopilot.I.Log.Add("warp: slowing down, " + chargeWhy, true);
                 }
                 // (review 2026-12-11: lifted again when the charge no longer falls toward the floor; a bridge warp-to it cut goes on)
-                else if (stopIsCharge && stopWhy != null && (double.IsNaN(charge) || charge > now + ahead * 1.5))
+                // (check H2: lifted only when the charge no longer falls, not because the look-ahead shrank as the warp slowed)
+                else if (stopIsCharge && stopWhy != null && double.IsNaN(charge))
                 {
                     stopIsCharge = false; stopUT = double.NaN; stopWhy = null;
                     Autopilot.I.Log.Add("warp: going on, the charge no longer falls toward empty", true);

@@ -2149,7 +2149,8 @@ def t_time(a):
       """How the game waits for you while you think, for this flight (AI Freeze). With the player's
       Realtime AI switch off: when your last command ends and no new one starts within response_s
       (1.5 s by default), while one of your holds or programs flies the ship, or the craft coasts toward the air
-      or the ground within 60 s (r4; offline only: a multiplayer server is never held) (not during a flight plan
+      or the ground within 60 s (r4; offline only: a multiplayer server is never held; each hold is a flight event of
+      kind realtime_ai in ksp_events, and a line in the save's realtime_ai.log) (not during a flight plan
       or time warp, on the pad, or after the player takes the controls), the game is held at rate until
       your next command begins, at most cap_s (the game's, a minute by default). rate 0 (the default) is
       a full pause; 0.1 to 1 is slow motion instead (1: normal speed, no hold). response_s is 0.5 to 15
