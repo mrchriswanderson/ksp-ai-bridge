@@ -1705,6 +1705,7 @@ namespace AIBridge.Api
                 var o = new JObj();
                 o.Add("name", v.GetDisplayName());
                 o.Add("id", v.persistentId);
+                o.Add("guid", Guid8(v));   // FORK: R4-106 (r4)
                 o.Add("type", v.vesselType.ToString().ToLowerInvariant());
                 o.Add("situation", v.situation.ToString());
                 o.Add("body", Places.Name(v.mainBody));
@@ -1743,6 +1744,10 @@ namespace AIBridge.Api
             }
         }
 
+        /// <summary>FORK: R4-106 (r4) -- the first 8 hex digits of the craft's GUID: the same in every game of a LunaMultiplayer server and
+        /// across a dock of other craft to it, where the persistent id (id) differs between games.</summary>
+        public static string Guid8(Vessel v) => v.id.ToString("N").Substring(0, 8);
+
         public static Vessel FindVessel(string name)
         {
             Vessel partial = null;
@@ -1750,6 +1755,16 @@ namespace AIBridge.Api
             if (uint.TryParse(name, out uint id))
                 foreach (Vessel v in FlightGlobals.Vessels)
                     if (v != null && v.persistentId == id) return v;
+            // FORK: R4-106 (r4) -- a GUID, whole or its first 8 (or more) hex digits, when exactly one craft has it
+            string hex = name.Replace("-", "").ToLowerInvariant();
+            if (hex.Length >= 8 && hex.Length <= 32 && System.Text.RegularExpressions.Regex.IsMatch(hex, "^[0-9a-f]+$"))
+            {
+                Vessel byGuid = null;
+                int hits = 0;
+                foreach (Vessel v in FlightGlobals.Vessels)
+                    if (v != null && v.id.ToString("N").StartsWith(hex, StringComparison.Ordinal)) { byGuid = v; hits++; }
+                if (hits == 1) return byGuid;
+            }
             foreach (Vessel v in FlightGlobals.Vessels)
             {
                 if (v == null) continue;

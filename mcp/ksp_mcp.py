@@ -1998,6 +1998,7 @@ def t_bodies(a):
 # FORK: cs30 -- action=rename with new_name and type; upstream's description ends "when several share a name, its id from the list."
 # FORK: cs48 -- action=terminate and recover, crew_ok
 # FORK: R4-37 (r4) -- include_debris: the craft destroyed lately
+# FORK: R4-106 (r4) -- guid beside id
 @tool("ksp_vessels",
       """Other vessels. action=list shows every vessel in the save with an id, and for each launch its date
       (launched, launched_ut), mission_time and crew ("not launched" while it stands on its pad or runway);
@@ -2005,7 +2006,9 @@ def t_bodies(a):
       another vessel; show opens the tracking station on a vessel, selected with the camera on it (from the
       space centre or a flight, which the game saves first; refused while the autopilot or a flight plan
       flies: then ksp_screenshot with view=map and focus=<its name> shows it from the flight).
-      'name' may be the vessel's name or, when several share a name, its id from the list.
+      'name' may be the vessel's name or, when several share a name, its id or guid from the list (id is this
+      game's own number and changes at a dock and between games on a server; guid, the first 8 hex digits of the
+      craft's GUID, is the same in every game: use it between players).
       rename sets a craft's name (new_name) and type (type), as the game's Rename Vessel does; name says which
       craft (default the one flown). At a dock the game keeps the craft of the higher type (station over ship
       over probe), then the heavier: make a station's core type station before others dock to it. Under
