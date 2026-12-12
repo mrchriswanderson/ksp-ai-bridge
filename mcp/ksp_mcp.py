@@ -1294,7 +1294,9 @@ def t_comms(a):
 @tool("ksp_part_action",
       """Use a part's right-click menu. action=menu shows the buttons, actions and readouts the part offers
       right now; do presses one (e.g. "Extend Solar Panel", "Deploy Chute", "Shutdown Engine", "Decouple",
-      "Toggle Light"); set changes a tweakable field (e.g. thrustPercentage). 'part' is an id from
+      "Toggle Light"); set changes a tweakable field (e.g. thrustPercentage), kept inside its range, and
+      replies value_now as the part holds it. menu gives ranges for sliders and axis fields, and lists axis
+      fields the menu hides behind an "auto" toggle (hidden_in_menu_now: a leg's friction). 'part' is an id from
       ksp_vessel_parts, part of a part's name, or "all" to apply to every part that offers it. In the
       editor it works on the open craft and shows the editor's own buttons. In flight do is checked a few
       frames later against the part as it was: "done" is false when nothing changed, with "why" (the likely

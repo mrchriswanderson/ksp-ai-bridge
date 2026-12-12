@@ -5,6 +5,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_part_action` reads what it sets. `menu` gives the range of each slider and axis field and lists axis fields the menu
+  hides behind an "auto" toggle (a landing leg's friction could be set but not read); `set` keeps a number inside the
+  field's range (saying so) and replies `value_now`, the value as the part holds it.
 - `ksp_drive` no longer drives away from its target when its steering test says nothing: a heavy rover that turned under 2°
   in the test took the sign of the noise, steered the nose away until the target sat behind it, and ran straight away (its
   distance to go grew from 53 to 108 m, twice). A test that small keeps the usual steering, and on the way the steering turns

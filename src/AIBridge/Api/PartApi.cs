@@ -228,27 +228,67 @@ namespace AIBridge.Api
                     var actions = new List<object>();
                     foreach (BaseAction act in m.Actions) if (act.active && !string.IsNullOrEmpty(act.guiName)) actions.Add(Loc(act.guiName));
                     var fields = new JObj();
+                    var ranges = new JObj();      // FORK: R4-140 (r4)
+                    var hidden = new List<object>();
                     foreach (BaseField f in m.Fields)
                     {
-                        if (!Shown(f)) continue;
+                        // FORK: R4-140 (r4) -- an axis field (KSPAxisField: a leg's friction, a wheel's traction) is listed even while the
+                        // menu hides it (behind its "auto" toggle): it could be set with part_set but not read
+                        bool axis = f is BaseAxisField;
+                        if (!Shown(f) && !axis) continue;
                         object value = null;
                         try { value = f.GetValue(m); } catch { }
                         if (value is float fl) value = Math.Round(fl, 3);
                         else if (value is double db) value = Math.Round(db, 3);
                         else if (value != null && !(value is bool) && !(value is int)) value = Loc(value.ToString());
-                        fields[Loc(f.guiName) + " [" + f.name + "]"] = value;
+                        string key = (string.IsNullOrEmpty(f.guiName) ? f.name : Loc(f.guiName)) + " [" + f.name + "]";
+                        fields[key] = value;
+                        List<object> range = Range(f);
+                        if (range != null) ranges[key] = range;
+                        if (!Shown(f)) hidden.Add(key);
                     }
                     if (buttons.Count == 0 && actions.Count == 0 && fields.Count == 0) continue;
                     var mo = new JObj().Add("module", m.moduleName);
                     if (buttons.Count > 0) mo.Add("buttons", buttons);
                     if (actions.Count > 0) mo.Add("actions", actions);
                     if (fields.Count > 0) mo.Add("readouts", fields);
+                    if (ranges.Count > 0) mo.Add("ranges", ranges);   // FORK: R4-140 (r4)
+                    if (hidden.Count > 0) mo.Add("hidden_in_menu_now", hidden);
                     modules.Add(mo);
                 }
                 o.Add("menu", modules);
                 result.Add(o);
             }
             return result;
+        }
+
+        /// <summary>FORK: R4-140 (r4) -- a field's range: its slider's (UI_FloatRange), else an axis field's own; null when it has none.</summary>
+        static List<object> Range(BaseField f)
+        {
+            try
+            {
+                UI_Control ui = InEditor ? f.uiControlEditor : f.uiControlFlight;
+                if (ui is UI_FloatRange r && r.maxValue > r.minValue) return new List<object> { Math.Round(r.minValue, 3), Math.Round(r.maxValue, 3) };
+                if (f is BaseAxisField ax && ax.maxValue > ax.minValue) return new List<object> { Math.Round(ax.minValue, 3), Math.Round(ax.maxValue, 3) };
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>FORK: R4-140 (r4) -- the field part_set names (module.field or field) on a part, as EditorApi.SetField finds it.</summary>
+        static BaseField FindField(Part p, string key, out PartModule module)
+        {
+            module = null;
+            string moduleName = null, fieldName = key;
+            int dot = key.IndexOf('.');
+            if (dot > 0) { moduleName = key.Substring(0, dot); fieldName = key.Substring(dot + 1); }
+            foreach (PartModule m in p.Modules)
+            {
+                if (moduleName != null && !m.moduleName.Equals(moduleName, StringComparison.OrdinalIgnoreCase)) continue;
+                BaseField f = m.Fields[fieldName];
+                if (f != null) { module = m; return f; }
+            }
+            return null;
         }
 
         static bool Matches(string candidateGui, string candidateName, string want, bool exact)
@@ -525,12 +565,40 @@ namespace AIBridge.Api
             string field = a.Require("field");
             object value = a.Raw("value");
             if (value == null) throw new ApiException("Give 'value'.");
+            // FORK: R4-140 (r4) -- a number kept inside the field's range (the menu's slider, or an axis field's own), said when moved
+            List<object> range = null;
+            string clampedNote = null;
+            foreach (Part p in parts)
+            {
+                BaseField f = FindField(p, field, out PartModule _);
+                if (f != null) { range = Range(f); break; }
+            }
+            if (range != null && !(value is bool) && double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double asked))
+            {
+                double lo = Convert.ToDouble(range[0]), hi = Convert.ToDouble(range[1]);
+                double kept = Math.Max(lo, Math.Min(hi, asked));
+                if (kept != asked) { clampedNote = "asked " + asked + ", kept to the range " + lo + " to " + hi; value = kept; }
+            }
             int changed = 0;
             foreach (Part p in parts) if (EditorApi.SetField(p, field, value)) changed++;
             if (changed == 0) throw new ApiException("No selected part has a field named '" + field + "'. Field names appear in [brackets] in part_menu readouts.");
             EditorChanged();
             host.Note("set " + field + " = " + value + " on " + changed + " part(s)");
-            return new JObj().Add("parts_changed", changed);
+            var reply = new JObj().Add("parts_changed", changed);
+            // FORK: R4-140 (r4) -- the value as the part now holds it (read back from the first part that has the field)
+            foreach (Part p in parts)
+            {
+                BaseField f = FindField(p, field, out PartModule m);
+                if (f == null) continue;
+                object now = null;
+                try { now = f.GetValue(m); } catch { }
+                if (now is float fl) now = Math.Round(fl, 3); else if (now is double db) now = Math.Round(db, 3); else if (now != null && !(now is bool) && !(now is int)) now = now.ToString();
+                reply.Add("value_now", now);
+                break;
+            }
+            if (range != null) reply.Add("range", range);
+            if (clampedNote != null) reply.Add("note", clampedNote);
+            return reply;
         }
     }
 }
