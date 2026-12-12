@@ -169,6 +169,28 @@ namespace AIBridge.Pilot
                       + (WarpWatch.AwakeCores(v) != null && warped && hold > now ? "; hibernating the probe core in warps (ksp_part_action field=hibernateOnWarp) saves the charge of the coast" : "") + ".");
         }
 
+        /// <summary>
+        /// FORK: R4-153, R4-107 (r4) test note -- before a warp of <paramref name="seconds"/> (execute_node's warp to its burn): null when the
+        /// charge lasts it, else the warning. The draw in a warp is the cores' (LegDraw: asleep when set to hibernate in warp), against half
+        /// of what the panels make now (an orbit spends up to half of its time in a shadow). A probe in Minmus orbit warped 26,000 s to a
+        /// circularisation burn with its core awake (0.020 EC/s), ran its 610 EC flat and was lost.
+        /// </summary>
+        public static string WarpChargeText(Vessel v, double seconds)
+        {
+            if (v == null || double.IsNaN(seconds) || seconds < 60) return null;
+            Stored(v, out double all, out double capacity);
+            if (capacity <= 0) return null;
+            double draw = LegDraw(v.parts, Leg.Warped), making = Making(v, out int retracted);
+            double net = draw - 0.5 * making;
+            if (net <= 1e-5 || all - 0.05 * capacity > net * seconds) return null;
+            string awake = WarpWatch.AwakeCores(v);
+            return "The warp to the burn (" + Math.Round(seconds) + " s) needs about " + Math.Round(net * seconds) + " EC at " + Math.Round(net, 4) + " EC/s"
+                + (awake != null ? " (" + awake + " awake in warp)" : "") + ", more than the " + Math.Round(all, 1) + " of " + Math.Round(capacity, 1) + " EC stored:"
+                + " the warp stops at 5 % of the charge, short of the burn, and a craft at 0 EC cannot turn to burn."
+                + (awake != null ? " Set the probe core to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true; it still flies the craft at 1x)," : "")
+                + (retracted > 0 ? " extend the solar panels (" + retracted + " retracted)," : " turn the solar panels to the sun,") + " or warp in steps that end in sunlight.";
+        }
+
         /// <summary>EC/s the craft makes now (solar panels as lit now, generators running), and how many panels are not extended.</summary>
         public static double Making(Vessel v, out int retracted)
         {

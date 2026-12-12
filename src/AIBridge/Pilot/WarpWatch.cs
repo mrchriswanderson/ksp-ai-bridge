@@ -276,7 +276,13 @@ namespace AIBridge.Pilot
         static Guid belowVessel = Guid.Empty;   // (the craft it was told of)
         static Guid ecVessel = Guid.Empty;   // (the craft the samples are of)
 
-        /// <summary>R4-153 (review): solar panels out and none of them making charge (the craft in a shadow, or at night).</summary>
+        /// <summary>
+        /// R4-153 (review): solar panels out and none of them making charge, in a shadow or at night: the sun comes back.
+        /// FORK: R4-153 (r4) test note -- only in a world's shadow (Shadowed): panels facing away from the sun or blocked by the craft
+        /// itself make nothing for the whole warp (a craft's attitude stays fixed on rails). A probe in Minmus orbit with its panels
+        /// out reading "Sun Exposure 0" was taken to be in a passing shadow at every check, so neither the 5 % stop nor the floor
+        /// stop came, and an execute_node warp of 26,000 s ran its 610 EC flat (0.020 EC/s, an awake core) and lost the craft.
+        /// </summary>
         static bool PanelsDark(Vessel v)
         {
             bool any = false;
@@ -284,7 +290,27 @@ namespace AIBridge.Pilot
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
                     if (m is ModuleDeployableSolarPanel sp && sp.deployState == ModuleDeployablePart.DeployState.EXTENDED) { any = true; flow += sp.flowRate; }
-            return any && flow < 1e-4;
+            return any && flow < 1e-4 && Shadowed(v);
+        }
+
+        /// <summary>FORK: R4-153 (r4) test note -- the line from the craft to the sun passes through its world or that world's parent (night, an orbit's shadow).</summary>
+        internal static bool Shadowed(Vessel v)
+        {
+            try
+            {
+                CelestialBody sun = Planetarium.fetch != null ? Planetarium.fetch.Sun : null;
+                if (sun == null || v == null || v.mainBody == null || v.mainBody == sun) return false;
+                Vector3d from = v.GetWorldPos3D(), to = sun.position;
+                for (CelestialBody b = v.mainBody; b != null && b != sun; b = b.referenceBody == b ? null : b.referenceBody)
+                {
+                    Vector3d d = to - from;
+                    double t = Vector3d.Dot(b.position - from, d) / Math.Max(1e-9, d.sqrMagnitude);
+                    if (t <= 0 || t >= 1) continue;
+                    if ((from + d * t - b.position).magnitude < b.Radius) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         /// <summary>The probe cores awake in a warp (hibernation not set for it), by title, or null.</summary>

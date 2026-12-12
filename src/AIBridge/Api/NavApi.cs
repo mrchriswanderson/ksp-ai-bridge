@@ -94,7 +94,14 @@ namespace AIBridge.Api
             string late = NodeProgram.LateProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime(), p.LateLimitS);
             if (late != null) throw new ApiException(late);
             Autopilot.I.Start(p);
-            return Autopilot.I.Status();
+            JObj status = Autopilot.I.Status();
+            // FORK: R4-153, R4-107 (r4) test note -- the charge for the warp to the burn, said before it (a 26,000 s warp ran a probe flat)
+            if (p.UseWarp)
+            {
+                string charge = Power.WarpChargeText(v, v.patchedConicSolver.maneuverNodes[0].UT - Planetarium.GetUniversalTime());
+                if (charge != null) { status.Add("charge_warning", charge); Autopilot.I.Log.Add("warp to the burn: " + charge); }
+            }
+            return status;
         }
 
         static object Land(Args a)
