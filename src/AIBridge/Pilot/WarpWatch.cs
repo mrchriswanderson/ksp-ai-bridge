@@ -183,8 +183,19 @@ namespace AIBridge.Pilot
             v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
             if (max <= 0) return double.NaN;
             double floor = 0.05 * max;
-            // (told once at the floor: no stop again until the charge is back above 10 %, so a warp to sunrise can be made)
+            // (told once at the floor: no stop again until the charge is back above 10 %, so a warp to sunrise can be made; per craft)
+            if (belowTold && belowVessel != v.id) belowTold = false;
             if (belowTold) { if (ec > 2 * floor) belowTold = false; else return double.NaN; }
+            // (retest H2 (b): the charge itself at the floor is a stop now, whatever the estimate said: a stop timed from a rate 6 % low
+            // came when the 10 EC battery was empty. Not in the dark with panels out: the sun will charge it again)
+            if (ec <= floor && !PanelsDark(v))
+            {
+                belowTold = true; belowVessel = v.id;
+                string awakeNow = AwakeCores(v);
+                why = "the electric charge is down to " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC (" + Math.Round(100 * ec / max) + " %): the warp ends here so the craft stays controllable"
+                    + (awakeNow != null ? ". Set " + awakeNow + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, extend the solar panels or warp less at a time");
+                return now;
+            }
             // (review 2026-12-11: the rate over a tenth of an orbit (of a day on the ground), 5 to 600 game seconds; over 5 s at
             // a low warp a shadow's fall was taken for the whole orbit's)
             double cycle = v.LandedOrSplashed ? v.mainBody.rotationPeriod : (v.orbit != null ? v.orbit.period : double.NaN);
@@ -220,7 +231,7 @@ namespace AIBridge.Pilot
             // (in the dark with panels out: the sun will charge it again; not a stop)
             if (PanelsDark(v)) return double.NaN;
             double toFloor = Math.Max(0, (ec - floor) / -rate), toEmpty = ec / -rate;
-            if (toFloor <= 0) belowTold = true;
+            if (toFloor <= 0) { belowTold = true; belowVessel = v.id; }
             string awake = AwakeCores(v);
             why = "the electric charge would run out: " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC when this was found, falling " + Math.Round(-rate, 4) + " EC/s,"
                 + " empty in " + Span(toEmpty) + "; the warp ends at about 5 % so the craft stays controllable"
@@ -262,6 +273,7 @@ namespace AIBridge.Pilot
         }
 
         static bool belowTold;
+        static Guid belowVessel = Guid.Empty;   // (the craft it was told of)
         static Guid ecVessel = Guid.Empty;   // (the craft the samples are of)
 
         /// <summary>R4-153 (review): solar panels out and none of them making charge (the craft in a shadow, or at night).</summary>
@@ -327,6 +339,13 @@ namespace AIBridge.Pilot
                     stopUT = Math.Max(now, charge); stopWhy = chargeWhy; stopIsCharge = true;
                     if (!rateArmed && !double.IsNaN(autoTarget)) { chargeCutAuto = autoTarget; try { TimeWarp.fetch.CancelAutoWarp(); } catch { } autoTarget = double.NaN; }
                     if (first) Autopilot.I.Log.Add("warp: slowing down, " + chargeWhy, true);
+                }
+                // (retest H2 (a): a charge stop follows its estimate later too: set from the first rate, taken at 1x with the reaction
+                // wheels drawing (0.042 EC/s where the warp drew 0.020), it stopped a warp at 54 %)
+                else if (stopIsCharge && stopWhy != null && !double.IsNaN(charge) && charge > stopUT + Math.Max(1.0, 0.05 * (stopUT - now)))
+                {
+                    stopUT = charge; stopWhy = chargeWhy;
+                    ChargeMayLift(v, charge, now, real);
                 }
                 // (review 2026-12-11: lifted again when the charge no longer falls toward the floor; a bridge warp-to it cut goes on)
                 // (check H2: lifted only when the charge no longer falls, not because the look-ahead shrank as the warp slowed)
