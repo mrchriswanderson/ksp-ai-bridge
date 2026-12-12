@@ -1107,6 +1107,10 @@ namespace AIBridge.Api
                     if (index > 0) PreferRails();
                     TimeWarp.SetRate(index, false, true);
                 }
+                // FORK: R4-170 (r4) test fix (R4-182 test S2) -- the end is watched from the first frame: armed after the half second
+                // below, a 3,071 s warp at 100,000x ran 48,000 s past its end
+                double rateEnd = a.Has("ut") ? a.Num("ut") : a.Has("seconds") ? now + a.Num("seconds") : double.NaN;
+                if (index > 0 && v != null) WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v, WarpWatch.AirLeadOf(a));
                 yield return new WaitSec(0.5f);
                 // FORK: cs14 -- F14: burning, or held at 1x on rails, physics warp instead, and why whenever it is physics warp; the mode "none" at 1x; the rate set, not the game's rate still easing to it; upstream: left at 1x and called "on_rails", and the rate of the moment
                 bool inPhysics = burningNow || FlightFixes.RateInPhysics(v, index);
@@ -1118,8 +1122,8 @@ namespace AIBridge.Api
                 // FORK: R4-170 (r4) -- a rate warp is watched: its end (seconds or ut with rate), the air, the sphere, the ground on rails
                 if (index > 0 && v != null)
                 {
-                    double rateEnd = a.Has("ut") ? a.Num("ut") : a.Has("seconds") ? now + a.Num("seconds") : double.NaN;
-                    WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v, WarpWatch.AirLeadOf(a));   // FORK: R4-178 (r4) -- air_lead_s
+                    // (armed above, before the half second; R4-178: air_lead_s)
+                    if (!double.IsNaN(rateEnd) && Planetarium.GetUniversalTime() >= rateEnd - 0.5) rated.Add("ended", "the end asked for (UT " + R(rateEnd, 0) + ") came within the half second the warp took to start");
                     rated.Add("stops", (double.IsNaN(rateEnd) ? "" : "at UT " + R(rateEnd, 0) + " (slowing down to it); ")
                         + "30 s before the ground (on rails)" + (a.Bool("into_atmosphere", false) ? "" : ", " + WarpWatch.AirLeadOf(a) + " s before the atmosphere") + ", at a sphere-of-influence change, and when a ksp_wait's until is met; each stop is a flight event");
                 }

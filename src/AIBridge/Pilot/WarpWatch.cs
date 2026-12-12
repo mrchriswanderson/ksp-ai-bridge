@@ -313,6 +313,13 @@ namespace AIBridge.Pilot
                 }
             }
 
+            // FORK: R4-170 (r4) test fix (R4-182 test S2) -- the end asked for, every frame: at 100,000x one real second is 100,000 game
+            // seconds (checked once a second, a 3,071 s warp ran 48,000 s past its end)
+            if (rateArmed && !double.IsNaN(rateUntil) && (stopWhy == null || rateUntil < stopUT - 1))
+            {
+                stopUT = rateUntil; stopWhy = "reached the end asked for (UT " + Math.Round(rateUntil) + ")"; stopIsCharge = false;
+            }
+
             // what to look for, once a second of real time (cheap enough: the ground is looked up only below the highest terrain)
             if (real >= nextCheck)
             {

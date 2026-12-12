@@ -105,6 +105,15 @@ namespace AIBridge.Api
 
         static bool BoxRefuses(ModuleScienceContainer box, ScienceData d) => !box.allowRepeatedSubjects && box.HasData(d);
 
+        /// <summary>The very result the box holds (not a copy of its subject): an experiment that gave it up goes on holding it until its
+        /// reset (endExperiment's resetExperiment coroutine) has run, a frame or more; it is not a duplicate.</summary>
+        static bool InBox(ModuleScienceContainer box, ScienceData d)
+        {
+            ScienceData[] held = box.GetData();
+            if (held != null) foreach (ScienceData x in held) if (ReferenceEquals(x, d)) return true;
+            return false;
+        }
+
         static string PartText(Part p) => p.partInfo.title + " [" + p.flightID + "]";
 
         static string BoxText(ModuleScienceContainer box) =>
@@ -154,7 +163,7 @@ namespace AIBridge.Api
                     if (data == null) continue;
                     foreach (ScienceData d in new List<ScienceData>(data))
                     {
-                        if (d == null) continue;
+                        if (d == null || InBox(box, d)) continue;   // (given up a moment ago, the part still resetting)
                         if (BoxRefuses(box, d))
                         {
                             if (resetRefused) { c.DumpData(d); refused.Add(d.title + " in the " + PartText(p) + ": already in the box; this copy discarded" + (m is ModuleScienceExperiment re && !re.rerunnable ? " (the part cannot run again until a scientist resets it)" : ", the part can run again")); }
@@ -187,7 +196,7 @@ namespace AIBridge.Api
                 {
                     if (!(m is ModuleScienceExperiment exp)) continue;
                     foreach (ScienceData d in exp.GetData())
-                        if (d != null && BoxRefuses(box, d))
+                        if (d != null && !InBox(box, d) && BoxRefuses(box, d))
                             refused.Add(d.title + " in the " + PartText(p) + ": the box holds this subject already, so the part keeps it and refuses every later run until it is reset (ksp_science reset part=" + p.flightID + ", or ksp_science collect reset_refused=true)");
                 }
             return refused;
@@ -381,7 +390,13 @@ namespace AIBridge.Api
                     // a result from before (or one the box refused): put away first, then this place is looked at again
                     PutAway(s, v, exp, null);
                     if (s.Ended != null) return;
-                    if (exp.GetScienceCount() > 0) { Skip(s, "the experiment holds a result it cannot put away", PartText(exp.part)); continue; }
+                    if (exp.GetScienceCount() > 0)
+                    {
+                        // (still resetting after giving its result to the box: this place is looked at again next step)
+                        if (s.Box != null && Array.TrueForAll(exp.GetData(), d => d == null || InBox(s.Box, d))) { s.Look = true; continue; }
+                        Skip(s, "the experiment holds a result it cannot put away", PartText(exp.part));
+                        continue;
+                    }
                 }
                 if (HeldAboard(v, id)) { Skip(s, "already aboard", id); continue; }
                 if (ShareInRnD(id) >= 0.999) { Skip(s, "full in R&D", id); continue; }
@@ -404,7 +419,7 @@ namespace AIBridge.Api
             float bonus = ScienceApi.SendBonus(v, out bool antenna);
             foreach (ScienceData d in new List<ScienceData>(data))
             {
-                if (d == null) continue;
+                if (d == null || (s.Box != null && InBox(s.Box, d))) continue;   // (stored already; the part is resetting)
                 if (antenna) ScienceApi.FillBonus(new[] { d }, bonus);
                 bool elsewhere = p != null && d.subjectID != p.Expected;
                 if (elsewhere) s.Elsewhere++;
