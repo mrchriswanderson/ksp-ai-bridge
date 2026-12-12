@@ -155,6 +155,12 @@ namespace AIBridge.Api
                 prop.Add("dv_total", R(dvActual, 0));
                 prop.Add("dv_total_vac", R(dvVac, 0));
                 if (FlightFixes.DvSimulating(v)) prop.Add("dv_note", "the game is working the delta-v out again: the totals are its last whole ones, the stages below may be partial");
+                // FORK: R4-102 (r4) -- engines spent but still on: the game's own simulation goes wrong. An ascent that kept two dry Hammers
+                // on beside its burning core read 6,628 m/s just after their flameout (4,640 at lift-off), 4,614 to 4,806 through the coast,
+                // and 1,271 the moment they were staged away (a test, 2026-12-09; ksp_ascent drops dry boosters itself since R4-85)
+                else if (flamedOut > 0)
+                    prop.Add("dv_note", flamedOut + " engine" + (flamedOut == 1 ? " has" : "s have") + " flamed out but " + (flamedOut == 1 ? "is" : "are") + " still on: the game's delta-v can be far off"
+                        + " until they are staged away (two dry boosters kept on read 6,628 m/s against 4,640 at lift-off, then 1,271 once dropped). Stage them away, then read again.");
                 var stages = new List<object>();
                 var infos = new List<DeltaVStageInfo>(dv.OperatingStageInfo);
                 infos.Sort((x, y) => y.stage.CompareTo(x.stage));

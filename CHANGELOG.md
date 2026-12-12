@@ -5,6 +5,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_vessel` says when the game's delta-v cannot be trusted because spent engines are still on (`dv_note`): an ascent that
+  kept two dry boosters on read 6,628 m/s just after their flameout, more than the 4,640 at lift-off, and 1,271 once they
+  were staged away.
 - `ksp_ascent` jettisons a payload fairing once the air is thin. The auto-stager fires a stage only for its engines, so a
   fairing shell staged last rode a whole ascent and was fired by hand at 60 km. A next stage holding fairings and nothing else
   that staging fires (no engine, decoupler, docking port, clamp or parachute) now comes off above 85 % of the air's depth with
