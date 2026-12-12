@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerHold.cs
-// Version: 1.3.0
-// Changed: 2026-12-08 06:14:24 PM PST
+// Version: 1.4.0
+// Changed: 2026-12-12 04:41:00 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   r2 A13, cs45 (the incident hold is set from the server's console only). The LMP fork's
@@ -53,6 +53,16 @@ namespace AIBridge.Api
         static bool gateLocal, lmpGateLooked, lmpGateWarned;
         static Type lmpGate;
         static List<object> serverWindows = new List<object>();
+        // FORK: cs70 (r4) -- the warp turn and its queue (LMP lmp-cs41), from LMP's own copy: who holds the turn, its seconds left,
+        // the queue in order and this game's place (0: not queued); the hold kept apart for this game's own refusal (R4-126)
+        static string gateTurnOwner;
+        static double gateTurnLeft = double.NaN;
+        static string[] gateQueue = new string[0];
+        static int gateQueuePlace;
+        static bool gateHoldOn, gateKeepsTurns;
+        static string gateHoldReason;
+        static bool busyHooked;
+        static float turnAskedAt = -100f;
 
         /// <summary>Commands refused while the server's incident hold is on.</summary>
         static readonly HashSet<string> HeldCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -272,6 +282,14 @@ namespace AIBridge.Api
                     }
                 string why = hold ? "the incident hold is on" + (string.IsNullOrEmpty(holdReason) ? "" : " (" + holdReason + ")")
                     : first == null ? null : first + (windows.Count > 1 ? " (and " + (windows.Count - 1) + " more)" : "");
+                // FORK: cs70 (r4) -- the turn and the queue (an LMP before lmp-cs41 has none: left empty)
+                gateHoldOn = hold; gateHoldReason = holdReason;
+                gateKeepsTurns = StaticValue(lmpGate, "ServerKeepsTurns") is bool keeps && keeps;
+                gateTurnOwner = StaticValue(lmpGate, "TurnOwner") as string;
+                gateTurnLeft = StaticValue(lmpGate, "TurnSecondsLeft") is double left ? left : double.NaN;
+                gateQueue = StaticValue(lmpGate, "Queue") as string[] ?? new string[0];
+                gateQueuePlace = StaticValue(lmpGate, "QueuePlace") is int place ? place : 0;
+                if (!busyHooked) HookBusy();
                 SetGate(why, warping, windows);
                 gateLocal = true;
             }
@@ -316,9 +334,97 @@ namespace AIBridge.Api
             if (!Connected) return "not connected to a LunaMultiplayer server: no warp gate";
             ReadLocalGate(false);
             if (!gateSeen) return "this server keeps no warp gate";
-            if (gateWhy != null) return null;
-            if (!string.IsNullOrEmpty(gateWarping) && gateWarping != MyName()) return null;
-            return "the warp gate is open: this game may warp";
+            if (WhyNotMe() != null) return null;   // FORK: cs70 (r4) -- this game's own window and turn do not shut it (R4-126, lmp-cs41)
+            return OwnTurn() ? "this game has the warp turn (" + TurnLeftText() + " left)" : "the warp gate is open: this game may warp";
+        }
+
+        // ------------------------------------------------------------------ FORK: cs70 (r4) -- the warp turn (LMP lmp-cs41)
+
+        static bool OwnTurn() => !string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner == MyName();
+
+        static string TurnLeftText() => double.IsNaN(gateTurnLeft) || gateTurnLeft < 0 ? "?" : gateTurnLeft < 120 ? Math.Round(gateTurnLeft) + " s" : Math.Round(gateTurnLeft / 60.0) + " min";
+
+        static string WindowOwner(object w) => w is JObj j ? j["owner"] as string : w is Dictionary<string, object> d && d.TryGetValue("owner", out object o) ? o as string : null;
+
+        static string WindowReason(object w) => w is JObj j ? j["reason"] as string : w is Dictionary<string, object> d && d.TryGetValue("reason", out object o) ? o as string : null;
+
+        /// <summary>
+        /// Why THIS game may not start a warp now, or null: the hold, another player's no-warp window (a window's owner may warp inside
+        /// it, R4-126), another player's warp turn, another player warping. The gate's closed_because is for everyone.
+        /// </summary>
+        static string WhyNotMe()
+        {
+            string me = MyName();
+            if (gateLocal)
+            {
+                if (gateHoldOn) return "the incident hold is on" + (string.IsNullOrEmpty(gateHoldReason) ? "" : " (" + gateHoldReason + ")");
+                foreach (object w in gateWindows)
+                {
+                    string owner = WindowOwner(w);
+                    if (owner == null || (owner == me && gateKeepsTurns)) continue;   // (an LMP before lmp-cs41 shuts its owner out too)
+                    string reason = WindowReason(w);
+                    return "no-warp window by " + owner + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")");
+                }
+                if (!string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != me)
+                    return gateTurnOwner + " has the warp turn (" + TurnLeftText() + " left)" + (gateQueuePlace > 0 ? "; this game is queued " + Ordinal(gateQueuePlace) + " of " + gateQueue.Length : "");
+            }
+            else if (gateWhy != null) return gateWhy;
+            if (!string.IsNullOrEmpty(gateWarping) && gateWarping != me) return gateWarping + " is warping";
+            return null;
+        }
+
+        static string Ordinal(int n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th");
+
+        /// <summary>Asks the server for a warp turn (LMP's /warp turn in the chat), at most every 30 s, unless queued or holding it.</summary>
+        static bool AskTurn()
+        {
+            if (OwnTurn() || gateQueuePlace > 0 || Role() == "spectator") return false;
+            if (Time.realtimeSinceStartup - turnAskedAt < 30f) return false;
+            turnAskedAt = Time.realtimeSinceStartup;
+            try { Say(new Args(new Dictionary<string, object> { { "text", "/warp turn" }, { "to", "all" } })); return true; }
+            catch (Exception ex) { BridgeHost.LogWarn("warp turn: " + ex.Message); return false; }
+        }
+
+        /// <summary>
+        /// LMP's WarpGate.WarpTurnBusy (lmp-cs41): the server does not end this game's warp turn for 3 minutes without a warp while it
+        /// says busy: an autopilot program, a flight plan or a wait runs (they warp again later on their own).
+        /// </summary>
+        static void HookBusy()
+        {
+            busyHooked = true;
+            try
+            {
+                FieldInfo f = lmpGate?.GetField("WarpTurnBusy", BindingFlags.Public | BindingFlags.Static);
+                if (f != null && f.FieldType == typeof(Func<string>)) f.SetValue(null, (Func<string>)BusyNow);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("warp turn busy: " + ex.Message); }
+        }
+
+        static string BusyNow()
+        {
+            try
+            {
+                if (Pilot.Autopilot.Engaged) return "an autopilot program runs" + (Pilot.Autopilot.I.Program != null ? " (" + Pilot.Autopilot.I.Program.Name + ")" : "");
+                if (SequenceApi.Running) return "a flight plan runs";
+                if (!double.IsNaN(WaitingUntilUT)) return "a wait runs";
+            }
+            catch { }
+            return null;
+        }
+
+        static JObj WarpTurn(Args a, bool done)
+        {
+            if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
+            if (Role() == "spectator") throw new ApiException("Refused: a spectator follows the newest time and takes no warp turn (the server refuses it too).");
+            ReadLocalGate(true);
+            if (!gateSeen || !gateLocal || !gateKeepsTurns)
+                throw new ApiException("This server or this game's LunaMultiplayer keeps no warp turns (they need the LMP fork's lmp-cs41 on both).");
+            string text = done ? "/warp done" : "/warp turn";
+            JObj sent = Say(new Args(new Dictionary<string, object> { { "text", text }, { "to", "all" } }));
+            if (!done) turnAskedAt = Time.realtimeSinceStartup;
+            return new JObj().Add("asked", text).Add("sent", sent).Add("note", done
+                ? "Ends this game's warp turn (the next in the queue gets it), or takes this game out of the queue."
+                : "The server gives the turn at once when nobody holds it (5 minutes of real time: warp, stop and warp again as often as needed; it ends after 3 minutes without a warp, but not while a program, flight plan or wait runs here), or queues this game and says its place. status's warp_gate shows the turn and the queue within a second; ksp_wait until {\"warp_gate_open\": true} waits for this game's turn.");
         }
 
         static string NoTimeLeft(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\s*\([^()]*\bleft\)", "");
@@ -332,12 +438,19 @@ namespace AIBridge.Api
             if (command != "warp" || WarpStop(command, a)) return null;
             ReadLocalGate(true);   // FORK: R4-13 (r4) -- LMP's own copy, as it is now
             if (!gateSeen) return null;
-            if (gateWhy != null)
-                return "No warp: " + gateWhy + ". Nobody warps while a no-warp window is open or the hold is on (LunaMultiplayer refuses it in the game too). "
-                    + "This game's own window ends with ksp_multiplayer action=stay off=true; another player's ends when they end it or its time is up.";
-            if (!string.IsNullOrEmpty(gateWarping) && gateWarping != MyName())
-                return "No warp: " + gateWarping + " is warping, and only one player warps at a time. Wait for that warp to end; this game is moved forward to it when idle.";
-            return null;
+            // FORK: cs70 (r4) -- for this game: its own window does not stop its warps (R4-126), another's warp turn does (lmp-cs41)
+            string why = WhyNotMe();
+            if (why == null) return null;
+            if (gateLocal && !string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != MyName() && !gateHoldOn && why.StartsWith(gateTurnOwner + " has the warp turn", StringComparison.Ordinal))
+            {
+                bool asked = AskTurn();
+                return "No warp: " + why + ". One player warps at a time, in turns of 5 minutes" + (asked ? "; a turn was asked for this game now (the server answers with its place in the queue)" : "")
+                    + ". Wait for this game's turn with ksp_wait until {\"warp_gate_open\": true}; meanwhile this game is moved forward to the newest time when idle. ksp_multiplayer action=done leaves the queue.";
+            }
+            if (why.StartsWith("the incident hold", StringComparison.Ordinal) || why.StartsWith("no-warp window", StringComparison.Ordinal))
+                return "No warp: " + why + ". Nobody warps while the hold is on or another player's no-warp window is open (LunaMultiplayer refuses it in the game too)" + (gateKeepsTurns ? "; a window's owner may warp inside its own window." : ".")
+                    + (gateKeepsTurns ? "" : " This game's own window ends with ksp_multiplayer action=stay off=true;") + " Another player's window ends when they end it or its time is up.";
+            return "No warp: " + why + ", and only one player warps at a time. Wait for that warp to end; this game is moved forward to it when idle.";
         }
 
         /// <summary>The warp gate for the status command, or null when the server keeps none.</summary>
@@ -349,6 +462,12 @@ namespace AIBridge.Api
             if (gateWhy != null) o.Add("closed_because", gateWhy);
             if (!string.IsNullOrEmpty(gateWarping)) o.Add("warping", gateWarping);
             o.Add("windows", gateWindows);
+            // FORK: cs70 (r4) -- this game's own view (R4-126, lmp-cs41): whether it may warp, the turn and the queue
+            string mine = WhyNotMe();
+            o.Add("this_game_may_warp", mine == null);
+            if (mine != null) o.Add("this_game_not_because", mine);
+            if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText()).Add("mine", OwnTurn()));
+            if (gateQueue.Length > 0) o.Add("queue", new List<object>(gateQueue)).Add("queue_place", gateQueuePlace);
             return o;
         }
 
@@ -394,4 +513,11 @@ namespace AIBridge.Api
 //                     warp, in the server's words; the universe query's gate only where that copy
 //                     is missing or not yet told (it lagged LMP's "Warp gate open" by about 3.7 s).
 //                     GateOpen for the wait condition warp_gate_open.
+// 2026-12-12 - 1.4.0: cs70 (r4), the warp turn (LMP lmp-cs41, phase 1): the turn, its seconds
+//                     left and the queue read from LunaMultiplayer's own copy; this game's own view
+//                     (WhyNotMe: a window's owner may warp inside it, R4-126; another's turn stops
+//                     it); a warp refused for another's turn asks for one (/warp turn, every 30 s
+//                     at most); warp_gate_open waits for this game's turn; status adds turn, queue,
+//                     this_game_may_warp; ksp_multiplayer action=turn and done; LMP's
+//                     WarpGate.WarpTurnBusy says when a program, flight plan or wait runs here.
 //-------------------------------------------------------------------------------------/

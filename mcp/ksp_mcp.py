@@ -2867,12 +2867,16 @@ def t_milestones(a):
       broke (a node now in the past, a target's new distance): then re-read your craft, targets and plans.
       No-warp windows and one warp at a time (a server with the warp gate): action=stay with minutes (any
       length, or "open" for until ended) and reason (docking, landing, a burn) asks the server that nobody
-      warps until it ends, this game included; off=true ends this game's window (a spectator can do neither).
-      Ask one before a precise
+      else warps until it ends (with lmp-cs41 the window's owner still may); off=true ends this game's window
+      (a spectator can do neither). Ask one before a precise
       moment another player's warp would spoil (a docking, a landing, a burn), and end it when done. status's
-      warp_gate gives the windows, the player warping now, and closed_because. ksp_warp is refused while the
-      gate is shut (a window, the server's hold) or another player warps: wait (ksp_wait until
-      {"warp_gate_open": true}), or ask the window's owner.
+      warp_gate gives the windows, the player warping now, the warp turn and its queue, closed_because (for
+      everyone) and this_game_not_because (for this game). Warp turns (a server with lmp-cs41): one player
+      warps at a time, in turns of 5 minutes of real time (warp, stop, warp again); action=turn asks for one
+      (given at once when free, else this game is queued), action=done ends it or leaves the queue; a turn
+      ends after 3 minutes without a warp, but not while a program, flight plan or wait runs here. ksp_warp
+      is refused while the gate is shut for this game (the hold, another's window, another's turn: it then
+      asks for a turn by itself): wait (ksp_wait until {"warp_gate_open": true}), or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
       safety bubble, most parts a craft may have, mod control) and players_online (each player, the craft they
       fly and what they are doing; you marked), and launch_ids: the game's launch counter (launch_id_now), the
@@ -2906,7 +2910,7 @@ def t_milestones(a):
       # FORK: cs35 -- servers, connect, disconnect, rejoin; server; the address out of status
       # FORK: R4-39 (r4) -- "offered" servers (the host's list) in the text
       # FORK: cs50 -- stay: a no-warp window; warp_gate in status
-      {"action": enum("status", "sync", "chat", "say", "stay", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
+      {"action": enum("status", "sync", "chat", "say", "stay", "turn", "done", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
        "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
        "player": desc(STR, "sync: the player whose time to come to (their name as status shows it). locks: only this player's locks."),
        "text": desc(STR, "say: the line to write in the server's chat."),
