@@ -277,11 +277,25 @@ namespace AIBridge.Api
                 : "This landing does not stage (autostage false): it lands on the engines already staged, carrying these as weight.");
         }
 
-        /// <summary>FORK: R4-188 (r4) -- the craft as it will be at entry: after the stages before its parachutes (unless stage=false), as the landing flies it.</summary>
-        internal static EntryModel CapsuleModel(Vessel v, Args a) => EntryModel.For(v, a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v) && !HasWheelsOrLegs(v));
+        /// <summary>
+        /// FORK: R4-188 (r4) -- whether the stages before the parachutes drop at entry, as the landing program flies it
+        /// (ReentryProgram.DropWhatStaysBehind): stage=, else a craft with parachutes and no legs or wheels.
+        /// </summary>
+        internal static bool LandingDrops(Vessel v, Args a) => a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v) && !HasWheelsOrLegs(v);
+
+        /// <summary>
+        /// FORK: R4-190 (r4) -- the same for a prediction not tied to a landing program (ksp_land predict=true, ksp_plan's 'landing', an
+        /// aimed correct): stage=, else whenever the craft has parachutes. With the landing program's rule a Mun return still carrying
+        /// its lander legs was predicted whole (77 parts, 3.84 t: "would skip back out" at a 35 km periapsis) though it would come home
+        /// as the capsule (a test, 2026-12-12).
+        /// </summary>
+        internal static bool PredictionDrops(Vessel v, Args a) => a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v);
+
+        /// <summary>FORK: R4-188 (r4) -- the craft as it will be at entry (after the stages before its parachutes when <paramref name="drop"/>).</summary>
+        internal static EntryModel CapsuleModel(Vessel v, bool drop) => EntryModel.For(v, drop);
 
         /// <summary>FORK: R4-189 (r4) -- the parts that go on alone into the air (as CapsuleModel counts them).</summary>
-        internal static List<Part> CapsuleParts(Vessel v, Args a) => EntryModel.KeptParts(v, a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v) && !HasWheelsOrLegs(v));
+        internal static List<Part> CapsuleParts(Vessel v, bool drop) => EntryModel.KeptParts(v, drop);
 
         /// <summary>FORK: R4-188 (r4) -- a landing prediction for a reply.</summary>
         internal static JObj LandingJson(EntryPredictor.Landing l, EntryModel model, double now)
@@ -289,10 +303,16 @@ namespace AIBridge.Api
             var o = new JObj().Add("lat", R(l.Lat, 3)).Add("lon", R(l.Lon, 3)).Add("biome", l.Biome ?? "").Add("water", l.Water)
                 .Add("ground_m", R(Math.Max(0, l.Terrain), 0)).Add("air_from_in_s", R(l.EntryUT - now, 0)).Add("lands_in_s", R(l.LandUT - now, 0)).Add("peak_g", R(l.PeakG, 1))
                 .Add("parts_at_entry", model.Parts).Add("mass_at_entry_t", R(model.Mass, 3));
+            // FORK: R4-190 (r4) -- the parachutes as the game opens them, what was dropped, and the drag figures (to compare two readings)
+            if (!double.IsNaN(l.ChuteUT)) o.Add("parachutes_open_m", R(l.ChuteAltitude, 0)).Add("parachutes_open_in_s", R(l.ChuteUT - now, 0)).Add("touchdown_speed_ms", R(l.Speed, 1));
+            else o.Add("parachutes", model.Chutes.Count == 0 ? "none packed on the parts that go on" : "none opens on this path on paper (the game never calls it safe, or the air stays too thin)");
+            o.Add("staged_before_entry", model.Dropped).Add("drag_area_mach3", R(model.Area(3), 3));
+            if (model.Changed.Count > 0) o.Add("drag_as_found_mach3", R(model.AsFoundMach3, 3)).Add("drag_parts_worked_out_again", model.Changed);
             if (!double.IsNaN(l.WaterAheadKm)) o.Add("water_ahead_km", l.WaterAheadKm);
             if (!double.IsNaN(l.WaterBackKm)) o.Add("water_back_km", l.WaterBackKm);
-            o.Add("note", "Predicted for the craft as it will be after the stages before its parachutes, with the game's own drag figures and air, without parachutes or engines:"
-                + " allow a few km from close in, more from far out (the burns still to fly, and the path's drift)."
+            o.Add("note", "Predicted for the craft as it will be " + (model.Dropped ? "after the stages before its parachutes" : "now, nothing dropped") + ", held tail-first, with the game's own drag figures and air,"
+                + (model.Chutes.Count > 0 ? " the parachutes opening " + (double.IsNaN(model.ChutesHeldTo) ? "as soon as the game calls it safe (as ksp_land opens them unaimed)" : "at " + R(model.ChutesHeldTo, 0) + " m above the ground") : " no parachutes")
+                + ", no engines: allow a few km from close in, more from far out (the burns still to fly, and the path's drift)."
                 + (!l.Water && (!double.IsNaN(l.WaterAheadKm) || !double.IsNaN(l.WaterBackKm)) ? " Water along the track: a shallower entry (higher periapsis) comes down further ahead, a steeper one short of here." : "")
                 + " ksp_plan correct with lat and lon (or place) aims it with a small burn; ksp_land predict=true reads it again.");
             return o;
@@ -316,11 +336,22 @@ namespace AIBridge.Api
                 if (o.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
             }
             if (path == null) throw new ApiException("The path" + (nodes > 0 ? " with its " + nodes + " maneuver node" + (nodes == 1 ? "" : "s") : "") + " does not come down into any air: no patch round a world with air has its periapsis in it.");
-            EntryModel model = CapsuleModel(v, a);
+            EntryModel model = CapsuleModel(v, PredictionDrops(v, a));   // FORK: R4-190 (r4) -- the stages before the parachutes go whenever there are parachutes
             EntryPredictor.Landing l = EntryPredictor.Predict(path, Math.Max(now, path.StartUT), model);
-            if (l == null) throw new ApiException("No landing worked out: " + EntryPredictor.Why + ".");
+            if (l == null) throw new ApiException("No landing worked out: " + EntryPredictor.Why + " (" + model.Parts + " parts at entry, " + R(model.Mass, 3) + " t"
+                + (model.Dropped ? "" : "; stage=true leaves out the stages before the parachutes") + ").");
             var r = new JObj().Add("body", Places.Name(path.referenceBody)).Add("periapsis_m", R(path.PeA, 0)).Add("landing", LandingJson(l, model, now));
             if (nodes > 0) r.Add("with_nodes", nodes);
+            // FORK: R4-190 (r4) -- the parts' drag figures, largest first (two readings of the same craft compared part by part)
+            model.PartAreas.Sort((x, y) => y.Key.CompareTo(x.Key));
+            var rows = new List<object>();
+            foreach (KeyValuePair<double, object> row in model.PartAreas) if (rows.Count < 25) rows.Add(row.Value);
+            r.Add("drag_by_part_mach3", rows);
+            // FORK: R4-190 (r4) -- ksp_land itself keeps the stages of a craft with legs or wheels unless stage=true
+            if (model.Dropped && !(a.Has("stage")) && !LandingDrops(v, a))
+                r.Add("stage_note", "Predicted without the stages before the parachutes, but this craft has legs or wheels: ksp_land keeps every stage on such a craft unless told stage=true. Separate by hand before the air (ksp_control stage), or land with stage=true.");
+            string charge = Power.EntryChargeText(v, CapsuleParts(v, model.Dropped), l.EntryUT, l.ChutesUT, now);
+            if (charge != null) r.Add("charge_warning", charge);
             return r;
         }
 
@@ -363,7 +394,7 @@ namespace AIBridge.Api
                 {
                     SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
                     bool drop = p.StageBeforeEntry ?? (HasChutes(v) && !HasWheelsOrLegs(v));
-                    EntryModel model = EntryModel.For(v, drop);
+                    EntryModel model = CapsuleModel(v, drop);
                     EntryPredictor.Plan aim = EntryPredictor.Aim(v, model, spot.Lat, spot.Lon, periapsis);
                     if (aim == null) throw new ApiException("Could not work out an entry that reaches " + spot.Label + " from this orbit. Try a different periapsis_km, or land without a target.");
                     // Still far too fast near the ground for parachutes to open: the air is too thin to do the
@@ -406,12 +437,13 @@ namespace AIBridge.Api
                 // the attitude to the parachutes
                 try
                 {
-                    EntryModel em = CapsuleModel(v, a);
+                    EntryModel em = CapsuleModel(v, LandingDrops(v, a));
+                    if (aiming) em.ChutesHeldTo = 3500;   // FORK: R4-190 (r4) -- as DeployChutes holds them on an aimed landing
                     EntryPredictor.Landing after = node.nextPatch != null ? EntryPredictor.Predict(node.nextPatch, node.UT, em) : null;
                     if (after != null)
                     {
                         if (!aiming) plan.Add("predicted_landing", LandingJson(after, em, now));
-                        string charge = Power.EntryChargeText(v, CapsuleParts(v, a), after.EntryUT, after.LandUT, now);
+                        string charge = Power.EntryChargeText(v, CapsuleParts(v, em.Dropped), after.EntryUT, after.ChutesUT, now);
                         if (charge != null) plan.Add("charge_warning", charge);
                     }
                 }
@@ -429,22 +461,27 @@ namespace AIBridge.Api
             {
                 try
                 {
-                    EntryModel cm = CapsuleModel(v, a);
+                    EntryModel cm = CapsuleModel(v, LandingDrops(v, a));
                     double tnow = Planetarium.GetUniversalTime();
                     EntryPredictor.Landing l = EntryPredictor.Predict(v.orbit, tnow, cm);
                     if (l != null)
                     {
                         plan.Add("predicted_landing", LandingJson(l, cm, tnow));
                         // FORK: R4-189 (r4)
-                        string charge = Power.EntryChargeText(v, CapsuleParts(v, a), l.EntryUT, l.LandUT, tnow);
+                        string charge = Power.EntryChargeText(v, CapsuleParts(v, cm.Dropped), l.EntryUT, l.ChutesUT, tnow);
                         if (charge != null) plan.Add("charge_warning", charge);
                     }
+                    // FORK: R4-190 (r4) -- said, not left out (a craft kept whole by the legs rule that skips back out had no word)
+                    else plan.Add("predicted_landing", new JObj().Add("note", "no landing worked out: " + EntryPredictor.Why + " (" + cm.Parts + " parts at entry, " + R(cm.Mass, 3) + " t"
+                        + (!cm.Dropped && HasChutes(v) ? "; this landing keeps every stage of a craft with legs or wheels: stage=true drops the stages before the parachutes" : "") + ")"));
                 }
                 catch (Exception e) { plan.Add("predicted_landing", new JObj().Add("note", "no landing worked out: " + e.Message)); }
             }
+            // FORK: R4-188 (r4); R4-190 (r4) -- said plainly that the landing has started anyway (a test read it as a refusal)
             if (SurfaceApi.HasSpot(a) && !p.HasTarget)
-                plan.Add("note", "Not aiming: a spot can only be aimed for this way from orbit, before the de-orbit burn; this lands under the current track (predicted_landing)."
-                    + " On a path already coming down, aim before separating with a small burn: ksp_plan correct body=" + Places.Name(body) + " with lat and lon (or place).");   // FORK: R4-188 (r4)
+                plan.Add("note", "Not aiming, but the landing HAS STARTED: it comes down under the current track (predicted_landing), not at the spot given."
+                    + " A spot can only be aimed for this way from orbit, before the de-orbit burn. ksp_autopilot abort stops it; ksp_land predict=true reads the landing without starting anything."
+                    + " On a path already coming down, aim before separating with a small burn: ksp_plan correct body=" + Places.Name(body) + " with lat and lon (or place).");
             p.ReadLimits(a);   // FORK: R4-167 (r4) -- wait_limit_s, time_limit_s
             if (p.Prelude != null) p.Prelude.WaitLimitS = p.WaitLimitS;
             Autopilot.I.Start(p);

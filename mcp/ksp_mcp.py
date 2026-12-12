@@ -1458,7 +1458,8 @@ def t_ascent(a):
       'window' says when, and the cheapest found); match_planes (with the target,
       at the next crossing); match_velocity (with the target at closest approach). return and correct
       whose path comes down into air give 'landing': where the craft as it will be at entry comes down
-      (lat, lon, biome, water, when, peak g; water_ahead_km / water_back_km along the track). A transfer to a moon
+      (lat, lon, biome, water, when, peak g, where the parachutes open and the touchdown speed, drag area;
+      water_ahead_km / water_back_km along the track). A transfer to a moon
       whose orbit is tilted to yours (Minmus) that the burn alone cannot reach gets a second node, a
       correction at the coast's cheap point ('correction': in_s, dv_m_s, total_dv_m_s; correction=false:
       the burn alone); after the transfer burn plan correct again, from the path as flown. Replaces existing
@@ -1484,7 +1485,7 @@ def t_ascent(a):
        "periapsis_min_km": desc(NUM, "correct, aimed: the entry corridor's lowest periapsis (default 35 % of the air's depth)."),
        "periapsis_max_km": desc(NUM, "correct, aimed: the entry corridor's highest periapsis (default 65 % of the air's depth)."),
        "aim_within_km": desc(NUM, "correct, aimed: refuse when the predicted landing stays further than this from the spot (default 10)."),
-       "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes for capsules).")},
+       "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes whenever it has parachutes).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1557,8 +1558,12 @@ def t_execute(a):
       holds the parachutes until 3.5 km up; a capsule has landed 250 m from its target this way, but allow
       a kilometre or two, and more when the engine has to help on the way down. Aircraft land with ksp_fly.
       With air, the reply's plan has predicted_landing when no de-orbit burn is flown (a capsule already
-      coming down, e.g. home from a moon): lat, lon, biome, water or ground, when, peak g, and water along
-      the track; predict=true gives only that, for the path with its maneuver nodes, and starts nothing.
+      coming down, e.g. home from a moon): lat, lon, biome, water or ground, when, peak g, where and when
+      the parachutes open and the touchdown speed (opened as soon as the game calls it safe), the drag area,
+      and water along the track; predict=true gives only that, for the path with its maneuver nodes, and
+      starts nothing (it leaves out the stages before the parachutes whenever there are parachutes; this
+      landing itself keeps them on a craft with legs or wheels unless stage=true). Given a spot it cannot
+      aim for (not in orbit), ksp_land still STARTS the landing, unaimed; predict=true is the read-only form.
       To aim a capsule already on its way down, use ksp_plan correct with lat and lon (or place) before
       separating. charge_warning (here and in ksp_plan's 'landing' replies): the charge will not hold the
       attitude to the parachutes; from then the craft is not held tail-first and the landing scatters by

@@ -87,20 +87,21 @@ namespace AIBridge.Pilot
         }
 
         /// <summary>
-        /// FORK: R4-189 (r4) -- whether the charge holds the attitude to the parachutes (about 30 s before the ground) on an entry
-        /// that reaches the air at <paramref name="entryUT"/> and the ground at <paramref name="landUT"/>, the parts in
+        /// FORK: R4-189 (r4) -- whether the charge holds the attitude to the parachutes on an entry that reaches the air at
+        /// <paramref name="entryUT"/> and opens its parachutes at <paramref name="chutesUT"/> (R4-190: from the prediction; 30 s
+        /// before the ground when it has none), the parts in
         /// <paramref name="kept"/> going on alone from the top of the air (the stages before the parachutes dropped there, their
         /// batteries with them). Null when it does; else the warning. A 10 EC capsule ran flat at 35-44 km: not held tail-first
         /// from there, it came down 6-9 km from its predicted spot in both of two aimed landings.
         /// </summary>
-        public static string EntryChargeText(Vessel v, List<Part> kept, double entryUT, double landUT, double now)
+        public static string EntryChargeText(Vessel v, List<Part> kept, double entryUT, double chutesUT, double now)
         {
-            if (v == null || kept == null || double.IsNaN(landUT)) return null;
+            if (v == null || kept == null || double.IsNaN(chutesUT)) return null;
             Stored(v, out double all, out double capacity);
             if (capacity <= 0) return null;
             double making = Making(v, out int _);
             double drawAll = HoldDraw(v.parts), drawKept = HoldDraw(kept);
-            double chutes = landUT - 30.0;
+            double chutes = chutesUT;   // FORK: R4-190 (r4) -- was landUT - 30
             double outUT = double.NaN;
             bool drops = kept.Count < v.parts.Count;
             double sep = drops ? Math.Max(now, double.IsNaN(entryUT) ? now : entryUT) : chutes;

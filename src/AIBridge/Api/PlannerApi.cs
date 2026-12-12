@@ -738,7 +738,7 @@ namespace AIBridge.Api
             // FORK: R4-165 (r4) -- the path check; upstream and r4 before: no arrival was a warning, and the node stayed
             List<string> problems = CheckArrival(node, body, desired, null, out Orbit result);
             if (result != null) o.Add("arrival", new JObj().Add("body", Places.Name(body)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desired - body.Radius)).Add("inclination_deg", Math.Round(result.inclination, 1)));
-            AddLanding(o, v, result, now);   // FORK: R4-188 (r4)
+            AddLanding(o, v, result, now, c.Args);   // FORK: R4-188 (r4); R4-190 (r4) -- stage= taken
             Verdict(c, solver, node, o, problems, now, "The miss may be too large for a small correction: try an earlier burn (in_seconds), or a larger change by hand (ksp_node) while watching target_approach.");
             c.Result = o;
         }
@@ -749,16 +749,17 @@ namespace AIBridge.Api
         /// FORK: R4-188 (r4) -- 'landing' in a reply whose path comes down into air: where, when, ground or water, for the craft as it will be
         /// at entry. Nothing when the patch stays out of the air.
         /// </summary>
-        static void AddLanding(JObj o, Vessel v, Orbit home, double now)
+        static void AddLanding(JObj o, Vessel v, Orbit home, double now, Args args)
         {
             if (home == null || !home.referenceBody.atmosphere || home.PeA >= home.referenceBody.atmosphereDepth) return;
             try
             {
-                EntryModel model = NavApi.CapsuleModel(v, null);
+                // FORK: R4-190 (r4) -- the stages before the parachutes left out whenever there are parachutes, or as stage= says (it was not passed on)
+                EntryModel model = NavApi.CapsuleModel(v, NavApi.PredictionDrops(v, args));
                 EntryPredictor.Landing l = EntryPredictor.Predict(home, Math.Max(now, home.StartUT), model);
-                o.Add("landing", l != null ? NavApi.LandingJson(l, model, now) : new JObj().Add("note", "no landing worked out: " + EntryPredictor.Why));
+                o.Add("landing", l != null ? NavApi.LandingJson(l, model, now) : new JObj().Add("note", "no landing worked out: " + EntryPredictor.Why + " (" + model.Parts + " parts at entry, " + Math.Round(model.Mass, 3) + " t)"));
                 // FORK: R4-189 (r4) -- whether the charge holds the attitude to the parachutes
-                string charge = l != null ? Power.EntryChargeText(v, NavApi.CapsuleParts(v, null), l.EntryUT, l.LandUT, now) : null;
+                string charge = l != null ? Power.EntryChargeText(v, NavApi.CapsuleParts(v, model.Dropped), l.EntryUT, l.ChutesUT, now) : null;
                 if (charge != null) o.Add("charge_warning", charge);
             }
             catch (Exception e) { o.Add("landing", new JObj().Add("note", "no landing worked out: " + e.Message)); }
@@ -789,7 +790,7 @@ namespace AIBridge.Api
             else if (orbit.referenceBody != body && orbit.patchEndTransition == Orbit.PatchTransitionType.ESCAPE) ut = orbit.EndUT + 900;
             else ut = now + 600;
 
-            EntryModel model = NavApi.CapsuleModel(v, c.Args);
+            EntryModel model = NavApi.CapsuleModel(v, NavApi.PredictionDrops(v, c.Args));   // FORK: R4-190 (r4)
             Vector3d spotDir = LandingPlanner.SurfaceDirection(body, spot.Lat, spot.Lon);
             double ground = Math.Max(0, body.TerrainAltitude(spot.Lat, spot.Lon, true));
             ClearNodes(solver);
@@ -1076,7 +1077,7 @@ namespace AIBridge.Api
                 if (result.eccentricity < 1.0) arrival.Add("apoapsis_m", Math.Round(result.ApA));
                 if (ReachesPeriapsis(result)) arrival.Add("periapsis_in_s", Math.Round(PeriapsisUT(result) - now));
                 o.Add("arrival", arrival);
-                AddLanding(o, v, result, now);   // FORK: R4-188 (r4)
+                AddLanding(o, v, result, now, c.Args);   // FORK: R4-188 (r4); R4-190 (r4) -- stage= taken
             }
             string hint = result == null
                 ? "Is there enough delta-v, and is the orbit roughly circular?"

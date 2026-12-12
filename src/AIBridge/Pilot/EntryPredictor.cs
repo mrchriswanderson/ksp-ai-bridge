@@ -15,9 +15,79 @@ namespace AIBridge.Pilot
 
         public double Mass;
         public int Parts;
+        /// <summary>FORK: R4-190 (r4) -- the stages before the parachutes are left out (they drop at entry).</summary>
+        public bool Dropped;
+        /// <summary>FORK: R4-190 (r4) -- the tail-first drag area at Mach 3 from the parts' figures as they stood, before they were worked out again.</summary>
+        public double AsFoundMach3 = double.NaN;
+        /// <summary>FORK: R4-190 (r4) -- the parts whose figures came out more than 2 % different when worked out again (Mach 3, tail-first).</summary>
+        public readonly List<object> Changed = new List<object>();
+        /// <summary>FORK: R4-190 (r4) -- every kept part's tail-first drag area at Mach 3 as worked out, largest first, with its cube weights (ksp_land predict=true).</summary>
+        public readonly List<KeyValuePair<double, object>> PartAreas = new List<KeyValuePair<double, object>>();
+        /// <summary>FORK: R4-190 (r4) -- the parachutes still packed, as the game opens them.</summary>
+        public readonly List<Chute> Chutes = new List<Chute>();
+        /// <summary>FORK: R4-190 (r4) -- parachutes held until this height above the ground (an aimed landing: 3,500 m); NaN: opened when the game calls it safe.</summary>
+        public double ChutesHeldTo = double.NaN;
         readonly double[] area = new double[Steps];
-        static readonly System.Reflection.FieldInfo originalDrag =
-            typeof(DragCubeList).GetField("weightedDragOrig", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        static readonly System.Reflection.FieldInfo originalDrag = typeof(DragCubeList).GetField("weightedDragOrig", Any);
+        static readonly System.Reflection.FieldInfo occlusionField = typeof(DragCubeList).GetField("occlusionMultiplier", Any);   // FORK: R4-190 (r4)
+        static readonly System.Reflection.FieldInfo rotateField = typeof(DragCubeList).GetField("rotateDragVector", Any);         // FORK: R4-190 (r4)
+        static readonly System.Reflection.FieldInfo animField = typeof(ModuleParachute).GetField("Anim", Any);                   // FORK: R4-190 (r4)
+
+        /// <summary>
+        /// FORK: R4-190 (r4) -- a packed parachute as the game opens it (ModuleParachute and FlightIntegrator, read in their IL): its drag
+        /// area half and fully open, the air pressure it needs, the height it opens fully at, how hot the air may be, how long it takes.
+        /// </summary>
+        public sealed class Chute
+        {
+            public string Name;
+            public double MinPressureAtm, DeployHeight, SafeTemperature, HeatBase, HeatPower, HeatScalar, HeatFade, SemiSeconds, FullSeconds, Curve;
+            public readonly double[] Semi = new double[Steps], Full = new double[Steps];
+
+            /// <summary>
+            /// Whether the game calls it safe to open (deploymentSafeState SAFE, which the landing program waits for): ModuleParachute.DeploySafe
+            /// compares the shock temperature SetConvectiveStats(vessel.atmDensity, vessel.externalTemperature, vessel.mach, ...) sets with
+            /// chuteMaxTemp * safeMult; externalTemperature is FlightIntegrator's, the larger of the air's temperature and CalculateShockTemperature.
+            /// </summary>
+            public bool Safe(CelestialBody body, double density, double speed, double mach, double airTemperature)
+            {
+                if (density <= 0) return true;
+                double lerp = Math.Pow(Clamp01((mach - PhysicsGlobals.NewtonianMachTempLerpStartMach) / (PhysicsGlobals.NewtonianMachTempLerpEndMach - PhysicsGlobals.NewtonianMachTempLerpStartMach)),
+                                       PhysicsGlobals.NewtonianMachTempLerpExponent);
+                double shock = speed * PhysicsGlobals.NewtonianTemperatureFactor;
+                if (lerp > 0) shock += (PhysicsGlobals.MachTemperatureScalar * Math.Pow(speed, PhysicsGlobals.MachTemperatureVelocityExponent) - shock) * lerp;
+                double scale = 1.0;
+                try { scale = HighLogic.CurrentGame.Parameters.Difficulty.ReentryHeatScale; } catch { }
+                double external = Math.Max(airTemperature, shock * scale * body.shockTemperatureMultiplier);
+                double start = PhysicsGlobals.FullToCrossSectionLerpStart;
+                double mult = Math.Pow(HeatBase + mach, HeatPower);
+                mult = 1.0 + (mult - 1.0) * Clamp01((mach * HeatScalar - start) / (PhysicsGlobals.FullToCrossSectionLerpEnd - start));
+                mult = 1.0 + (mult - 1.0) * Clamp01(density * HeatFade);
+                return external * mult <= SafeTemperature;
+            }
+
+            /// <summary>Its drag area <paramref name="seconds"/> after it began to open half way (semi) or fully (full), the game's weights of the two cubes.</summary>
+            public double Area(double mach, double semiFor, double fullFor)
+            {
+                if (double.IsNaN(semiFor)) return 0;
+                double semi = Lookup(Semi, mach);
+                if (double.IsNaN(fullFor)) return semi * Opened(semiFor, SemiSeconds);
+                double w = Opened(fullFor, FullSeconds);
+                return semi * (1 - w) + Lookup(Full, mach) * w;
+            }
+
+            double Opened(double seconds, double length) => length <= 1e-3 ? 1.0 : Math.Pow(Clamp01(seconds / length), Curve);
+        }
+
+        static double Clamp01(double x) => x < 0 ? 0 : x > 1 ? 1 : x;
+
+        static double Lookup(double[] table, double mach)
+        {
+            double x = Math.Max(0, mach) / MachStep;
+            int i = (int)x;
+            if (i >= Steps - 1) return table[Steps - 1];
+            return table[i] + (table[i + 1] - table[i]) * (x - i);
+        }
 
         /// <summary>The parts left after every decoupler staged before the parachutes has fired.</summary>
         public static List<Part> KeptParts(Vessel v, bool dropStages)
@@ -51,8 +121,23 @@ namespace AIBridge.Pilot
         public static EntryModel For(Vessel v, bool dropStages)
         {
             List<Part> kept = KeptParts(v, dropStages);
-            var m = new EntryModel { Parts = kept.Count };
+            var m = new EntryModel { Parts = kept.Count, Dropped = kept.Count < v.parts.Count };
             foreach (Part p in kept) m.Mass += p.mass + p.GetResourceMass();
+            Vector3 nose = v.ReferenceTransform.up;
+            // FORK: R4-190 (r4) -- every kept part's figures worked out again by the game's own rules, as FlightIntegrator.Setup does
+            // after a load (weights, then what the neighbours hide), not taken as they stand. Two readings of the same coasting capsule,
+            // 8 s after a separation in flight and again after a quickload of the save made there, came down 21 km apart (a test,
+            // 2026-12-12: 7.7 km short and 14.1 km long of the landing; about 17 % of drag area, by a replay of the flight record), while
+            // aimed landings, whose figures came from this refresh on the stack, landed 0.9 to 1.6 km off. As found and as worked out
+            // are both kept, per part where they differ (Changed), to tell which part's figures were off.
+            var asFound = new Dictionary<Part, double>();
+            double asFoundSum = 0;
+            foreach (Part p in kept) { double x = AreaAt(p, nose, 3f); asFound[p] = x; asFoundSum += x; }
+            m.AsFoundMach3 = asFoundSum;
+            foreach (Part p in kept)
+                if (p.DragCubes != null && !p.DragCubes.None) { p.DragCubes.ForceUpdate(true, true); p.DragCubes.SetDragWeights(); }
+            foreach (Part p in kept)
+                if (p.DragCubes != null && !p.DragCubes.None) { p.DragCubes.RequestOcclusionUpdate(); p.DragCubes.SetPartOcclusion(); }
             // The drag figures have to be the ones the vessel will have after separation. They differ from
             // today's in that a face a dropped part is bolted to (the heat shield's underside) is hidden
             // now, and its drag coefficient is cut down with it. Uncover those faces, read the figures, and
@@ -60,7 +145,6 @@ namespace AIBridge.Pilot
             // figures agree to three decimals. The shroud's own drag cube stays in use, so it is left alone.)
             var keptSet = new HashSet<Part>(kept);
             var touched = new List<Part>();
-            var unshrouded = new List<Part>();
             foreach (Part p in kept)
             {
                 if (p.DragCubes == null || p.DragCubes.None) continue;
@@ -68,7 +152,6 @@ namespace AIBridge.Pilot
                 foreach (AttachNode node in p.attachNodes) if (node.attachedPart != null && !keptSet.Contains(node.attachedPart)) borders = true;
                 if (!borders) continue;
                 touched.Add(p);
-                Refresh(p);
                 float[] exposed = p.DragCubes.AreaOccluded, full = p.DragCubes.WeightedArea, drag = p.DragCubes.WeightedDrag;
                 float[] own = originalDrag != null ? originalDrag.GetValue(p.DragCubes) as float[] : null;
                 foreach (AttachNode node in p.attachNodes)
@@ -82,29 +165,111 @@ namespace AIBridge.Pilot
             try
             {
                 // Tail-first: the air arrives from the direction the nose points away from.
-                Vector3 nose = v.ReferenceTransform.up;
                 for (int n = 0; n < Steps; n++)
                 {
                     double sum = 0;
-                    foreach (Part p in kept)
-                    {
-                        if (p.ShieldedFromAirstream || p.DragCubes == null || p.DragCubes.None) continue;
-                        p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(nose), (float)(n * MachStep));
-                        sum += p.DragCubes.AreaDrag;
-                    }
+                    foreach (Part p in kept) sum += AreaAt(p, nose, (float)(n * MachStep));
                     m.area[n] = sum;
+                }
+                // FORK: R4-190 (r4) -- the parts whose figures the refresh changed (a separation face uncovered is said as such)
+                foreach (Part p in kept)
+                {
+                    double now = AreaAt(p, nose, 3f), was = asFound[p];
+                    if (p.DragCubes != null && !p.DragCubes.None)
+                        m.PartAreas.Add(new KeyValuePair<double, object>(now, new JObj().Add("part", p.partInfo != null ? p.partInfo.title : p.name).Add("mach3", Math.Round(now, 3)).Add("cubes", CubeWeights(p))));
+                    if (Math.Abs(now - was) > Math.Max(0.01, 0.02 * Math.Abs(was)))
+                        m.Changed.Add(new JObj().Add("part", p.partInfo != null ? p.partInfo.title : p.name).Add("as_found", Math.Round(was, 3)).Add("worked_out", Math.Round(now, 3))
+                            .Add("separation_face", touched.Contains(p)).Add("cubes", CubeWeights(p)));
                 }
             }
             finally
             {
-                foreach (Part p in unshrouded)
-                {
-                    p.DragCubes.SetCubeWeight("Fairing", 1f);
-                    p.DragCubes.SetCubeWeight("Clean", 0f);
-                }
                 foreach (Part p in touched) Refresh(p);
             }
+            // FORK: R4-190 (r4) -- the parachutes still packed, as the game opens them
+            bool thinAir = v.mainBody != null && v.mainBody.atmosphere && v.mainBody.GetPressure(0) * PhysicsGlobals.KpaToAtmospheres < 0.25;
+            foreach (Part p in kept)
+            {
+                ModuleParachute c = p.FindModuleImplementing<ModuleParachute>();
+                if (c == null || p.DragCubes == null || p.DragCubes.None) continue;
+                if (c.deploymentState != ModuleParachute.deploymentStates.STOWED && c.deploymentState != ModuleParachute.deploymentStates.ACTIVE) continue;
+                var chute = new Chute
+                {
+                    Name = p.partInfo != null ? p.partInfo.title : p.name,
+                    // (the landing program lowers the opening pressure to 0.01 atm where the air at the ground is under 0.25 atm: ReentryProgram)
+                    MinPressureAtm = thinAir ? Math.Min(c.minAirPressureToOpen, 0.01) : c.minAirPressureToOpen,
+                    DeployHeight = c.deployAltitude, SafeTemperature = c.chuteMaxTemp * c.safeMult,
+                    HeatBase = c.machHeatMultBase, HeatPower = c.machHeatMultPow, HeatScalar = c.machHeatMultScalar, HeatFade = c.machHeatDensityFadeoutMult,
+                    SemiSeconds = OpeningSeconds(c, c.semiDeployedAnimation, c.semiDeploymentSpeed), FullSeconds = OpeningSeconds(c, c.fullyDeployedAnimation, c.deploymentSpeed),
+                    Curve = c.deploymentCurve
+                };
+                try
+                {
+                    if (ChuteTable(p, "SEMIDEPLOYED", chute.Semi) && ChuteTable(p, "DEPLOYED", chute.Full)) m.Chutes.Add(chute);
+                }
+                catch (Exception e) { BridgeHost.LogWarn("entry model: parachute " + chute.Name + ": " + e.Message); }
+            }
             return m;
+        }
+
+        /// <summary>FORK: R4-190 (r4) -- one part's tail-first drag area at a Mach number, as its figures stand (0 when shielded from the air).</summary>
+        static double AreaAt(Part p, Vector3 nose, float mach)
+        {
+            if (p.ShieldedFromAirstream || p.DragCubes == null || p.DragCubes.None) return 0;
+            p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(nose), mach);
+            return p.DragCubes.AreaDrag;
+        }
+
+        static string CubeWeights(Part p)
+        {
+            var cubes = new List<string>();
+            foreach (DragCube c in p.DragCubes.Cubes) cubes.Add(c.Name + "=" + Math.Round(c.Weight, 2));
+            return string.Join(" ", cubes.ToArray()) + (p.ShieldedFromAirstream ? " (shielded)" : "");
+        }
+
+        /// <summary>FORK: R4-190 (r4) -- seconds the opening animation takes at the module's speed (normalised time 0 to 1, as the module plays it).</summary>
+        static double OpeningSeconds(ModuleParachute c, string clip, float speed)
+        {
+            double length = 1.0;
+            try { if (animField != null && animField.GetValue(c) is Animation a && !string.IsNullOrEmpty(clip) && a[clip] != null) length = a[clip].length; } catch { }
+            return speed > 1e-4f ? length / speed : 0.0;
+        }
+
+        /// <summary>
+        /// FORK: R4-190 (r4) -- a packed parachute's drag area Mach by Mach as it would be in the open state named by <paramref name="cube"/>
+        /// (SEMIDEPLOYED, DEPLOYED): that cube alone weighted, nothing hidden by neighbours (the module sets the occlusion multiplier 0 when
+        /// open), the air along the canopy (ModuleParachute turns the drag vector into the canopy's axis; GetArea takes the -Y face). The
+        /// weights, occlusion and drag-vector rotation are put back as they were. False when the part has no such cube.
+        /// </summary>
+        static bool ChuteTable(Part p, string cube, double[] into)
+        {
+            DragCubeList d = p.DragCubes;
+            var saved = new List<KeyValuePair<string, float>>();
+            bool has = false;
+            foreach (DragCube c in d.Cubes) { saved.Add(new KeyValuePair<string, float>(c.Name, c.Weight)); if (c.Name == cube) has = true; }
+            if (!has) return false;
+            object occlusion = occlusionField != null ? occlusionField.GetValue(d) : null;
+            bool rotate = rotateField != null && rotateField.GetValue(d) is bool r && r;
+            try
+            {
+                foreach (KeyValuePair<string, float> w in saved) d.SetCubeWeight(w.Key, w.Key == cube ? 1f : 0f);
+                d.SetOcclusionMultiplier(0f);
+                if (rotate) d.SetDragVectorRotation(false);
+                Refresh(p);
+                for (int n = 0; n < Steps; n++)
+                {
+                    d.SetDrag(Vector3.up, (float)(n * MachStep));
+                    into[n] = d.AreaDrag;
+                }
+                return true;
+            }
+            finally
+            {
+                foreach (KeyValuePair<string, float> w in saved) d.SetCubeWeight(w.Key, w.Value);
+                if (occlusion is float f) d.SetOcclusionMultiplier(f);
+                if (rotate) d.SetDragVectorRotation(true);
+                Refresh(p);
+            }
         }
 
         /// <summary>Per-part drag figures at one Mach number, tail-first, as the parts are right now (for checking the model).</summary>
@@ -240,6 +405,10 @@ namespace AIBridge.Pilot
             /// <summary>From a landing on land: the nearest water along the track ahead and behind (km), NaN when none within 1,000 km.</summary>
             public double WaterAheadKm = double.NaN, WaterBackKm = double.NaN;
             public Vector3d Direction;
+            /// <summary>FORK: R4-190 (r4) -- when and how high the first parachute opens (NaN: none modelled or none opens).</summary>
+            public double ChuteUT = double.NaN, ChuteAltitude = double.NaN;
+            /// <summary>FORK: R4-190 (r4) -- until when the attitude matters (Power.EntryChargeText): the first parachute's opening, else 30 s before the ground.</summary>
+            public double ChutesUT => !double.IsNaN(ChuteUT) ? ChuteUT : LandUT - 30.0;
         }
 
         /// <summary>
@@ -251,16 +420,18 @@ namespace AIBridge.Pilot
         public static Landing Predict(Orbit path, double fromUT, EntryModel model)
         {
             CelestialBody body = path.referenceBody;
-            if (!Land(path, fromUT, model, 0, double.NaN, out Vector3d dir, out double landUT, out double g)) return null;
+            // FORK: R4-190 (r4) -- with the parachutes opening on the way down (chutes: true)
+            if (!Land(path, fromUT, model, 0, double.NaN, out Vector3d dir, out double landUT, out double g, true)) return null;
             LatLon(body, dir, out double lat, out double lon);
             double ground = Math.Max(0, body.TerrainAltitude(lat, lon, true));
             if (ground > 1.0)
             {
-                if (!Land(path, fromUT, model, ground, double.NaN, out dir, out landUT, out g)) return null;
+                if (!Land(path, fromUT, model, ground, double.NaN, out dir, out landUT, out g, true)) return null;
                 LatLon(body, dir, out lat, out lon);
             }
             double terrain = body.TerrainAltitude(lat, lon, true);
-            var l = new Landing { Body = body, Lat = lat, Lon = lon, LandUT = landUT, PeakG = g, Speed = FinalSpeed, Terrain = terrain, Water = body.ocean && terrain < 0, Direction = dir };
+            var l = new Landing { Body = body, Lat = lat, Lon = lon, LandUT = landUT, PeakG = g, Speed = FinalSpeed, Terrain = terrain, Water = body.ocean && terrain < 0, Direction = dir,
+                                  ChuteUT = ChuteUT, ChuteAltitude = ChuteAltitude };
             l.EntryUT = EntryUT;
             try { l.Biome = ScienceUtil.GetExperimentBiome(body, lat, lon); } catch { }
             if (body.ocean && !l.Water) WaterAlong(body, path, dir, l);
@@ -295,11 +466,18 @@ namespace AIBridge.Pilot
                 }
         }
 
-        public static bool Land(Orbit orbit, double fromUT, EntryModel model, double groundAltitude, double temperatureOffset, out Vector3d groundDirection, out double landUT, out double peakG)
+        /// <summary>FORK: R4-190 (r4) -- when and how high the last Land opened the first parachute (NaN: none opened, or not modelled).</summary>
+        public static double ChuteUT { get; private set; } = double.NaN;
+        public static double ChuteAltitude { get; private set; } = double.NaN;
+
+        /// <param name="chutes">FORK: R4-190 (r4) -- open the model's packed parachutes on the way down as the landing program and the game do.</param>
+        public static bool Land(Orbit orbit, double fromUT, EntryModel model, double groundAltitude, double temperatureOffset, out Vector3d groundDirection, out double landUT, out double peakG, bool chutes = false)
         {
             groundDirection = Vector3d.zero;
             landUT = fromUT;
             peakG = 0;
+            ChuteUT = double.NaN;
+            ChuteAltitude = double.NaN;
             CelestialBody body = orbit.referenceBody;
             double radius = body.Radius, top = body.atmosphereDepth, now = Planetarium.GetUniversalTime();
             Why = null;
@@ -341,6 +519,14 @@ namespace AIBridge.Pilot
             // out comes down in air 40 deg further round its day)
             bool along = double.IsNaN(temperatureOffset);
             double warmth = along ? 0 : temperatureOffset, warmthUT = double.NegativeInfinity;
+            // FORK: R4-190 (r4) -- the parachutes: each opens half way (semi) where the landing program deploys it (the game calls it safe,
+            // the pressure is up to its minimum, the craft is coming down; aimed: also no higher than ChutesHeldTo above the ground), and
+            // fully at its deploy height above the ground, its area growing as the game weights its cubes over the opening animation.
+            // Checked on a test flight's record (drogues at 14 km, 270 m/s): the parachutes moved the landing point under 0.1 km; they set when
+            // the craft lands (minutes later) and how fast, and when the attitude stops mattering.
+            int chuteCount = chutes && model.Chutes.Count > 0 ? model.Chutes.Count : 0;
+            double[] semiAt = new double[chuteCount], fullAt = new double[chuteCount];
+            for (int i = 0; i < chuteCount; i++) { semiAt[i] = double.NaN; fullAt[i] = double.NaN; }
 
             Func<Vector3d, Vector3d, double, Vector3d> accel = (pos, v, time) =>
             {
@@ -355,18 +541,29 @@ namespace AIBridge.Pilot
                 double speed = air.magnitude;
                 if (speed < 0.01 || density <= 0) return a;
                 double mach = speed / Math.Max(1.0, body.GetSpeedOfSound(pressure, density));
-                double force = 0.0005 * density * speed * speed * model.Area(mach) * cube * reynolds.Evaluate((float)(density * speed));
+                double drag = model.Area(mach);
+                for (int i = 0; i < chuteCount; i++)
+                    if (!double.IsNaN(semiAt[i])) drag += model.Chutes[i].Area(mach, time - semiAt[i], double.IsNaN(fullAt[i]) ? double.NaN : time - fullAt[i]);   // FORK: R4-190 (r4)
+                double force = 0.0005 * density * speed * speed * drag * cube * reynolds.Evaluate((float)(density * speed));
                 return a - air * (force / (model.Mass * speed));
             };
 
-            for (int n = 0; n < 30000; n++)
+            for (int n = 0; n < 60000; n++)
             {
                 double altitude = r.magnitude - radius;
                 if (altitude <= groundAltitude) break;
                 if (along && t - warmthUT >= 10.0) { warmth = OffsetAbove(body, r); warmthUT = t; }   // FORK: R4-188 (r4)
                 if (altitude > top + 500 && Vector3d.Dot(r, vel) > 0) { Why = "the vessel would skip back out of the atmosphere"; return false; }
+                if (chuteCount > 0 && altitude < top) OpenChutes(body, model, r, vel, spin, altitude, altitude - Math.Max(0, groundAltitude), warmth, t, semiAt, fullAt);   // FORK: R4-190 (r4)
                 double dt = altitude > 45000 ? 2.0 : altitude > 3000 ? 0.5 : 0.25;
                 Vector3d a1 = accel(r, vel, t);
+                if (chuteCount > 0)
+                {
+                    // FORK: R4-190 (r4) -- an opening canopy slows the craft within a fraction of a second: a step short against the drag keeps the sum steady
+                    Vector3d airNow = vel - Vector3d.Cross(spin, r);
+                    double dragAccel = (a1 + r * (mu / Math.Pow(r.magnitude, 3))).magnitude;
+                    if (dragAccel > 1e-6) dt = Math.Min(dt, Math.Max(0.01, 0.2 * airNow.magnitude / dragAccel));
+                }
                 Vector3d midR = r + vel * (dt * 0.5), midV = vel + a1 * (dt * 0.5);
                 Vector3d a2 = accel(midR, midV, t + dt * 0.5);
                 double felt = (a2 + midR * (mu / Math.Pow(midR.magnitude, 3))).magnitude / 9.80665;
@@ -379,6 +576,36 @@ namespace AIBridge.Pilot
             FinalSpeed = (vel - Vector3d.Cross(spin, r)).magnitude;
             groundDirection = LandingPlanner.GroundDirectionAfter(body, r.normalized, -(t - now));
             return true;
+        }
+
+        /// <summary>
+        /// FORK: R4-190 (r4) -- the parachutes that open at this point of a descent on paper (Land): half way where the landing program
+        /// deploys them (ReentryProgram.DeployChutes: safe, the pressure up to the minimum, coming down; aimed: not above ChutesHeldTo),
+        /// fully at the deploy height above the ground (ModuleParachute.ShouldDeploy).
+        /// </summary>
+        static void OpenChutes(CelestialBody body, EntryModel model, Vector3d r, Vector3d vel, Vector3d spin, double altitude, double height, double warmth, double t, double[] semiAt, double[] fullAt)
+        {
+            double pressure = body.GetPressure(altitude);
+            if (pressure <= 0) return;
+            double temperature = Temperature(body, altitude, warmth);
+            double density = body.GetDensity(pressure, temperature);
+            Vector3d air = vel - Vector3d.Cross(spin, r);
+            double speed = air.magnitude;
+            double mach = speed / Math.Max(1.0, body.GetSpeedOfSound(pressure, density));
+            double atm = pressure * PhysicsGlobals.KpaToAtmospheres;
+            bool falling = Vector3d.Dot(r, air) < 0;
+            bool held = !double.IsNaN(model.ChutesHeldTo) && height > model.ChutesHeldTo;
+            for (int i = 0; i < semiAt.Length; i++)
+            {
+                EntryModel.Chute c = model.Chutes[i];
+                if (double.IsNaN(semiAt[i]))
+                {
+                    if (held || !falling || atm < c.MinPressureAtm || !c.Safe(body, density, speed, mach, temperature)) continue;
+                    semiAt[i] = t;
+                    if (double.IsNaN(ChuteUT)) { ChuteUT = t; ChuteAltitude = altitude; }
+                }
+                if (double.IsNaN(fullAt[i]) && height <= c.DeployHeight) fullAt[i] = t;
+            }
         }
 
         public sealed class Plan

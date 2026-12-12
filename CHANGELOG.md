@@ -5,6 +5,14 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Landing predictions that hold from one reading to the next. Two readings of the same coasting capsule, one 8 s after it
+  separated in flight and one after a quickload of the save made there, came down 21 km apart: the drag figures are now worked
+  out again for every part that goes on, by the game's own rules, not taken as they stand. The parachutes open on paper as
+  `ksp_land` opens them, so `landing` and `predicted_landing` say where and when they open and the touchdown speed, and
+  `charge_warning` counts to their opening. Predictions leave out the stages before the parachutes whenever there are
+  parachutes (a Mun return still carrying its lander legs was predicted whole and "would skip back out"), `ksp_plan return`
+  takes `stage`, and `ksp_land predict: true` gives the drag area part by part. `ksp_land` given a spot it cannot aim for
+  says plainly that the landing has started anyway.
 - A capsule that will run flat before its parachutes is warned of. `ksp_land` and `ksp_plan`'s `landing` replies give
   `charge_warning` when the charge will not hold the attitude to the parachutes (counting the batteries dropped with the stages
   before them): a 10 EC capsule ran flat at 35 to 44 km in two aimed landings, was not held tail-first from there and came down
