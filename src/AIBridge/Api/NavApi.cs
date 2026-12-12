@@ -352,6 +352,11 @@ namespace AIBridge.Api
             else o.Add("parachutes", model.Chutes.Count == 0 ? "none packed on the parts that go on" : "none opens on this path on paper (the game never calls it safe, or the air stays too thin)");
             o.Add("staged_before_entry", model.Dropped).Add("drag_area_mach3", R(model.Area(3), 3));
             if (model.Changed.Count > 0) o.Add("drag_as_found_mach3", R(model.AsFoundMach3, 3)).Add("drag_parts_worked_out_again", model.Changed);
+            // FORK: R4-190 (r4) -- a shield read "Clean" (after a quickload of a separated craft): its predictions ran long in tests
+            if (model.CleanShroud != null)
+                o.Add("drag_warning", model.CleanShroud + " reads its clean drag cube, as after a quickload of a craft already separated (after a separation in flight it reads its"
+                    + " shroud, about 17 % more drag on a 1.25 m capsule): flights from this state came down 7 to 14 km short of such predictions, between the two."
+                    + " Predictions from a craft separated in flight came within 0.4 to 1.8 km.");
             if (!double.IsNaN(l.WaterAheadKm)) o.Add("water_ahead_km", l.WaterAheadKm);
             if (!double.IsNaN(l.WaterBackKm)) o.Add("water_back_km", l.WaterBackKm);
             o.Add("note", "Predicted for the craft as it will be " + (model.Dropped ? "after the stages before its parachutes" : "now, nothing dropped") + ", held tail-first, with the game's own drag figures and air,"

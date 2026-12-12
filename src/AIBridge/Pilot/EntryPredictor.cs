@@ -23,6 +23,13 @@ namespace AIBridge.Pilot
         public readonly List<object> Changed = new List<object>();
         /// <summary>FORK: R4-190 (r4) -- every kept part's tail-first drag area at Mach 3 as worked out, largest first, with its cube weights (ksp_land predict=true).</summary>
         public readonly List<KeyValuePair<double, object>> PartAreas = new List<KeyValuePair<double, object>>();
+        /// <summary>
+        /// FORK: R4-190 (r4) -- a kept part with a shroud (its drag cubes "Fairing" and "Clean", ModuleJettison) reads "Clean" while it
+        /// would have read "Fairing" after a separation in flight: the case after a quickload of a craft already separated. The game
+        /// flies what it reads, and the two differ by about 17 % of drag area on a 1.25 m capsule; flights from that state came down
+        /// between the two predictions (7.4 and 14.1 km short of this one), and those after a separation in flight 0.4 to 1.8 km off.
+        /// </summary>
+        public string CleanShroud;
         /// <summary>FORK: R4-190 (r4) -- the parachutes still packed, as the game opens them.</summary>
         public readonly List<Chute> Chutes = new List<Chute>();
         /// <summary>FORK: R4-190 (r4) -- parachutes held until this height above the ground (an aimed landing: 3,500 m); NaN: opened when the game calls it safe.</summary>
@@ -176,6 +183,8 @@ namespace AIBridge.Pilot
                 foreach (Part p in kept)
                 {
                     double now = AreaAt(p, nose, 3f), was = asFound[p];
+                    if (p.DragCubes != null && !p.DragCubes.None && m.CleanShroud == null && HasCube(p, "Fairing") && HasCube(p, "Clean") && Weight(p, "Clean") > 0.5f)
+                        m.CleanShroud = p.partInfo != null ? p.partInfo.title : p.name;   // FORK: R4-190 (r4)
                     if (p.DragCubes != null && !p.DragCubes.None)
                         m.PartAreas.Add(new KeyValuePair<double, object>(now, new JObj().Add("part", p.partInfo != null ? p.partInfo.title : p.name).Add("mach3", Math.Round(now, 3)).Add("cubes", CubeWeights(p))));
                     if (Math.Abs(now - was) > Math.Max(0.01, 0.02 * Math.Abs(was)))
@@ -241,6 +250,19 @@ namespace AIBridge.Pilot
         /// open), the air along the canopy (ModuleParachute turns the drag vector into the canopy's axis; GetArea takes the -Y face). The
         /// weights, occlusion and drag-vector rotation are put back as they were. False when the part has no such cube.
         /// </summary>
+        /// <summary>
+        /// FORK: R4-190 (r4) -- a check of the parachute model in flight: the drag area the entry model gives this part fully open at
+        /// this Mach number (ChuteTable's DEPLOYED figure), to set beside the area the game applies (DragCubes.AreaDrag after its own
+        /// SetDrag). NaN when it has no such cube. A test descent under four radial chutes came down at 3.5 m/s against 2.7 modelled.
+        /// </summary>
+        public static double ModelledOpenArea(Part p, float mach)
+        {
+            if (p == null || p.DragCubes == null || p.DragCubes.None) return double.NaN;
+            var table = new double[Steps];
+            try { return ChuteTable(p, "DEPLOYED", table) ? Lookup(table, mach) : double.NaN; }
+            catch { return double.NaN; }
+        }
+
         static bool ChuteTable(Part p, string cube, double[] into)
         {
             DragCubeList d = p.DragCubes;
@@ -289,6 +311,12 @@ namespace AIBridge.Pilot
                     .Add("cd", string.Join(" ", Array.ConvertAll(p.DragCubes.WeightedDrag, x => Math.Round(x, 2).ToString()))));
             }
             return rows;
+        }
+
+        static float Weight(Part p, string name)
+        {
+            foreach (DragCube cube in p.DragCubes.Cubes) if (cube.Name == name) return cube.Weight;
+            return 0f;
         }
 
         static bool HasCube(Part p, string name)

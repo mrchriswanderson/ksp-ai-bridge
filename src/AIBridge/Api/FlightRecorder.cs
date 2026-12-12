@@ -315,13 +315,17 @@ namespace AIBridge.Api
         //   afterwards): each parachute's state change is an event, with the speed, heights and g of that moment.
         readonly Dictionary<uint, string> chuteStates = new Dictionary<uint, string>();
         Guid chuteVessel;
+        // FORK: R4-190 (r4) -- since when each parachute is fully open (game time), and those whose drag area has been told
+        readonly Dictionary<uint, double> chuteOpenSince = new Dictionary<uint, double>();
+        readonly HashSet<uint> chuteAreaTold = new HashSet<uint>();
 
         /// <summary>Each parachute of the active craft whose state changed since the last frame: a "parachute" event. A craft
         /// switched to has its parachutes' states taken without events.</summary>
         void Chutes(Vessel v)
         {
             bool seed = v.id != chuteVessel;
-            if (seed) { chuteStates.Clear(); chuteVessel = v.id; }
+            if (seed) { chuteStates.Clear(); chuteVessel = v.id; chuteOpenSince.Clear(); chuteAreaTold.Clear(); }
+            double ut = Planetarium.GetUniversalTime();
             for (int i = 0; i < v.parts.Count; i++)
             {
                 Part p = v.parts[i];
@@ -329,6 +333,19 @@ namespace AIBridge.Api
                 {
                     if (!(p.Modules[j] is ModuleParachute chute)) continue;
                     string st = ChuteState(chute.deploymentState);
+                    // FORK: R4-190 (r4) -- fully open 8 s (past its opening animation) and in the air: the drag area the game gives it now
+                    // against the entry model's, once per parachute (a check of the model: a test came down at 3.5 m/s against 2.7 modelled)
+                    if (chute.deploymentState == ModuleParachute.deploymentStates.DEPLOYED && !v.LandedOrSplashed)
+                    {
+                        if (!chuteOpenSince.ContainsKey(p.persistentId)) chuteOpenSince[p.persistentId] = ut;
+                        else if (ut - chuteOpenSince[p.persistentId] >= 8.0 && chuteAreaTold.Add(p.persistentId) && p.DragCubes != null)
+                        {
+                            double flown = p.DragCubes.AreaDrag, modelled = Pilot.EntryModel.ModelledOpenArea(p, (float)v.mach);
+                            Autopilot.I?.Log?.Add("parachute " + p.partInfo.title + ": open, drag area " + Num(flown, 2) + " as the game flies it, "
+                                + (double.IsNaN(modelled) ? "not modelled" : Num(modelled, 2) + " in the entry model (x" + Num(modelled / Math.Max(1e-6, flown), 2) + ")")
+                                + " at Mach " + Num(v.mach, 3) + ", " + Num(v.srfSpeed, 1) + " m/s");
+                        }
+                    }
                     if (chuteStates.TryGetValue(p.persistentId, out string was) && was == st) continue;
                     chuteStates[p.persistentId] = st;
                     if (seed || was == null) continue;
