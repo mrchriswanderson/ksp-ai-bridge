@@ -91,6 +91,7 @@ namespace AIBridge.Api
             // FORK: R4-54 (r4) -- a plan whose own abort_if already holds is refused here (it failed at step 1 a moment later)
             string holdsNow = PlanGuards.Tripped(plan.AbortIf, null, PlanGuards.Flown());
             if (holdsNow != null) throw new ApiException("Not started: " + holdsNow + " holds already, before step 1. abort_if is \"any of\": conditions that must hold together go in \"all\": {...} (\"body\" beside conditions on the flight qualifies them).");
+            var anyOf = new List<string>();   // FORK: R4-198 (r4)
             for (int n = 0; n < raw.Count; n++)
             {
                 var s = new Args(raw[n]);
@@ -107,6 +108,8 @@ namespace AIBridge.Api
                 // FORK: R4-171 (r4) -- for_s taken out of the until
                 if (step.Until != null) { step.Until = Hold.Split(step.Until, out double untilHoldS); step.UntilHold = new Hold(untilHoldS); }
                 if (step.Until != null) NavApi.CheckConditions(step.Until);
+                string either = AnyOf(step.Until);   // FORK: R4-198 (r4)
+                if (either != null) anyOf.Add((n + 1) + " (" + either + ")");
                 // FORK: cs18 -- C: the step's require and abort_if
                 step.Require = PlanGuards.Read(s, "require", "steps[" + n + "]");
                 step.AbortIf = PlanGuards.Read(s, "abort_if", "steps[" + n + "]", out double stepHoldS);
@@ -123,7 +126,25 @@ namespace AIBridge.Api
             current = plan;
             host.Note("flight plan '" + plan.Name + "' started (" + plan.Steps.Count + " steps)");
             host.RunBackground(Run(plan), "flight plan");
-            return Status();
+            JObj reply = Status();
+            // FORK: R4-198 (r4) -- said at the start: a hop's brake fired at take-off, its wait {height_above_ground_below 2500,
+            // vertical_speed_below -10} ending on the height (the craft stood on the ground)
+            if (anyOf.Count > 0)
+                reply.Add("until_note", "An until of several conditions ends on the FIRST that holds: step " + string.Join("; ", anyOf.GetRange(0, Math.Min(anyOf.Count, 5)).ToArray()) +
+                    (anyOf.Count > 5 ? "; and " + (anyOf.Count - 5) + " more steps" : "") + ". Conditions that must hold together go in \"all\": {...}.");
+            return reply;
+        }
+
+        /// <summary>FORK: R4-198 (r4) -- an until's conditions when there are several ("a or b"), else null. "body" beside conditions on the
+        /// flight qualifies them and is not one of its own (Conditions.BodyQualifies); an "all" group counts as one.</summary>
+        static string AnyOf(Args until)
+        {
+            if (until == null) return null;
+            bool qualifies = Conditions.BodyQualifies(until, out Args _, out Args _);
+            var keys = new List<string>();
+            foreach (string key in until.Map.Keys)
+                if (!(qualifies && key == "body")) keys.Add(key == "all" ? "all {...}" : key);
+            return keys.Count < 2 ? null : string.Join(" or ", keys.ToArray());
         }
 
         static object Abort(Args a)

@@ -2088,11 +2088,13 @@ def t_universe(a):
 # FORK: cs13 -- archive: the career's science collected and left
 # FORK: R4-15 (r4) -- status's sub_biome
 # FORK: R4-60 (r4) -- part on run/transmit/reset; run fires one copy of each experiment unless all=true
+# FORK: R4-197 (r4) -- all=true said as spending the spares (read as "every experiment")
 # FORK: R4-182 (r4) -- survey (science by the biome, in the game), survey_stop, collect (names what the box refused)
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
       value; run performs every experiment possible in the current situation (or the named one) without
-      popups, one copy of each (a second barometer gives the same result again; all=true runs every copy;
+      popups, one copy of each (a second barometer gives the same result again; all=true runs EVERY COPY and so
+      uses up spare single-use parts, a second Science Jr. or Goo, at this one place: leave it out to run every experiment once;
       part=<id or name> runs only that part's: ids are part_id in status), and skips one whose needs are not met, saying what is missing (a kerbal in its part, a
       scientist, control of the craft), as the game's own button does; doors a run opens (Science Jr., Goo)
       stay open: the reply names them, close them with ksp_part_action before entry; status shows the same as the
@@ -2123,7 +2125,7 @@ def t_universe(a):
        "collect": desc(BOOL, "survey: put each result into the box and ready the experiment again (default true)."),
        "reset_refused": desc(BOOL, "collect: discard the copies the box refused (it holds their subject), so their parts can run again (default false)."),
        "part": desc(STR, "run/transmit/reset: only this part's experiments (part_id from status, or a part name)."),
-       "all": desc(BOOL, "run: every copy of each experiment, not one (default false)."),
+       "all": desc(BOOL, "run: every COPY of each experiment, spares too (default false: every experiment once, spares kept for the next site)."),
        "all_experiments": BOOL, "detail": desc(BOOL, "archive: each situation's experiments and biomes, and the experiment list.")},
       ["action"], title="Science")
 def t_science(a):
@@ -3032,6 +3034,7 @@ dock, and steps that switch, such as eva or switch_vessel): if another craft is 
 click in the game, a kerbal's EVA), the plan ends before its next step; only the warp is stopped."""
 
 # FORK: cs18 -- C: FLIGHT_PLAN_GUARDS joined in after the steps' keys; F07
+# FORK: R4-198 (r4) -- an until is "any of", said with the trap a hop fell into
 FLIGHT_PLAN_DESCRIPTION = """Hand the game a whole sequence of commands to carry out by itself. Each step runs
 when the one before has finished, including any autopilot program it started, so a mission leg needs one
 call instead of dozens, and it keeps running even if you are not waiting on it.
@@ -3039,7 +3042,9 @@ action=start with 'steps': a list of {"do": <command>, ...its parameters}, at mo
 mission into plans run one after another). Commands are the bridge's own
 (list them with ksp_raw method="help"): launch, ascent, set_target, plan, execute_node, warp, land,
 quicksave, control, attitude, part_do, science_run, dock, undock, drive, fly, eva, recover, and "wait". A step may
-add "until": {conditions as in ksp_wait} to hold until they are met, "timeout_s" (default 1800), and
+add "until": {conditions as in ksp_wait} to hold until they are met (ANY of them: the first that holds ends the
+step, e.g. {"height_above_ground_below": 2500, "vertical_speed_below": -10} ends at once on the ground; both together
+is {"all": {...}}; the start reply's until_note lists such steps), "timeout_s" (default 1800), and
 "optional": true to carry on if it fails. The plan stops at the first failed step. For part_do give the
 button as "action" (e.g. {"do":"part_do","part":"all","action":"Extend"}), since "do" names the command.
 """ + FLIGHT_PLAN_GUARDS + """

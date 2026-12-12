@@ -199,11 +199,31 @@ namespace AIBridge.Api
             var ran = new List<object>();
             var ranParts = new List<Part>();  // FORK: R4-83 (r4)
             var skipped = new List<object>();
-            RunMatching(v, filter, partSelector, every, situation, kindsRun, ran, ranParts, skipped, null);   // FORK: R4-154 (r4) -- the loop shared with science_on_touch
+            var ranModules = every ? new List<ModuleScienceExperiment>() : null;   // FORK: R4-197 (r4)
+            RunMatching(v, filter, partSelector, every, situation, kindsRun, ran, ranParts, skipped, ranModules);   // FORK: R4-154 (r4) -- the loop shared with science_on_touch
             if (ran.Count == 0 && skipped.Count == 0) throw new ApiException(!string.IsNullOrEmpty(partSelector) ? "No experiment on the part(s) '" + partSelector + "'" + (string.IsNullOrEmpty(filter) ? "" : " matches '" + filter + "'") + "." :
                 string.IsNullOrEmpty(filter) ? "This vessel carries no science experiments." : "No experiment matches '" + filter + "'.");
             yield return new WaitSec(1.5f);
-            FinishRun(v, ran, ranParts, skipped, c);
+            FinishRun(v, ran, ranParts, skipped, c, SpentCopies(ranModules));
+        }
+
+        /// <summary>FORK: R4-197 (r4) -- all=true: the experiments of which more than one copy ran, or null. all=true was read as "every
+        /// experiment" (the default already runs every kind) and used both Science Jr. and both Goo at the first of two sites.</summary>
+        static string SpentCopies(List<ModuleScienceExperiment> ranModules)
+        {
+            if (ranModules == null) return null;
+            var count = new Dictionary<string, int>();
+            var title = new Dictionary<string, string>();
+            foreach (ModuleScienceExperiment m in ranModules)
+            {
+                count[m.experimentID] = count.TryGetValue(m.experimentID, out int k) ? k + 1 : 1;
+                title[m.experimentID] = Localizer.Format(m.experiment.experimentTitle);
+            }
+            var twice = new List<string>();
+            foreach (KeyValuePair<string, int> kv in count) if (kv.Value > 1) twice.Add(kv.Value + " x " + title[kv.Key]);
+            if (twice.Count == 0) return null;
+            return "all=true ran every copy: " + string.Join(", ", twice.ToArray()) + ". The second copies hold this place's result again (little new science), " +
+                "and a single-use part (Science Jr., Mystery Goo) is now used up for another site. Without all=true a run uses one copy of each and keeps the spares.";
         }
 
         /// <summary>FORK: R4-154 (r4) -- Run's loop: each matching experiment run now (gatherData: the situation is read as it starts).</summary>
@@ -242,7 +262,7 @@ namespace AIBridge.Api
             else exp.DeployExperiment();
         }
 
-        static void FinishRun(Vessel v, List<object> ran, List<Part> ranParts, List<object> skipped, Call c)
+        static void FinishRun(Vessel v, List<object> ran, List<Part> ranParts, List<object> skipped, Call c, string copiesNote = null)
         {
             // FORK: R4-80 (r4) -- the transmit bonus the game's own run gives (with an antenna aboard: its signal now; without one it
             // is filled when the data is sent)
@@ -252,6 +272,7 @@ namespace AIBridge.Api
             host.Note("ran " + ran.Count + " experiment(s)");
             var o = new JObj().Add("ran", ran);
             if (skipped.Count > 0) o.Add("skipped", skipped);
+            if (copiesNote != null) o.Add("copies_note", copiesNote);   // FORK: R4-197 (r4)
             // FORK: R4-83 (r4) -- a run opens doors (Science Jr.) and leaves them open while the part holds data: an open bay on
             // entry lost the Science Jr. and the chute (a probe's entry test); its part menu has the event that closes it
             var open = OpenDoors(ranParts);
