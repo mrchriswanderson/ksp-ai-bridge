@@ -362,7 +362,18 @@ namespace AIBridge.Api
                 .Add("ground_m", R(Math.Max(0, l.Terrain), 0)).Add("air_from_in_s", R(l.EntryUT - now, 0)).Add("lands_in_s", R(l.LandUT - now, 0)).Add("peak_g", R(l.PeakG, 1))
                 .Add("parts_at_entry", model.Parts).Add("mass_at_entry_t", R(model.Mass, 3));
             // FORK: R4-190 (r4) -- the parachutes as the game opens them, what was dropped, and the drag figures (to compare two readings)
-            if (!double.IsNaN(l.ChuteUT)) o.Add("parachutes_open_m", R(l.ChuteAltitude, 0)).Add("parachutes_open_in_s", R(l.ChuteUT - now, 0)).Add("touchdown_speed_ms", R(l.Speed, 1));
+            if (!double.IsNaN(l.ChuteUT))
+            {
+                o.Add("parachutes_open_m", R(l.ChuteAltitude, 0)).Add("parachutes_open_in_s", R(l.ChuteUT - now, 0)).Add("touchdown_speed_ms", R(l.Speed, 1));
+                // FORK: R4-190 (r4) test note (P8) -- the open chutes' drag depends on how the capsule hangs under them (EntryModel.AlongShare):
+                // the touchdown speed for the least and most drag seen (speed goes with one over the square root of the area)
+                double mid = 0, low = 0, high = 0;
+                foreach (EntryModel.Chute c in model.Chutes)
+                    if (!double.IsNaN(c.FullAcross0)) { mid += c.OpenAt(EntryModel.AlongShare); low += c.OpenAt(EntryModel.AlongShareLow); high += c.OpenAt(EntryModel.AlongShareHigh); }
+                if (mid > 0 && low > 0 && high > 0)
+                    o.Add("touchdown_speed_range_ms", new List<object> { R(l.Speed * Math.Sqrt(mid / high), 1), R(l.Speed * Math.Sqrt(mid / low), 1) })
+                     .Add("touchdown_note", "Open parachutes drag more or less with how the capsule hangs under them: held upright under SAS a test capsule came down at the low end, held lying flat at the high end.");
+            }
             else o.Add("parachutes", model.Chutes.Count == 0 ? "none packed on the parts that go on" : "none opens on this path on paper (the game never calls it safe, or the air stays too thin)");
             o.Add("staged_before_entry", model.Dropped).Add("drag_area_mach3", R(model.Area(3), 3));
             if (model.Changed.Count > 0) o.Add("drag_as_found_mach3", R(model.AsFoundMach3, 3)).Add("drag_parts_worked_out_again", model.Changed);

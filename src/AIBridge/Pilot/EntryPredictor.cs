@@ -50,6 +50,10 @@ namespace AIBridge.Pilot
             public string Name;
             public double MinPressureAtm, DeployHeight, SafeTemperature, HeatBase, HeatPower, HeatScalar, HeatFade, SemiSeconds, FullSeconds, Curve;
             public readonly double[] Semi = new double[Steps], Full = new double[Steps];
+            /// <summary>FORK: R4-190 (r4) test note (P8) -- the open cube read across (Z) and along (Y) the chute at Mach 0, for the touchdown range.</summary>
+            public double FullAcross0 = double.NaN, FullAlong0 = double.NaN;
+            /// <summary>FORK: R4-190 (r4) test note (P8) -- the open area at Mach 0 with <paramref name="share"/> of the along-the-chute reading.</summary>
+            public double OpenAt(double share) => FullAcross0 + share * (FullAlong0 - FullAcross0);
 
             /// <summary>
             /// Whether the game calls it safe to open (deploymentSafeState SAFE, which the landing program waits for): ModuleParachute.DeploySafe
@@ -214,7 +218,7 @@ namespace AIBridge.Pilot
                 };
                 try
                 {
-                    if (ChuteTable(p, "SEMIDEPLOYED", chute.Semi) && ChuteTable(p, "DEPLOYED", chute.Full)) m.Chutes.Add(chute);
+                    if (ChuteTable(p, "SEMIDEPLOYED", chute.Semi) && ChuteTable(p, "DEPLOYED", chute.Full, chute)) m.Chutes.Add(chute);
                 }
                 catch (Exception e) { BridgeHost.LogWarn("entry model: parachute " + chute.Name + ": " + e.Message); }
             }
@@ -247,7 +251,7 @@ namespace AIBridge.Pilot
         /// <summary>
         /// FORK: R4-190 (r4) -- a packed parachute's drag area Mach by Mach as it would be in the open state named by <paramref name="cube"/>
         /// (SEMIDEPLOYED, DEPLOYED): that cube alone weighted, nothing hidden by neighbours (the module sets the occlusion multiplier 0 when
-        /// open), the air along the part's Z axis (ModuleParachute turns the drag vector with LookRotation of the canopy's forward axis). The
+        /// open), the air across and along the chute blended by AlongShare (how the game reads it depends on how the capsule hangs). The
         /// weights, occlusion and drag-vector rotation are put back as they were. False when the part has no such cube.
         /// </summary>
         /// <summary>
@@ -263,7 +267,19 @@ namespace AIBridge.Pilot
             catch { return double.NaN; }
         }
 
-        static bool ChuteTable(Part p, string cube, double[] into)
+        /// <summary>
+        /// FORK: R4-190 (r4) test note (P8) -- the share of the along-the-chute (Y) reading in the open area. ModuleParachute points the canopy
+        /// along the air (7 deg outward for a symmetric pair, a +-5 deg wobble), then DragCubes.SetDragVectorRotation(LookRotation(the canopy
+        /// in the part's frame)), and FlightIntegrator reads the cube along that rotation applied to the air: for a radial chute whose Y axis
+        /// lies along the craft's (one capsule recipe, three craft) LookRotation is near its singular case, and the faces read depend on
+        /// how far the canopy leans from the chute's axis, that is on how the capsule hangs. Fourteen readings in six descents
+        /// (the flight log's 'as the game flies it'): Y share 0.16-0.31 held lying nearly flat (orbital retrograde hold, pitch 6),
+        /// 0.37-0.45, and 0.49-0.60 under SAS at pitch 79; the mean 0.37 is taken. Read along Z alone (2e0a971) the model was 2.1-2.4x
+        /// low (touchdown 7 m/s on paper against 4.2 flown); along Y alone (before) 1.4-2.4x high.
+        /// </summary>
+        public const double AlongShare = 0.37, AlongShareLow = 0.16, AlongShareHigh = 0.60;
+
+        static bool ChuteTable(Part p, string cube, double[] into, Chute keep = null)
         {
             DragCubeList d = p.DragCubes;
             var saved = new List<KeyValuePair<string, float>>();
@@ -278,15 +294,17 @@ namespace AIBridge.Pilot
                 d.SetOcclusionMultiplier(0f);
                 if (rotate) d.SetDragVectorRotation(false);
                 Refresh(p);
-                // FORK: R4-190 (r4) -- the air along the part's Z axis: ModuleParachute turns the drag vector with
-                // Quaternion.LookRotation of the canopy's forward axis, which aims Z, not Y. Measured in flight (the flight log's
-                // 'drag area as the game flies it'): two Mk12-R drogues 27.27 and 28.98 and two Mk2-R mains 762.9 and 700.1 against
-                // 57.84 and 1,676.5 read along Y (x2.0 to x2.4, and a touchdown at 2.7 m/s on paper against 3.5 flown); the Z faces of
-                // their open cubes are 2.13 times smaller than the Y faces (27.2 for the drogue along Z).
+                // FORK: R4-190 (r4) -- across the chute (Z) and along it (Y), blended by AlongShare (test note P8). Read along Y alone
+                // the model was 1.4-2.4x the game's open drag; along Z alone (2e0a971, which took the Z reading for 2.13x smaller than Y:
+                // it is 3.28x, 17.6 against 57.8 for the drogue) 2.1-2.4x below it.
                 for (int n = 0; n < Steps; n++)
                 {
                     d.SetDrag(Vector3.forward, (float)(n * MachStep));
-                    into[n] = d.AreaDrag;
+                    double across = d.AreaDrag;
+                    d.SetDrag(Vector3.up, (float)(n * MachStep));   // FORK: R4-190 (r4) test note (P8) -- and along the chute, blended
+                    double along = d.AreaDrag;
+                    into[n] = across + AlongShare * (along - across);
+                    if (n == 0 && keep != null) { keep.FullAcross0 = across; keep.FullAlong0 = along; }
                 }
                 return true;
             }
