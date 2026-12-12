@@ -7,7 +7,7 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 - A return from a moon finds its window. `ksp_plan return` takes `in_seconds` or `ut` (the burn is searched from then;
   both were ignored), and `max_dv` searches ahead over half the moon's orbit for the earliest return within it, said in
-  `window` with the cheapest found. From a polar Minmus orbit a return cost 653 m/s after a survey and none under
+  `window` with the cheapest found; a return that comes home on a hyperbola is refused. From a polar Minmus orbit a return cost 653 m/s after a survey and none under
   1,952 m/s a day later: the orbit's plane lines up with Minmus's motion only twice in each of its orbits.
 - Science by the biome. `ksp_science` `survey` runs the chosen experiments by themselves each time the craft comes over
   a biome, or into a situation, whose result is neither aboard nor full in R&D, puts each result into a science box and

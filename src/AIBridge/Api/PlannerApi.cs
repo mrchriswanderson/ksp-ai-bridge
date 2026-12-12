@@ -724,6 +724,9 @@ namespace AIBridge.Api
                 // apoapsis beyond the planet's sphere (the craft leaves for the Sun first) or far beyond the moon's orbit: such a path
                 // costs more than any that falls home, and less than none that escapes the moon; upstream: |PeR - desired| alone
                 if (!ReachesPeriapsis(home) || ClimbsFirst(home, moon)) return 1e11 + Math.Abs(home.PeR - desired);
+                // FORK: R4-186 (r4) -- a home patch that is a hyperbola ranks below every closed one: from a plane turned 90 degrees the plain
+                // return (478-500 m/s) came home on a hyperbola (ecc 1.02) that leaves for the Sun past the periapsis, and read ok
+                if (home.eccentricity >= 1.0) return 1e9 + Math.Abs(home.PeR - desired);
                 // (a little for the sideways part, so that it is used only where it pays: a metre per second of it moves the periapsis
                 // by far more than half a metre)
                 return Math.Abs(home.PeR - desired) + 0.5 * Math.Abs(normal);
@@ -760,7 +763,7 @@ namespace AIBridge.Api
                     // the earliest within max_dv: halved back toward the start (four steps)
                     chosen = aligned;
                     double lo = start, hi = bestT;
-                    for (int i = 0; i < 4; i++)
+                    for (int i = 0; i < 7; i++)   // (R4-186: 7 halvings, about 4,000 s at Minmus; 4 left two calls 6,000 s apart)
                     {
                         double mid = (lo + hi) / 2.0;
                         var t = new ReturnTry { DvGuess = dvGuess };
@@ -790,6 +793,11 @@ namespace AIBridge.Api
             List<string> problems = CheckArrival(node, parent, desired, moon, out Orbit result);
             // FORK: R4-183 (r4) -- over max_dv is a problem like the path's (refused unless keep=true)
             if (!double.IsNaN(maxDv) && node.DeltaV.magnitude > maxDv + 0.5) problems.Add("the burn is " + Math.Round(node.DeltaV.magnitude) + " m/s, over max_dv " + Math.Round(maxDv) + " m/s");
+            // FORK: R4-186 (r4) -- a return home on a hyperbola is not a return: if the air does not stop it, it leaves for the Sun past
+            // the periapsis, and in the air it comes in faster than from a closed orbit
+            if (result != null && result.eccentricity >= 1.0)
+                problems.Add("it comes to " + Places.Name(parent) + " on a hyperbola (eccentricity " + Math.Round(result.eccentricity, 3) + ", " + Math.Round(result.getOrbitalSpeedAtDistance(result.PeR)) + " m/s at the periapsis):"
+                    + " past the periapsis it leaves " + Places.Name(parent) + " unless the air stops it, and in the air it comes in faster than from a closed orbit; a later window costs less (max_dv searches for it)");
             if (result != null)
             {
                 var arrival = new JObj().Add("body", Places.Name(parent)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desiredPe))
@@ -801,6 +809,7 @@ namespace AIBridge.Api
             string hint = result == null
                 ? "Is there enough delta-v, and is the orbit roughly circular?"
                 : "Plan again from a rounder orbit, or make the node by hand (ksp_node add) burning against " + Places.Name(moon) + "'s motion round " + Places.Name(parent) + ", and read its " + Places.Name(parent) + " periapsis and apoapsis before flying it.";
+            if (window != null) hint = window + ". " + hint;   // FORK: R4-186 (r4) -- the refusal says it too (it was only in a kept node's reply)
             Verdict(c, solver, node, o, problems, now, hint);
             c.Result = o;
         }
