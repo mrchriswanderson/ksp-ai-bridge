@@ -411,7 +411,10 @@ namespace AIBridge.Api
             CelestialBody inTheWay = MetFirst(node, body, targetBody);   // FORK: R4-131 (r4)
             if (inTheWay != null && problems.Count == 0) problems.Add("the path meets " + Places.Name(inTheWay) + " before " + Places.Name(targetBody));
             if (arrival != null) result.Add("arrival", new JObj().Add("body", Places.Name(targetBody)).Add("periapsis_m", Math.Round(arrival.PeA)).Add("wanted_periapsis_m", Math.Round(desired - targetBody.Radius)).Add("reaches_its_soi_in_s", Math.Round(arrival.StartUT - now)));
-            if (problems.Count == 0) result.Add("next_step", "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
+            // FORK: R4-177 (r4) test note (check G7) -- with a long burn the next step says so ("ok" with "next: execute_node" read as no warning)
+            if (problems.Count == 0) result.Add("next_step", longBurn != null
+                ? "the path is right for an instant burn, but this burn is long (long_burn): raise the orbit in short burns at the periapsis first and plan again; or execute_node, then plan correct before the encounter, then warp to=soi"
+                : "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
             string hint = inTheWay != null || EnteredFirst(node, targetBody) != null
                 ? "Another body is in the way at every departure tried, about 16 orbits ahead: wait an orbit or more and plan again, or change the node by hand (ksp_node edit) and watch target_approach."
                 : "Check that your orbit is roughly circular and in the same plane as the target (match_planes), then plan again.";

@@ -33,7 +33,7 @@ namespace AIBridge.Api
             Rpc.Sync("vessels", "All vessels in the save. params: {include_debris: also debris, flags and the like; the reply is then {vessels, destroyed}: destroyed, the last 10 craft destroyed in this run of the game (name, id, ut, why where known)}", Vessels).AlwaysAllowed = true;
             if (h.GetComponent<VesselLosses>() == null) h.gameObject.AddComponent<VesselLosses>();
             Rpc.Sync("set_target", "Set or clear the navigation target. params: {name: body, vessel name or vessel id} ('none' clears)", SetTarget);
-            Rpc.Async("switch_vessel", "Take control of another vessel. params: {name: vessel name or id from vessels}", SwitchVessel);
+            Rpc.Async("switch_vessel", "Take control of another vessel. params: {name: vessel name or id from vessels, anyway: switch even while a program flies a craft that is coming down}", SwitchVessel);
         }
 
         static double R(double v, int digits = 1) => double.IsNaN(v) || double.IsInfinity(v) ? double.NaN : Math.Round(v, digits);
@@ -1402,7 +1402,11 @@ namespace AIBridge.Api
             // FORK: R4-51 (r4) -- arrived at the predicted change but still in the same sphere of influence (the trajectory changed on
             // the way): an error, so a flight plan stops here instead of flying its next steps around the wrong body
             Vessel after = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
-            if (soiFrom != null && groundStop != null && after != null && after.mainBody == soiFrom)
+            // FORK: R4-153 (r4) test fix (check R) -- a warp to soi that ended early for the charge says so (it read "reached the
+            // predicted sphere-of-influence change ... the trajectory changed", 590 s before the change)
+            if (soiFrom != null && chargeStop != null && after != null && after.mainBody == soiFrom)
+                c.Error = "warp to soi: " + chargeStop + "; the craft is still in " + Places.Name(soiFrom) + "'s sphere of influence (set the probe core to hibernate in warp, or charge_stop=false).";
+            else if (soiFrom != null && groundStop != null && after != null && after.mainBody == soiFrom)
                 c.Error = "warp to soi: " + groundStop + "; the craft is still in " + Places.Name(soiFrom) + "'s sphere of influence.";   // FORK: R4-159 (r4)
             else if (soiFrom != null && lead < 5 && stopped == "arrived" && after != null && after == v && after.mainBody == soiFrom)
                 c.Error = "warp to soi: reached the predicted sphere-of-influence change (UT " + R(target + lead, 0) + ") but the craft is still in "
@@ -1490,6 +1494,22 @@ namespace AIBridge.Api
         }
 
         /// <summary>Find a vessel by name (exact, then partial) or by the id the vessels list gives, which tells same-named vessels apart.</summary>
+        /// <summary>FORK: R4-155 (b) (r4) test note (check G2) -- the game's save check in words (NOT_IN_ATMOSPHERE read as if the craft were not in the air).</summary>
+        static string SaveStatusWords(ClearToSaveStatus s)
+        {
+            switch (s)
+            {
+                case ClearToSaveStatus.NOT_IN_ATMOSPHERE: return "the craft is in the air";
+                case ClearToSaveStatus.NOT_WHILE_ABOUT_TO_CRASH: return "the craft is about to hit the ground";
+                case ClearToSaveStatus.NOT_WHILE_MOVING_OVER_SURFACE: return "the craft is moving over the ground";
+                case ClearToSaveStatus.NOT_WHILE_THROTTLED_UP: return "the throttle is up";
+                case ClearToSaveStatus.NOT_UNDER_ACCELERATION: return "the craft is accelerating";
+                case ClearToSaveStatus.NOT_WHILE_ON_A_LADDER: return "a kerbal is on a ladder";
+                case ClearToSaveStatus.ORBIT_EVENT_IMMINENT: return "an orbit event (a sphere change) is moments away";
+                default: return "the game refuses";
+            }
+        }
+
         public static Vessel FindVessel(string name)
         {
             Vessel partial = null;
@@ -1547,9 +1567,19 @@ namespace AIBridge.Api
             {
                 ClearToSaveStatus pre = FlightGlobals.ClearToSave(false);
                 if (pre != ClearToSaveStatus.CLEAR && pre != ClearToSaveStatus.NOT_UNDER_ACCELERATION)
-                    throw new ApiException("KSP will not leave this flight for '" + target.GetDisplayName() + "' right now (" + pre + "): the craft flown must be landed, splashed or in a steady orbit first."
+                    throw new ApiException("KSP will not leave this flight for '" + target.GetDisplayName() + "' right now: " + SaveStatusWords(pre) + " (" + pre + "). The craft flown must be landed, splashed or in a steady orbit first."
                         + (Autopilot.I.IsEngaged ? " Nothing was changed: the autopilot still flies '" + FlightGlobals.ActiveVessel?.GetDisplayName() + "'." : " Nothing was changed."));
             }
+            // FORK: R4-155 (b) (r4) test fix (check G2) -- over an airless world the game lets a craft falling under a program be left
+            // (its save check reads CLEAR until the last seconds): the switch dropped ksp_land 888 m above the Mun at 59 m/s. While
+            // something of the AI's flies a craft that is coming down (sub-orbital or flying, not in a steady orbit), a switch to
+            // another craft is refused unless anyway=true
+            Vessel flown = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+            if (flown != null && target != flown && Autopilot.I.IsEngaged && !c.Args.Bool("anyway")
+                && (flown.situation == Vessel.Situations.SUB_ORBITAL || flown.situation == Vessel.Situations.FLYING))
+                throw new ApiException("'" + flown.GetDisplayName() + "' is coming down (" + flown.situation.ToString().ToLowerInvariant() + ", " + R(flown.radarAltitude, 0) + " m up, "
+                    + R(-flown.verticalSpeed, 1) + " m/s down) and " + (Autopilot.I.Program != null ? Autopilot.I.Program.Name : "a hold of the AI's") + " flies it: switching away would leave it unflown. "
+                    + "Let the program finish, or switch with anyway=true. Nothing was changed.");
 
             Autopilot.I.Release("switching vessel", true);
             host.Note("switching to '" + target.GetDisplayName() + "'");

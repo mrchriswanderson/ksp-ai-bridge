@@ -1942,6 +1942,7 @@ def t_bodies(a):
       this run of the game (name, id, ut, why where known), a spent stage too.""",
       {"action": enum("list", "target", "switch", "show", "rename", "terminate", "recover"), "name": STR, "include_debris": BOOL,
        "crew_ok": desc(BOOL, "For terminate: the player agrees that the crew aboard go missing (or are lost when respawn is off)."),
+       "anyway": desc(BOOL, "For switch: switch even while a program or hold of yours flies a craft that is coming down (sub-orbital or flying); it is left unflown."),
        "new_name": desc(STR, "For rename: the new name (leave out to keep it)."),
        "type": desc(enum("station", "base", "ship", "lander", "rover", "plane", "probe", "relay", "debris"), "For rename: the craft's type.")},
       ["action"], title="Vessels and targets")
@@ -1960,7 +1961,8 @@ def t_vessels(a):
     # FORK: cs23 -- F65: only "switch" switches;
     # upstream sent every other action here, and under LunaMultiplayer a switch takes the craft's locks
     if action == "switch":
-        return text(note_events(slow_rpc("switch_vessel", {"name": a["name"]})))
+        # FORK: R4-155 (b) (r4) -- anyway: switch while a program flies a craft that is coming down
+        return text(note_events(slow_rpc("switch_vessel", clean(a, "name", "anyway"))))
     if action == "terminate":
         return text(note_events(slow_rpc("vessel_terminate", clean(a, "name", "crew_ok"))))
     if action == "recover":
