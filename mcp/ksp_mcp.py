@@ -1905,7 +1905,8 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
       """Time warp. Give one of: to (apoapsis, periapsis, node, soi), seconds, ut, or rate (0 to 7, where 0
       is normal speed). Warping to a node stops a minute before it by default (lead_s). It returns when the
       time is reached or a flight event occurs (not a contract objective that comes and goes); a warp that outlasts this client's call budget reports
-      "still warping" and keeps going by itself, so call it again with the same arguments until it says
+      "still warping" and keeps going by itself, so call it again (with ut set to the reply's target_ut after a warp by
+      seconds, which count from each call; else with the same arguments) until it says
       "arrived". On-rails warp is impossible in atmosphere or under thrust; 4x physics warp is used there.
       A warp from above the air stops 180 s before the craft enters an atmosphere (air_lead_s: time to act after it, also
       where the game is never paused for the AI, on a multiplayer server) on the way, checked again as it
@@ -1940,6 +1941,16 @@ def t_warp(a):
         # (what the player has said goes to the model now; the warp carries on by itself and the model calls again)
         if result.get("stopped_because") != "still warping" or remaining <= RPC_SLICE_S or c.cancelled.is_set() or result.get("player_messages") or result.get("server_chat"):  # FORK: cs33 -- server_chat too
             break
+        # FORK: R4-196 (r4) -- a warp by seconds goes on to the end of the first slice: the next slices ask for that end's ut. Sent
+        # again as seconds, each slice counted them from its own start: a 363,000 s warp was aimed 363,000 s further every 30 s
+        # for 15 minutes of real time and ended 8.7 million s (100 days) past its end, the shared universe and the master with it
+        if "seconds" in params:
+            end = result.get("target_ut")
+            if end is None and result.get("ut") is not None and result.get("remaining_s") is not None:
+                end = float(result["ut"]) + float(result["remaining_s"])
+            if end is not None:
+                params.pop("seconds", None)
+                params["ut"] = end
         c.progress("warping, %s s of game time to go" % result.get("remaining_s"))
     return text(result)
 

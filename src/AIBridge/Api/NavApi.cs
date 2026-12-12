@@ -1615,7 +1615,10 @@ namespace AIBridge.Api
                 o.Add("charge", chargeStop + atStop);
             }
             if (stopped == "still warping")
-                o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("next", leaveRunning ? "The warp is still running and will stop by itself; call warp again with the same arguments to keep waiting." : "Call warp again with the same arguments to continue.");
+                // FORK: R4-196 (r4) -- the end as a UT, and the next call to it by ut: seconds count from each call (a warp re-sent with the
+                // same seconds every 30 s ran 8.7 million s past its end)
+                o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("target_ut", R(target, 1)).Add("next", (leaveRunning ? "The warp is still running and will stop by itself; to keep waiting, call warp again with ut=" : "To continue, call warp again with ut=")
+                    + R(target, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + (a.Has("seconds") ? " (not the same seconds: they count from each call, and the end would move on)." : " (or the same arguments)."));
             // FORK: cs14 -- F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp"
             if (physicsFallback) o.Add("note", FlightFixes.WhyPhysics(FlightGlobals.ActiveVessel, railsAgain, Planetarium.GetUniversalTime() - startedUT, Time.realtimeSinceStartup - started));
             else if (railsAgain > 0) o.Add("note", FlightFixes.RailsAfterAll);
