@@ -2878,7 +2878,9 @@ def t_milestones(a):
       (a spectator can do neither). Ask one before a precise
       moment another player's warp would spoil (a docking, a landing, a burn), and end it when done. status's
       warp_gate gives the windows, the player warping now, the warp turn and its queue, closed_because (for
-      everyone) and this_game_not_because (for this game). Warp turns (a server with lmp-cs41): one player
+      everyone) and this_game_not_because (for this game). warp_gate.open is for the server as a whole: it can
+      read true while this game is queued behind another's turn; whether THIS game may warp now is
+      this_game_may_warp. Warp turns (a server with lmp-cs41): one player
       warps at a time, in turns of 5 minutes of real time (warp, stop, warp again); action=turn asks for one
       (given at once when free, else this game is queued), action=done ends it or leaves the queue; a turn
       ends after 3 minutes without a warp, but not while a program, flight plan or wait runs here. ksp_warp

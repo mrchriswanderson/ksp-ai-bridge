@@ -466,6 +466,9 @@ namespace AIBridge.Api
             string mine = WhyNotMe();
             o.Add("this_game_may_warp", mine == null);
             if (mine != null) o.Add("this_game_not_because", mine);
+            // FORK: cs70 (r4) test fix (test-14 F1) -- open read true while this game was queued behind an idle turn owner
+            if (mine != null && gateWhy == null && string.IsNullOrEmpty(gateWarping))
+                o.Add("open_note", "open is for the server as a whole (no hold, no window, nobody warping); this game may not warp now: this_game_may_warp is the answer for this game");
             if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText()).Add("mine", OwnTurn()));
             if (gateQueue.Length > 0) o.Add("queue", new List<object>(gateQueue)).Add("queue_place", gateQueuePlace);
             return o;
