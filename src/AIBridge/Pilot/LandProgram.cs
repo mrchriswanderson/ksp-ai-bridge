@@ -609,6 +609,16 @@ namespace AIBridge.Pilot
             Vector3d across = horizontalVelocity - toTarget * along;
             // Speed still allowed at this distance if 80% of the sideways thrust is to stop the vessel there.
             double decel = 0.8 * usable, room = Math.Max(0, distance - 3);
+            // FORK: R4-192 (r4) -- far from the spot and too slow toward it for the distance: stopping there would take braking far
+            // below gravity, so the height hold would be mostly hover. A hop instead. (A test came off a ballistic climb at 75 m/s
+            // sideways, coasted, began braking 22.7 km out at 59 m/s, 0.08 m/s2 of braking against 0.49 of gravity, and hovered
+            // 270 s for 224 m/s with 10.4 km still to go: the hop was only looked for in the creep below 25 m/s.)
+            double stopRate = along > 0 ? along * along / (2.0 * Math.Max(1.0, room)) : 0.0;
+            if (distance > HopFrom && distance < HopTo * body.Radius && hops < 2 && !InAtmosphere && stopRate < 0.5 * Math.Max(0.05, weight))
+            {
+                StartHop(ap, v, horizontalSpeed);
+                return true;
+            }
             double allowed = Math.Sqrt(2.0 * decel * room);
             // A light lander with a strong engine (the usual case after a long burn through thin air) would
             // arrive too fast to stop and swing back and forth over the spot: allow the two seconds it
