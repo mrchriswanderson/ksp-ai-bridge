@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ScienceArchiveApi.cs
-// Version: 1.1.0
-// Changed: 2026-12-08 05:11:23 PM PST
+// Version: 1.1.1
+// Changed: 2026-12-12 06:06:48 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The science archive for the AI, read-only: what the career has collected, and what is
@@ -352,6 +352,8 @@ namespace AIBridge.Api
                         foreach (Cell c in mine) { left += c.Left; got += c.Collected; if (c.Left < 0.05) done++; }
                         o.Add("collected", Math.Round(got, 1)).Add("left", Math.Round(left, 1)).Add("biomes", mine.Count);
                         if (done > 0) o.Add("biomes_done", done);
+                        // FORK: R4-109 (r4) -- the biomes done by name, not only their count
+                        if (done > 0) o.Add("done_in", string.Join(", ", mine.FindAll(c => c.Left < 0.05).ConvertAll(c => c.Biome).ToArray()));
                         List<Cell> open = mine.FindAll(c => c.Next >= 0.05);
                         open.Sort((p, q) => q.Next.CompareTo(p.Next));
                         var top = new List<object>();
@@ -359,6 +361,9 @@ namespace AIBridge.Api
                             top.Add(new JObj().Add("biome", open[i].Biome).Add("next", Math.Round(open[i].Next, 1)).Add("left", Math.Round(open[i].Left, 1)));
                         if (top.Count > 0) o.Add("best_biomes", top);
                         if (open.Count > 8) o.Add("more_biomes", open.Count - 8);
+                        // FORK: R4-109 (r4) -- the rest by name with their next value (only a count before: 8 shown of up to 17)
+                        if (open.Count > 8) o.Add("more_biomes_next", string.Join(", ", open.GetRange(8, open.Count - 8).ConvertAll(c => c.Biome + " " +
+                            Math.Round(c.Next, 1).ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()));
                     }
                     exps.Add(o);
                 }
@@ -426,4 +431,7 @@ namespace AIBridge.Api
 // 2026-12-08 - 1.1.0: R4-46 (token diet): with body, each situation in one line (what is left
 //                     now, its three best next results) and no experiment list, unless
 //                     detail=true, experiment or all_experiments is given.
+// 2026-12-12 - 1.1.1: R4-109: in the detail, the biomes done by name (done_in) and the
+//                     ones past the best eight by name with their next value
+//                     (more_biomes_next).
 //-------------------------------------------------------------------------------------/
