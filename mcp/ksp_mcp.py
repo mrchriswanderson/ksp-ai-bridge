@@ -1577,6 +1577,8 @@ def t_execute(a):
       whether they sit below the active engine (a lander still carrying its transfer stage). The landing
       stages by itself when the running engines are spent and fires them in order; stage away what it will
       not use before you start it (ksp_control stage), unless the craft is meant to land on them.
+      Aimed, far from the spot (over 3 km) and slow (a hop begun nearly straight up, deorbit=false), it flies a
+      ballistic hop toward it (45 deg) and brakes there, rather than holding its height and creeping over.
       turn_warning (airless, and a flight event): a 90 deg turn takes over 45 s on the craft's reaction
       wheels (and RCS when on) with the engine off; the attitude can swing before the final hover.
       Braking: """ + ALIGN_GATE_TEXT + """ Past the limit braking for the parachutes is

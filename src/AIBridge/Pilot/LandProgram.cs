@@ -37,6 +37,10 @@ namespace AIBridge.Pilot
         const double Swing = 2.0;
         // FORK: R4-91 v2 (r4) -- the arrival is steep (a hop's arc): braked against the direction of travel, as through thin air
         bool steepArrival;
+        // FORK: R4-192 (r4) -- ballistic hops flown toward a far spot instead of a hover-and-creep, when the hop burn began
+        int hops;
+        double hopSince = -1;
+        const double HopFrom = 3000;
         // FORK: R4-91 v3 (r4) -- a steep arrival whose braking against the travel would end at or past the spot (it must shed its
         // speed); false: the arc falls short and the sideways speed is needed to get there
         bool steepLong;
@@ -68,7 +72,7 @@ namespace AIBridge.Pilot
         /// <summary>When the de-orbit plan expects to be over the target; NaN without a plan.</summary>
         public double PlannedArrivalUT = double.NaN;
 
-        enum State { Coast, Brake, Drop, FinalDescent, Settled }
+        enum State { Coast, Brake, Drop, FinalDescent, Settled, Hop }   // FORK: R4-192 (r4) -- Hop
         State state = State.Brake;
         bool started, stagerWasOn, warping, gearCommanded, railsWarping, nearWarping;
         double bottomOffset, bottomAge = 1e9, settledSince = -1, noThrustSince = -1, startDv, targetAltitude, distance = double.NaN, coastSince = -1;
@@ -228,6 +232,10 @@ namespace AIBridge.Pilot
                     }
                     break;
                 }
+
+                case State.Hop:
+                    FlyHop(ap, v, up, thrustAccel, gravity, height, descentRate, ut);   // FORK: R4-192 (r4)
+                    break;
 
                 case State.Brake:
                 {
@@ -437,6 +445,8 @@ namespace AIBridge.Pilot
                 targetAltitude = Math.Max(0, v.mainBody.TerrainAltitude(TargetLat, TargetLon, true));
                 Locate(v, up);
                 state = distance > 3000 && horizontal > 50 ? State.Coast : State.Brake;
+                // FORK: R4-192 (r4) -- far from the spot and slow (a hop begun nearly straight up): a ballistic hop, not the braking's creep
+                if (state == State.Brake && distance > HopFrom) StartHop(ap, v, horizontal);
             }
             VesselDeltaV dv = v.VesselDeltaV;
             startDv = dv != null && dv.IsReady ? dv.TotalDeltaVActual : double.NaN;
@@ -476,6 +486,76 @@ namespace AIBridge.Pilot
                  + (body.atmosphere ? "come down under parachutes (land with stage: true), or land where the air is thinner"
                     : "with no air here only the engines can land it: a stronger stage, a lighter craft, or thrust limiters back at 100%"));
             return true;
+        }
+
+        /// <summary>
+        /// FORK: R4-192 (r4) -- the surface velocity of a ballistic hop from here to the spot, leaving at 45 degrees: v^2 = g d^2 / (d + h)
+        /// over flat ground (h: the height over the spot), with gravity less the centrifugal share of the sideways speed (a 15 km hop on
+        /// Minmus is 14 degrees of its curve). The braking at the far end is the ordinary one.
+        /// </summary>
+        Vector3d HopVelocity(Vessel v, Vector3d up, double gravity)
+        {
+            double r = (v.CoMD - v.mainBody.position).magnitude;
+            double h = Math.Max(-0.5 * distance, v.altitude - targetAltitude);
+            double g = gravity, speed = 0;
+            for (int n = 0; n < 3; n++)
+            {
+                speed = Math.Sqrt(Math.Max(0, g * distance * distance / Math.Max(1.0, distance + h)));
+                double sideways = speed / Math.Sqrt(2.0);
+                g = Math.Max(0.2 * gravity, gravity - sideways * sideways / r);
+            }
+            double each = speed / Math.Sqrt(2.0);
+            return toTarget * each + up * each;
+        }
+
+        /// <summary>
+        /// FORK: R4-192 (r4) -- far from the spot (over HopFrom) and slow: a ballistic hop. The braking's creep, made for the last few hundred
+        /// metres, held the height and crept at 25 m/s: from 14.8 km on Minmus it hovered 700 s at throttle 0.05 and spent about 340 of
+        /// the hop's 460 m/s (twice; an ideal hop costs about 176). Said in a flight event with the hover it saves.
+        /// </summary>
+        void StartHop(Autopilot ap, Vessel v, double horizontalSpeed)
+        {
+            hops++;
+            hopSince = -1;
+            state = State.Hop;
+            double gravity = Guidance.LocalGravity(v);
+            Vector3d up = Guidance.Up(v);
+            double hop = (HopVelocity(v, up, gravity) - v.srf_velocity).magnitude;
+            double hover = distance / 25.0 * gravity;
+            ap.Log.Add("hop: " + Math.Round(distance / 1000.0, 1) + " km to " + TargetLabel + " at " + Math.Round(horizontalSpeed) + " m/s sideways: a ballistic hop (about "
+                       + Math.Round(hop) + " m/s now and the braking there) instead of creeping over at 25 m/s (about " + Math.Round(hover) + " m/s of hovering)");
+        }
+
+        /// <summary>FORK: R4-192 (r4) -- the hop's burn: toward the velocity still to be gained, the throttle by how well the craft points; then the coast.</summary>
+        void FlyHop(Autopilot ap, Vessel v, Vector3d up, double thrustAccel, double gravity, double height, double descentRate, double ut)
+        {
+            if (hopSince < 0) hopSince = ut;
+            Vector3d gain = HopVelocity(v, up, gravity) - v.srf_velocity;
+            double need = gain.magnitude;
+            Phase = "hop toward " + TargetLabel + ", " + Math.Round(distance / 1000.0, 1) + " km: " + Math.Round(need) + " m/s to go";
+            if (height < 60 && descentRate > 3)
+            {
+                // too near the ground for the turn: the braking's height hold first
+                ap.SetThrottle(0);
+                state = State.Brake;
+                ap.Log.Add("hop: given up " + Math.Round(height) + " m above the ground, coming down at " + Math.Round(descentRate, 1) + " m/s: braking");
+                return;
+            }
+            if (need < 1.0 || ut - hopSince > 120)
+            {
+                ap.SetThrottle(0);
+                state = State.Coast;
+                coastSince = -1;
+                railsWarping = nearWarping = false;
+                ap.Log.Add("hop: on its way to " + TargetLabel + " at " + Math.Round(v.srfSpeed) + " m/s, " + Math.Round(distance / 1000.0, 1) + " km off"
+                           + (need >= 1.0 ? " (" + Math.Round(need) + " m/s short after 120 s)" : "") + "; coasting to the braking");
+                return;
+            }
+            ap.FixedDirection = gain.normalized;
+            ap.SetAttitude(AttitudeMode.Fixed);
+            double off = double.IsNaN(ap.AngleError) ? 90 : ap.AngleError;
+            double share = off < 10 ? 1.0 : off < 30 ? (30 - off) / 20.0 : 0.0;
+            ap.SetThrottle(OrbitMath.Clamp(need / Math.Max(0.5, thrustAccel), 0.05, 1.0) * share);
         }
 
         static string RemainingDv(Vessel v)
@@ -542,6 +622,12 @@ namespace AIBridge.Pilot
                 // m/s). Upstream aimed for the braking curve of the whole engine (19 m/s 17 m out on that lander), pushed toward the spot
                 // at 2 m/s² at most (also when moving away: 420 m/s took 48 km to stop), and the push had to turn 100 degrees to stop:
                 // it passed the spot at 20-25 m/s each way, 200-300 m either side, for 700 s until the fuel ran out
+                // FORK: R4-192 (r4) -- still far: a ballistic hop instead (creeping 14.8 km at 25 m/s on Minmus hovered 700 s for 340 m/s)
+                if (distance > HopFrom && hops < 2 && !InAtmosphere)
+                {
+                    StartHop(ap, v, horizontalSpeed);
+                    return true;
+                }
                 double creep = Math.Min(Math.Min(2.0, usable), Math.Max(0.3, 0.6 * gravity));
                 double creepDecel = 0.5 * creep;
                 const double turnRound = 4.0;

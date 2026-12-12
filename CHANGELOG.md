@@ -5,6 +5,11 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_land` hops to a far spot instead of creeping there. Aimed from a short ballistic hop on Minmus (15 km, begun nearly
+  straight up), the landing held its height and crept toward the spot at 25 m/s for 700 s, hovering at a twentieth of the
+  throttle: 340 of the hop's 460 m/s (twice; an ideal hop costs about 176). More than 3 km from the spot and slow, it now flies
+  a ballistic hop toward it (leaving at 45°, gravity less the curve's share) and brakes there as after a de-orbit; said in a
+  flight event with the hovering it saves.
 - `ksp_part_action` reads what it sets. `menu` gives the range of each slider and axis field and lists axis fields the menu
   hides behind an "auto" toggle (a landing leg's friction could be set but not read); `set` keeps a number inside the
   field's range (saying so) and replies `value_now`, the value as the part holds it.
