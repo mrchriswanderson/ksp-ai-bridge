@@ -1358,11 +1358,15 @@ def t_control(a):
     return text(rpc("control", a))
 
 
+# FORK: R4-114 (r4) -- the orbit's retrograde against surface_retrograde, said for a braking wait
 # FORK: cs32 -- angle_of_attack, the re-entry hold, and aoa; upstream's description ends "pitch_heading (give pitch above the horizon and compass heading; 90 is east), or off."
 @tool("ksp_attitude",
       """Point the vessel and keep it there using the bridge's own attitude controller (works on any
       controllable vessel, whatever its SAS level). mode: prograde, retrograde, normal, anti_normal,
-      radial_out, radial_in, surface_prograde, surface_retrograde, up, target, anti_target,
+      radial_out, radial_in (these are against the orbit: braking retrograde to no orbital speed still leaves the
+      ground's own turning speed, about 9 m/s on the Mun and 175 on Kerbin's equator, so a wait on surface_speed_below
+      may never come; brake for a landing with surface_retrograde),
+      surface_prograde, surface_retrograde, up, target, anti_target,
       target_prograde, target_retrograde (use this to cancel speed relative to the target), maneuver,
       pitch_heading (give pitch above the horizon and compass heading; 90 is east),
       angle_of_attack (the re-entry hold for winged craft: give aoa, degrees of nose above the airflow;
@@ -3008,10 +3012,12 @@ def t_debug(a):
 
 
 # FORK: cs18 -- C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07, F24, F25, F26: what a plan does
+# FORK: R4-105 (r4) -- a require on a wait step is read before the wait
 FLIGHT_PLAN_GUARDS = """Checks, done by the game in the frame a value crosses its mark, at any warp, while you
 think (conditions as in ksp_wait, the watched values included): "require": {...} on a step is checked once
 before it runs, and every condition in it must hold, or the step fails saying what was read (e.g.
-{"require": {"dv_left_above": 400}}). "abort_if": {...} on a step is checked every frame while it runs (its
+{"require": {"dv_left_above": 400}}); on a wait step too it is read before the wait, not at its end: to check
+what the wait led to, put the require on the next step. "abort_if": {...} on a step is checked every frame while it runs (its
 command, a warp, its program, its until), and on the plan itself (beside 'steps') all through every step:
 any one met is the safe stop (warp to 1x, the running program stopped, the throttle held at 0, the attitude
 hold kept) and the plan ends as failed, optional or not, with what fired, the value read and what was
