@@ -125,8 +125,13 @@ namespace AIBridge.Api
             plan.Craft = new PlanCraft(PlanGuards.Flown());
             current = plan;
             host.Note("flight plan '" + plan.Name + "' started (" + plan.Steps.Count + " steps)");
+            var programBefore = Autopilot.I.Program;   // FORK: R4-115 (r4) -- read before the plan's first step can replace it
+            string programBeforeText = programBefore != null ? programBefore.Name + " (" + programBefore.Phase + ")" : null;
             host.RunBackground(Run(plan), "flight plan");
             JObj reply = Status();
+            // FORK: R4-115 (r4) -- a program already running (a landing) goes on beside the plan: said, since it is not stopped
+            if (programBeforeText != null)
+                reply.Add("program_note", programBeforeText + " was running and is not stopped by the plan: a wait step can wait for it (until program_done), the plan's first step that starts a program replaces it, ksp_autopilot action=abort stops it.");
             // FORK: R4-198 (r4) -- said at the start: a hop's brake fired at take-off, its wait {height_above_ground_below 2500,
             // vertical_speed_below -10} ending on the height (the craft stood on the ground)
             if (anyOf.Count > 0)
