@@ -793,11 +793,18 @@ namespace AIBridge.Api
             List<string> problems = CheckArrival(node, parent, desired, moon, out Orbit result);
             // FORK: R4-183 (r4) -- over max_dv is a problem like the path's (refused unless keep=true)
             if (!double.IsNaN(maxDv) && node.DeltaV.magnitude > maxDv + 0.5) problems.Add("the burn is " + Math.Round(node.DeltaV.magnitude) + " m/s, over max_dv " + Math.Round(maxDv) + " m/s");
-            // FORK: R4-186 (r4) -- a return home on a hyperbola is not a return: if the air does not stop it, it leaves for the Sun past
-            // the periapsis, and in the air it comes in faster than from a closed orbit
+            // FORK: R4-186 (r4) -- a return home on a hyperbola: with its periapsis above the air (or on an airless world) it is no return,
+            // it leaves for the Sun past the periapsis (refused unless keep); dipping into the air it is flown (a rehearsed Minmus return,
+            // 546.9 m/s, ecc > 1, periapsis 32 km: one pass, heat 80 %, 3.6 g) and said, with the speed at the air's edge
+            string hyperbola = null;
             if (result != null && result.eccentricity >= 1.0)
-                problems.Add("it comes to " + Places.Name(parent) + " on a hyperbola (eccentricity " + Math.Round(result.eccentricity, 3) + ", " + Math.Round(result.getOrbitalSpeedAtDistance(result.PeR)) + " m/s at the periapsis):"
-                    + " past the periapsis it leaves " + Places.Name(parent) + " unless the air stops it, and in the air it comes in faster than from a closed orbit; a later window costs less (max_dv searches for it)");
+            {
+                bool intoAir = parent.atmosphere && result.PeA < parent.atmosphereDepth;
+                string what = "it comes to " + Places.Name(parent) + " on a hyperbola (eccentricity " + Math.Round(result.eccentricity, 3) + ")";
+                if (!intoAir) problems.Add(what + ": past its periapsis it leaves " + Places.Name(parent) + " for good; a later window costs less (max_dv searches for it)");
+                else hyperbola = what + ", " + Math.Round(result.getOrbitalSpeedAtDistance(parent.Radius + parent.atmosphereDepth)) + " m/s at the edge of the air: faster than from a closed orbit, so more heat and g;"
+                    + " a heat shield, and an entry that has been flown (rehearse it), or a later window with a closed return (max_dv)";
+            }
             if (result != null)
             {
                 var arrival = new JObj().Add("body", Places.Name(parent)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desiredPe))
@@ -810,6 +817,7 @@ namespace AIBridge.Api
                 ? "Is there enough delta-v, and is the orbit roughly circular?"
                 : "Plan again from a rounder orbit, or make the node by hand (ksp_node add) burning against " + Places.Name(moon) + "'s motion round " + Places.Name(parent) + ", and read its " + Places.Name(parent) + " periapsis and apoapsis before flying it.";
             if (window != null) hint = window + ". " + hint;   // FORK: R4-186 (r4) -- the refusal says it too (it was only in a kept node's reply)
+            if (hyperbola != null) o.Add("warning", hyperbola);   // FORK: R4-186 (r4)
             Verdict(c, solver, node, o, problems, now, hint);
             c.Result = o;
         }
