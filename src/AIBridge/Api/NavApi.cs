@@ -14,7 +14,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Sync("ascent", "Fly from the ground to a circular orbit. params: {altitude_km, inclination, turn_start_speed, turn_end_altitude_km, turn_shape, max_q_kpa, max_aoa, warp}", Ascent);
+            Rpc.Sync("ascent", "Fly from the ground to a circular orbit. params: {altitude_km, inclination, turn_start_speed, turn_end_altitude_km, turn_shape, max_q_kpa, max_aoa, warp, fairing}", Ascent);
             Rpc.Sync("execute_node", "Fly the next maneuver node. params: {warp, autostage, tolerance}", ExecuteNode);
             Rpc.Sync("land", "Land: powered descent on airless bodies (optionally at a chosen spot), heat shield and parachutes (with engine assist) where there is air. params: {lat, lon | target | place | heading, distance_m, offset_m, clearance_m, touchdown_speed, safety_factor, warp, autostage, periapsis_km, stage, chutes, engines, deorbit, science_on_touch: [experiment, ...] run at the first ground contact, flat_within_m (250), max_slope_deg: airless, aimed: the aim moved to ground the craft can stand on}", Land);
             Rpc.Sync("abort_program", "Stop the running autopilot program and cut the throttle.", a => { Autopilot.I.Release("aborted by the AI", true); return Autopilot.I.Status(); });
@@ -64,6 +64,7 @@ namespace AIBridge.Api
             if (a.Has("max_q_kpa")) p.MaxQ = a.Num("max_q_kpa");
             if (a.Has("max_aoa")) p.MaxAoA = OrbitMath.Clamp(a.Num("max_aoa"), 1, 30);
             p.UseWarp = a.Bool("warp", true);
+            p.JettisonFairing = a.Bool("fairing", true);   // FORK: R4-103 (r4)
             // Asked again for the ascent that is already being flown: carry on rather than start over.
             // (A model that is unsure whether its command took tends to repeat it, and every restart
             // throws away the turn that was in progress.)

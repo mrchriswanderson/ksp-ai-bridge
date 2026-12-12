@@ -23,6 +23,9 @@ namespace AIBridge.Pilot
         public double MaxAoA = 5;
         public double MaxQ = 45;
         public bool UseWarp = true;
+        /// <summary>FORK: R4-103 (r4) -- jettison a payload fairing staged next once the air is thin (param fairing, default true).</summary>
+        public bool JettisonFairing = true;
+        bool fairingSeen;
 
         enum State { Prelaunch, Vertical, Turn, CoastInAtmosphere, CoastToApoapsis, Circularize }
         State state = State.Prelaunch;
@@ -78,6 +81,7 @@ namespace AIBridge.Pilot
                 Fail("lost control of the vessel (no crew, power or signal)");
                 return;
             }
+            if (JettisonFairing && state != State.Prelaunch) FairingWhenThin(ap, v, body, alt);   // FORK: R4-103 (r4)
 
             switch (state)
             {
@@ -551,6 +555,35 @@ namespace AIBridge.Pilot
                 TimeWarp.SetRate(0, true, false);
             }
             warping = false;
+        }
+
+        /// <summary>
+        /// FORK: R4-103 (r4) -- fires the next stage when everything staging acts on in it is a fairing (ModuleProceduralFairing; no
+        /// engine, decoupler, docking port, clamp or parachute: every stageable module with staging on), once the craft is above 85 %
+        /// of the air's depth (59.5 km at Kerbin) with the air pushing under 0.5 kPa, at once on a world without air. The auto-stager
+        /// leaves such a stage alone on purpose (it stages for engines): a relay's AE-FF1 shell rode an ascent to 104 km and was fired
+        /// by hand at 60 km (a test, 2026-12-09). Said in a flight event, once.
+        /// </summary>
+        void FairingWhenThin(Autopilot ap, Vessel v, CelestialBody body, double alt)
+        {
+            if (body.atmosphere && (alt < 0.85 * body.atmosphereDepth || v.dynamicPressurekPa > 0.5)) return;
+            if (!StageManager.CanSeparate || v.currentStage <= 0 || ap.Stager.Pending || ap.Stager.SecondsSinceStaging < 1.5) return;
+            int next = v.currentStage - 1, fairings = 0;
+            foreach (Part p in v.parts)
+            {
+                if (p.inverseStage != next) continue;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!m.IsStageable() || !m.stagingEnabled) continue;
+                    if (m is ModuleProceduralFairing) fairings++;
+                    else return;   // something else fires with it: the pilot's (or the AI's) to stage
+                }
+            }
+            if (fairings == 0) return;
+            if (!fairingSeen) ap.Log.Add("ascent: " + (fairings == 1 ? "the payload fairing comes" : fairings + " fairings come") + " off at " + Math.Round(alt / 1000.0, 1) + " km"
+                + (body.atmosphere ? " (above 85 % of the air's depth, the air pushing " + Math.Round(v.dynamicPressurekPa, 2) + " kPa)" : "") + "; ksp_ascent fairing=false keeps it on");
+            fairingSeen = true;
+            ap.Stager.Fire(ap, "the payload fairing is jettisoned: the air is thin");
         }
 
         public override JObj Detail()

@@ -5,6 +5,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_ascent` jettisons a payload fairing once the air is thin. The auto-stager fires a stage only for its engines, so a
+  fairing shell staged last rode a whole ascent and was fired by hand at 60 km. A next stage holding fairings and nothing else
+  that staging fires (no engine, decoupler, docking port, clamp or parachute) now comes off above 85 % of the air's depth with
+  the air pushing under 0.5 kPa (59.5 km at Kerbin), in a flight event; `fairing: false` keeps it on.
 - `ksp_land` warns of a lander that turns too slowly with its engine off (`turn_warning`, and a flight event): a 9 t, 33 m tall
   hopper with only a probe core swung up to 75° between its braking and its final hover and tumbled at touchdown; two reaction
   wheels landed it 1 m from the aim. The warning gives the time a 90° turn takes on the wheels (and RCS when it is on) against

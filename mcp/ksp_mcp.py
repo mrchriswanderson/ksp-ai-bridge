@@ -1428,11 +1428,13 @@ ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a bra
        "anyway": desc(BOOL, "Start even when the craft on the ground lies more than 45° from upright (default false)."),
        # FORK: R4-173 (r4) -- max_aoa, read by the C# but not passed before
        "max_aoa": desc(NUM, "Largest angle from the airflow the turn may hold in the air, degrees (default 5, 1 to 30)."),
+       # FORK: R4-103 (r4)
+       "fairing": desc(BOOL, "Jettison a payload fairing staged next (a stage of fairings only) once above 85% of the air's depth with the air pushing under 0.5 kPa (59.5 km at Kerbin; at once without air). Default true; false keeps it on."),
        **LIMIT_PARAMS},
       title="Ascent to orbit")
 def t_ascent(a):
     return text(rpc("ascent", clean(a, "altitude_km", "inclination", "turn_start_speed", "turn_end_altitude_km", "turn_shape", "max_q_kpa", "warp", "anyway",
-                               "max_aoa", "wait_limit_s", "time_limit_s")))
+                               "max_aoa", "wait_limit_s", "time_limit_s", "fairing")))
 
 
 @tool("ksp_plan",
