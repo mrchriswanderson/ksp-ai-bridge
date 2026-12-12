@@ -349,9 +349,63 @@ namespace AIBridge.Pilot
 
         void OnCrewKilled(EventReport r) => Add("crew member killed: " + (r?.sender ?? "unknown"));
 
+        // FORK: R4-96 (r4) -- a change between the ground and the air (LANDED, SPLASHED, PRELAUNCH and FLYING, SUB_ORBITAL) is held for
+        // 2 s of game time and 25 steps: a landed probe on the Mun read LANDED -> SUB_ORBITAL -> LANDED within 0.3-1 s again and again
+        // (going on and off rails), and each flick was a flight event that ended a ksp_warp ("stopped_because": "flight event", five
+        // warps cut in one wait). A change that stands is told as before, 2 s late; one that goes back is a quiet line (listed, ends
+        // nothing), at most one in 10 s with the count. Other changes (orbit, escape) are told at once.
+        Vessel.Situations heldFrom, heldTo;
+        double heldSince = double.NaN, flickerToldUT = -1e9;
+        int heldSteps, flickers;
+        Guid heldVessel;
+
+        static bool OnGround(Vessel.Situations s) => s == Vessel.Situations.LANDED || s == Vessel.Situations.SPLASHED || s == Vessel.Situations.PRELAUNCH;
+        static bool InAir(Vessel.Situations s) => s == Vessel.Situations.FLYING || s == Vessel.Situations.SUB_ORBITAL;
+
         void OnSituation(GameEvents.HostedFromToAction<Vessel, Vessel.Situations> a)
         {
-            if (IsActive(a.host)) Add("situation changed: " + a.from + " -> " + a.to);
+            if (!IsActive(a.host)) return;
+            double ut = Planetarium.GetUniversalTime();
+            if (!double.IsNaN(heldSince))
+            {
+                if (a.host.id == heldVessel && a.to == heldFrom) { heldSince = double.NaN; Flicker(ut); return; }
+                TellHeld();
+            }
+            if ((OnGround(a.from) && InAir(a.to)) || (InAir(a.from) && OnGround(a.to)))
+            {
+                heldFrom = a.from; heldTo = a.to; heldSince = ut; heldSteps = 0; heldVessel = a.host.id;
+                return;
+            }
+            Add("situation changed: " + a.from + " -> " + a.to);
+        }
+
+        void TellHeld()
+        {
+            if (double.IsNaN(heldSince)) return;
+            heldSince = double.NaN;
+            Add("situation changed: " + heldFrom + " -> " + heldTo);
+        }
+
+        void Flicker(double ut)
+        {
+            flickers++;
+            if (ut - flickerToldUT < 10.0) return;
+            flickerToldUT = ut;
+            Add("situation flicked " + heldFrom + " -> " + heldTo + " -> " + heldFrom + (flickers > 1 ? " (" + flickers + " times since the last such line)" : "")
+                + " within 2 s: not a change, so no wait or warp ends for it", true);
+            flickers = 0;
+        }
+
+        /// <summary>FORK: R4-96 (r4) -- every step: a held ground/air change told once it has stood 2 s and 25 steps; dropped if the craft changed.</summary>
+        void TickSituation()
+        {
+            if (double.IsNaN(heldSince)) return;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || v == null || v.id != heldVessel) { heldSince = double.NaN; return; }
+            heldSteps++;
+            if (Planetarium.GetUniversalTime() - heldSince < 2.0 || heldSteps < 25) return;
+            if (v.situation == heldFrom) { heldSince = double.NaN; Flicker(Planetarium.GetUniversalTime()); }
+            else TellHeld();
         }
 
         void OnSoi(GameEvents.HostedFromToAction<Vessel, CelestialBody> a)
@@ -405,6 +459,7 @@ namespace AIBridge.Pilot
         // FORK: R4-74 (r4) -- every physics step: held autostrut lines told or dropped once 2 s of game time (and 25 steps) have passed
         public void Tick()
         {
+            TickSituation();   // FORK: R4-96 (r4)
             if (held.Count == 0) return;
             if (HighLogic.LoadedScene != GameScenes.FLIGHT || Planetarium.fetch == null) { held.Clear(); return; }
             double ut = Planetarium.GetUniversalTime();
