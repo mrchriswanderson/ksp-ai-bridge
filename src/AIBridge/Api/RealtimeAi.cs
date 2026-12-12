@@ -566,6 +566,9 @@ namespace AIBridge.Api
             while (recent.Count > 30) recent.RemoveAt(0);
             host?.Note(what.StartsWith("AI ", StringComparison.Ordinal) ? what : "Realtime AI: " + what);
             try { Recorded?.Invoke(what); } catch (Exception ex) { BridgeHost.LogWarn("realtime ai: " + ex.Message); }
+            // FORK: R4-178 (r4) retest J2 -- in the flight events too (ksp_events), quiet, so the AI can read its own holds there
+            // (the recorder takes these from Recorded above and skips them in the flight log)
+            try { if (HighLogic.LoadedScene == GameScenes.FLIGHT) Autopilot.I?.Log.Add(what.StartsWith("AI ", StringComparison.Ordinal) ? what : "Realtime AI: " + what, true); } catch (Exception) { }
             try
             {
                 // (past a megabyte the log becomes realtime_ai.log.old, replacing the one before, and a new one begins)

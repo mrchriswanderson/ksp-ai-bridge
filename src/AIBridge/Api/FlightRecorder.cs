@@ -386,6 +386,8 @@ namespace AIBridge.Api
                 {
                     // FORK: R4-19 (r4) -- a clock jump logged while the save loads (game time ~0: LunaMultiplayer setting the server's time) is no event of the flight
                     if (ut < 1 && text.StartsWith("the game's clock jumped", StringComparison.Ordinal)) return;
+                    // FORK: R4-178 (r4) retest J2 -- AI Freeze lines come in through RealtimeAi.Recorded (kind realtime_ai): not twice
+                    if (text.StartsWith("AI Freeze:", StringComparison.Ordinal) || text.StartsWith("Realtime AI:", StringComparison.Ordinal)) return;
                     Event(KindOf(text), text, null, ut, met);
                 });
                 lastLogId = last;

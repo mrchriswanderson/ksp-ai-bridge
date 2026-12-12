@@ -157,7 +157,9 @@ namespace AIBridge.Pilot
         static void Reset()
         {
             rateArmed = false; autoTarget = double.NaN; stopUT = double.NaN; stopWhy = null; stopIsCharge = false; chargeCutAuto = double.NaN;
-            ecPrevUT = double.NaN; ecCurUT = double.NaN;   // FORK: R4-153 (r4)
+            // (R4-153 retest H2: the charge samples are NOT cleared here: this runs whenever the warp has sat at 1x for 3 s, which
+            // ksp_warp's own cut does as it lands on its end; cleared, the estimate began again, the cut was lifted and the warp
+            // ran on to 1 %. They go with the craft (ChargeStopUT) and with a clock that went back)
         }
 
         // FORK: R4-153 (r4) -- the electric charge in a warp: an awake probe core drained a satellite's 210 EC in a 20,000 s coast warp
@@ -181,7 +183,11 @@ namespace AIBridge.Pilot
             // a low warp a shadow's fall was taken for the whole orbit's)
             double cycle = v.LandedOrSplashed ? v.mainBody.rotationPeriod : (v.orbit != null ? v.orbit.period : double.NaN);
             double span = double.IsNaN(cycle) || double.IsInfinity(cycle) || cycle <= 0 ? 60 : Math.Max(5, Math.Min(600, 0.1 * cycle));
-            if (double.IsNaN(ecCurUT) || now < ecCurUT) { ecCurUT = now; ecCur = ec; ecSampledAt = real; ecPrevUT = double.NaN; return double.NaN; }
+            if (double.IsNaN(ecCurUT) || now < ecCurUT || v.id != ecVessel)
+            {
+                ecVessel = v.id; belowTold = false;
+                ecCurUT = now; ecCur = ec; ecSampledAt = real; ecPrevUT = double.NaN; return double.NaN;
+            }
             if (real - ecSampledAt >= 0.25f && now - ecCurUT >= span)
             {
                 ecPrevUT = ecCurUT; ecPrev = ecCur;
@@ -202,6 +208,7 @@ namespace AIBridge.Pilot
         }
 
         static bool belowTold;
+        static Guid ecVessel = Guid.Empty;   // (the craft the samples are of)
 
         /// <summary>R4-153 (review): solar panels out and none of them making charge (the craft in a shadow, or at night).</summary>
         static bool PanelsDark(Vessel v)
