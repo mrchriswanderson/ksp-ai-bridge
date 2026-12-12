@@ -386,6 +386,12 @@ namespace AIBridge.Api
                     }
                 }
                 if (tested.Count > 0) o.Add("engine_after_test", tested);
+                // FORK: R4-182 (r4) -- a box's own Collect All leaves a result whose subject the box holds in its experiment, which then
+                // refuses every run until reset: named here, with how to free it
+                var refused = new List<object>();
+                foreach (Press x in presses)
+                    if (x.Module is ModuleScienceContainer box) foreach (object r in BiomeSurvey.Refused(v, box)) if (!refused.Contains(r)) refused.Add(r);
+                if (refused.Count > 0) o.Add("refused_by_box", refused);
                 if (waitedOut) o.Add("note", "the game ran fewer than 2 physics frames in the 1 s waited (paused?): a press may show only once it runs on");
             }
             host.Note("part action '" + want + "' on " + done.Count + " part(s)" + (notDone > 0 ? "; " + notDone + " changed nothing" : ""));

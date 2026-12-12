@@ -5,6 +5,13 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Science by the biome. `ksp_science` `survey` runs the chosen experiments by themselves each time the craft comes over
+  a biome, or into a situation, whose result is neither aboard nor full in R&D, puts each result into a science box and
+  makes the experiment ready again, so one warp over a world fills the box; its end (box full, another craft) ends a
+  wait. `collect` moves results into a box and names the ones it refused (the subject is in the box already: the part
+  keeps the copy and refuses every later run until reset), and the box's own Collect All says so too. Waits and flight
+  plans can stop on `biome_changed`, `biome`, and `latitude`/`longitude` above or below. A Mun gravity survey without
+  it was a 600-step plan of warp, run, collect and reset for 150 blind samples.
 - More time to act before the air. A warp stops 180 s before an atmosphere entry instead of 30 s (`air_lead_s` sets it,
   10 to 900 s): on a multiplayer server, where the game never waits for the AI, two of its calls fit. And AI Freeze
   (Realtime AI off, offline) also holds the game while the craft coasts, with nothing of the AI's flying it, toward the

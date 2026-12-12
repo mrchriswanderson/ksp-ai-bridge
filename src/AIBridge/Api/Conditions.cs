@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/Conditions.cs
-// Version: 1.2.0
-// Changed: 2026-12-09 06:25:42 AM PST
+// Version: 1.3.0
+// Changed: 2026-12-11 06:34:47 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs18 part A (sec. 3.1): any value
@@ -26,12 +26,19 @@
 //   is a condition as before; inside "all" it already had to hold with the rest.
 //   R4-79 (r4): "heat", the hottest part's temperature as a percentage of what destroys it (inside or skin,
 //   the nearer; StructureApi.Hottest), watchable and a condition: heat_above 85 in an entry's abort_if.
+//   R4-182 (r4): the biome, for the science push. "biome_changed": true holds once the craft's biome (or world) differs from
+//   the one it was over when the condition was first read (a wait's start, a step's start); "biome": a name or a list holds over
+//   one of them (spaces and case do not matter: "northwest crater" = "Northwest Crater"). The first reading of each until is kept
+//   per condition object (Baselines), so BodyQualifies hands back the same split each time for the same conditions. latitude and
+//   longitude are watched values too (NavApi's watcher), so latitude_above ... longitude_below are conditions, and an "all" of
+//   the four is a box on the map to warp to.
 //   NavApi.cs (upstream's) carries the calls: CheckConditions and Met hand on what they do not
 //   know, and the watcher's reader is reachable (cs18 markers).
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;   // R4-182 (r4)
 using System.Text;
 using AIBridge.Pilot;
 using UnityEngine;
@@ -53,6 +60,7 @@ namespace AIBridge.Api
         /// </summary>
         public static bool Accepts(string key, Args until)
         {
+            if (key == "biome_changed" || key == "biome") return BiomeCondition(key, until);   // R4-182 (r4)
             if (key == "all")
             {
                 Args group = until.Obj("all");
@@ -60,6 +68,7 @@ namespace AIBridge.Api
                 foreach (string inner in group.Map.Keys)
                 {
                     if (inner == "all") throw new ApiException("\"all\" cannot hold another \"all\": put every condition in the one group.");
+                    if (inner == "biome_changed" || inner == "biome") { BiomeCondition(inner, group); continue; }   // R4-182 (r4)
                     if (!NavApi.UpstreamCondition(inner) && !ValueCondition(inner, group))
                         throw new ApiException("Unknown condition '" + inner + "' inside \"all\". " + Available());
                 }
@@ -80,15 +89,27 @@ namespace AIBridge.Api
         {
             free = flight = null;
             if (u == null || !u.Has("body")) return false;
+            // R4-182 (r4) -- the same split for the same conditions each time (read every frame): biome_changed keeps its first reading
+            // per condition object
+            if (splits.TryGetValue(u.Map, out Args[] split))
+            {
+                if (split == null) return false;
+                free = split[0]; flight = split[1];
+                return true;
+            }
             var f = new Dictionary<string, object>();
             var g = new Dictionary<string, object>();
             foreach (KeyValuePair<string, object> kv in u.Map)
                 if (kv.Key != "body") (notOnFlight.Contains(kv.Key) ? f : g)[kv.Key] = kv.Value;
-            if (g.Count == 0) return false;
+            if (g.Count == 0) { splits.Add(u.Map, null); return false; }
             free = new Args(f);
             flight = new Args(g);
+            splits.Add(u.Map, new[] { free, flight });
             return true;
         }
+
+        /// <summary>R4-182 (r4): BodyQualifies' split of each set of conditions, made once (null: body does not qualify them).</summary>
+        static readonly ConditionalWeakTable<Dictionary<string, object>, Args[]> splits = new ConditionalWeakTable<Dictionary<string, object>, Args[]>();
 
         /// <summary>R4-54: the craft is at the body an until or abort_if names.</summary>
         public static bool AtBody(Args u, Vessel v) => v != null && v.mainBody == Places.Body(u.Str("body"));
@@ -96,7 +117,8 @@ namespace AIBridge.Api
         /// <summary>The text listing our conditions, after upstream's own list.</summary>
         public static string Available() =>
             "Also <value>_above or <value>_below for any of: " + string.Join(", ", NavApi.WatchedNames) +
-            "; and \"all\": {...}, which holds only when every condition inside it does. \"body\" beside conditions on the flight qualifies them (\"altitude_below\": 60000, \"body\": \"Kerbin\" = below 60 km at Kerbin).";
+            "; and \"all\": {...}, which holds only when every condition inside it does. \"body\" beside conditions on the flight qualifies them (\"altitude_below\": 60000, \"body\": \"Kerbin\" = below 60 km at Kerbin)." +
+            " \"biome_changed\": true (the biome or world differs from the one at the start of the wait or step) and \"biome\": a name or a list (the craft is over one of them).";   // R4-182 (r4)
 
         static bool ValueCondition(string key, Args where)
         {
@@ -143,18 +165,19 @@ namespace AIBridge.Api
                     continue;
                 }
                 if (NavApi.UpstreamCondition(kv.Key)) continue;
-                string one = One(kv.Key, kv.Value, v);
+                string one = One(kv.Key, kv.Value, v, u.Map);   // R4-182 (r4) -- the conditions object, for biome_changed's first reading
                 if (one != null) return one;
             }
             return null;
         }
 
-        /// <summary>A single condition, of either kind: what holds, or null.</summary>
-        public static string Holds(string key, object value, Vessel v)
+        /// <summary>A single condition, of either kind: what holds, or null. R4-182 (r4): owner, the conditions object it is in (biome_changed
+        /// keeps its first reading per object; without one it never holds).</summary>
+        public static string Holds(string key, object value, Vessel v, object owner = null)
         {
             if (key == "all") return All(new Args(value), v);
             if (NavApi.UpstreamCondition(key)) return NavApi.Met(new Args(new Dictionary<string, object> { { key, value } }), v);
-            return One(key, value, v);
+            return One(key, value, v, owner);
         }
 
         static string All(Args group, Vessel v)
@@ -163,16 +186,17 @@ namespace AIBridge.Api
             var held = new List<string>();
             foreach (KeyValuePair<string, object> kv in group.Map)
             {
-                string r = kv.Key == "all" ? null : Holds(kv.Key, kv.Value, v);
+                string r = kv.Key == "all" ? null : Holds(kv.Key, kv.Value, v, group.Map);   // R4-182 (r4) -- owner
                 if (r == null) return null;
                 held.Add(r);
             }
             return "all of: " + string.Join("; ", held.ToArray());
         }
 
-        static string One(string key, object value, Vessel v)
+        static string One(string key, object value, Vessel v, object owner)
         {
             if (v == null) return null;
+            if (key == "biome_changed" || key == "biome") return BiomeHolds(key, value, v, owner);   // R4-182 (r4)
             string name = ValueName(key, out bool above);
             if (name == null || !IsNumber(value)) return null;
             double limit = ToNumber(value);
@@ -206,6 +230,7 @@ namespace AIBridge.Api
             if (v == null) return "no vessel is flown";
             if (key == "situation") return "the situation is " + v.situation;
             if (key == "body") return "the craft is at " + Places.Name(v.mainBody);
+            if (key == "biome" || key == "biome_changed") return "the craft is over " + BiomeSurvey.Where(v);   // R4-182 (r4)
             if (key == "fuel_below")
             {
                 Guidance.EngineStats(v, out double _, out double _, out double _, out int burning, out int flamedOut);
@@ -221,6 +246,50 @@ namespace AIBridge.Api
             if (Array.IndexOf(NavApi.WatchedNames, name) < 0) return "";
             double read = NavApi.WatchedValue(v, name);
             return name + " is " + (double.IsNaN(read) || double.IsInfinity(read) ? "not known now" : Number(read));
+        }
+
+        // ------------------------------------------------------------------ R4-182 (r4): the biome
+
+        /// <summary>The first reading of each biome_changed, per conditions object: world and biome when it was first read.</summary>
+        sealed class BiomeAt { public CelestialBody Body; public string Biome; }
+        static readonly ConditionalWeakTable<object, BiomeAt> biomeStart = new ConditionalWeakTable<object, BiomeAt>();
+
+        static bool BiomeCondition(string key, Args where)
+        {
+            object raw = where.Raw(key);
+            if (key == "biome_changed")
+            {
+                if (!(raw is bool b) || !b) throw new ApiException("\"biome_changed\" takes true: it holds once the craft is over another biome (or world) than at the start of the wait or step.");
+                return true;
+            }
+            List<string> names = where.Strings(key);
+            if (names == null || names.Count == 0 || names.Exists(n => string.IsNullOrEmpty(n)))
+                throw new ApiException("\"biome\" takes a biome's name or a list of names, e.g. \"Midlands\" or [\"Farside Crater\", \"Canyons\"] (ksp_science status gives the biome under the craft).");
+            foreach (string n in names)
+                if (!BiomeSurvey.AnyWorldHas(n, out string some))
+                    throw new ApiException("No world has a biome called '" + n + "', so the condition would never hold." + (string.IsNullOrEmpty(some) ? "" : " Biomes here: " + some + "."));
+            return true;
+        }
+
+        static string BiomeHolds(string key, object value, Vessel v, object owner)
+        {
+            string biome = BiomeSurvey.BiomeOf(v);
+            if (key == "biome")
+            {
+                List<string> names = new Args(new Dictionary<string, object> { { "b", value } }).Strings("b");
+                if (names == null) return null;
+                foreach (string n in names)
+                    if (BiomeSurvey.SameBiome(v.mainBody, biome, n)) return "over " + BiomeSurvey.Where(v);
+                return null;
+            }
+            if (owner == null || !(value is bool on) || !on) return null;
+            if (!biomeStart.TryGetValue(owner, out BiomeAt at))
+            {
+                biomeStart.Add(owner, new BiomeAt { Body = v.mainBody, Biome = biome });
+                return null;
+            }
+            if (at.Body == v.mainBody && at.Biome == biome) return null;
+            return "biome changed: " + BiomeSurvey.Display(at.Body, at.Biome) + (at.Body != v.mainBody ? " at " + Places.Name(at.Body) : "") + " -> " + BiomeSurvey.Where(v);
         }
 
         // ------------------------------------------------------------------ the two new values
@@ -293,7 +362,7 @@ namespace AIBridge.Api
                 case "dynamic_pressure": return "kPa";
                 case "thrust": return "kN";
                 case "mass": return "tonnes";
-                case "pitch": case "heading": case "roll": return "degrees";
+                case "pitch": case "heading": case "roll": case "latitude": case "longitude": return "degrees";   // R4-182 (r4) -- latitude, longitude
                 case "throttle": return "0 to 1";
                 case "g_force": return "g";
                 case "warp_rate": return "times real time";
@@ -310,4 +379,6 @@ namespace AIBridge.Api
 //                     both, the craft's and the current stage's).
 // 2026-12-09 - 1.2.0: R4-79 (r4): "heat", the hottest part as a percentage of the temperature that
 //                     destroys it, watchable and a condition (heat_above in an until or an abort_if).
+// 2026-12-11 - 1.3.0: R4-182 (r4): "biome_changed" and "biome" conditions; latitude and longitude
+//                     units; BodyQualifies keeps one split per conditions object.
 //-------------------------------------------------------------------------------------/

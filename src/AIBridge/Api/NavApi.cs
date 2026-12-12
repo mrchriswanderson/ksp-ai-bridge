@@ -806,7 +806,9 @@ namespace AIBridge.Api
                 // FORK: cs18 -- A: the current stage's delta-v and the game's warp rate
                 "stage_dv_left", "warp_rate",
                 // FORK: R4-79 (r4) -- the hottest part, percent of the temperature that destroys it
-                "heat" };
+                "heat",
+                // FORK: R4-182 (r4) -- where over the world: latitude_above ... longitude_below are conditions too
+                "latitude", "longitude" };
             readonly string[] names;
             readonly List<double>[] series;
             readonly List<double> times = new List<double>();
@@ -884,6 +886,9 @@ namespace AIBridge.Api
                     case "dv_left": return R(FlightFixes.DvLeft(v), 0);
                     // FORK: cs18 -- A: the two new values, read in Conditions.cs
                     case "stage_dv_left": case "warp_rate": case "heat": return Conditions.Extra(v, name);
+                    // FORK: R4-182 (r4) -- latitude, longitude -180 to 180 (the game's can run past 180)
+                    case "latitude": return R(v.latitude, 3);
+                    case "longitude": { double lon = v.longitude % 360.0; if (lon > 180.0) lon -= 360.0; else if (lon < -180.0) lon += 360.0; return R(lon, 3); }
                 }
                 return double.NaN;
             }

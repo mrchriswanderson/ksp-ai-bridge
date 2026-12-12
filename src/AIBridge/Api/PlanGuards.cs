@@ -87,7 +87,7 @@ namespace AIBridge.Api
             var failed = new List<string>();
             foreach (KeyValuePair<string, object> kv in require.Map)
             {
-                if (Conditions.Holds(kv.Key, kv.Value, v) != null) continue;
+                if (Conditions.Holds(kv.Key, kv.Value, v, require.Map) != null) continue;   // FORK: R4-182 (r4) -- owner (biome_changed)
                 string read = Conditions.Reading(kv.Key, kv.Value, v);
                 failed.Add(kv.Key + " " + Text(kv.Value) + (read.Length > 0 ? ": " + read : ": not met"));
             }
@@ -133,7 +133,7 @@ namespace AIBridge.Api
         {
             foreach (KeyValuePair<string, object> kv in conditions.Map)
             {
-                string held = Conditions.Holds(kv.Key, kv.Value, v);
+                string held = Conditions.Holds(kv.Key, kv.Value, v, conditions.Map);   // FORK: R4-182 (r4) -- owner (biome_changed)
                 if (held == null) continue;
                 // (upstream's conditions say what held but not the value: add it where there is one)
                 if (NavApi.UpstreamCondition(kv.Key))

@@ -1722,8 +1722,10 @@ WATCHABLE = """altitude, height (above the ground), surface_speed, orbital_speed
 apoapsis, periapsis, time_to_apoapsis, time_to_periapsis, mach, dynamic_pressure (kPa), throttle, thrust (kN),
 mass (t), pitch, heading, roll, g_force, distance_to_target, relative_speed (to the target), dv_left,
 stage_dv_left (the stage now firing), warp_rate (1 normal, 2 to 4 physics warp, 5 and up on rails),
-heat (the hottest part's temperature, percent of what destroys it: inside or skin, the nearer)"""
+heat (the hottest part's temperature, percent of what destroys it: inside or skin, the nearer),
+latitude, longitude (degrees, longitude -180 to 180)"""
 # FORK: R4-79 (r4) -- heat, watchable and a condition (heat_above in an entry's abort_if)
+# FORK: R4-182 (r4) -- latitude, longitude
 
 WAIT_CONDITIONS = """program_done (true), ut, altitude_above, altitude_below, apoapsis_above, apoapsis_below,
 periapsis_above, periapsis_below, time_to_apoapsis_below, time_to_periapsis_below, vertical_speed_above,
@@ -1733,11 +1735,15 @@ fuel_below (true: engines flamed out), distance_to_target_below, scene, sequence
 plan has ended), chat_says (a word or a list: a server chat line from another player that contains it; a line
 that came in up to chat_since_s real seconds before the wait counts too, default 600, so a line already given
 to you in an earlier reply is not missed), warp_gate_open (true: LunaMultiplayer's warp gate lets this game warp:
-no hold, no no-warp window, no other player warping)."""
+no hold, no no-warp window, no other player warping), biome_changed (true: the craft is over another biome, or
+world, than when the wait or step began), biome (a name or a list, e.g. "Farside Crater" or ["Canyons", "East
+Crater"]: the craft is over one of them; ksp_science status gives the biome under it)."""
+# FORK: R4-182 (r4) -- biome_changed, biome
 # FORK: cs18 -- A: any watched value as a condition, "all" groups; F07: "any of" said
 # FORK: R4-54 (r4) -- body beside conditions on the flight qualifies them
 WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.
-dv_left_below, stage_dv_left_below, mach_above, g_force_above, warp_rate_above; each met says the value read.
+dv_left_below, stage_dv_left_below, mach_above, g_force_above, warp_rate_above, latitude_above; each met says the value read.
+A spot on the map: {"all": {"latitude_above": -2, "latitude_below": 2, "longitude_above": -60, "longitude_below": -55}}.
 The conditions of one 'until' are "any of": the first that holds ends it. "all": {...} holds only when every
 condition inside it does, e.g. {"all": {"altitude_above": 10000, "surface_speed_above": 300}}.
 "body" beside conditions on the flight qualifies them: {"altitude_below": 60000, "body": "Kerbin"} is "below
@@ -2015,6 +2021,7 @@ def t_universe(a):
 # FORK: cs13 -- archive: the career's science collected and left
 # FORK: R4-15 (r4) -- status's sub_biome
 # FORK: R4-60 (r4) -- part on run/transmit/reset; run fires one copy of each experiment unless all=true
+# FORK: R4-182 (r4) -- survey (science by the biome, in the game), survey_stop, collect (names what the box refused)
 @tool("ksp_science",
       """Science experiments on the active vessel. action=status lists experiments and stored data with their
       value; run performs every experiment possible in the current situation (or the named one) without
@@ -2025,7 +2032,17 @@ def t_universe(a):
       experiment's state; status's sub_biome, on a named spot (launch pad, runway, a KSC building), is where
       results there are filed in place of the biome; transmit sends stored data home by antenna (all of it by
       the antenna's own Transmit Data; the pay is transmit_value x transmit_bonus, the signal's multiplier); reset
-      clears used experiments (both take part= too). action=archive (any scene, changes nothing) is the career's science archive: what has been collected
+      clears used experiments (both take part= too). action=survey runs experiments by themselves as the craft
+      comes over each biome (or into a situation) whose result is not aboard and not full in R&D, puts each result
+      into a science box (an Experiment Storage Unit; container= picks one) and makes the experiment ready again:
+      start it, then warp or wait over the world (keep the warp low enough over narrow biomes that the craft is
+      in each for a few frames). experiments=[...] names them (default: every one that can run more than once);
+      collect=false leaves each result in its part. Its lines are quiet events; its end (box full, another craft
+      flown, the flight left) ends a wait; status has 'survey' (runs, stored, skipped, latest); survey_stop ends it.
+      action=collect moves every result aboard into a box as its Collect All does and names the ones the box
+      refused (it holds that subject already: the part keeps the copy and refuses every later run until reset;
+      reset_refused=true discards those copies). Waits and flight plans can also stop on biome_changed or biome.
+      action=archive (any scene, changes nothing) is the career's science archive: what has been collected
       and what is left on every world, with the best next results, for planning where to go. With 'body',
       one world: each situation (landed, splashed, flying low or high, in space low or high, with the heights
       where they change) in one line, what is left and its best next results; detail=true gives each
@@ -2033,7 +2050,11 @@ def t_universe(a):
       narrows it to one experiment (its id or part of its title), in full; all_experiments also lists those
       not available yet and why (no researched part, the R&D building's level). Values are as recovered;
       transmitting gives less.""",
-      {"action": enum("status", "run", "transmit", "reset", "archive"), "experiment": STR, "body": STR,
+      {"action": enum("status", "run", "transmit", "reset", "archive", "survey", "survey_stop", "collect"), "experiment": STR, "body": STR,
+       "experiments": {"type": "array", "items": STR, "description": "survey: the experiments to run (ids or titles, e.g. [\"gravityScan\"]); default every one aboard that can run more than once."},
+       "container": desc(STR, "survey/collect: the science box results go into (part_id or a part name); default an Experiment Storage Unit, else a crewed pod's storage."),
+       "collect": desc(BOOL, "survey: put each result into the box and ready the experiment again (default true)."),
+       "reset_refused": desc(BOOL, "collect: discard the copies the box refused (it holds their subject), so their parts can run again (default false)."),
        "part": desc(STR, "run/transmit/reset: only this part's experiments (part_id from status, or a part name)."),
        "all": desc(BOOL, "run: every copy of each experiment, not one (default false)."),
        "all_experiments": BOOL, "detail": desc(BOOL, "archive: each situation's experiments and biomes, and the experiment list.")},
@@ -2043,6 +2064,16 @@ def t_science(a):
     if action == "archive":
         return text(rpc("science_archive", clean(a, "body", "experiment", "all_experiments", "detail")))  # FORK: R4-46 (r4) -- detail
     params = clean(a, "experiment", "part", "all")  # FORK: R4-60 (r4)
+    # FORK: R4-182 (r4) -- survey, survey_stop, collect
+    if action == "survey":
+        params = clean(a, "part", "container", "collect")
+        if a.get("experiments") or a.get("experiment"):
+            params["experiment"] = a.get("experiments") or a.get("experiment")
+        return text(rpc("science_survey", params))
+    if action == "survey_stop":
+        return text(rpc("science_survey_stop"))
+    if action == "collect":
+        return text(rpc("science_collect", clean(a, "container", "reset_refused")))
     if action == "status":
         return text(rpc("science"))
     if action == "run":

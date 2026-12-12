@@ -22,10 +22,16 @@ namespace AIBridge.Api
             Rpc.Async("science_run", "Run experiments. params: {experiment, part, all} (omit experiment for every experiment that can run here; one copy of each unless all=true)", Run);
             Rpc.Sync("science_transmit", "Transmit stored science data with the best antenna. params: {experiment, part}", Transmit);
             Rpc.Sync("science_reset", "Reset experiments so they can run again, discarding their data. params: {experiment, part}", Reset);
+            // FORK: R4-182 (r4) -- science by the biome (BiomeSurvey.cs): the survey, and a collect that names what the box refused
+            BiomeSurvey.Register(h);
+            Rpc.Sync("science_survey", "Run experiments on each new biome or situation, into a science box. params: {experiment, part, container, collect}", BiomeSurvey.Start);
+            Rpc.Sync("science_survey_stop", "End the science survey and give what it did.", BiomeSurvey.Stop);
+            Rpc.Sync("science_collect", "Move results into a science box; names the ones it refused. params: {container, reset_refused}", BiomeSurvey.Collect);
         }
 
         // FORK: R4-60 (r4) -- partSelector: only the parts it names (an id from vessel_parts or ksp_science status, or a name)
-        static IEnumerable<ModuleScienceExperiment> Experiments(Vessel v, string filter, string partSelector = null)
+        // FORK: R4-182 (r4) -- internal, for BiomeSurvey; also SendBonus, FillBonus and UsageMissing
+        internal static IEnumerable<ModuleScienceExperiment> Experiments(Vessel v, string filter, string partSelector = null)
         {
             List<Part> parts = string.IsNullOrEmpty(partSelector) ? v.parts : PartApi.Select(v.parts, partSelector);
             foreach (Part p in parts)
@@ -64,7 +70,7 @@ namespace AIBridge.Api
         // the first transmit, and offline; the pod's own Crew Report event gave bonus 1 and the transmission paid 1.5).
         /// <summary>The bonus the game's run would give now: the best antenna's science multiplier at the vessel's signal strength,
         /// 1 with CommNet off; <paramref name="antenna"/> false when the vessel has no antenna that can send science.</summary>
-        static float SendBonus(Vessel v, out bool antenna)
+        internal static float SendBonus(Vessel v, out bool antenna)
         {
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             antenna = tx != null;
@@ -88,7 +94,7 @@ namespace AIBridge.Api
         static string lastBonusLine;
 
         /// <summary>FORK: R4-80 (r4) -- fills a bonus the game left 0; how many it filled.</summary>
-        static int FillBonus(IEnumerable<ScienceData> data, float bonus)
+        internal static int FillBonus(IEnumerable<ScienceData> data, float bonus)
         {
             int n = 0;
             if (bonus <= 0f) return 0;
@@ -105,6 +111,7 @@ namespace AIBridge.Api
             o.Add("biome", ScienceUtil.GetExperimentBiome(v.mainBody, v.latitude, v.longitude));
             string sub = SubBiome(v);   // FORK: R4-15 (r4) -- the KSC spot an experiment's subject uses in place of the biome
             if (sub != null) o.Add("sub_biome", sub);
+            o.Add("biome_shown", BiomeSurvey.Display(v.mainBody, ScienceUtil.GetExperimentBiome(v.mainBody, v.latitude, v.longitude)));   // FORK: R4-182 (r4) -- the name the game shows
             if (HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.SANDBOX) o.Add("note", "sandbox save: science points are not tracked");
             float sendBonus = SendBonus(v, out bool _);  // FORK: R4-80 (r4)
             var list = new List<object>();
@@ -132,6 +139,8 @@ namespace AIBridge.Api
             if (stored.Count > 0) o.Add("stored_data", stored);
             IScienceDataTransmitter tx = ScienceUtil.GetBestTransmitter(v);
             o.Add("can_transmit", tx != null && tx.CanTransmit());
+            JObj surveyInfo = BiomeSurvey.StatusInfo();   // FORK: R4-182 (r4)
+            if (surveyInfo != null) o.Add("survey", surveyInfo);
             return o;
         }
 
@@ -141,7 +150,7 @@ namespace AIBridge.Api
         /// subject takes it in place of the biome when the biome counts (stock's OnScienceCompleteDelay: the EVA ladder's craft,
         /// Vessel.GetLandedAtString, e.g. mysteryGoo@KerbinSrfLandedLaunchPad); null where there is none.
         /// </summary>
-        static string SubBiome(Vessel v)
+        internal static string SubBiome(Vessel v)   // FORK: R4-182 (r4) -- internal, for BiomeSurvey
         {
             try
             {
@@ -159,7 +168,7 @@ namespace AIBridge.Api
         /// ScienceUtil.RequiredUsageInternalAvailable with the module's usageReqMaskInternal); otherwise what is missing,
         /// in words ("needs a kerbal aboard the Mk1 Command Pod").
         /// </summary>
-        static string UsageMissing(Vessel v, ModuleScienceExperiment exp)
+        internal static string UsageMissing(Vessel v, ModuleScienceExperiment exp)
         {
             var req = (ExperimentUsageReqs)exp.usageReqMaskInternal;
             string message = "";
@@ -223,6 +232,14 @@ namespace AIBridge.Api
                 ranModules?.Add(exp);
                 kindsRun.Add(exp.experimentID);
             }
+        }
+
+        /// <summary>FORK: R4-182 (r4) -- one experiment run now, as Run does (the stock routine without the results window).</summary>
+        internal static void StartRun(ModuleScienceExperiment exp)
+        {
+            if (gatherData == null) gatherData = typeof(ModuleScienceExperiment).GetMethod("gatherData", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (gatherData != null) exp.StartCoroutine((IEnumerator)gatherData.Invoke(exp, new object[] { false }));
+            else exp.DeployExperiment();
         }
 
         static void FinishRun(Vessel v, List<object> ran, List<Part> ranParts, List<object> skipped, Call c)
@@ -290,6 +307,7 @@ namespace AIBridge.Api
         /// <summary>Every physics step, from the host.</summary>
         public static void PhysicsTick()
         {
+            BiomeSurvey.PhysicsTick();   // FORK: R4-182 (r4)
             if (touchCollectAt > 0f && Time.realtimeSinceStartup >= touchCollectAt) CollectTouch();
             if (touchVessel == Guid.Empty) return;
             if (HighLogic.LoadedScene != GameScenes.FLIGHT) { TouchEnd("not run: the flight was left before touchdown"); return; }
