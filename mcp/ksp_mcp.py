@@ -1062,13 +1062,17 @@ counting; a bare base has no Run Test).
 
 Staging is worked out automatically (engines with nothing under them fire at lift-off, each decoupler fires
 with the engine above it, parachutes last). Override with 'stages': a list of lists of ids in firing order,
-e.g. [["eng1","srb"],["dec"],["dec2","eng2"],["chute"]]. ksp_part_info gives a part's size, nodes and wing data."""
+e.g. [["eng1","srb"],["dec"],["dec2","eng2"],["chute"]]; every stageable part must be in it (parachutes left out go
+last), or in 'unstaged': ids kept out of staging, as the editor's Disable Staging (a decoupler carried as payload or
+ballast; a decoupler's part test counts only when it is staged). ksp_part_info gives a part's size, nodes and wing data."""
 
 
+# FORK: R4-97 (r4) -- unstaged; every stageable part in 'stages'
 @tool("ksp_build", BUILD_DESCRIPTION,
       {"name": desc(STR, "Craft name."),
        "parts": {"type": "array", "items": {"type": "object"}, "description": "Part list as described."},
        "stages": {"type": "array", "items": {"type": "array", "items": STR}, "description": "Optional explicit staging, first list fires first."},
+       "unstaged": {"type": "array", "items": STR, "description": "Ids of stageable parts kept out of staging (the editor's Disable Staging)."},
        "description": STR,
        "theme": desc(STR, "A look for the whole craft: every part that comes in this look gets it (e.g. Dark, White, Orange; ksp_parts with no arguments lists them)."),
        "facility": desc(enum("VAB", "SPH"), "VAB builds upright rockets (default), SPH builds horizontally for the runway."),
@@ -1076,7 +1080,7 @@ e.g. [["eng1","srb"],["dec"],["dec2","eng2"],["chute"]]. ksp_part_info gives a p
        "show_s": desc(NUM, "How many seconds the putting together is shown for (default about 0.4 a step, 14 at most).")},
       ["name", "parts"], title="Build craft")
 def t_build(a):
-    return text(slow_rpc("build_craft", clean(a, "name", "parts", "stages", "description", "facility", "theme", "show", "show_s")))
+    return text(slow_rpc("build_craft", clean(a, "name", "parts", "stages", "unstaged", "description", "facility", "theme", "show", "show_s")))
 
 
 # FORK: cs11 -- info: the pre-flight checks

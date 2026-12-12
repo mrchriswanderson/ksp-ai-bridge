@@ -57,6 +57,9 @@ namespace AIBridge.Api
         public readonly List<string> Notes = new List<string>();
         /// <summary>Stages in firing order (first entry fires first), each a list of the parts it activates.</summary>
         public readonly List<List<Placed>> Firing = new List<List<Placed>>();
+        /// <summary>FORK: R4-97 (r4) -- the parts kept out of staging ('unstaged'), as the editor's Disable Staging: set after the craft
+        /// is loaded (EditorApi.ApplyTweaks).</summary>
+        public readonly HashSet<Placed> Unstaged = new HashSet<Placed>();
 
         readonly Dictionary<string, List<Placed>> groups = new Dictionary<string, List<Placed>>(StringComparer.OrdinalIgnoreCase);
         readonly System.Random rng = new System.Random();
@@ -899,6 +902,20 @@ namespace AIBridge.Api
         {
             List<object> explicitStages = spec.List("stages");
             var assigned = new HashSet<Placed>();
+            // FORK: R4-97 (r4) -- 'unstaged': parts kept out of staging (a separator carried as payload or ballast)
+            List<object> unstagedIds = spec.List("unstaged");
+            if (unstagedIds != null)
+                foreach (object idObj in unstagedIds)
+                {
+                    string id = Convert.ToString(idObj);
+                    if (!groups.TryGetValue(id, out List<Placed> g)) throw new ApiException("unstaged: unknown part id '" + id + "'.");
+                    foreach (Placed p in g)
+                    {
+                        if (!Stageable(p)) throw new ApiException("unstaged: '" + id + "' (" + p.Info.title + ") is not a stageable part, so it is out of staging already.");
+                        Unstaged.Add(p);
+                        assigned.Add(p);
+                    }
+                }
             if (explicitStages != null && explicitStages.Count > 0)
             {
                 foreach (object stageObj in explicitStages)
@@ -912,6 +929,7 @@ namespace AIBridge.Api
                         foreach (Placed p in g)
                         {
                             if (!Stageable(p)) throw new ApiException("stages: '" + id + "' (" + p.Info.title + ") is not a stageable part (engines, decouplers, parachutes, launch clamps and fairings are).");
+                            if (Unstaged.Contains(p)) throw new ApiException("'" + id + "' is in both 'stages' and 'unstaged': give it one place.");   // FORK: R4-97 (r4)
                             if (!assigned.Add(p)) throw new ApiException("stages: '" + id + "' is listed twice.");
                             stage.Add(p);
                         }
@@ -920,11 +938,20 @@ namespace AIBridge.Api
                 }
                 var leftovers = new List<Placed>();
                 foreach (Placed p in Parts) if (Stageable(p) && !assigned.Contains(p)) leftovers.Add(p);
+                // FORK: R4-97 (r4) -- a stageable part left out of 'stages' is refused, unless a parachute (they go last anyway): put in an
+                // extra final stage that nothing fired, a separator's part test never counted (only staging counts); upstream: every
+                // part left out went into an extra final stage, with a warning
+                var leftOut = new List<string>();
+                foreach (Placed p in leftovers) if (!PartCatalog.IsParachute(p.Prefab) && !leftOut.Contains(p.Id + " (" + p.Info.title + ")")) leftOut.Add(p.Id + " (" + p.Info.title + ")");
+                if (leftOut.Count > 0)
+                    throw new ApiException("'stages' leaves out stageable parts: " + string.Join(", ", leftOut.ToArray()) + ". Put each in 'stages' where it should fire (a part test of a decoupler counts only when it is staged), " +
+                        "or list it in 'unstaged' to keep it out of staging, as the editor's Disable Staging does (a decoupler carried as payload or ballast). Parachutes left out still go in a last stage of their own.");
+                leftovers.RemoveAll(p => !PartCatalog.IsParachute(p.Prefab));
                 if (leftovers.Count > 0)
                 {
                     var names = new HashSet<string>();
                     foreach (Placed p in leftovers) names.Add(p.Id);
-                    Warnings.Add("Stageable parts missing from 'stages' were put in an extra final stage: " + string.Join(", ", new List<string>(names).ToArray()));
+                    Warnings.Add("Parachutes missing from 'stages' were put in an extra final stage: " + string.Join(", ", new List<string>(names).ToArray()));
                     Firing.Add(leftovers);
                 }
             }
@@ -957,6 +984,7 @@ namespace AIBridge.Api
             foreach (Placed p in Parts)
             {
                 Part pr = p.Prefab;
+                if (Unstaged.Contains(p)) continue;   // FORK: R4-97 (r4)
                 if (PartCatalog.IsParachute(pr)) { parachutes.Add(p); continue; }
                 if (PartCatalog.IsFairing(pr)) { fairings.Add(p); continue; }
                 if (PartCatalog.IsClamp(pr)) { liftoff.Add(p); continue; }
@@ -968,6 +996,8 @@ namespace AIBridge.Api
                 if (PartCatalog.IsEngine(pr))
                 {
                     Placed trigger = interstage.TryGetValue(p, out Placed separator) ? separator : PartCatalog.SolidBurnSeconds(pr) < 8.0 ? GoverningDecoupler(p) : BlockingDecoupler(p);
+                    // FORK: R4-97 (r4) -- a decoupler kept out of staging never fires: the engine waiting on it lights at lift-off, said
+                    if (trigger != null && Unstaged.Contains(trigger)) { Warnings.Add("'" + p.Id + "' would fire with '" + trigger.Id + "', which is unstaged: it lights at lift-off instead (give 'stages' to place it)."); trigger = null; }
                     if (trigger == null) liftoff.Add(p);
                     else
                     {
@@ -1019,7 +1049,7 @@ namespace AIBridge.Api
 
             foreach (List<Placed> stage in Firing) foreach (Placed p in stage) done.Add(p);
             var rest = new List<Placed>();
-            foreach (Placed p in Parts) if (!done.Contains(p) && p.Prefab.hasStagingIcon && !PartCatalog.IsEngine(p.Prefab)) rest.Add(p);
+            foreach (Placed p in Parts) if (!done.Contains(p) && !Unstaged.Contains(p) && p.Prefab.hasStagingIcon && !PartCatalog.IsEngine(p.Prefab)) rest.Add(p);   // FORK: R4-97 (r4) -- unstaged
             if (rest.Count > 0) Firing.Insert(Math.Max(0, Firing.Count - (parachutes.Count > 0 ? 1 : 0)), rest);
         }
 

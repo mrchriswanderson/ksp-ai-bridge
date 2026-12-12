@@ -357,6 +357,10 @@ namespace AIBridge.Api
                 if (fields != null)
                     foreach (KeyValuePair<string, object> kv in fields.Map)
                         if (!SetField(part, kv.Key, kv.Value)) builder.Warnings.Add("'" + placed.Id + "' has no tweakable field '" + kv.Key + "'.");
+                // FORK: R4-97 (r4) -- 'unstaged': the editor's Disable Staging (PartModule.SetStagingState, which updates the part's stageability)
+                if (builder.Unstaged.Contains(placed))
+                    foreach (PartModule m in part.Modules)
+                        if (m.IsStageable()) m.SetStagingState(false);
             }
             if (!string.IsNullOrEmpty(theme))
             {
