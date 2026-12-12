@@ -223,7 +223,7 @@ namespace AIBridge.Api
                     + (found ? "nearest" : "flattest") + " ground of " + R(newSlope, 1) + " deg (the spot asked for is " + R(slope, 1) + " deg"
                     + (double.IsNaN(tip) ? "" : "; this craft can lean about " + R(tip, 0) + " deg before it falls") + ")";
                 spot.Lat = lat; spot.Lon = lon;
-                spot.Label = spot.Label + " (" + R(moved, 0) + " m off, on flatter ground)";
+                spot.Label = spot.Label + " (the aim moved " + R(moved, 0) + " m to flatter ground)";   // (check H1: "200 m off" read as the offset)
                 o.Add("moved_m", R(moved, 0)).Add("aim_slope_deg", R(newSlope, 1));
             }
             else text = "no flatter ground within " + R(within, 0) + " m: kept the spot (" + R(slope, 1) + " deg); the craft may tip or slide";
