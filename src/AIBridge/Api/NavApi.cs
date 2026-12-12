@@ -1259,6 +1259,10 @@ namespace AIBridge.Api
                 if (eCraft != null)
                 {
                     double chargeAt = WarpWatch.ChargeStopUT(eCraft, ut, Time.realtimeSinceStartup, out string chargeWhy);
+                    // (retest H2 (b): a cut stands until "not falling" has held a while above 10 % of the capacity: one reading lifted it
+                    // with 7 of 10 EC left, and the probe ran flat on the way to the apoapsis)
+                    bool mayLift = chargeStop != null && WarpWatch.ChargeMayLift(eCraft, chargeAt, ut, Time.realtimeSinceStartup);
+                    if (chargeStop != null && double.IsNaN(chargeAt) && !mayLift && !double.IsNaN(chargeTarget)) chargeAt = chargeTarget;
                     double ahead = Math.Max(300, Math.Max(1.0, TimeWarp.CurrentRate) * 8);
                     // (check H2: once cut, the cut stays while the charge still falls toward the floor before the end: the look-ahead
                     // shrinks as the warp slows for the cut, and lifting the cut on that alone made it go on and stop four times)
@@ -1276,7 +1280,7 @@ namespace AIBridge.Api
                         }
                         else if (chargeStop != null)
                         {
-                            Autopilot.I.Log.Add("warp: going on to the end asked for: the charge no longer falls toward empty", true);
+                            Autopilot.I.Log.Add("warp: going on to the end asked for: the charge no longer falls toward empty" + WarpWatch.ChargeNow(eCraft, " (") + (WarpWatch.ChargeNow(eCraft, "").Length > 0 ? ")" : ""), true);
                             chargeStop = null;
                         }
                         target = want;

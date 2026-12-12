@@ -147,6 +147,8 @@ namespace AIBridge.Pilot
         static void End(string text)
         {
             try { TimeWarp.fetch.CancelAutoWarp(); TimeWarp.SetRate(0, true, false); } catch { }
+            // FORK: R4-153 (r4) retest H2 (a) -- a charge stop says the charge it ended at (was only in ksp_warp's own reply)
+            if (stopIsCharge) text += ChargeNow(FlightGlobals.ActiveVessel, "; at the stop ");
             Autopilot.I.Log.Add(text);
             BridgeHost.Instance?.Note(text);
             rateArmed = false;
@@ -224,6 +226,30 @@ namespace AIBridge.Pilot
                 + " empty in " + Span(toEmpty) + "; the warp ends at about 5 % so the craft stays controllable"
                 + (awake != null ? ". Set " + awake + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, extend the solar panels or warp less at a time");
             return now + toFloor;
+        }
+
+        /// <summary>R4-153: "<lead>X of Y EC (N %)" for the craft, or "".</summary>
+        public static string ChargeNow(Vessel v, string lead)
+        {
+            if (v == null) return "";
+            v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
+            return max > 0 ? lead + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC (" + Math.Round(100 * ec / max) + " %)" : "";
+        }
+
+        // (R4-153 retest H2 (b): a cut was lifted on one reading of "not falling" with 7 of 10 EC left and falling 0.033 EC/s, and
+        // the warp to the apoapsis ran the probe flat. A cut is lifted only when "not falling" has held 10 game seconds and a real
+        // second without a break, and never at 10 % of the capacity or less)
+        static double liftSinceUT = double.NaN;
+        static float liftSinceReal;
+
+        /// <summary>Called every frame while a charge cut stands, with the estimate of the frame: whether the cut may be lifted.</summary>
+        public static bool ChargeMayLift(Vessel v, double chargeAt, double now, float real)
+        {
+            if (!double.IsNaN(chargeAt) || v == null) { liftSinceUT = double.NaN; return false; }
+            v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
+            if (max <= 0 || ec <= 0.1 * max) { liftSinceUT = double.NaN; return false; }
+            if (double.IsNaN(liftSinceUT) || now < liftSinceUT) { liftSinceUT = now; liftSinceReal = real; return false; }
+            return now - liftSinceUT >= 10 && real - liftSinceReal >= 1f;
         }
 
         /// <summary>R4-153: any solar panel extended (its charge comes and goes with the sun).</summary>
@@ -304,10 +330,10 @@ namespace AIBridge.Pilot
                 }
                 // (review 2026-12-11: lifted again when the charge no longer falls toward the floor; a bridge warp-to it cut goes on)
                 // (check H2: lifted only when the charge no longer falls, not because the look-ahead shrank as the warp slowed)
-                else if (stopIsCharge && stopWhy != null && double.IsNaN(charge))
+                else if (stopIsCharge && stopWhy != null && ChargeMayLift(v, charge, now, real))   // (retest H2 (b): held, not one reading)
                 {
                     stopIsCharge = false; stopUT = double.NaN; stopWhy = null;
-                    Autopilot.I.Log.Add("warp: going on, the charge no longer falls toward empty", true);
+                    Autopilot.I.Log.Add("warp: going on, the charge no longer falls toward empty" + ChargeNow(v, " (") + (ChargeNow(v, "").Length > 0 ? ")" : ""), true);
                     if (!double.IsNaN(chargeCutAuto) && chargeCutAuto > now + 1) WarpTo(chargeCutAuto);
                     chargeCutAuto = double.NaN;
                 }
