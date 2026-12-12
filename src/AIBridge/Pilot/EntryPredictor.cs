@@ -145,25 +145,26 @@ namespace AIBridge.Pilot
             // figures agree to three decimals. The shroud's own drag cube stays in use, so it is left alone.)
             var keptSet = new HashSet<Part>(kept);
             var touched = new List<Part>();
-            foreach (Part p in kept)
-            {
-                if (p.DragCubes == null || p.DragCubes.None) continue;
-                bool borders = false;
-                foreach (AttachNode node in p.attachNodes) if (node.attachedPart != null && !keptSet.Contains(node.attachedPart)) borders = true;
-                if (!borders) continue;
-                touched.Add(p);
-                float[] exposed = p.DragCubes.AreaOccluded, full = p.DragCubes.WeightedArea, drag = p.DragCubes.WeightedDrag;
-                float[] own = originalDrag != null ? originalDrag.GetValue(p.DragCubes) as float[] : null;
-                foreach (AttachNode node in p.attachNodes)
-                {
-                    if (node.attachedPart == null || keptSet.Contains(node.attachedPart)) continue;
-                    int face = FaceToward(node.orientation);
-                    exposed[face] = full[face];
-                    if (own != null) drag[face] = own[face];
-                }
-            }
             try
             {
+                // (the faces uncovered inside the try: the finally puts back every part touched, an exception halfway included)
+                foreach (Part p in kept)
+                {
+                    if (p.DragCubes == null || p.DragCubes.None) continue;
+                    bool borders = false;
+                    foreach (AttachNode node in p.attachNodes) if (node.attachedPart != null && !keptSet.Contains(node.attachedPart)) borders = true;
+                    if (!borders) continue;
+                    touched.Add(p);
+                    float[] exposed = p.DragCubes.AreaOccluded, full = p.DragCubes.WeightedArea, drag = p.DragCubes.WeightedDrag;
+                    float[] own = originalDrag != null ? originalDrag.GetValue(p.DragCubes) as float[] : null;
+                    foreach (AttachNode node in p.attachNodes)
+                    {
+                        if (node.attachedPart == null || keptSet.Contains(node.attachedPart)) continue;
+                        int face = FaceToward(node.orientation);
+                        exposed[face] = full[face];
+                        if (own != null) drag[face] = own[face];
+                    }
+                }
                 // Tail-first: the air arrives from the direction the nose points away from.
                 for (int n = 0; n < Steps; n++)
                 {
@@ -187,7 +188,6 @@ namespace AIBridge.Pilot
                 foreach (Part p in touched) Refresh(p);
             }
             // FORK: R4-190 (r4) -- the parachutes still packed, as the game opens them
-            bool thinAir = v.mainBody != null && v.mainBody.atmosphere && v.mainBody.GetPressure(0) * PhysicsGlobals.KpaToAtmospheres < 0.25;
             foreach (Part p in kept)
             {
                 ModuleParachute c = p.FindModuleImplementing<ModuleParachute>();
@@ -196,8 +196,8 @@ namespace AIBridge.Pilot
                 var chute = new Chute
                 {
                     Name = p.partInfo != null ? p.partInfo.title : p.name,
-                    // (the landing program lowers the opening pressure to 0.01 atm where the air at the ground is under 0.25 atm: ReentryProgram)
-                    MinPressureAtm = thinAir ? Math.Min(c.minAirPressureToOpen, 0.01) : c.minAirPressureToOpen,
+                    // (as the part has it; the landing program's lower figure for thin air is taken in OpenChutes, for the world landed on)
+                    MinPressureAtm = c.minAirPressureToOpen,
                     DeployHeight = c.deployAltitude, SafeTemperature = c.chuteMaxTemp * c.safeMult,
                     HeatBase = c.machHeatMultBase, HeatPower = c.machHeatMultPow, HeatScalar = c.machHeatMultScalar, HeatFade = c.machHeatDensityFadeoutMult,
                     SemiSeconds = OpeningSeconds(c, c.semiDeployedAnimation, c.semiDeploymentSpeed), FullSeconds = OpeningSeconds(c, c.fullyDeployedAnimation, c.deploymentSpeed),
@@ -593,6 +593,9 @@ namespace AIBridge.Pilot
             double speed = air.magnitude;
             double mach = speed / Math.Max(1.0, body.GetSpeedOfSound(pressure, density));
             double atm = pressure * PhysicsGlobals.KpaToAtmospheres;
+            // (the landing program opens them at 0.01 atm where the air at the ground is under 0.25 atm: ReentryProgram; this world's
+            // air, not that of the world the craft is at when the prediction is made)
+            bool thinAir = body.GetPressure(0) * PhysicsGlobals.KpaToAtmospheres < 0.25;
             bool falling = Vector3d.Dot(r, air) < 0;
             bool held = !double.IsNaN(model.ChutesHeldTo) && height > model.ChutesHeldTo;
             for (int i = 0; i < semiAt.Length; i++)
@@ -600,7 +603,8 @@ namespace AIBridge.Pilot
                 EntryModel.Chute c = model.Chutes[i];
                 if (double.IsNaN(semiAt[i]))
                 {
-                    if (held || !falling || atm < c.MinPressureAtm || !c.Safe(body, density, speed, mach, temperature)) continue;
+                    double minimum = thinAir ? Math.Min(c.MinPressureAtm, 0.01) : c.MinPressureAtm;
+                    if (held || !falling || atm < minimum || !c.Safe(body, density, speed, mach, temperature)) continue;
                     semiAt[i] = t;
                     if (double.IsNaN(ChuteUT)) { ChuteUT = t; ChuteAltitude = altitude; }
                 }

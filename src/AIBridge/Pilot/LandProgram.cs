@@ -446,7 +446,7 @@ namespace AIBridge.Pilot
                 Locate(v, up);
                 state = distance > 3000 && horizontal > 50 ? State.Coast : State.Brake;
                 // FORK: R4-192 (r4) -- far from the spot and slow (a hop begun nearly straight up): a ballistic hop, not the braking's creep
-                if (state == State.Brake && distance > HopFrom) StartHop(ap, v, horizontal);
+                if (state == State.Brake && distance > HopFrom && distance < 0.25 * v.mainBody.Radius) StartHop(ap, v, horizontal);
             }
             VesselDeltaV dv = v.VesselDeltaV;
             startDv = dv != null && dv.IsReady ? dv.TotalDeltaVActual : double.NaN;
@@ -498,11 +498,12 @@ namespace AIBridge.Pilot
             double r = (v.CoMD - v.mainBody.position).magnitude;
             double h = Math.Max(-0.5 * distance, v.altitude - targetAltitude);
             double g = gravity, speed = 0;
-            for (int n = 0; n < 3; n++)
+            // (damped: undamped, the passes swung about the answer on hops long against the body's radius)
+            for (int n = 0; n < 6; n++)
             {
                 speed = Math.Sqrt(Math.Max(0, g * distance * distance / Math.Max(1.0, distance + h)));
                 double sideways = speed / Math.Sqrt(2.0);
-                g = Math.Max(0.2 * gravity, gravity - sideways * sideways / r);
+                g = 0.5 * g + 0.5 * Math.Max(0.2 * gravity, gravity - sideways * sideways / r);
             }
             double each = speed / Math.Sqrt(2.0);
             return toTarget * each + up * each;
@@ -530,7 +531,9 @@ namespace AIBridge.Pilot
         void FlyHop(Autopilot ap, Vessel v, Vector3d up, double thrustAccel, double gravity, double height, double descentRate, double ut)
         {
             if (hopSince < 0) hopSince = ut;
-            Vector3d gain = HopVelocity(v, up, gravity) - v.srf_velocity;
+            // (worked out again each frame from where the craft has got to, so a long burn does not carry it past the spot)
+            Vector3d wanted = HopVelocity(v, up, gravity);
+            Vector3d gain = wanted - v.srf_velocity;
             double need = gain.magnitude;
             Phase = "hop toward " + TargetLabel + ", " + Math.Round(distance / 1000.0, 1) + " km: " + Math.Round(need) + " m/s to go";
             if (height < 60 && descentRate > 3)
@@ -541,21 +544,26 @@ namespace AIBridge.Pilot
                 ap.Log.Add("hop: given up " + Math.Round(height) + " m above the ground, coming down at " + Math.Round(descentRate, 1) + " m/s: braking");
                 return;
             }
-            if (need < 1.0 || ut - hopSince > 120)
+            bool timedOut = ut - hopSince > 120;
+            if (need < Math.Max(1.0, 0.02 * wanted.magnitude) || timedOut)
             {
                 ap.SetThrottle(0);
                 state = State.Coast;
                 coastSince = -1;
                 railsWarping = nearWarping = false;
                 ap.Log.Add("hop: on its way to " + TargetLabel + " at " + Math.Round(v.srfSpeed) + " m/s, " + Math.Round(distance / 1000.0, 1) + " km off"
-                           + (need >= 1.0 ? " (" + Math.Round(need) + " m/s short after 120 s)" : "") + "; coasting to the braking");
+                           + (timedOut ? " (" + Math.Round(need) + " m/s short after 120 s)" : "") + "; coasting to the braking");
                 return;
             }
-            ap.FixedDirection = gain.normalized;
+            // (closing the gap in about half a second, with gravity held off: a push of just the gap trailed the moving answer by
+            // 0.7 to 1 g, so where gravity is over about 1.4 m/s2 (the Mun) the burn never got within 1 m/s and ran to its time
+            // limit. Simulated so: converges on Minmus, Ike, the Mun, Vall and Moho, 5 and 15 km, landing up to 4 % short; a review find)
+            Vector3d push = gain / 0.5 + up * gravity;
+            ap.FixedDirection = push.normalized;
             ap.SetAttitude(AttitudeMode.Fixed);
             double off = double.IsNaN(ap.AngleError) ? 90 : ap.AngleError;
             double share = off < 10 ? 1.0 : off < 30 ? (30 - off) / 20.0 : 0.0;
-            ap.SetThrottle(OrbitMath.Clamp(need / Math.Max(0.5, thrustAccel), 0.05, 1.0) * share);
+            ap.SetThrottle(OrbitMath.Clamp(push.magnitude / Math.Max(0.5, thrustAccel), 0.05, 1.0) * share);
         }
 
         static string RemainingDv(Vessel v)
@@ -623,7 +631,7 @@ namespace AIBridge.Pilot
                 // at 2 m/s² at most (also when moving away: 420 m/s took 48 km to stop), and the push had to turn 100 degrees to stop:
                 // it passed the spot at 20-25 m/s each way, 200-300 m either side, for 700 s until the fuel ran out
                 // FORK: R4-192 (r4) -- still far: a ballistic hop instead (creeping 14.8 km at 25 m/s on Minmus hovered 700 s for 340 m/s)
-                if (distance > HopFrom && hops < 2 && !InAtmosphere)
+                if (distance > HopFrom && distance < 0.25 * body.Radius && hops < 2 && !InAtmosphere)
                 {
                     StartHop(ap, v, horizontalSpeed);
                     return true;
