@@ -5,12 +5,22 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Where a capsule comes down, and aiming it on the way home. A capsule coasting home from the Mun or Minmus had no landing
+  prediction: its splashdown point was unknown until it landed. `ksp_plan return` and `correct` now give `landing` (latitude,
+  longitude, biome, water or ground, when, peak g, and the nearest water along the track either way) for the craft as it will
+  be after the stages before its parachutes; `ksp_land` gives it as `predicted_landing` when no de-orbit burn is flown, and
+  `predict: true` gives only that. `ksp_plan correct` with `lat` and `lon` (or `place`, or a landed craft as `target`) aims the
+  landing: the small burn that brings it to the spot with the periapsis inside an entry corridor (35 to 65 % of the air's depth:
+  24.5 to 45.5 km at Kerbin). Entry predictions now take the air's warmth along the way, as the game does from the craft's own
+  position, not the spot's as it stood when planned (the ground turns 1° a minute on Kerbin), and find the top of the air on any
+  path, a day out on a hyperbola included.
 - A transfer to Minmus reaches it. Minmus's orbit is tilted 6° to Kerbin's equator, and a transfer burn alone passed it
   by thousands of km unless Minmus was near the crossing of the planes on arrival, so the plan was refused. `ksp_plan transfer`
   now adds a second node, a correction where it costs least (where the coast's distance equals its semi-major axis: about
   37,000 s after the burn, 12 to 14 m/s against 58 to 64 m/s soon after it), with `correction` in the reply (`correction: false`:
   the burn alone). `ksp_plan correct` with no time given on the way out to a moon tries that point too and keeps the cheapest
-  burn that passes. `ksp_warp`'s `warped_s` counts only the time gone forward, with `clock_set_back_s` when the clock was set
+  burn that passes; a fast (hyperbolic) transfer gets its correction a third or two thirds of the way, and a transfer that costs
+  over 5 % more than a plain one says so (`note`). `ksp_warp`'s `warped_s` counts only the time gone forward, with `clock_set_back_s` when the clock was set
   back during the warp (it read -4,594.8 s after a spawn in a sandbox).
 - `ksp_execute_node` tells the gimbal's steering apart: a craft that cannot turn by itself is steered onto the burn by its
   engine's gimbal at a small throttle from the burn's planned start, and the result now gives the m/s spent so and the worst

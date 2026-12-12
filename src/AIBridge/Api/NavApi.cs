@@ -105,6 +105,7 @@ namespace AIBridge.Api
             bool warp = a.Bool("warp", true), autostage = a.Bool("autostage", true);
             // FORK: R4-154 (r4) -- science_on_touch: experiments run in the first physics step on the ground
             List<string> touch = a.Strings("science_on_touch");
+            if (a.Bool("predict", false)) return PredictLanding(a, v);   // FORK: R4-188 (r4) -- read only
             object started = body.atmosphere && v.altitude < body.sphereOfInfluence ? LandInAtmosphere(a, v, warp) : LandOnAirless(a, v, warp, autostage);
             if (touch.Count > 0 && Autopilot.I.Program != null)
             {
@@ -276,6 +277,50 @@ namespace AIBridge.Api
                 : "This landing does not stage (autostage false): it lands on the engines already staged, carrying these as weight.");
         }
 
+        /// <summary>FORK: R4-188 (r4) -- the craft as it will be at entry: after the stages before its parachutes (unless stage=false), as the landing flies it.</summary>
+        internal static EntryModel CapsuleModel(Vessel v, Args a) => EntryModel.For(v, a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v) && !HasWheelsOrLegs(v));
+
+        /// <summary>FORK: R4-188 (r4) -- a landing prediction for a reply.</summary>
+        internal static JObj LandingJson(EntryPredictor.Landing l, EntryModel model, double now)
+        {
+            var o = new JObj().Add("lat", R(l.Lat, 3)).Add("lon", R(l.Lon, 3)).Add("biome", l.Biome ?? "").Add("water", l.Water)
+                .Add("ground_m", R(Math.Max(0, l.Terrain), 0)).Add("air_from_in_s", R(l.EntryUT - now, 0)).Add("lands_in_s", R(l.LandUT - now, 0)).Add("peak_g", R(l.PeakG, 1))
+                .Add("parts_at_entry", model.Parts).Add("mass_at_entry_t", R(model.Mass, 3));
+            if (!double.IsNaN(l.WaterAheadKm)) o.Add("water_ahead_km", l.WaterAheadKm);
+            if (!double.IsNaN(l.WaterBackKm)) o.Add("water_back_km", l.WaterBackKm);
+            o.Add("note", "Predicted for the craft as it will be after the stages before its parachutes, with the game's own drag figures and air, without parachutes or engines:"
+                + " allow a few km from close in, more from far out (the burns still to fly, and the path's drift)."
+                + (!l.Water && (!double.IsNaN(l.WaterAheadKm) || !double.IsNaN(l.WaterBackKm)) ? " Water along the track: a shallower entry (higher periapsis) comes down further ahead, a steeper one short of here." : "")
+                + " ksp_plan correct with lat and lon (or place) aims it with a small burn; ksp_land predict=true reads it again.");
+            return o;
+        }
+
+        /// <summary>
+        /// FORK: R4-188 (r4) -- ksp_land predict=true: where the craft comes down on the path it is on (its maneuver nodes included), nothing
+        /// started: the first patch round a world with air whose periapsis is in it (and that does not end at a node first).
+        /// </summary>
+        static object PredictLanding(Args a, Vessel v)
+        {
+            double now = Planetarium.GetUniversalTime();
+            int nodes = v.patchedConicSolver != null ? v.patchedConicSolver.maneuverNodes.Count : 0;
+            Orbit path = null;
+            int guard = 0;
+            for (Orbit o = v.orbit; o != null && guard++ < 12; o = o.nextPatch)
+            {
+                if (o != v.orbit && !o.activePatch) break;
+                CelestialBody b = o.referenceBody;
+                if (o.patchEndTransition != Orbit.PatchTransitionType.MANEUVER && b.atmosphere && o.PeA < b.atmosphereDepth) { path = o; break; }
+                if (o.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
+            }
+            if (path == null) throw new ApiException("The path" + (nodes > 0 ? " with its " + nodes + " maneuver node" + (nodes == 1 ? "" : "s") : "") + " does not come down into any air: no patch round a world with air has its periapsis in it.");
+            EntryModel model = CapsuleModel(v, a);
+            EntryPredictor.Landing l = EntryPredictor.Predict(path, Math.Max(now, path.StartUT), model);
+            if (l == null) throw new ApiException("No landing worked out: " + EntryPredictor.Why + ".");
+            var r = new JObj().Add("body", Places.Name(path.referenceBody)).Add("periapsis_m", R(path.PeA, 0)).Add("landing", LandingJson(l, model, now));
+            if (nodes > 0) r.Add("with_nodes", nodes);
+            return r;
+        }
+
         static bool HasChutes(Vessel v)
         {
             foreach (Part part in v.parts) if (part.FindModuleImplementing<ModuleParachute>() != null) return true;
@@ -359,8 +404,21 @@ namespace AIBridge.Api
             }
             else if (above && v.orbit.PeA > body.atmosphereDepth)
                 throw new ApiException("The periapsis (" + R(v.orbit.PeA / 1000) + " km) is above the atmosphere (" + R(body.atmosphereDepth / 1000) + " km). Lower it first, or allow the de-orbit burn.");
+            // FORK: R4-188 (r4) -- no de-orbit burn to fly: where it comes down on the path it is on (a capsule coasting home from a moon had
+            // no prediction: its splashdown point was unknown until it landed)
+            if (p.Prelude == null && v.orbit.PeA < body.atmosphereDepth)
+            {
+                try
+                {
+                    EntryModel cm = CapsuleModel(v, a);
+                    EntryPredictor.Landing l = EntryPredictor.Predict(v.orbit, Planetarium.GetUniversalTime(), cm);
+                    if (l != null) plan.Add("predicted_landing", LandingJson(l, cm, Planetarium.GetUniversalTime()));
+                }
+                catch (Exception e) { plan.Add("predicted_landing", new JObj().Add("note", "no landing worked out: " + e.Message)); }
+            }
             if (SurfaceApi.HasSpot(a) && !p.HasTarget)
-                plan.Add("note", "Not aiming: a spot can only be aimed for from orbit, before the de-orbit burn. This lands under the current track.");
+                plan.Add("note", "Not aiming: a spot can only be aimed for this way from orbit, before the de-orbit burn; this lands under the current track (predicted_landing)."
+                    + " On a path already coming down, aim before separating with a small burn: ksp_plan correct body=" + Places.Name(body) + " with lat and lon (or place).");   // FORK: R4-188 (r4)
             p.ReadLimits(a);   // FORK: R4-167 (r4) -- wait_limit_s, time_limit_s
             if (p.Prelude != null) p.Prelude.WaitLimitS = p.WaitLimitS;
             Autopilot.I.Start(p);

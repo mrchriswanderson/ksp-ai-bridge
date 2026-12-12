@@ -345,6 +345,7 @@ namespace AIBridge.Api
             node.DeltaV = OrbitMath.ToNode(o1, ut0, OrbitMath.ChangeApsisDv(o1, ut0, r2));
             solver.UpdateFlightPlan();
             double baseRadial = node.DeltaV.x, baseNormal = node.DeltaV.y;
+            double hohmannDv = node.DeltaV.magnitude;   // FORK: R4-187 (r4) server note -- for the reply's 'note' on a costly path
 
             // FORK: R4-131 (r4) -- a path that meets another body first (the Mun on the way to Minmus) is worse than any clean miss:
             // r3/r4 looked for the target anywhere along the path and otherwise measured the miss as if the path went on unbent,
@@ -414,12 +415,26 @@ namespace AIBridge.Api
                 Orbit cruise = node.nextPatch;
                 double cheap = CheapCorrectionUT(cruise, node.UT + 1.0);
                 double end = cruise != null && cruise.patchEndTransition != Orbit.PatchTransitionType.FINAL ? cruise.EndUT : double.MaxValue;
+                double first = double.NaN, second = double.NaN;
                 if (!double.IsNaN(cheap) && cheap > node.UT + 1200 && cheap < end - 1800 && cheap - node.UT < 0.5 * cruise.period)
                 {
-                    fix = solver.AddManeuverNode(cheap);
-                    yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { cheap }, fixTries, 2000);
+                    first = cheap;
                     // (not there: halfway from the burn to the cheap point, where a miss in time rather than in height costs less)
-                    if (!fixTries[0].Ok) yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { 0.5 * (node.UT + 1200 + cheap) }, fixTries, 2000);
+                    second = 0.5 * (node.UT + 1200 + cheap);
+                }
+                // FORK: R4-187 (r4) server note -- an open (fast) path has no cheap point: a third and two thirds of the way to the closest
+                // approach (a 1,005.9 m/s hyperbolic transfer that passed Minmus by 346 km came with no correction)
+                else if (cruise != null && cruise.eccentricity >= 1.0)
+                {
+                    OrbitMath.ClosestApproach(cruise, o2, node.UT, transferTime * 1.6, out double tClose);
+                    double reach = Math.Min(tClose, end) - node.UT;
+                    if (!double.IsNaN(reach) && reach > 3600) { first = node.UT + reach / 3.0; second = node.UT + reach * 2.0 / 3.0; }
+                }
+                if (!double.IsNaN(first))
+                {
+                    fix = solver.AddManeuverNode(first);
+                    yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { first }, fixTries, 2000);
+                    if (!fixTries[0].Ok) yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { second }, fixTries, 2000);
                     bool fixOk = false;
                     foreach (CorrectionTry t in fixTries) if (t.Ok) fixOk = true;
                     if (!fixOk) { fix.RemoveSelf(); fix = null; solver.UpdateFlightPlan(); }
@@ -431,6 +446,9 @@ namespace AIBridge.Api
             var result = new JObj().Add("nodes", NavApi.Nodes(v));
             string longBurn = LongBurn(v, node.DeltaV.magnitude, o1.period);   // FORK: R4-177 (r4)
             if (longBurn != null) result.Add("long_burn", longBurn);
+            // FORK: R4-187 (r4) server note -- a 1,005.9 m/s fast path where a plain transfer costs about 921: said, so a later window is tried
+            if (node.DeltaV.magnitude > hohmannDv * 1.05)
+                result.Add("note", "this burn is " + Math.Round(node.DeltaV.magnitude - hohmannDv) + " m/s over a plain transfer's " + Math.Round(hohmannDv) + " m/s: near the departure times tried, the plain path meets another body or misses, so a faster one was taken. A window an orbit or more later may cost less: plan again then.");
             if (targetBody == null) { c.Result = result; yield break; }
             if (fix != null)   // FORK: R4-187 (r4)
                 result.Add("correction", new JObj().Add("in_s", Math.Round(fix.UT - now)).Add("dv_m_s", Math.Round(fix.DeltaV.magnitude, 1))
@@ -679,6 +697,8 @@ namespace AIBridge.Api
                 if (body == null && v.orbit.eccentricity >= 1.0 && v.mainBody != Planetarium.fetch.Sun) body = v.mainBody;
                 if (body == null) throw new ApiException("Say which body to arrive at: set it as the target, or pass body (e.g. \"Kerbin\" on the way home).");
             }
+            // FORK: R4-188 (r4) -- a spot on a world with air: the correction aims the landing there
+            if (SurfaceApi.HasSpot(c.Args) && body.atmosphere) { yield return CorrectAim(c, v, solver, body); yield break; }
             // FORK: R4-187 (r4) test note (T3) -- at a moon the same default as transfer's (15 km at Minmus): a correction after a transfer
             // aimed again at 20 km, the planets' default
             double defaultPe = IsMoon(body) ? MoonDefaultPe(body) : body.atmosphere ? body.atmosphereDepth + 30000 : Math.Max(20000, body.Radius * 0.15);
@@ -718,7 +738,101 @@ namespace AIBridge.Api
             // FORK: R4-165 (r4) -- the path check; upstream and r4 before: no arrival was a warning, and the node stayed
             List<string> problems = CheckArrival(node, body, desired, null, out Orbit result);
             if (result != null) o.Add("arrival", new JObj().Add("body", Places.Name(body)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desired - body.Radius)).Add("inclination_deg", Math.Round(result.inclination, 1)));
+            AddLanding(o, v, result, now);   // FORK: R4-188 (r4)
             Verdict(c, solver, node, o, problems, now, "The miss may be too large for a small correction: try an earlier burn (in_seconds), or a larger change by hand (ksp_node) while watching target_approach.");
+            c.Result = o;
+        }
+
+        // ---------------------------------------------------------------- FORK: R4-188 (r4) -- where it comes down, and aiming it
+
+        /// <summary>
+        /// FORK: R4-188 (r4) -- 'landing' in a reply whose path comes down into air: where, when, ground or water, for the craft as it will be
+        /// at entry. Nothing when the patch stays out of the air.
+        /// </summary>
+        static void AddLanding(JObj o, Vessel v, Orbit home, double now)
+        {
+            if (home == null || !home.referenceBody.atmosphere || home.PeA >= home.referenceBody.atmosphereDepth) return;
+            try
+            {
+                EntryModel model = NavApi.CapsuleModel(v, null);
+                EntryPredictor.Landing l = EntryPredictor.Predict(home, Math.Max(now, home.StartUT), model);
+                o.Add("landing", l != null ? NavApi.LandingJson(l, model, now) : new JObj().Add("note", "no landing worked out: " + EntryPredictor.Why));
+            }
+            catch (Exception e) { o.Add("landing", new JObj().Add("note", "no landing worked out: " + e.Message)); }
+        }
+
+        /// <summary>
+        /// FORK: R4-188 (r4) -- correct with a spot (lat and lon, place, or a landed craft) on a world with air: the small burn that brings
+        /// the predicted landing to the spot while the periapsis stays in the entry corridor (periapsis_min_km to periapsis_max_km, by
+        /// default 35 to 65 % of the air's depth: 24.5 to 45.5 km at Kerbin, the crews' 25-45). Searched as correct's own (radial, normal,
+        /// prograde from zero); its cost: first the periapsis into the corridor, then the miss on the ground plus 50 m for every m/s.
+        /// The landing is flown on paper for each try (the craft as it will be at entry, the air's warmth along the way), so the
+        /// search is slower than correct's: 2 tries a frame, 1,200 at most.
+        /// </summary>
+        static IEnumerator CorrectAim(Call c, Vessel v, PatchedConicSolver solver, CelestialBody body)
+        {
+            SurfaceApi.Spot spot = SurfaceApi.Resolve(c.Args, v, body);
+            double depth = body.atmosphereDepth;
+            double peMin = c.Args.Has("periapsis_min_km") ? c.Args.Num("periapsis_min_km") * 1000.0 : 0.35 * depth;
+            double peMax = c.Args.Has("periapsis_max_km") ? c.Args.Num("periapsis_max_km") * 1000.0 : 0.65 * depth;
+            if (peMin < 0 || peMin >= peMax || peMax > 0.9 * depth)
+                throw new ApiException("The entry corridor periapsis_min_km .. periapsis_max_km must be a span inside the air (top " + Math.Round(depth / 1000.0) + " km), below 90 % of its depth.");
+            double within = Math.Max(1000.0, c.Args.Num("aim_within_km", 10) * 1000.0);
+            double now = Planetarium.GetUniversalTime();
+            Orbit orbit = v.orbit;
+            double ut;
+            if (c.Args.Has("in_seconds")) ut = now + Math.Max(30, c.Args.Num("in_seconds"));
+            else if (c.Args.Has("ut")) ut = c.Args.Num("ut");
+            else if (orbit.referenceBody != body && orbit.patchEndTransition == Orbit.PatchTransitionType.ESCAPE) ut = orbit.EndUT + 900;
+            else ut = now + 600;
+
+            EntryModel model = NavApi.CapsuleModel(v, c.Args);
+            Vector3d spotDir = LandingPlanner.SurfaceDirection(body, spot.Lat, spot.Lon);
+            double ground = Math.Max(0, body.TerrainAltitude(spot.Lat, spot.Lon, true));
+            ClearNodes(solver);
+            ManeuverNode node = solver.AddManeuverNode(ut);
+            node.DeltaV = Vector3d.zero;
+            solver.UpdateFlightPlan();
+            Orbit before = PatchAround(node, body);
+            if (before == null) { ClearNodes(solver); throw new ApiException("The path does not reach " + Places.Name(body) + "'s sphere of influence: plan return (or correct to reach it) first, then aim."); }
+            Func<double[], double> cost = x =>
+            {
+                node.DeltaV = new Vector3d(x[0], x[1], x[2]);
+                solver.UpdateFlightPlan();
+                double dv = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+                Orbit arrival = PatchAround(node, body);
+                if (arrival == null) return 1e12 + 1e6 * dv;
+                double pe = arrival.PeA;
+                double outside = pe < peMin ? peMin - pe : pe > peMax ? pe - peMax : 0;
+                if (outside > 0) return 1e9 + outside + 50 * dv;
+                if (!EntryPredictor.Land(arrival, Math.Max(node.UT, arrival.StartUT), model, ground, double.NaN, out Vector3d where, out double _, out double _)) return 5e8 + 50 * dv;
+                return Vector3d.Angle(where, spotDir) * Math.PI / 180.0 * body.Radius + 50 * dv;
+            };
+            double[] x0 = { 0.0, 0.0, 0.0 };
+            yield return Search(x0, new[] { 1.0, 1.0, 1.0 }, new[] { 0.0005, 0.0005, 0.0005 }, cost, 1200, 2);
+
+            host.Note("planned a correction aimed at " + spot.Label + ": " + Math.Round(node.DeltaV.magnitude, 2) + " m/s");
+            var o = new JObj().Add("nodes", NavApi.Nodes(v)).Add("aiming_at", spot.Label)
+                .Add("corridor_km", new List<object> { Math.Round(peMin / 1000.0, 1), Math.Round(peMax / 1000.0, 1) });
+            var problems = new List<string>();
+            Orbit result = PatchAround(node, body);
+            if (result == null) problems.Add("the path does not reach " + Places.Name(body) + "'s sphere of influence");
+            else
+            {
+                o.Add("arrival", new JObj().Add("body", Places.Name(body)).Add("periapsis_m", Math.Round(result.PeA)).Add("inclination_deg", Math.Round(result.inclination, 1)));
+                if (result.PeA < peMin - 500 || result.PeA > peMax + 500)
+                    problems.Add("the periapsis, " + Math.Round(result.PeA / 1000.0, 1) + " km, is outside the entry corridor " + Math.Round(peMin / 1000.0, 1) + " to " + Math.Round(peMax / 1000.0, 1) + " km");
+                EntryPredictor.Landing l = EntryPredictor.Predict(result, Math.Max(node.UT, result.StartUT), model);
+                if (l == null) problems.Add("no landing worked out: " + EntryPredictor.Why);
+                else
+                {
+                    double miss = Vector3d.Angle(l.Direction, spotDir) * Math.PI / 180.0 * body.Radius;
+                    o.Add("predicted_miss_m", Math.Round(miss)).Add("landing", NavApi.LandingJson(l, model, now));
+                    if (miss > within) problems.Add("the landing is predicted " + Math.Round(miss / 1000.0, 1) + " km from " + spot.Label + " (aim_within_km " + Math.Round(within / 1000.0) + "): the closest this burn time and corridor reach");
+                }
+            }
+            if (problems.Count == 0) o.Add("next_step", "warp to=node, execute_node; plan this again closer in (a few thousand s before the air) to trim it; then ksp_land (it separates, keeps the capsule tail-first and opens the parachutes).");
+            Verdict(c, solver, node, o, problems, now, "An earlier burn (in_seconds) moves the landing further for the same m/s; a wider corridor (periapsis_min_km, periapsis_max_km) reaches further along the track.");
             c.Result = o;
         }
 
@@ -958,6 +1072,7 @@ namespace AIBridge.Api
                 if (result.eccentricity < 1.0) arrival.Add("apoapsis_m", Math.Round(result.ApA));
                 if (ReachesPeriapsis(result)) arrival.Add("periapsis_in_s", Math.Round(PeriapsisUT(result) - now));
                 o.Add("arrival", arrival);
+                AddLanding(o, v, result, now);   // FORK: R4-188 (r4)
             }
             string hint = result == null
                 ? "Is there enough delta-v, and is the orbit roughly circular?"

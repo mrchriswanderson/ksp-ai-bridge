@@ -204,6 +204,97 @@ namespace AIBridge.Pilot
         // FORK: R4-180 (r4) -- the game's own: CelestialBody.GetFullTemperature(altitude, offset) is this same sum (read in its IL)
         public static double Temperature(CelestialBody body, double altitude, double offset) => body.GetFullTemperature(altitude, offset);
 
+        /// <summary>
+        /// FORK: R4-188 (r4) -- the game's temperature offset over a point given relative to the body's centre (in the axes Land works in):
+        /// the sun's angle there and the day's lag, as GetAtmoThermalStats takes them from a vessel's up axis.
+        /// </summary>
+        static double OffsetAbove(CelestialBody body, Vector3d relative)
+        {
+            try
+            {
+                Vector3d up = relative.normalized;
+                CelestialBody sun = Planetarium.fetch.Sun;
+                Vector3d sunVector = (sun.position - (body.position + relative)).normalized;
+                body.GetAtmoThermalStats(false, sun, sunVector, Vector3d.Dot(sunVector, up), up, relative.magnitude - body.Radius, out double offset, out double _, out double _);
+                return double.IsNaN(offset) ? 0 : offset;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>FORK: R4-188 (r4) -- latitude and longitude (-180..180) of a ground direction in today's axes.</summary>
+        public static void LatLon(CelestialBody body, Vector3d direction, out double lat, out double lon)
+        {
+            Vector3d p = body.position + direction.normalized * body.Radius;
+            lat = body.GetLatitude(p);
+            lon = body.GetLongitude(p);
+            lon = ((lon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+        }
+
+        /// <summary>FORK: R4-188 (r4) -- where a path through the air comes down.</summary>
+        public sealed class Landing
+        {
+            public CelestialBody Body;
+            public double Lat, Lon, LandUT, EntryUT, PeakG, Speed, Terrain;
+            public bool Water;
+            public string Biome;
+            /// <summary>From a landing on land: the nearest water along the track ahead and behind (km), NaN when none within 1,000 km.</summary>
+            public double WaterAheadKm = double.NaN, WaterBackKm = double.NaN;
+            public Vector3d Direction;
+        }
+
+        /// <summary>
+        /// FORK: R4-188 (r4) -- the landing of a craft on <paramref name="path"/> (a patch round a body with air, its periapsis in the air)
+        /// from <paramref name="fromUT"/> on: flown on paper as an aimed de-orbit is, with the air's warmth along the way, then again with
+        /// the ground's height where the first try came down. A capsule coasting home from a moon had no prediction at all: its
+        /// splashdown point was unknown until it landed. Null when it does not come down (Why says why).
+        /// </summary>
+        public static Landing Predict(Orbit path, double fromUT, EntryModel model)
+        {
+            CelestialBody body = path.referenceBody;
+            if (!Land(path, fromUT, model, 0, double.NaN, out Vector3d dir, out double landUT, out double g)) return null;
+            LatLon(body, dir, out double lat, out double lon);
+            double ground = Math.Max(0, body.TerrainAltitude(lat, lon, true));
+            if (ground > 1.0)
+            {
+                if (!Land(path, fromUT, model, ground, double.NaN, out dir, out landUT, out g)) return null;
+                LatLon(body, dir, out lat, out lon);
+            }
+            double terrain = body.TerrainAltitude(lat, lon, true);
+            var l = new Landing { Body = body, Lat = lat, Lon = lon, LandUT = landUT, PeakG = g, Speed = FinalSpeed, Terrain = terrain, Water = body.ocean && terrain < 0, Direction = dir };
+            l.EntryUT = EntryUT;
+            try { l.Biome = ScienceUtil.GetExperimentBiome(body, lat, lon); } catch { }
+            if (body.ocean && !l.Water) WaterAlong(body, path, dir, l);
+            return l;
+        }
+
+        /// <summary>FORK: R4-188 (r4) -- when the last Land came down through the top of the air.</summary>
+        public static double EntryUT { get; private set; }
+
+        /// <summary>FORK: R4-188 (r4) -- the nearest water along the ground track through a landing on land, each way, in 10 km steps up to 1,000 km.</summary>
+        static void WaterAlong(CelestialBody body, Orbit path, Vector3d dir, Landing l)
+        {
+            // (the track's direction where the craft comes down, at the moment it does, in the fixed plane of its path; then turned back
+            // with the ground to today's axes, where dir is; ahead is the way the craft travels, along its velocity at the top of the air)
+            double later = l.LandUT - Planetarium.GetUniversalTime();
+            Vector3d then = LandingPlanner.GroundDirectionAfter(body, dir.normalized, later);
+            Vector3d along = Vector3d.Cross(OrbitMath.Normal(path), then).normalized;
+            if (along.sqrMagnitude < 0.5) return;
+            if (Vector3d.Dot(along, path.getOrbitalVelocityAtUT(EntryUT).xzy) < 0) along = -along;
+            along = LandingPlanner.GroundDirectionAfter(body, along, -later).normalized;
+            for (int sign = 1; sign >= -1; sign -= 2)
+                for (int k = 1; k <= 100; k++)
+                {
+                    double a = k * 10000.0 / body.Radius;
+                    Vector3d d = dir.normalized * Math.Cos(a) + along * (sign * Math.Sin(a));
+                    LatLon(body, d, out double la, out double lo);
+                    if (body.TerrainAltitude(la, lo, true) < 0)
+                    {
+                        if (sign > 0) l.WaterAheadKm = k * 10; else l.WaterBackKm = k * 10;
+                        break;
+                    }
+                }
+        }
+
         public static bool Land(Orbit orbit, double fromUT, EntryModel model, double groundAltitude, double temperatureOffset, out Vector3d groundDirection, out double landUT, out double peakG)
         {
             groundDirection = Vector3d.zero;
@@ -215,26 +306,41 @@ namespace AIBridge.Pilot
             if (!body.atmosphere || double.IsNaN(orbit.semiMajorAxis) || orbit.PeA > top - 2000) { Why = "the orbit after the burn does not dip into the atmosphere (periapsis " + Math.Round(orbit.PeA / 1000.0, 1) + " km)"; return false; }
 
             // Find the moment the orbit comes down through the top of the atmosphere.
-            double period = orbit.eccentricity < 1 ? orbit.period : 7200, t = fromUT, step = Math.Max(5.0, period / 400.0);
+            // FORK: R4-188 (r4) -- between the last high point (or fromUT, on the way down) and the next low point the height only falls,
+            // so the crossing is found by halving that span. Upstream stepped a 400th of the period ahead (7,200 s / 400 on a hyperbola,
+            // at most 800 steps): a capsule coasting home from a moon, a day or more out, or one whose pass through the air is shorter
+            // than a step, was not found.
+            double t = fromUT;
             if (orbit.getRelativePositionAtUT(t).magnitude - radius > top)
             {
-                int guard = 0;
-                while (orbit.getRelativePositionAtUT(t + step).magnitude - radius > top && guard++ < 800) t += step;
-                if (guard >= 800) { Why = "could not find where the orbit meets the atmosphere"; return false; }
-                double lo = t, hi = t + step;
-                for (int n = 0; n < 30; n++)
+                bool rising = Vector3d.Dot(orbit.getRelativePositionAtUT(t), orbit.getOrbitalVelocityAtUT(t)) > 0;
+                double tPe;
+                if (orbit.eccentricity < 1.0) tPe = orbit.GetNextPeriapsisTime(t);
+                else if (rising) { Why = "the path climbs away from " + body.bodyName + " on a hyperbola and does not come down"; return false; }
+                else tPe = t + Math.Abs(orbit.getObtAtUT(t));
+                double lo = t, hi = tPe;
+                if (rising && orbit.eccentricity < 1.0) lo = Math.Max(t, tPe - orbit.period / 2.0);
+                if (double.IsNaN(hi) || orbit.getRelativePositionAtUT(hi).magnitude - radius > top) { Why = "could not find where the orbit meets the atmosphere"; return false; }
+                for (int n = 0; n < 60; n++)
                 {
                     double mid = (lo + hi) / 2.0;
                     if (orbit.getRelativePositionAtUT(mid).magnitude - radius > top) lo = mid; else hi = mid;
                 }
                 t = hi;
             }
+            EntryUT = t;   // FORK: R4-188 (r4)
 
             Vector3d r = orbit.getRelativePositionAtUT(t).xzy, vel = orbit.getOrbitalVelocityAtUT(t).xzy;
             Vector3d spin = body.angularVelocity;
             double mu = body.gravParameter;
             float cube = PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
             FloatCurve reynolds = PhysicsGlobals.DragCurvePseudoReynolds;
+            // FORK: R4-188 (r4) -- temperatureOffset NaN: the air's warmth where the craft is along the way, as the game takes it (the
+            // vessel's own up axis, FlightIntegrator.CalculateSunBodyFlux), read again every 10 s of the flight; upstream took the spot's
+            // warmth as it stood when the plan was made, for the whole entry (the ground turns 1 deg a minute on Kerbin: a landing 40 min
+            // out comes down in air 40 deg further round its day)
+            bool along = double.IsNaN(temperatureOffset);
+            double warmth = along ? 0 : temperatureOffset, warmthUT = double.NegativeInfinity;
 
             Func<Vector3d, Vector3d, double, Vector3d> accel = (pos, v, time) =>
             {
@@ -244,7 +350,7 @@ namespace AIBridge.Pilot
                 if (altitude >= top) return a;
                 double pressure = body.GetPressure(altitude);
                 if (pressure <= 0) return a;
-                double density = body.GetDensity(pressure, Temperature(body, altitude, temperatureOffset));
+                double density = body.GetDensity(pressure, Temperature(body, altitude, warmth));
                 Vector3d air = v - Vector3d.Cross(spin, pos);
                 double speed = air.magnitude;
                 if (speed < 0.01 || density <= 0) return a;
@@ -257,6 +363,7 @@ namespace AIBridge.Pilot
             {
                 double altitude = r.magnitude - radius;
                 if (altitude <= groundAltitude) break;
+                if (along && t - warmthUT >= 10.0) { warmth = OffsetAbove(body, r); warmthUT = t; }   // FORK: R4-188 (r4)
                 if (altitude > top + 500 && Vector3d.Dot(r, vel) > 0) { Why = "the vessel would skip back out of the atmosphere"; return false; }
                 double dt = altitude > 45000 ? 2.0 : altitude > 3000 ? 0.5 : 0.25;
                 Vector3d a1 = accel(r, vel, t);
@@ -314,7 +421,7 @@ namespace AIBridge.Pilot
             double ground = Math.Max(0, body.TerrainAltitude(lat, lon, true)) + above;
             Vector3d normal = OrbitMath.Normal(current);
 
-            double warmth = TemperatureOffset(body, lat, lon);
+            double warmth = double.NaN;   // FORK: R4-188 (r4) -- the air's warmth along the way (Land), not the spot's as it stands now
             Func<double, double, Vector3d?> land = (ut, tilt) =>
                 Land(After(current, ut, BurnFor(current, ut, rPe, tilt)), ut, model, ground, warmth, out Vector3d where, out double _, out double _) ? where : (Vector3d?)null;
             // Miss split into "along the track" and "across it", as angles seen from the body's centre.

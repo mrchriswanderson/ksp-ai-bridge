@@ -1447,12 +1447,18 @@ def t_ascent(a):
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
       as Kerbin on the way home; use it after any long transfer burn; on the way out to a moon with no
       in_seconds or ut it tries 600 s from now and the coast's cheap point, keeps the cheapest that
-      passes, and says so in 'tried' and 'when'); return (from a moon's orbit back
+      passes, and says so in 'tried' and 'when'. With lat and lon, place or target on a world with air it
+      AIMS THE LANDING instead: the small burn that brings the predicted landing to that spot with the
+      periapsis inside the entry corridor periapsis_min_km..periapsis_max_km (default 35-65 % of the air's
+      depth: 24.5-45.5 km at Kerbin), refused when the landing stays over aim_within_km (default 10) away;
+      plan it again closer in to trim it); return (from a moon's orbit back
       to its planet with periapsis_km there, default a reentry altitude; in_seconds or ut: searched from
       then; max_dv: the earliest return within it, searched ahead over half the moon's orbit, since from
       a polar orbit the plane lines up with the moon's motion only twice in each of its orbits: the reply's
       'window' says when, and the cheapest found); match_planes (with the target,
-      at the next crossing); match_velocity (with the target at closest approach). A transfer to a moon
+      at the next crossing); match_velocity (with the target at closest approach). return and correct
+      whose path comes down into air give 'landing': where the craft as it will be at entry comes down
+      (lat, lon, biome, water, when, peak g; water_ahead_km / water_back_km along the track). A transfer to a moon
       whose orbit is tilted to yours (Minmus) that the burn alone cannot reach gets a second node, a
       correction at the coast's cheap point ('correction': in_s, dv_m_s, total_dv_m_s; correction=false:
       the burn alone); after the transfer burn plan correct again, from the path as flown. Replaces existing
@@ -1470,14 +1476,24 @@ def t_ascent(a):
        "keep": desc(BOOL, "transfer to a body, return, correct: keep a node that fails the path check (ok false, problems listed) instead of refusing it."),
        "ut": desc(NUM, "return: search the burn from this game time."),
        "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit)."),
-       "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true).")},
+       "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true)."),
+       # FORK: R4-188 (r4) -- correct aimed at a landing
+       "lat": desc(NUM, "correct: aim the landing at this latitude (with lon) on 'body' (a world with air)."), "lon": NUM,
+       "place": desc(STR, "correct: aim the landing at a named place on Kerbin (launchpad, runway, ...)."),
+       "target": desc(STR, "correct: aim the landing beside this landed craft (name or id)."),
+       "periapsis_min_km": desc(NUM, "correct, aimed: the entry corridor's lowest periapsis (default 35 % of the air's depth)."),
+       "periapsis_max_km": desc(NUM, "correct, aimed: the entry corridor's highest periapsis (default 65 % of the air's depth)."),
+       "aim_within_km": desc(NUM, "correct, aimed: refuse when the predicted landing stays further than this from the spot (default 10)."),
+       "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes for capsules).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
     # FORK: R4-183, R4-184 (r4) -- return: ut, max_dv
     # FORK: R4-187 (r4) -- transfer: correction; transfer and correct may search a correction at several times: 90 s
     slow = a.get("max_dv") is not None or a.get("maneuver") in ("transfer", "hohmann", "transfer_to_target", "correct", "correction", "course_correction")
-    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction"), timeout=90 if slow else 45))
+    # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
+    return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
+                                  "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage"), timeout=90 if slow else 45))
 
 
 @tool("ksp_node",
@@ -1540,6 +1556,11 @@ def t_execute(a):
       Aimed (from orbit only), it times the de-orbit burn from a drag prediction, separates sideways-on and
       holds the parachutes until 3.5 km up; a capsule has landed 250 m from its target this way, but allow
       a kilometre or two, and more when the engine has to help on the way down. Aircraft land with ksp_fly.
+      With air, the reply's plan has predicted_landing when no de-orbit burn is flown (a capsule already
+      coming down, e.g. home from a moon): lat, lon, biome, water or ground, when, peak g, and water along
+      the track; predict=true gives only that, for the path with its maneuver nodes, and starts nothing.
+      To aim a capsule already on its way down, use ksp_plan correct with lat and lon (or place) before
+      separating.
       Airless: the reply has stages_warning (and a "landing: ..." flight event, for a flight plan's land step)
       when the craft still has engines in stages not fired yet, saying which, their stage and thrust, and
       whether they sit below the active engine (a lander still carrying its transfer stage). The landing
@@ -1560,6 +1581,8 @@ def t_execute(a):
        "stage": desc(BOOL, "Atmosphere: drop the stages before the parachutes at entry. Default: yes for capsules, no for craft with legs or wheels."),
        "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
+       # FORK: R4-188 (r4) -- read only
+       "predict": desc(BOOL, "Atmosphere: only predict where the craft comes down on its path (maneuver nodes included) and start nothing."),
        "warp": BOOL, **LIMIT_PARAMS,
        # FORK: R4-152 (r4) -- ground the craft can stand on
        "flat_within_m": desc(NUM, "Airless, aimed: when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
@@ -1577,7 +1600,7 @@ def t_execute(a):
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
                               "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s",
-                              "science_on_touch", "flat_within_m", "max_slope_deg")))
+                              "science_on_touch", "flat_within_m", "max_slope_deg", "predict")))   # FORK: R4-188 (r4) -- predict
 
 
 @tool("ksp_terrain",

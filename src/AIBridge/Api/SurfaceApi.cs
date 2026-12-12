@@ -28,9 +28,11 @@ namespace AIBridge.Api
         public static bool HasSpot(Args a) => a.Has("lat") || a.Has("lon") || a.Has("target") || a.Has("place") || a.Has("distance_m");
 
         /// <summary>Work out which spot the caller means: coordinates, a vessel, a landmark, or a heading and distance from here.</summary>
-        public static Spot Resolve(Args a, Vessel v)
+        public static Spot Resolve(Args a, Vessel v, CelestialBody onBody = null)
         {
-            CelestialBody body = v.mainBody;
+            // FORK: R4-188 (r4) -- onBody: a spot on another world than the one the craft is at (a correction from a moon's sphere aimed
+            // at a landing at home)
+            CelestialBody body = onBody ?? v.mainBody;
             if (a.Has("lat") || a.Has("lon"))
             {
                 if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give both lat and lon (degrees; west and south are negative).");
@@ -64,6 +66,7 @@ namespace AIBridge.Api
             }
             if (a.Has("distance_m"))
             {
+                if (body != v.mainBody) throw new ApiException("heading with distance_m is measured from the craft, which is at " + Places.Name(v.mainBody) + ": give lat and lon, or place, for a spot on " + Places.Name(body) + ".");   // FORK: R4-188 (r4)
                 double heading = a.Num("heading", double.NaN);
                 if (double.IsNaN(heading)) throw new ApiException("distance_m needs a heading (compass degrees, 90 = east).");
                 Spot s = Offset(body, v.latitude, v.longitude, heading, a.Num("distance_m"));
