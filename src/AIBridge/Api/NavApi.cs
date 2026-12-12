@@ -211,7 +211,9 @@ namespace AIBridge.Api
         /// both ways: 2 sqrt(angle / angular acceleration), on the weaker of pitch and yaw. Between the braking and the final hover the
         /// engine is often off while the attitude turns from the braking direction to upright: a 9 t, 33 m tall hopper with only a probe
         /// core (0.3 kNm) swung +75/-49/+49 deg over 40 s, began its final hover 39 deg from upright at 6.5 m/s sideways and tumbled;
-        /// with two reaction wheels (30.3 kNm) it landed 1 m from the aim (a test, 2026-12-12). Null when the turn takes 25 s or less.
+        /// with two reaction wheels (30.3 kNm) it landed 1 m from the aim (a test, 2026-12-12). Null when the turn takes 45 s or less: read on
+        /// three craft, that hopper 62 s (tumbled), a 4.8 t lander on its probe core 28 s (landed well on the server), the hopper with the
+        /// two wheels under 25 s (first limit 25 s, set before any reading).
         /// </summary>
         internal static string TurnWarning(Vessel v, out string eventText)
         {
@@ -219,12 +221,12 @@ namespace AIBridge.Api
             Vector3 torque = Autopilot.AvailableTorque(v, false);
             Vector3 moi = v.MOI;
             double t90 = Math.Max(TurnSeconds(torque.x, moi.x), TurnSeconds(torque.z, moi.z));
-            if (!(t90 > 25.0)) return null;
+            if (!(t90 > 45.0)) return null;   // FORK: R4-191 (r4) -- 45 s, from the readings above
             bool rcsOff = !v.ActionGroups[KSPActionGroup.RCS] && HasRcs(v);
             string turn = double.IsInfinity(t90) ? "has no turning torque with the engine off" : "takes about " + R(t90, 0) + " s to turn 90 deg with the engine off";
             eventText = "turning slowly: this craft " + turn + " (" + R(Math.Min(torque.x, torque.z), 1) + " kNm for " + R(v.totalMass, 1) + " t)";
             return "This craft " + turn + " (pitch " + R(torque.x, 1) + " kNm, yaw " + R(torque.z, 1) + " kNm against " + R(v.totalMass, 1) + " t, moment of inertia "
-                + R(Math.Max(moi.x, moi.z), 0) + " t m2; under 25 s is safe). While the engine is off between the braking and the final hover the attitude can swing,"
+                + R(Math.Max(moi.x, moi.z), 0) + " t m2; a 4.8 t lander that turned in 28 s landed well, a 9 t hopper that needed 62 s tumbled). While the engine is off between the braking and the final hover the attitude can swing,"
                 + " and the hover then starts tilted and sliding sideways: a 9 t, 33 m tall hopper with only a probe core (0.3 kNm) tumbled at touchdown"
                 + " twice; with two Advanced Inline Stabilizers (30 kNm) it landed 1 m from the aim."
                 + (rcsOff ? " Its RCS is off: ksp_control rcs=true before the landing adds the thrusters' torque (it uses monopropellant)." : "")
