@@ -194,7 +194,48 @@ namespace AIBridge.Api
                 status.Add("stages_warning", stages);
                 Autopilot.I.Log.Add("landing: " + stagesEvent);
             }
+            // FORK: R4-191 (r4) -- too little turning torque with the engine off: a warning in the reply and a flight event; nothing refused
+            string turn = TurnWarning(v, out string turnEvent);
+            if (turn != null)
+            {
+                status.Add("turn_warning", turn);
+                Autopilot.I.Log.Add("landing: " + turnEvent);
+            }
             return status;
+        }
+
+        /// <summary>
+        /// FORK: R4-191 (r4) -- how long a 90 deg turn takes on the torque the craft has with its engines off (reaction wheels, and RCS
+        /// when it is switched on: Autopilot.AvailableTorque without gimbals) against its moment of inertia (Vessel.MOI), at full torque
+        /// both ways: 2 sqrt(angle / angular acceleration), on the weaker of pitch and yaw. Between the braking and the final hover the
+        /// engine is often off while the attitude turns from the braking direction to upright: a 9 t, 33 m tall hopper with only a probe
+        /// core (0.3 kNm) swung +75/-49/+49 deg over 40 s, began its final hover 39 deg from upright at 6.5 m/s sideways and tumbled;
+        /// with two reaction wheels (30.3 kNm) it landed 1 m from the aim (a test, 2026-12-12). Null when the turn takes 25 s or less.
+        /// </summary>
+        internal static string TurnWarning(Vessel v, out string eventText)
+        {
+            eventText = null;
+            Vector3 torque = Autopilot.AvailableTorque(v, false);
+            Vector3 moi = v.MOI;
+            double t90 = Math.Max(TurnSeconds(torque.x, moi.x), TurnSeconds(torque.z, moi.z));
+            if (!(t90 > 25.0)) return null;
+            bool rcsOff = !v.ActionGroups[KSPActionGroup.RCS] && HasRcs(v);
+            string turn = double.IsInfinity(t90) ? "has no turning torque with the engine off" : "takes about " + R(t90, 0) + " s to turn 90 deg with the engine off";
+            eventText = "turning slowly: this craft " + turn + " (" + R(Math.Min(torque.x, torque.z), 1) + " kNm for " + R(v.totalMass, 1) + " t)";
+            return "This craft " + turn + " (pitch " + R(torque.x, 1) + " kNm, yaw " + R(torque.z, 1) + " kNm against " + R(v.totalMass, 1) + " t, moment of inertia "
+                + R(Math.Max(moi.x, moi.z), 0) + " t m2; under 25 s is safe). While the engine is off between the braking and the final hover the attitude can swing,"
+                + " and the hover then starts tilted and sliding sideways: a 9 t, 33 m tall hopper with only a probe core (0.3 kNm) tumbled at touchdown"
+                + " twice; with two Advanced Inline Stabilizers (30 kNm) it landed 1 m from the aim."
+                + (rcsOff ? " Its RCS is off: ksp_control rcs=true before the landing adds the thrusters' torque (it uses monopropellant)." : "")
+                + " Add reaction wheels (advSasModule) near the centre of mass, or land a shorter, lighter craft.";
+        }
+
+        static double TurnSeconds(double torque, double inertia) => torque > 1e-6 ? 2.0 * Math.Sqrt((Math.PI / 2.0) * Math.Max(inertia, 1e-6) / torque) : double.PositiveInfinity;
+
+        static bool HasRcs(Vessel v)
+        {
+            foreach (Part part in v.parts) if (part.FindModuleImplementing<ModuleRCS>() != null) return true;
+            return false;
         }
 
         /// <summary>

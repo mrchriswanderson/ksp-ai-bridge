@@ -252,6 +252,7 @@ Nothing about the craft is changed by this: it is only how the finished craft is
 - **Read the reply, change the list, build again:** the delta-v and TWR of each stage, the `structure` estimate ([Structure and strain](Structure-and-strain.md)), the `Looks:` warnings, `fairings`, and the `notes`.
 - **Make it look right:** one diameter down each stack, nose cones on blunt tops, matched rings, one theme. A payload narrower than the stage under it goes inside a fairing.
 - **A lander:** read `landing_stance`; a `tip_deg` of 25 or more is wanted. Spread the feet wider (longer girders or a wider stage) or keep the weight lower, and turn LT-1s hung under girders outward with `"rotate": 180`. <!-- r4 -->
+- **A lander's turning torque:** with the engine off (between the braking and the final hover) only reaction wheels, and RCS when it is switched on, turn the craft. A probe core's small wheel is enough for a small lander but not a big one: a 9 t, 33 m tall hopper with only a probe core (0.3 kNm) swung up to 75 degrees in its fall and tumbled at touchdown, and with two Advanced Inline Stabilizers (`advSasModule`, 30 kNm together) it landed 1 m from the aim. `ksp_vessel` gives `turn_authority`; `ksp_land` gives `turn_warning` when a 90-degree turn would take over 25 s. <!-- r4 -->
 - **Too heavy or too dear:** `ksp_craft` `info` with `breakdown: true` says where the mass and the money are.
 - **Rebuilding the same design over and over:** `show: false` saves the few seconds of the show.
 

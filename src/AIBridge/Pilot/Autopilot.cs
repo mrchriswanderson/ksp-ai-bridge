@@ -577,7 +577,8 @@ namespace AIBridge.Pilot
             return -Mathf.Clamp(alpha / accel, -1f, 1f);
         }
 
-        public static Vector3 AvailableTorque(Vessel v)
+        /// <param name="gimbals">FORK: R4-191 (r4) -- false: leave out engine gimbals (their torque comes only with thrust).</param>
+        public static Vector3 AvailableTorque(Vessel v, bool gimbals = true)
         {
             Vector3 total = Vector3.zero;
             foreach (Part p in v.parts)
@@ -602,6 +603,7 @@ namespace AIBridge.Pilot
                         continue;
                     }
                     if (!(m is ITorqueProvider tp)) continue;
+                    if (!gimbals && m is ModuleGimbal) continue;   // FORK: R4-191 (r4)
                     try
                     {
                         tp.GetPotentialTorque(out Vector3 pos, out Vector3 neg);

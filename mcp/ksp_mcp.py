@@ -1573,6 +1573,8 @@ def t_execute(a):
       whether they sit below the active engine (a lander still carrying its transfer stage). The landing
       stages by itself when the running engines are spent and fires them in order; stage away what it will
       not use before you start it (ksp_control stage), unless the craft is meant to land on them.
+      turn_warning (airless, and a flight event): a 90 deg turn takes over 25 s on the craft's reaction
+      wheels (and RCS when on) with the engine off; the attitude can swing before the final hover.
       Braking: """ + ALIGN_GATE_TEXT + """ Past the limit braking for the parachutes is
       given up (the parachutes, or the engine as the last resort); the airless braking says so and goes on.""",
       # FORK: R4-146 (r4) -- stages_warning, above
@@ -3183,6 +3185,9 @@ Designing rockets (ksp_parts, ksp_build)
   decoupler, big tanks, lift-off engine, optional radial decouplers with boosters. Probes need a probe core,
   a battery, solar panels and an antenna. Landers need landing legs mounted radially low on the body;
   read "landing_stance" in the build reply and fix any warning in it (tip_deg under 25 tips over easily).
+  A lander also needs turning torque with its engine off: a probe core alone turns a big lander too slowly
+  (a 9 t, 33 m hopper with only a probe core tumbled at touchdown; two Advanced Inline Stabilizers fixed it).
+  ksp_vessel's turn_authority gives the torque; ksp_land warns (turn_warning) when 90 deg takes over 25 s.
 
 Flying
 - Launch: ksp_launch, then ksp_ascent, then ksp_wait for program_done. On failure read the reason, fix the

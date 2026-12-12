@@ -5,6 +5,10 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_land` warns of a lander that turns too slowly with its engine off (`turn_warning`, and a flight event): a 9 t, 33 m tall
+  hopper with only a probe core swung up to 75° between its braking and its final hover and tumbled at touchdown; two reaction
+  wheels landed it 1 m from the aim. The warning gives the time a 90° turn takes on the wheels (and RCS when it is on) against
+  the craft's moment of inertia, from 25 s up.
 - Landing predictions that hold from one reading to the next. Two readings of the same coasting capsule, one 8 s after it
   separated in flight and one after a quickload of the save made there, came down 21 km apart: the drag figures are now worked
   out again for every part that goes on, by the game's own rules, not taken as they stand. The parachutes open on paper as
