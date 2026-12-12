@@ -41,6 +41,9 @@ namespace AIBridge.Pilot
         int hops;
         double hopSince = -1;
         const double HopFrom = 3000;
+        // (hops up to three quarters of the body's radius: the damped gravity passes settle out to 1.5 radii, under circular speed;
+        // a quarter, the first limit, was 15 km on Minmus and sent a 33 km hop back to the 25 m/s creep: 777 s, about 510 m/s)
+        const double HopTo = 0.75;
         // FORK: R4-91 v3 (r4) -- a steep arrival whose braking against the travel would end at or past the spot (it must shed its
         // speed); false: the arc falls short and the sideways speed is needed to get there
         bool steepLong;
@@ -446,7 +449,7 @@ namespace AIBridge.Pilot
                 Locate(v, up);
                 state = distance > 3000 && horizontal > 50 ? State.Coast : State.Brake;
                 // FORK: R4-192 (r4) -- far from the spot and slow (a hop begun nearly straight up): a ballistic hop, not the braking's creep
-                if (state == State.Brake && distance > HopFrom && distance < 0.25 * v.mainBody.Radius) StartHop(ap, v, horizontal);
+                if (state == State.Brake && distance > HopFrom && distance < HopTo * v.mainBody.Radius) StartHop(ap, v, horizontal);
             }
             VesselDeltaV dv = v.VesselDeltaV;
             startDv = dv != null && dv.IsReady ? dv.TotalDeltaVActual : double.NaN;
@@ -631,7 +634,7 @@ namespace AIBridge.Pilot
                 // at 2 m/s² at most (also when moving away: 420 m/s took 48 km to stop), and the push had to turn 100 degrees to stop:
                 // it passed the spot at 20-25 m/s each way, 200-300 m either side, for 700 s until the fuel ran out
                 // FORK: R4-192 (r4) -- still far: a ballistic hop instead (creeping 14.8 km at 25 m/s on Minmus hovered 700 s for 340 m/s)
-                if (distance > HopFrom && distance < 0.25 * body.Radius && hops < 2 && !InAtmosphere)
+                if (distance > HopFrom && distance < HopTo * body.Radius && hops < 2 && !InAtmosphere)
                 {
                     StartHop(ap, v, horizontalSpeed);
                     return true;
