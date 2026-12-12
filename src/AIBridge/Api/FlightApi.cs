@@ -387,7 +387,10 @@ namespace AIBridge.Api
             if (a.Bool("stage", false))
             {
                 if (TimeWarp.CurrentRate > 1.01f && TimeWarp.WarpMode == TimeWarp.Modes.HIGH) throw new ApiException("Cannot stage during on-rails time warp. Set warp to 1x first.");
-                if (StageManager.Instance == null || !StageManager.CanSeparate) throw new ApiException("Staging is locked right now (cool-down after the last stage, or locked by the player). Try again in a second.");
+                // FORK: R4-101 (r4) -- the cool-down's length said (a second stage call about 1 s after the first was refused); upstream: "(cool-down
+                // after the last stage, or locked by the player). Try again in a second."
+                if (StageManager.Instance == null || !StageManager.CanSeparate) throw new ApiException("Staging is locked right now: the game's cool-down after the last stage (" +
+                    PhysicsGlobals.StagingCooldownTimer.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s of game time; longer in real time when the game runs slow), or locked by the player. Try again in a second; a flight plan's staging step waits it out by itself.");
                 // FORK: cs51 -- on the pad a craft with nothing
                 // staged may still be staged, as the space key does: the game's own ActivateNextStage
                 bool onPad = v.situation == Vessel.Situations.PRELAUNCH;
