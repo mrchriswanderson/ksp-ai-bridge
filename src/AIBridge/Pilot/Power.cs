@@ -45,21 +45,40 @@ namespace AIBridge.Pilot
             }
         }
 
+        /// <summary>FORK: R4-190 (r4) test note (P5) -- the legs of a way down to the air, each with its own draw.</summary>
+        public enum Leg { Warped, Held, Air }
+
         /// <summary>
-        /// FORK: R4-189 (r4) -- EC/s the parts draw holding an attitude: their command modules (a probe core awake: an OKTO 0.02 EC/s) and
-        /// a twentieth of their active reaction wheels' full draw (a capsule holding tail-first through an entry drew 0.021 EC/s in
-        /// its coast and 0.028 in the air, nearly all of it the core's).
+        /// FORK: R4-190 (r4) test note (P5) -- seconds before the air from which the attitude is held when the coast is warped: ksp_land's
+        /// warp-to asks for 25 s before it, but KSP's warp came off 215-240 s before the air in both runs of a test, and the program held
+        /// retrograde from there; ksp_warp's own stop is 180 s before it (WarpWatch.AirLead).
         /// </summary>
-        public static double HoldDraw(IEnumerable<Part> parts)
+        public const double HoldLead = 240;
+
+        /// <summary>
+        /// FORK: R4-189 (r4); R4-190 (r4) test note (P5) -- EC/s the parts draw on one leg of the way down. The command modules always draw
+        /// (a probe core awake: an OKTO2 0.02 EC/s), at their hibernation multiplier (0.01) in a warp when set to hibernate in warp or
+        /// hibernating, as the game does (ModuleCommand.IsHibernating: on rails). The reaction wheels draw nothing in a warp (nothing is
+        /// held on rails) and only a little holding a steady attitude: a capsule with an OKTO2 and an Advanced Inline Stabilizer (0.48 EC/s
+        /// of wheels at full torque) drew 0.0002 EC/s in a 1,000x warp, 0.020 holding retrograde in the coast, 0.023 in the air; another
+        /// drew 0.021 and 0.028. A twentieth of the wheels' full draw (R4-189) made it 0.044 and the charge 'ran out' 2,800 s early.
+        /// </summary>
+        public static double LegDraw(IEnumerable<Part> parts, Leg leg)
         {
-            double rate = 0;
+            double cores = 0, wheels = 0;
             foreach (Part p in parts)
                 foreach (PartModule m in p.Modules)
                 {
-                    if (m is ModuleCommand) rate += EcInput(m);
-                    else if (m is ModuleReactionWheel w && w.wheelState == ModuleReactionWheel.WheelState.Active) rate += 0.05 * EcInput(m);
+                    if (m is ModuleCommand c)
+                    {
+                        double r = EcInput(m);
+                        bool asleep = c.hibernation || (leg == Leg.Warped && c.hibernateOnWarp);
+                        cores += asleep ? r * c.hibernationMultiplier : r;
+                    }
+                    else if (m is ModuleReactionWheel w && w.wheelState == ModuleReactionWheel.WheelState.Active) wheels += EcInput(m);
                 }
-            return rate;
+            if (leg == Leg.Warped) return cores;
+            return cores + (leg == Leg.Held ? Math.Min(0.01 * wheels, 0.001) : Math.Min(0.05 * wheels, 0.006));
         }
 
         static double EcInput(PartModule m)
@@ -93,36 +112,61 @@ namespace AIBridge.Pilot
         /// <paramref name="kept"/> going on alone from the top of the air (the stages before the parachutes dropped there, their
         /// batteries with them). Null when it does; else the warning. A 10 EC capsule ran flat at 35-44 km: not held tail-first
         /// from there, it came down 6-9 km from its predicted spot in both of two aimed landings.
+        /// FORK: R4-190 (r4) test note (P5) -- counted leg by leg as the game drains it (LegDraw): with <paramref name="warped"/> the coast
+        /// is warped with nothing held until HoldLead s before the air (as ksp_land flies it), then held; without, held from now. A
+        /// 10 EC capsule told 'runs out 223 s from now, 2786 s before the parachutes open' (the hold counted from now) ran out 16 s
+        /// after its parachutes opened.
         /// </summary>
-        public static string EntryChargeText(Vessel v, List<Part> kept, double entryUT, double chutesUT, double now)
+        public static string EntryChargeText(Vessel v, List<Part> kept, double entryUT, double chutesUT, double now, bool warped = true)
         {
-            if (v == null || kept == null || double.IsNaN(chutesUT)) return null;
+            if (v == null || kept == null || double.IsNaN(chutesUT) || chutesUT <= now) return null;
             Stored(v, out double all, out double capacity);
             if (capacity <= 0) return null;
             double making = Making(v, out int _);
-            double drawAll = HoldDraw(v.parts), drawKept = HoldDraw(kept);
             double chutes = chutesUT;   // FORK: R4-190 (r4) -- was landUT - 30
-            double outUT = double.NaN;
             bool drops = kept.Count < v.parts.Count;
-            double sep = drops ? Math.Max(now, double.IsNaN(entryUT) ? now : entryUT) : chutes;
-            // (to the separation: the whole craft on all its batteries, with what it makes now)
-            double net = drawAll - making;
-            if (net > 1e-5 && now + all / net < Math.Min(sep, chutes)) outUT = now + all / net;
-            else if (drops)
+            double entry = double.IsNaN(entryUT) ? now : Math.Max(now, entryUT);
+            double sep = drops ? entry : chutes;
+            double hold = warped ? Math.Max(now, entry - HoldLead) : now;
+            // (the legs: to the hold, to the air, in the air; the whole craft on all its batteries and what it makes now to the
+            // separation, the kept parts on their own charge from there)
+            var cuts = new List<double> { now, chutes };
+            foreach (double t in new[] { hold, entry, sep }) if (t > now && t < chutes && !cuts.Contains(t)) cuts.Add(t);
+            cuts.Sort();
+            double ec = all, outUT = double.NaN;
+            bool split = false;
+            Leg outLeg = Leg.Air;
+            for (int i = 0; i + 1 < cuts.Count; i++)
             {
-                // (from there the kept parts on their own charge: what the whole craft's use before has left of it)
-                double keptNow = StoredIn(kept), usedBefore = Math.Max(0, net) * (sep - now), others = all - keptNow;
-                double keptAtSep = Math.Max(0, Math.Min(keptNow, all - usedBefore));
-                if (usedBefore <= others) keptAtSep = keptNow;
-                if (drawKept > 1e-5 && sep + keptAtSep / drawKept < chutes) outUT = sep + keptAtSep / drawKept;
+                double a = cuts[i], b = cuts[i + 1];
+                if (drops && !split && a >= sep)
+                {
+                    // (what the whole craft's use before has left in the parts that go on: the others' batteries first)
+                    double keptNow = StoredIn(kept), others = all - keptNow, used = all - ec;
+                    ec = used <= others ? keptNow : Math.Max(0, Math.Min(keptNow, ec));
+                    split = true;
+                }
+                Leg leg = a < hold ? Leg.Warped : a < entry ? Leg.Held : Leg.Air;
+                double net = LegDraw(split ? kept : (IEnumerable<Part>)v.parts, leg) - (split ? 0 : making);
+                if (net > 1e-5 && a + ec / net < b) { outUT = a + ec / net; outLeg = leg; break; }
+                ec = Math.Min(capacity, ec - net * (b - a));
             }
             if (double.IsNaN(outUT)) return null;
-            return "The charge runs out about " + Math.Round(outUT - now) + " s from now, " + Math.Round(chutes - outUT) + " s before the parachutes open"
-                + (outUT > entryUT ? ", in the air" : ", before the air") + " (" + Math.Round(all, 1) + " of " + Math.Round(capacity, 1) + " EC now"
-                + (drops ? ", " + Math.Round(StoredIn(kept), 1) + " of it in the parts that go on alone" : "") + "; holding the attitude draws about "
-                + Math.Round(drops ? drawKept : drawAll, 3) + " EC/s). From then the craft is not held tail-first: an aimed landing scatters by kilometres"
-                + " (a 10 EC capsule ran flat at 35-44 km and came down 6-9 km off), and a heat shield can turn out of the wind. Add a battery to the capsule,"
-                + " charge first (panels out in the sunlight), or hibernate the probe core in warps on the way to the air (ksp_part_action field=hibernateOnWarp).";
+            string where = outLeg == Leg.Warped ? ", in the warp on the way to the air" : outLeg == Leg.Held ? ", before the air (the attitude held)" : ", in the air";
+            IEnumerable<Part> after = drops ? kept : (IEnumerable<Part>)v.parts;
+            string awake = outLeg == Leg.Warped ? WarpWatch.AwakeCores(v) : null;
+            return "The charge runs out about " + Math.Round(outUT - now) + " s from now, " + Math.Round(chutes - outUT) + " s before the parachutes open" + where
+                + " (" + Math.Round(all, 1) + " of " + Math.Round(capacity, 1) + " EC now" + (drops ? ", " + Math.Round(StoredIn(kept), 1) + " of it in the parts that go on alone" : "")
+                + "; drawing about " + (warped && hold > now ? Math.Round(LegDraw(v.parts, Leg.Warped), 4) + " EC/s in the warp, " : "")
+                + Math.Round(LegDraw(v.parts, Leg.Held), 3) + " EC/s holding the attitude before the air, " + Math.Round(LegDraw(after, Leg.Air), 3) + " EC/s in the air"
+                + (warped ? "; counted with the coast warped and nothing held until about " + Math.Round(HoldLead / 60) + " min before the air, as ksp_land flies it" : "; held from now") + ")."
+                + (outLeg == Leg.Warped
+                    ? " The warp stops itself at 5 % of the charge, but the craft then still has to reach the air: "
+                      + (awake != null ? "set " + awake + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), " : "")
+                      + "extend the solar panels in the sunlight, or add a battery."
+                    : " From then the craft is not held tail-first: an aimed landing scatters by kilometres (a 10 EC capsule ran flat at 35-44 km and came down 6-9 km off),"
+                      + " and a heat shield can turn out of the wind. Add a battery to the capsule, or charge first (panels out in the sunlight)"
+                      + (WarpWatch.AwakeCores(v) != null && warped && hold > now ? "; hibernating the probe core in warps (ksp_part_action field=hibernateOnWarp) saves the charge of the coast" : "") + ".");
         }
 
         /// <summary>EC/s the craft makes now (solar panels as lit now, generators running), and how many panels are not extended.</summary>

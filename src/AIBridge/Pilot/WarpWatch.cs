@@ -288,7 +288,7 @@ namespace AIBridge.Pilot
         }
 
         /// <summary>The probe cores awake in a warp (hibernation not set for it), by title, or null.</summary>
-        static string AwakeCores(Vessel v)
+        internal static string AwakeCores(Vessel v)
         {
             var names = new List<string>();
             foreach (Part p in v.parts)

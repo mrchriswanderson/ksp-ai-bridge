@@ -492,7 +492,7 @@ namespace AIBridge.Api
                     if (after != null)
                     {
                         if (!aiming) plan.Add("predicted_landing", LandingJson(after, em, now));
-                        string charge = Power.EntryChargeText(v, CapsuleParts(v, em.Dropped), after.EntryUT, after.ChutesUT, now);
+                        string charge = Power.EntryChargeText(v, CapsuleParts(v, em.Dropped), after.EntryUT, after.ChutesUT, now, warp);   // FORK: R4-190 (r4) test note (P5)
                         if (charge != null) plan.Add("charge_warning", charge);
                     }
                 }
@@ -517,7 +517,7 @@ namespace AIBridge.Api
                     {
                         plan.Add("predicted_landing", LandingJson(l, cm, tnow));
                         // FORK: R4-189 (r4)
-                        string charge = Power.EntryChargeText(v, CapsuleParts(v, cm.Dropped), l.EntryUT, l.ChutesUT, tnow);
+                        string charge = Power.EntryChargeText(v, CapsuleParts(v, cm.Dropped), l.EntryUT, l.ChutesUT, tnow, warp);   // FORK: R4-190 (r4) test note (P5)
                         if (charge != null) plan.Add("charge_warning", charge);
                     }
                     // FORK: R4-190 (r4) -- said, not left out (a craft kept whole by the legs rule that skips back out had no word)
