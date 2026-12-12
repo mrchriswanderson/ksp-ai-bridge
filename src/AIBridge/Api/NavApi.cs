@@ -280,6 +280,9 @@ namespace AIBridge.Api
         /// <summary>FORK: R4-188 (r4) -- the craft as it will be at entry: after the stages before its parachutes (unless stage=false), as the landing flies it.</summary>
         internal static EntryModel CapsuleModel(Vessel v, Args a) => EntryModel.For(v, a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v) && !HasWheelsOrLegs(v));
 
+        /// <summary>FORK: R4-189 (r4) -- the parts that go on alone into the air (as CapsuleModel counts them).</summary>
+        internal static List<Part> CapsuleParts(Vessel v, Args a) => EntryModel.KeptParts(v, a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v) && !HasWheelsOrLegs(v));
+
         /// <summary>FORK: R4-188 (r4) -- a landing prediction for a reply.</summary>
         internal static JObj LandingJson(EntryPredictor.Landing l, EntryModel model, double now)
         {
@@ -397,6 +400,20 @@ namespace AIBridge.Api
                              : "The landing point is predicted with the game's own drag figures for a descent without engine thrust: allow a kilometre or two. Parachutes are held until 3.5 km up so they do not drag it short.");
                 }
                 ManeuverNode node = ReplaceNodes(v, ut, dv);
+                // FORK: R4-188, R4-189 (r4) -- where the de-orbit comes down (not aimed: it had no prediction) and whether the charge holds
+                // the attitude to the parachutes
+                try
+                {
+                    EntryModel em = CapsuleModel(v, a);
+                    EntryPredictor.Landing after = node.nextPatch != null ? EntryPredictor.Predict(node.nextPatch, node.UT, em) : null;
+                    if (after != null)
+                    {
+                        if (!aiming) plan.Add("predicted_landing", LandingJson(after, em, now));
+                        string charge = Power.EntryChargeText(v, CapsuleParts(v, a), after.EntryUT, after.LandUT, now);
+                        if (charge != null) plan.Add("charge_warning", charge);
+                    }
+                }
+                catch (Exception e) { BridgeHost.LogWarn("de-orbit landing prediction: " + e.Message); }
                 p.Prelude = new NodeProgram { UseWarp = warp, AutoStage = a.Bool("autostage", true), Tolerance = aiming ? 0.02 : 0.1 };
                 plan.Add("deorbit_burn_dv", R(node.DeltaV.magnitude, 1)).Add("burn_in_s", R(ut - now, 0)).Add("entry_periapsis_m", R(periapsis, 0));
                 double have = DvAvailable(v);
@@ -411,8 +428,15 @@ namespace AIBridge.Api
                 try
                 {
                     EntryModel cm = CapsuleModel(v, a);
-                    EntryPredictor.Landing l = EntryPredictor.Predict(v.orbit, Planetarium.GetUniversalTime(), cm);
-                    if (l != null) plan.Add("predicted_landing", LandingJson(l, cm, Planetarium.GetUniversalTime()));
+                    double tnow = Planetarium.GetUniversalTime();
+                    EntryPredictor.Landing l = EntryPredictor.Predict(v.orbit, tnow, cm);
+                    if (l != null)
+                    {
+                        plan.Add("predicted_landing", LandingJson(l, cm, tnow));
+                        // FORK: R4-189 (r4)
+                        string charge = Power.EntryChargeText(v, CapsuleParts(v, a), l.EntryUT, l.LandUT, tnow);
+                        if (charge != null) plan.Add("charge_warning", charge);
+                    }
                 }
                 catch (Exception e) { plan.Add("predicted_landing", new JObj().Add("note", "no landing worked out: " + e.Message)); }
             }

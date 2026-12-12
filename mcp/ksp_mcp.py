@@ -1560,7 +1560,9 @@ def t_execute(a):
       coming down, e.g. home from a moon): lat, lon, biome, water or ground, when, peak g, and water along
       the track; predict=true gives only that, for the path with its maneuver nodes, and starts nothing.
       To aim a capsule already on its way down, use ksp_plan correct with lat and lon (or place) before
-      separating.
+      separating. charge_warning (here and in ksp_plan's 'landing' replies): the charge will not hold the
+      attitude to the parachutes; from then the craft is not held tail-first and the landing scatters by
+      km (add a battery). A flight event says "control lost" if it happens while a program flies.
       Airless: the reply has stages_warning (and a "landing: ..." flight event, for a flight plan's land step)
       when the craft still has engines in stages not fired yet, saying which, their stage and thrust, and
       whether they sit below the active engine (a lander still carrying its transfer stage). The landing

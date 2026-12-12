@@ -757,6 +757,9 @@ namespace AIBridge.Api
                 EntryModel model = NavApi.CapsuleModel(v, null);
                 EntryPredictor.Landing l = EntryPredictor.Predict(home, Math.Max(now, home.StartUT), model);
                 o.Add("landing", l != null ? NavApi.LandingJson(l, model, now) : new JObj().Add("note", "no landing worked out: " + EntryPredictor.Why));
+                // FORK: R4-189 (r4) -- whether the charge holds the attitude to the parachutes
+                string charge = l != null ? Power.EntryChargeText(v, NavApi.CapsuleParts(v, null), l.EntryUT, l.LandUT, now) : null;
+                if (charge != null) o.Add("charge_warning", charge);
             }
             catch (Exception e) { o.Add("landing", new JObj().Add("note", "no landing worked out: " + e.Message)); }
         }

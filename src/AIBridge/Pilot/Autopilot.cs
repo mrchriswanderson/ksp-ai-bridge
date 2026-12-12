@@ -82,6 +82,33 @@ namespace AIBridge.Pilot
 
         // --- high-level program ---
         public Program Program { get; private set; }
+
+        // FORK: R4-189 (r4) -- control lost (and back) while a program flies, said once each way as a flight event: a capsule's charge ran
+        // out at 35-44 km in an entry and nothing said so; from there it was not held tail-first and came down 6-9 km off
+        Guid controlVessel = Guid.Empty;
+        bool wasControllable;
+        float controlChangedAt = -1f;
+
+        void WatchControl(Vessel v)
+        {
+            bool now = v.IsControllable;
+            if (controlVessel != v.id) { controlVessel = v.id; wasControllable = now; controlChangedAt = -1f; return; }
+            if (now == wasControllable) { controlChangedAt = -1f; return; }
+            // (held a second of real time first: a staging or a moment without signal is not said)
+            if (controlChangedAt < 0) { controlChangedAt = Time.realtimeSinceStartup; return; }
+            if (Time.realtimeSinceStartup - controlChangedAt < 1f) return;
+            controlChangedAt = -1f;
+            wasControllable = now;
+            string where = v.mainBody != null && v.mainBody.atmosphere && v.altitude < v.mainBody.atmosphereDepth ? " at " + Math.Round(v.altitude / 1000.0, 1) + " km, in the air" : " at " + Math.Round(v.altitude / 1000.0, 1) + " km";
+            if (!now)
+            {
+                Power.Stored(v, out double ec, out double max);
+                string why = max > 0 && ec < 0.05 ? "no electric charge (" + Math.Round(ec, 2) + " of " + Math.Round(max, 1) + " EC)" : "no crew, signal or charge to command it";
+                Log.Add("control lost" + where + ": " + why + ". " + Program.Name + " can no longer turn or throttle the craft: it goes where the air and its own spin take it"
+                    + (max > 0 && ec < 0.05 ? " until the charge comes back (panels in the sunlight)" : ""));
+            }
+            else Log.Add("control back" + where + ": " + Program.Name + " flies the craft again");
+        }
         public string LastProgramSummary;
         /// <summary>The craft in control when the last program ended: last_program is shown only while it is (N35: a new
         /// launch kept showing an earlier craft's "boarding ... finished").</summary>
@@ -210,8 +237,10 @@ namespace AIBridge.Pilot
                     Program.Fail("internal error: " + ex.Message);
                 }
                 if (Program != null && !Program.Done) WatchProgram(Program);
+                if (Program != null && !Program.Done) WatchControl(Vessel);   // FORK: R4-189 (r4)
                 if (Program != null && Program.Done) EndProgram();
             }
+            else controlVessel = Guid.Empty;
             if (Plane.Enabled)
             {
                 try { Plane.Tick(this, Vessel); }

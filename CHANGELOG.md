@@ -5,6 +5,11 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- A capsule that will run flat before its parachutes is warned of. `ksp_land` and `ksp_plan`'s `landing` replies give
+  `charge_warning` when the charge will not hold the attitude to the parachutes (counting the batteries dropped with the stages
+  before them): a 10 EC capsule ran flat at 35 to 44 km in two aimed landings, was not held tail-first from there and came down
+  6 to 9 km off. A program that loses control of its craft says so in a flight event ("control lost at 44.2 km, in the air: no
+  electric charge"). The charge stop no longer stops a program's own physics warp, which saved nothing and was set again at once.
 - Where a capsule comes down, and aiming it on the way home. A capsule coasting home from the Mun or Minmus had no landing
   prediction: its splashdown point was unknown until it landed. `ksp_plan return` and `correct` now give `landing` (latitude,
   longitude, biome, water or ground, when, peak g, and the nearest water along the track either way) for the craft as it will

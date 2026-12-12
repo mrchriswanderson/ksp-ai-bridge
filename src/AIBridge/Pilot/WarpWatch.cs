@@ -329,6 +329,10 @@ namespace AIBridge.Pilot
 
             // FORK: R4-153 (r4) -- the charge, every frame, as a stop like the others when it comes within the look-ahead (8 s of real
             // time at this rate); a warp-to by the bridge that ends first needs nothing
+            // FORK: R4-189 (r4) -- not on a program's own physics warp: the craft draws the same per game second at any rate, so the stop
+            // saved nothing, and the program set its warp again at once (an entry logged 'warp stopped ... 5 %' then 'warp began: 3x
+            // physics' each time); the program's flight is watched, and a loss of control is said (Autopilot.WatchControl)
+            if (!(TimeWarp.WarpMode == TimeWarp.Modes.LOW && Autopilot.I.Program != null))
             {
                 double charge = ChargeStopUT(v, now, real, out string chargeWhy);
                 double ahead = Math.Max(300, Math.Max(1.0, TimeWarp.CurrentRate) * 8);

@@ -45,6 +45,85 @@ namespace AIBridge.Pilot
             }
         }
 
+        /// <summary>
+        /// FORK: R4-189 (r4) -- EC/s the parts draw holding an attitude: their command modules (a probe core awake: an OKTO 0.02 EC/s) and
+        /// a twentieth of their active reaction wheels' full draw (a capsule holding tail-first through an entry drew 0.021 EC/s in
+        /// its coast and 0.028 in the air, nearly all of it the core's).
+        /// </summary>
+        public static double HoldDraw(IEnumerable<Part> parts)
+        {
+            double rate = 0;
+            foreach (Part p in parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (m is ModuleCommand) rate += EcInput(m);
+                    else if (m is ModuleReactionWheel w && w.wheelState == ModuleReactionWheel.WheelState.Active) rate += 0.05 * EcInput(m);
+                }
+            return rate;
+        }
+
+        static double EcInput(PartModule m)
+        {
+            double r = 0;
+            try
+            {
+                if (m.resHandler != null && m.resHandler.inputResources != null)
+                    foreach (ModuleResource res in m.resHandler.inputResources) if (res.name == EC) r += res.rate;
+            }
+            catch { }
+            return r;
+        }
+
+        static double StoredIn(IEnumerable<Part> parts)
+        {
+            double amount = 0;
+            foreach (Part p in parts)
+            {
+                if (!p.Resources.Contains(EC)) continue;
+                PartResource r = p.Resources[EC];
+                if (r.flowState) amount += r.amount;
+            }
+            return amount;
+        }
+
+        /// <summary>
+        /// FORK: R4-189 (r4) -- whether the charge holds the attitude to the parachutes (about 30 s before the ground) on an entry
+        /// that reaches the air at <paramref name="entryUT"/> and the ground at <paramref name="landUT"/>, the parts in
+        /// <paramref name="kept"/> going on alone from the top of the air (the stages before the parachutes dropped there, their
+        /// batteries with them). Null when it does; else the warning. A 10 EC capsule ran flat at 35-44 km: not held tail-first
+        /// from there, it came down 6-9 km from its predicted spot in both of two aimed landings.
+        /// </summary>
+        public static string EntryChargeText(Vessel v, List<Part> kept, double entryUT, double landUT, double now)
+        {
+            if (v == null || kept == null || double.IsNaN(landUT)) return null;
+            Stored(v, out double all, out double capacity);
+            if (capacity <= 0) return null;
+            double making = Making(v, out int _);
+            double drawAll = HoldDraw(v.parts), drawKept = HoldDraw(kept);
+            double chutes = landUT - 30.0;
+            double outUT = double.NaN;
+            bool drops = kept.Count < v.parts.Count;
+            double sep = drops ? Math.Max(now, double.IsNaN(entryUT) ? now : entryUT) : chutes;
+            // (to the separation: the whole craft on all its batteries, with what it makes now)
+            double net = drawAll - making;
+            if (net > 1e-5 && now + all / net < Math.Min(sep, chutes)) outUT = now + all / net;
+            else if (drops)
+            {
+                // (from there the kept parts on their own charge: what the whole craft's use before has left of it)
+                double keptNow = StoredIn(kept), usedBefore = Math.Max(0, net) * (sep - now), others = all - keptNow;
+                double keptAtSep = Math.Max(0, Math.Min(keptNow, all - usedBefore));
+                if (usedBefore <= others) keptAtSep = keptNow;
+                if (drawKept > 1e-5 && sep + keptAtSep / drawKept < chutes) outUT = sep + keptAtSep / drawKept;
+            }
+            if (double.IsNaN(outUT)) return null;
+            return "The charge runs out about " + Math.Round(outUT - now) + " s from now, " + Math.Round(chutes - outUT) + " s before the parachutes open"
+                + (outUT > entryUT ? ", in the air" : ", before the air") + " (" + Math.Round(all, 1) + " of " + Math.Round(capacity, 1) + " EC now"
+                + (drops ? ", " + Math.Round(StoredIn(kept), 1) + " of it in the parts that go on alone" : "") + "; holding the attitude draws about "
+                + Math.Round(drops ? drawKept : drawAll, 3) + " EC/s). From then the craft is not held tail-first: an aimed landing scatters by kilometres"
+                + " (a 10 EC capsule ran flat at 35-44 km and came down 6-9 km off), and a heat shield can turn out of the wind. Add a battery to the capsule,"
+                + " charge first (panels out in the sunlight), or hibernate the probe core in warps on the way to the air (ksp_part_action field=hibernateOnWarp).";
+        }
+
         /// <summary>EC/s the craft makes now (solar panels as lit now, generators running), and how many panels are not extended.</summary>
         public static double Making(Vessel v, out int retracted)
         {
