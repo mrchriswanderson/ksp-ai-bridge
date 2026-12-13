@@ -59,6 +59,8 @@ namespace AIBridge.Api
         // FORK: cs70 (r4) phase 3 -- the flight holds (lmp-cs41 phase 3: owner, reason) and the turn's clock standing still
         static List<KeyValuePair<string, string>> gateHolds = new List<KeyValuePair<string, string>>();
         static bool gateTurnPaused;
+        // FORK: cs70 (r4) phase 2 -- the shared alarms (lmp-cs41 phase 2: UT, owner, name), earliest first
+        static List<object> gateAlarms = new List<object>();
         static double gateTurnLeft = double.NaN;
         static string[] gateQueue = new string[0];
         static int gateQueuePlace;
@@ -300,6 +302,12 @@ namespace AIBridge.Api
                         if (fh != null) holds.Add(new KeyValuePair<string, string>(GateMember(fh, "Owner") as string ?? "", GateMember(fh, "Reason") as string ?? ""));
                 if (HoldsText(holds) != HoldsText(gateHolds)) BridgeHost.Log("multiplayer: flight holds now: " + (holds.Count == 0 ? "none" : HoldsText(holds)));
                 gateHolds = holds;
+                var alarms = new List<object>();
+                if (StaticValue(lmpGate, "Alarms") is Array set)
+                    foreach (object al in set)
+                        if (al != null && GateMember(al, "Ut") is double aut)
+                            alarms.Add(new JObj().Add("ut", Math.Round(aut)).Add("owner", GateMember(al, "Owner") as string ?? "").Add("name", GateMember(al, "Name") as string ?? ""));
+                gateAlarms = alarms;
                 if (!busyHooked) HookBusy();
                 SetGate(why, warping, windows);
                 gateLocal = true;
@@ -493,6 +501,16 @@ namespace AIBridge.Api
             if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText()).Add("mine", OwnTurn())
                 .AddIf(gateTurnPaused, "paused", "its clock stands still while a flight hold stands"));
             // FORK: cs70 (r4) phase 3 -- the flight holds: a craft in the air, coming down or under power holds every other game's warp
+            if (gateAlarms.Count > 0)
+            {
+                // (every warp stops 60 s of game time before each: lmp-cs41 phase 2)
+                double now = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+                var shown = new List<object>();
+                foreach (object al in gateAlarms)
+                    if (al is JObj j && j["ut"] is double aut) shown.Add(new JObj().Add("ut", aut).Add("owner", j["owner"]).Add("name", j["name"])
+                        .AddIf(!double.IsNaN(now), "in_s", double.IsNaN(now) ? 0 : Math.Round(aut - now)));
+                o.Add("alarms", shown).Add("alarms_note", "every warp, this game's too, stops 60 s of game time before each alarm; /alarm in the chat sets or removes one");
+            }
             if (gateHolds.Count > 0)
             {
                 var list = new List<object>();
