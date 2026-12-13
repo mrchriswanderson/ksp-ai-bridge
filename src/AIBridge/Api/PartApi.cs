@@ -348,6 +348,9 @@ namespace AIBridge.Api
                     foreach (PartModule m in p.Modules)
                         if ((string.IsNullOrEmpty(moduleFilter) || m.moduleName.Equals(moduleFilter, StringComparison.OrdinalIgnoreCase)) && Offers(m, want)) before[m] = See(m);
 
+            // FORK: R4-217 (r4) -- the game's own screen messages showing before the presses, so that those a press puts up are told
+            // (a refusal, say: the reply only saw that nothing changed, and its likely reasons spoke of the kerbal's craft)
+            var shown = check ? ShownMessages() : null;
             var done = new List<string>();
             var presses = new List<Press>();  // FORK: R4-149 (r4)
             var handled = new HashSet<Part>();
@@ -378,7 +381,7 @@ namespace AIBridge.Api
                             // FORK: cs27 -- under LunaMultiplayer the press reaches the other players, as a click does
                             Multiplayer.PartButton(m, e.name);
                             e.Invoke();
-                            presses.Add(new Press { Part = p, Module = m, Event = e, Text = p.partInfo.title + ": " + label, At = done.Count });  // FORK: R4-149 (r4)
+                            presses.Add(new Press { Part = p, Module = m, Event = e, Text = p.partInfo.title + ": " + label, At = done.Count, By = outside ? kerbal : null });  // FORK: R4-149 (r4)
                             done.Add(p.partInfo.title + ": " + label);
                             if (InEditor) foreach (Part twin in p.symmetryCounterparts) handled.Add(twin);
                             pressed = true;
@@ -421,6 +424,7 @@ namespace AIBridge.Api
                     yield return null;
                 }
                 Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+                List<string> said = NewMessages(shown);   // FORK: R4-217 (r4)
                 foreach (Press x in presses)
                 {
                     before.TryGetValue(x.Module, out x.Before);
@@ -430,7 +434,9 @@ namespace AIBridge.Api
                     else
                     {
                         notDone++;
-                        string likely = string.Join("; ", WhyNot(x, v).ToArray());
+                        List<string> reasons = WhyNot(x, v);
+                        if (said.Count > 0) reasons.Insert(0, "the game said: " + string.Join(" / ", said.ToArray()));   // FORK: R4-217 (r4)
+                        string likely = string.Join("; ", reasons.ToArray());
                         outcome += "; likely: " + likely;
                         if (why == null) why = likely;
                     }
@@ -438,10 +444,11 @@ namespace AIBridge.Api
                 }
                 bool any = notDone == 0 || changed + notChecked > 0;
                 o.Add("done", any);
+                if (said.Count > 0) o.Add("game_said", new List<object>(said.ToArray()));   // FORK: R4-217 (r4)
                 if (notDone > 0)
                 {
                     o.Add(any ? "warning" : "why", any ? notDone + " of " + presses.Count + " presses changed nothing; likely: " + why : why);
-                    if (v != null)
+                    if (v != null && !presses.TrueForAll(x => x.By != null))   // FORK: R4-217 (r4) -- (not the kerbal's, for a press from outside)
                     {
                         Charge(v, out double ec, out double ecMax);
                         o.Add("craft", new JObj().Add("control", v.CurrentControlLevel.ToString().ToLowerInvariant()).Add("controllable", v.IsControllable)
@@ -503,6 +510,31 @@ namespace AIBridge.Api
             public string Text;
             public int At;
             public Seen Before;
+            public Vessel By;   // FORK: R4-217 (r4) -- the kerbal on EVA who pressed it from outside its craft (null: pressed on the craft flown)
+        }
+
+        // ---------------------------------------------------------------- FORK: R4-217 (r4) -- the game's screen messages
+
+        static HashSet<ScreenMessage> ShownMessages()
+        {
+            var set = new HashSet<ScreenMessage>();
+            try { if (ScreenMessages.Instance != null && ScreenMessages.Instance.ActiveMessages != null) foreach (ScreenMessage m in ScreenMessages.Instance.ActiveMessages) if (m != null) set.Add(m); }
+            catch (Exception) { }
+            return set;
+        }
+
+        /// <summary>The texts of the screen messages put up since <paramref name="before"/> was taken (rich-text tags taken out), oldest first.</summary>
+        static List<string> NewMessages(HashSet<ScreenMessage> before)
+        {
+            var texts = new List<string>();
+            if (before == null) return texts;
+            foreach (ScreenMessage m in ShownMessages())
+            {
+                if (before.Contains(m) || string.IsNullOrEmpty(m.message)) continue;
+                string t = System.Text.RegularExpressions.Regex.Replace(m.message, "<[^>]*>", "").Trim();
+                if (t.Length > 0 && !texts.Contains(t)) texts.Add(t);
+            }
+            return texts;
         }
 
         static bool Offers(PartModule m, string want)
@@ -574,6 +606,14 @@ namespace AIBridge.Api
             else if (x.Module is ModuleDeployablePart dr && was == "extended" && !dr.retractable) why.Add("the part cannot be retracted once extended");
             else if (x.Module is ModuleDecouplerBase && was == "fired") why.Add("the decoupler has already fired");
             BaseEvent e = x.Event;
+            // FORK: R4-217 (r4) -- pressed from outside by a kerbal on EVA: his own craft's control and charge do not count, the kerbal does
+            if (x.By != null)
+            {
+                ProtoCrewMember who = x.By.GetVesselCrew().Count > 0 ? x.By.GetVesselCrew()[0] : null;
+                why.Add("pressed from outside by " + x.By.vesselName + (who != null ? " (" + who.trait + ", level " + who.experienceLevel + ")" : "")
+                    + ": the game may ask for a particular kind of kerbal for this button (its own message, when it shows one, is given above)");
+                return why;
+            }
             if (e != null && e.externalToEVAOnly) why.Add("the game offers this button only to a kerbal on EVA beside the part");
             if (e != null && !e.guiActive && e.guiActiveUnfocused) why.Add("the game offers this button only from outside the craft flown (a kerbal or another craft near the part)");
             if (v != null)
