@@ -1500,7 +1500,8 @@ def t_ascent(a):
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
       as Kerbin on the way home; use it after any long transfer burn; on the way out to a moon with no
       in_seconds or ut it tries 600 s from now and the coast's cheap point, keeps the cheapest that
-      passes, and says so in 'tried' and 'when'. With lat and lon, place or target on a world with air it
+      passes, and says so in 'tried' and 'when'; inclination_deg sets the arrival's inclination there too
+      (90 = over the poles), both in one burn. With lat and lon, place or target on a world with air it
       AIMS THE LANDING instead: the small burn that brings the predicted landing to that spot with the
       periapsis inside the entry corridor periapsis_min_km..periapsis_max_km (default 35-65 % of the air's
       depth: 24.5-45.5 km at Kerbin), refused when the landing stays over aim_within_km (default 10) away;
@@ -1542,7 +1543,10 @@ def t_ascent(a):
        "periapsis_min_km": desc(NUM, "correct, aimed: the entry corridor's lowest periapsis (default 35 % of the air's depth)."),
        "periapsis_max_km": desc(NUM, "correct, aimed: the entry corridor's highest periapsis (default 65 % of the air's depth)."),
        "aim_within_km": desc(NUM, "correct, aimed: refuse when the predicted landing stays further than this from the spot (default 10)."),
-       "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes whenever it has parachutes).")},
+       "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes whenever it has parachutes)."),
+       # FORK: R4-227 (r4) -- correct with the arrival's inclination
+       "inclination_deg": desc(NUM, "correct (no landing spot): the arrival's inclination at the body, 0-180 degrees (0 = round its equator the way it turns, 90 = over its poles, above 90 = against its turn); the burn sets it with periapsis_km."),
+       "inclination_within_deg": desc(NUM, "correct with inclination_deg: how far the inclination may be from it (default 2).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1552,7 +1556,8 @@ def t_plan(a):
     slow = a.get("max_dv") is not None or a.get("maneuver") in ("transfer", "hohmann", "transfer_to_target", "correct", "correction", "course_correction")
     # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
-                                  "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage"), timeout=90 if slow else 45))
+                                  "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
+                                  "inclination_deg", "inclination_within_deg"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg
 
 
 @tool("ksp_node",
