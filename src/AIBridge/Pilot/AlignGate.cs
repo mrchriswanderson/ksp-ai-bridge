@@ -27,6 +27,14 @@ namespace AIBridge.Pilot
         public double SteerThrottle = 0.1;
         /// <summary>Seconds the craft may stay off before TimedOut (0: no limit).</summary>
         public double LimitS = 60;
+        /// <summary>
+        /// FORK: R4-257 (r4) -- the program may forbid the steering throttle (SteerAllowed false: its share of the burn is used up) or
+        /// forbid it beyond SteerMaxDeg (the push goes the wrong way there); SteerOffReason says why, for the texts. A 1.9 m/s node
+        /// was steered at 103-121 deg off for 45 s: the push moved the node, and 17 m/s were burned before the program's cap stopped it.
+        /// </summary>
+        public bool SteerAllowed = true;
+        public double SteerMaxDeg = 180;
+        public string SteerOffReason;
 
         double offSince = -1, stuckSince = -1, lastError = double.NaN, lastUT = -1, rate, notTurningSince = -1, gimbalCheckedUT = -100;
         bool gimbal;
@@ -90,7 +98,9 @@ namespace AIBridge.Pilot
             if (ut - gimbalCheckedUT > 2.0) { gimbal = HasFreeGimbal(v); gimbalCheckedUT = ut; }
             // FORK: R4-167 (r4) test fix (check c-1) -- once steering, it stays on until the craft is within FullDeg: a craft swinging
             // round the direction (+-40 deg) counted as "turning back" half the time, and the steering never held
-            Steering = gimbal && (Steering || (notTurningSince >= 0 && ut - notTurningSince > 2.0));
+            // FORK: R4-257 (r4) -- no steering where the program forbids it (the latch above is dropped too)
+            bool steerOk = SteerAllowed && errorDeg <= SteerMaxDeg;
+            Steering = gimbal && steerOk && (Steering || (notTurningSince >= 0 && ut - notTurningSince > 2.0));
 
             double share = Proportional ? Math.Max(0.0, Math.Cos(errorDeg * Math.PI / 180.0)) : 0.0;
             // (beyond 90 degrees the steering push goes partly the wrong way: half of it, for the gimbal only)
@@ -116,8 +126,10 @@ namespace AIBridge.Pilot
             if (offSince < 0) return null;
             string off = Math.Round(Error) + "° off " + What + " for " + Math.Round(ut - offSince) + " s";
             if (Steering) return "steering with the engine's gimbal at a small throttle: " + off + ", not turning back by itself";
+            bool noSteer = gimbal && SteerOffReason != null && (!SteerAllowed || Error > SteerMaxDeg);   // FORK: R4-257 (r4)
             return (Proportional ? "thrust cut while turning: " : "throttle 0 while turning: ") + off
-                + (rate <= 0.1 && !gimbal && ut - offSince > 3 ? " (not turning back, and no lit engine with a free gimbal to steer with)" : "");
+                + (noSteer && rate <= 0.1 && ut - offSince > 3 ? " (not turning back; no steering throttle: " + SteerOffReason + ")"
+                   : rate <= 0.1 && !gimbal && ut - offSince > 3 ? " (not turning back, and no lit engine with a free gimbal to steer with)" : "");
         }
 
         /// <summary>The reason given when the gate times out.</summary>
@@ -125,6 +137,7 @@ namespace AIBridge.Pilot
         {
             return Math.Round(Error) + "° off " + What + ", more than " + Math.Round(StuckDeg) + "° for " + Math.Round(StuckFor(ut)) + " s (the limit is " + Math.Round(LimitS) + " s)"
                 + (Steering ? "; the engine's gimbal at " + Math.Round(SteerThrottle * 100) + "% throttle did not turn it back"
+                   : gimbal && SteerOffReason != null && (!SteerAllowed || Error > SteerMaxDeg) ? "; no steering throttle: " + SteerOffReason   // FORK: R4-257 (r4)
                    : gimbal ? "" : "; it did not turn back and no lit engine has a free gimbal to steer with")
                 + ". The craft cannot turn well enough: give it a reaction wheel or RCS (with monopropellant), unlock the gimbal, or move heavy parts onto its axis";
         }

@@ -334,7 +334,8 @@ namespace AIBridge.Pilot
                         if (lastSteering) steerDv += step;   // FORK: R4-181 (r4)
                     }
                     lastBurnUT = ut;
-                    if (burnedDv > totalDv * 1.25 + 15.0)
+                    // FORK: R4-257 (r4) -- the margin over the plan is at most half the node's dv (1 to 15 m/s): a 1.9 m/s node burned 17 m/s
+                    if (burnedDv > totalDv * 1.25 + Math.Min(15.0, Math.Max(1.0, totalDv * 0.5)))
                     {
                         ap.SetThrottle(0);
                         Fail("stopped after about " + Math.Round(burnedDv) + " m/s for a node of " + Math.Round(totalDv, 1) + " m/s (" + Math.Round(remaining, 1)
@@ -345,6 +346,13 @@ namespace AIBridge.Pilot
                     // (45 for the last 20 m/s); upstream opened at the planned start whatever the angle, and a burn under 20 m/s counted as
                     // aligned within 45 deg from its start (a test bot's 19.1 m/s de-orbit swept 125 deg in its 4 s burn)
                     gate.FullDeg = !opened ? StartDeg : remaining > 20 ? 20 : 45;
+                    // FORK: R4-257 (r4) -- the steering throttle is a tool for big burns: at most a quarter of the node's dv (1 m/s at least),
+                    // and none beyond 90 deg for a node under 20 m/s, where the push moves the node more than it turns the craft
+                    double steerBudget = Math.Max(1.0, totalDv * 0.25);
+                    gate.SteerAllowed = steerDv < steerBudget;
+                    gate.SteerMaxDeg = totalDv < 20 ? 90 : 180;
+                    gate.SteerOffReason = !gate.SteerAllowed ? "the steering has used its share of this burn (" + Math.Round(steerDv, 1) + " of " + Math.Round(steerBudget, 1) + " m/s)"
+                        : "more than 90° off a burn under 20 m/s, where the push would go the wrong way; point the craft first (ksp_attitude mode=maneuver, RCS on)";
                     double share = gate.Share(v, ap.AngleError, ut);
                     bool aligned = share >= 1.0;
                     if (aligned && !opened) { opened = true; openedUT = ut; }

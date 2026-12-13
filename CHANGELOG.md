@@ -5,6 +5,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_execute_node` no longer chases a small node with wrong-way thrust. Its steering throttle (a small throttle that lets
+  the engine's gimbal turn a craft that does not turn by itself) now uses at most a quarter of the node's dv (1 m/s at
+  least), and none at all more than 90 degrees off a node under 20 m/s; past that the craft must turn by itself, and the
+  burn fails after the wait limit, saying why. The stop for a node that keeps moving comes after the plan plus a quarter
+  plus at most half the node (1 to 15 m/s), not a flat 15 m/s. A 1.9 m/s node, its craft 103 to 121 degrees off and not
+  turning, was steered for 45 s and burned 17 m/s.
 - `rocks` leaves out a rock a kerbal has taken (`taken_not_listed` counts them); it was still listed, 0.7 m away, after
   the pick-up. Its `next` says how a kerbal takes a small one: the kerbal's own menu shows "Pickup <name>" within about
   1 m, and `part_menu_press` on the kerbal with label "Pickup" takes it as science data on the kerbal.
