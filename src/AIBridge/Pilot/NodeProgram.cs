@@ -75,6 +75,11 @@ namespace AIBridge.Pilot
         ManeuverNode startNode;
         double startNodeUT;
         Vector3d startNodeDv;
+        // FORK: R4-228 (r4) test fix (N1) -- the node gone from the game's list during its own burn: the rest burned along its last
+        // direction (orphan), from the remaining dv and the dv given when it went; the last remaining dv and direction seen
+        bool orphan;
+        double orphanRem, orphanBurned, lastRemaining = double.NaN;
+        Vector3d lastBurnDir;
         public const double StackedS = 10;
 
         /// <summary>The craft's nodes, for the flight log at the program's start.</summary>
@@ -115,26 +120,45 @@ namespace AIBridge.Pilot
         {
             double ut = Planetarium.GetUniversalTime();
             ManeuverNode node = Node(v);
-            if (node == null) { Fail("the maneuver node disappeared"); return; }
-            if (!v.IsControllable) { Fail("lost control of the vessel"); return; }
             // FORK: R4-228 (r4) -- only the node it started with: another node first now (added before it, or this one removed) stops
             // the program; the same node made again (a vessel reload: same time, same dv) is kept
-            if (startNode != null && !ReferenceEquals(node, startNode))
+            if (!orphan && startNode != null && !ReferenceEquals(node, startNode))
             {
-                bool still = v.patchedConicSolver.maneuverNodes.Contains(startNode);
-                if (!still && Math.Abs(node.UT - startNodeUT) < 0.5 && (node.DeltaV - startNodeDv).magnitude < 0.05) startNode = node;
+                bool still = node != null && v.patchedConicSolver.maneuverNodes.Contains(startNode);
+                if (!still && node != null && Math.Abs(node.UT - startNodeUT) < 0.5 && (node.DeltaV - startNodeDv).magnitude < 0.05) startNode = node;
+                // FORK: R4-228 (r4) test fix (N1) -- the game drops a node from its list once the node's time has passed when another node
+                // follows it: in the middle of the node's own burn. Up to d78fdd5 the program then flew the next node as well (a 5 m/s
+                // node gave about 10: the next one's 5 added); with the node kept (913e560) it stopped at 4.3 of 5 m/s as "removed". Now
+                // the rest is burned along the node's last direction and the next node is left in place. Removed before its time (by
+                // hand), the program still stops
+                else if (!still && state == State.Burn && ut >= startNodeUT - 0.5 && !double.IsNaN(lastRemaining))
+                {
+                    orphan = true;
+                    orphanRem = lastRemaining;
+                    orphanBurned = burnedDv;
+                    burnDirection = lastBurnDir;
+                    directionFrozen = true;
+                    ap.Log.Add("execute node: the node left the game's node list during its own burn (the game drops a node once its time has passed when another node follows); the rest, "
+                        + Math.Round(lastRemaining, 2) + " m/s, is burned along its last direction" + (node != null ? "; the next node (in " + Math.Round(node.UT - ut) + " s, "
+                        + Math.Round(node.DeltaV.magnitude, 1) + " m/s) is left for the next execute_node" : ""));
+                }
                 else
                 {
                     ap.SetThrottle(0);
-                    Fail((still ? "another node now comes before the one this program flies" : "the node this program flies was removed") + " (now first: in "
-                        + Math.Round(node.UT - ut) + " s, " + Math.Round(node.DeltaV.magnitude, 1) + " m/s). " + (burnedDv < 0.5 ? "Nothing was burned" : "About " + Math.Round(burnedDv, 1) + " m/s of "
-                        + Math.Round(totalDv, 1) + " were given") + ": check the nodes (ksp_node list) and run execute_node again for the one to fly. " + Describe(v.orbit));
+                    Fail((still ? "another node now comes before the one this program flies" : "the node this program flies was removed")
+                        + (node != null ? " (now first: in " + Math.Round(node.UT - ut) + " s, " + Math.Round(node.DeltaV.magnitude, 1) + " m/s)" : "") + ". "
+                        + (burnedDv < 0.5 ? "Nothing was burned" : "About " + Math.Round(burnedDv, 1) + " m/s of " + Math.Round(totalDv, 1) + " were given")
+                        + ": check the nodes (ksp_node list) and run execute_node again for the one to fly. " + Describe(v.orbit));
                     return;
                 }
             }
+            if (node == null && !orphan) { Fail("the maneuver node disappeared"); return; }
+            if (!v.IsControllable) { Fail("lost control of the vessel"); return; }
 
-            Vector3d burn = node.GetBurnVector(v.orbit);
+            // FORK: R4-228 (r4) test fix (N1) -- an orphaned burn: what is left of it, along its last direction
+            Vector3d burn = orphan ? burnDirection * Math.Max(0, orphanRem - (burnedDv - orphanBurned)) : node.GetBurnVector(v.orbit);
             double remaining = burn.magnitude;
+            if (state == State.Burn && !orphan && remaining > 1e-3) { lastRemaining = remaining; lastBurnDir = burn.normalized; }
             if (totalDv < 0)
             {
                 // FORK: R4-52 (r4) -- the planned dv is measured on the node's own patch; on the craft's current patch it was wrong
@@ -225,7 +249,7 @@ namespace AIBridge.Pilot
             // FORK: R4-133 v2 (r4) -- a short burn on one stage stretched to MinBurnS (a lower throttle), its start moved to stay centred
             double cap0 = state != State.Burn && (double.IsNaN(stagedTotal) || stagedStages <= 1) ? ShortBurnCap(burnTime) : 1.0;
             if (state != State.Burn) shortCap = cap0;
-            double startUT = node.UT - (!double.IsNaN(stagedHalf) ? stagedHalf : burnTime / 2.0) / cap0;
+            double startUT = orphan ? ut : node.UT - (!double.IsNaN(stagedHalf) ? stagedHalf : burnTime / 2.0) / cap0;   // FORK: R4-228 (r4) test fix (orphan: no node)
             alarmAt = state != State.Burn ? startUT : double.NaN;   // FORK: cs70 (r4) phase 2 (review H2)
 
             // FORK: R4-52 (r4) -- a sphere-of-influence change before the burn (an encounter on the way to the node) leaves a
@@ -375,7 +399,7 @@ namespace AIBridge.Pilot
                     {
                         ap.SetThrottle(0);
                         Orbit o = v.orbit;
-                        RemoveNode(node);
+                        if (!orphan) RemoveNode(node);   // FORK: R4-228 (r4) test fix (N1) -- an orphan's node is gone; the next one stays
                         // FORK: R4-228 (r4) -- a burn far off its plan said as a warning, not as a plain "burn complete": more than 1.5 times the
                         // plan given, or a good part of it left when the burn vector swung past
                         string off = "";
@@ -527,6 +551,8 @@ namespace AIBridge.Pilot
         {
             Vessel v = FlightGlobals.ActiveVessel;
             ManeuverNode node = v != null ? Node(v) : null;
+            // FORK: R4-228 (r4) test fix (N1) -- an orphaned burn: its own rest, not the next node's
+            if (orphan) return new JObj().Add("remaining_dv", Math.Round(Math.Max(0, orphanRem - (burnedDv - orphanBurned)), 1)).Add("total_dv", Math.Round(totalDv, 1)).Add("note", "the node left the game's list during its burn; its rest is burned along its last direction");
             if (node == null) return null;
             var d = new JObj()
                 .Add("remaining_dv", Math.Round(node.GetBurnVector(v.orbit).magnitude, 1))
