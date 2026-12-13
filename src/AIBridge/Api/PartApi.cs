@@ -70,6 +70,22 @@ namespace AIBridge.Api
             return result;
         }
 
+        /// <summary>FORK: R4-217 (r4) -- the parts of the loaded craft near a kerbal on EVA that match, nearest first.</summary>
+        static List<Part> NearParts(Vessel kerbal, string selector)
+        {
+            Vector3d at = kerbal.GetWorldPos3D();
+            var found = new List<Part>();
+            foreach (Vessel o in FlightGlobals.VesselsLoaded)
+            {
+                if (o == null || o == kerbal) continue;
+                try { found.AddRange(Select(o.parts, selector)); } catch (ApiException) { }
+            }
+            if (found.Count == 0)
+                throw new ApiException("No part matches '" + selector + "' on " + kerbal.vesselName + " or on a craft near him (only craft within the game's loading range count). Use vessel_parts to list them.");
+            found.Sort((x, y) => (x.transform.position - at).sqrMagnitude.CompareTo((y.transform.position - at).sqrMagnitude));
+            return found;
+        }
+
         static List<string> Kinds(Part p)
         {
             var k = new List<string>();
@@ -307,7 +323,16 @@ namespace AIBridge.Api
         static System.Collections.IEnumerator PartDo(Call c)
         {
             Args a = c.Args;
-            List<Part> parts = Select(Scope(out string _), a.Require("part"));
+            // FORK: R4-217 (r4) -- flying a kerbal on EVA: a part the kerbal does not carry is looked for on the craft near him, whose
+            // buttons the game offers from outside (guiActiveUnfocused) within each button's reach (unfocusedRange). Was: refused, so a
+            // kerbal beside his craft could not press its Goo canister's or Science Jr.'s buttons as the game lets him
+            Vessel kerbal = !InEditor && FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA ? FlightGlobals.ActiveVessel : null;
+            List<Part> parts = null;
+            try { parts = Select(Scope(out string _), a.Require("part")); }
+            catch (ApiException) when (kerbal != null) { }
+            bool outside = parts == null;
+            if (outside) parts = NearParts(kerbal, a.Require("part"));
+            string far = null;   // (the nearest button out of reach, for the refusal)
             string want = (a.Str("do") ?? a.Str("action") ?? a.Require("do")).Trim();
             string moduleFilter = a.Str("module");
             KSPActionType type = KSPActionType.Activate;
@@ -338,7 +363,17 @@ namespace AIBridge.Api
                         bool pressed = false;
                         foreach (BaseEvent e in m.Events)
                         {
-                            if (!Usable(e) || !Matches(e.guiName, e.name, want, exact)) continue;
+                            if (!(outside ? e.active && e.guiActiveUnfocused && !string.IsNullOrEmpty(e.guiName) : Usable(e)) || !Matches(e.guiName, e.name, want, exact)) continue;
+                            // FORK: R4-217 (r4) -- from outside, only within the button's reach
+                            if (outside)
+                            {
+                                double d = Vector3d.Distance(kerbal.GetWorldPos3D(), p.transform.position);
+                                if (d > e.unfocusedRange)
+                                {
+                                    if (far == null) far = p.partInfo.title + " on " + p.vessel.vesselName + " is " + Math.Round(d, 1) + " m from " + kerbal.vesselName + "; the game offers its '" + Loc(e.guiName) + "' within " + Math.Round(e.unfocusedRange, 1) + " m: move closer (ksp_eva)";
+                                    continue;
+                                }
+                            }
                             string label = Loc(e.guiName);
                             // FORK: cs27 -- under LunaMultiplayer the press reaches the other players, as a click does
                             Multiplayer.PartButton(m, e.name);
@@ -350,6 +385,7 @@ namespace AIBridge.Api
                             break;
                         }
                         if (pressed) break;
+                        if (outside) continue;   // FORK: R4-217 (r4) -- another craft's actions are its own action groups: not from outside
                         foreach (BaseAction act in m.Actions)
                         {
                             if (!act.active || !Matches(act.guiName, act.name, want, exact)) continue;
@@ -364,8 +400,9 @@ namespace AIBridge.Api
                 }
                 if (done.Count > 0) break;
             }
+            if (done.Count == 0 && far != null) throw new ApiException(far + ". Nothing was pressed.");   // FORK: R4-217 (r4)
             if (done.Count == 0)
-                throw new ApiException("None of the " + parts.Count + " selected part(s) has an available button or action matching '" + want + "'. Use part_menu to see what each part offers right now.");
+                throw new ApiException("None of the " + parts.Count + " selected part(s) has an available button or action matching '" + want + "'" + (outside ? " that the game offers from outside the craft" : "") + ". Use part_menu to see what each part offers right now.");
             EditorChanged();
 
             // FORK: R4-149 (r4) -- in flight, a few frames for the presses to act (2 physics frames and 3 drawn ones, at most 1 s of

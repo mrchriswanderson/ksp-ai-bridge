@@ -1335,8 +1335,11 @@ def t_comms(a):
       charge, a button the game offers only to a kerbal on EVA) and "craft" (its control and charge); each
       line of "did" ends with what changed, NOT DONE, or "not checked" where the button's effect cannot be
       read from the part (done stays true then). With part="all", "warning" says how many presses did
-      nothing.""",
+      nothing. Flying a kerbal on EVA, do also reaches a part of a craft near him (named by its name or id)
+      for the buttons the game offers from outside, within each one's reach (about 1-2 m): out of reach it
+      is refused with the distance.""",
       # FORK: R4-149 (r4) -- done, why, craft, not_checked and warning, above
+      # FORK: R4-217 (r4) -- do from EVA on a nearby craft's part
       {"action": enum("menu", "do", "set"), "part": STR, "do": desc(STR, "Button or action label."),
        "field": STR, "value": {}, "type": desc(enum("activate", "deactivate", "toggle"), "For actions with on/off behaviour.")},
       ["action", "part"], title="Part actions")
