@@ -1003,6 +1003,19 @@ namespace AIBridge.Api
             else GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
 
             List<ProtoVessel> blocking = ShipConstruction.FindVesselsLandedAt(HighLogic.CurrentGame.flightState, site);
+            // FORK: R4-244 (r4) -- LunaMultiplayer's client takes every craft with a Control lock out of the game's list of craft on a
+            // site (its patch of FindVesselsLandedAt), so a craft another player flies on the pad was never seen: a test launched a
+            // second craft 1 m from one another player was flying there (PRELAUNCH). Looked for here, and refused whatever clear_site says.
+            if (Multiplayer.Connected)
+            {
+                ProtoVessel flown = FlownOnSite(HighLogic.CurrentGame.flightState, site, blocking, out string pilot);
+                if (flown != null)
+                {
+                    int crew = flown.GetVesselCrew().Count;
+                    throw new ApiException(site + " holds '" + flown.GetDisplayName() + "' (" + flown.vesselType.ToString().ToLowerInvariant() + (crew > 0 ? ", " + crew + " crew" : "") + "), which " + pilot
+                        + " flies now: launching here would set this craft down on top of it. Nothing was launched. Use another launch site, or ask " + pilot + " to move it or leave it (then it can be recovered with clear_site=true if they agree).");
+                }
+            }
             // FORK: cs11 -- F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below
             if (blocking != null && blocking.Count > 0)
             {
@@ -1146,6 +1159,32 @@ namespace AIBridge.Api
             int seats = 0;
             foreach (PartCrewManifest pcm in VesselCrewManifest.FromConfigNode(craftNode).GetCrewableParts()) seats += pcm.partCrew.Length;
             return seats;
+        }
+
+        /// <summary>
+        /// FORK: R4-244 (r4) -- a craft standing on the launch site (on the pad before launch, landed or splashed there) that another
+        /// player holds the Control lock of, which LunaMultiplayer's client leaves out of FindVesselsLandedAt; null if none. Its
+        /// landedAt is matched as the game names the site ("LaunchPad", or a longer name holding it); "pilot" is who flies it.
+        /// </summary>
+        static ProtoVessel FlownOnSite(FlightState state, string site, List<ProtoVessel> listed, out string pilot)
+        {
+            pilot = null;
+            if (state == null || state.protoVessels == null || string.IsNullOrEmpty(site)) return null;
+            foreach (ProtoVessel pv in state.protoVessels)
+            {
+                if (pv == null || (listed != null && listed.Contains(pv))) continue;
+                if (pv.situation != Vessel.Situations.PRELAUNCH && pv.situation != Vessel.Situations.LANDED && pv.situation != Vessel.Situations.SPLASHED) continue;
+                string who = Multiplayer.ControlHeldByOther(pv.vesselID);
+                if (who == null) continue;
+                string at = pv.landedAt ?? "";
+                bool here = at.Length > 0 && (at.Equals(site, StringComparison.OrdinalIgnoreCase) || at.IndexOf(site, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!here && at.Length > 0) { try { here = string.Equals(Vessel.GetLandedAtString(at), site, StringComparison.OrdinalIgnoreCase); } catch (Exception) { } }
+                BridgeHost.Log("launch site check (" + site + "): '" + pv.GetDisplayName() + "' " + pv.situation + " at '" + at + "', flown by " + who + (here ? ": on this site, launch refused" : ": elsewhere"));
+                if (!here) continue;
+                pilot = who;
+                return pv;
+            }
+            return null;
         }
 
         static List<object> NamesIn(VesselCrewManifest manifest)
