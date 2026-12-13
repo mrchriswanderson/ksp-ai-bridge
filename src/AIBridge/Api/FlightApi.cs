@@ -196,6 +196,8 @@ namespace AIBridge.Api
             c.Add("gear", Gear.IsDown(v) && v.ActionGroups[KSPActionGroup.Gear]);
             c.Add("brakes", v.ActionGroups[KSPActionGroup.Brakes]);
             c.Add("lights", v.ActionGroups[KSPActionGroup.Light]);
+            // FORK: R4-215 (r4) -- with full=true, what each action group does (an abort checked on the pad: ksp_build's 'actions')
+            if (full) { JObj groups = ActionGroups.Report(v.parts, null); if (groups != null) c.Add("action_groups", groups); }
             o.Add("controls", c);
 
             if (v.targetObject != null) o.Add("target", TargetInfo(v));

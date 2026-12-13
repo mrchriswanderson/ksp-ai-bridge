@@ -986,7 +986,8 @@ Fields: part (exact name from ksp_parts), id (your label), on (parent id), node 
 its free 'bottom'; a node pointing back into the part below is never taken unasked: the build stops and says
 which to name), my_node (which of this part's nodes to use), rotate (degrees), resources
 {"LiquidFuel": 90} to part-fill a tank, fields {"thrustPercentage": 60} for tweakables, autostrut
-(root | heaviest | grandparent; also accepted once at the top level for every part), rigid (true).
+(root | heaviest | grandparent; also accepted once at the top level for every part), rigid (true), actions
+(the part's actions in action groups, below).
 radial: {count (copies round the parent), angle (degrees round the parent), height (metres along the parent's
 own length from its centre), side (right | left | top | bottom | front | back, in the craft's axes),
 right / up / forward (metres from the parent's origin in the craft's axes, to slide the mount point),
@@ -1009,6 +1010,17 @@ Landing legs are stowed for launch; add "deployed": true to keep them out. A cra
 them (full and empty), and tip_deg, how far it can lean before it falls over; 25 or more is wanted. The
 notes say for each set of legs which way its feet point from where it is mounted (out, in, straight down):
 an LT-1 under a girder's "bottom" side points IN; "rotate": 180 on it turns the feet out.
+
+Action groups: "actions" on a part puts its actions in the craft's action groups, as the editor's Action Groups
+screen does: {"Abort": ["Activate Engine"], "Custom01": ["Decouple"]}. Groups: Abort (ksp_control abort=true),
+Custom01 .. Custom10 (ksp_control action_group=1 .. 10), Gear, Light, Brakes, RCS, SAS, Stage. Actions are named as
+the part's menu shows them (a wrong name is a warning that lists the part's actions); an empty list takes the
+part's actions out of that group. Copies of a part (radial, mirrored) all get them. A crewed launch abort with a
+launch escape tower: the tower {"actions": {"Abort": ["Activate Engine"]}} and the decoupler under the pod
+{"actions": {"Abort": ["Decouple"]}}, so one abort=true fires both; a decoupler between the pod and the tower in
+Custom01 throws the tower off once it has burnt out; then the chutes. Test it offline before a crewed launch. The
+reply's "action_groups" says what each group does, by your ids (the parts' own defaults too: legs in Gear, lights
+in Light); ksp_craft info gives the same for a craft loaded in the editor.
 
 Struts and fuel lines: {"part": "strutConnector", "on": "booster", "to": "core"} runs from the side of 'on'
 to 'to' (optional radial.height on 'on', and to_height on 'to'); "fuelLine" the same way, and fuel flows
@@ -1068,6 +1080,7 @@ ballast; a decoupler's part test counts only when it is staged). ksp_part_info g
 
 
 # FORK: R4-97 (r4) -- unstaged; every stageable part in 'stages'
+# FORK: R4-215 (r4) -- per-part 'actions' (action groups), read back as 'action_groups' (in BUILD_DESCRIPTION)
 @tool("ksp_build", BUILD_DESCRIPTION,
       {"name": desc(STR, "Craft name."),
        "parts": {"type": "array", "items": {"type": "object"}, "description": "Part list as described."},
@@ -1165,7 +1178,8 @@ def t_launch(a):
       upcoming encounters), thrust, TWR, remaining delta-v per stage,
       resources, control states, target and next maneuver node. control_level says how much the craft can
       be steered (full, partial, none), and where the save needs a signal, comms says whether it has one and
-      how strong (a probe out of reach may not be steerable: ksp_comms). full=true adds crew, biome and more.""",
+      how strong (a probe out of reach may not be steerable: ksp_comms). full=true adds crew, biome and more,
+      and controls.action_groups: what each action group does (Abort, Custom01 ..), part by part.""",
       {"full": BOOL}, read_only=True, title="Vessel telemetry")
 def t_vessel(a):
     return text(note_events(rpc("vessel", clean(a, "full"))))
@@ -1342,7 +1356,8 @@ def t_events(a):
       """Direct controls for the active vessel. Any combination of: throttle (0 to 1, held until changed),
       stage=true (fire the next stage), sas / rcs / gear / lights / brakes (true or false), sas_mode
       (stock SAS: StabilityAssist, Prograde, Retrograde, Normal, Antinormal, RadialIn, RadialOut, Target,
-      AntiTarget, Maneuver), abort=true, action_group (1 to 10), and raw stick input pitch / yaw / roll and
+      AntiTarget, Maneuver), abort=true (fires the Abort action group; ksp_build's per-part "actions" put
+      parts in it), action_group (1 to 10: Custom01 .. Custom10), and raw stick input pitch / yaw / roll and
       RCS translation x / y / z or wheel_steer / wheel_throttle (each -1 to 1) held for 'seconds'.
       Prefer ksp_attitude for pointing and the autopilot tools for whole maneuvers. A program ending turns
       SAS on (stability assist) to hold the craft, unless sas=false was sent while it ran; its result says

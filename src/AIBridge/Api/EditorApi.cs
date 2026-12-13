@@ -203,6 +203,9 @@ namespace AIBridge.Api
             result.Add("dev_seconds", new JObj().Add("opening", Math.Round(t1 - t0, 2)).Add("tweaks_and_saving", Math.Round(t2 - t1, 2)).Add("showing", Math.Round(t3 - t2, 2)).Add("delta_v", Math.Round(Time.realtimeSinceStartup - t3, 2)));
 #endif
             result.Add("staging", builder.StagingReport());
+            // FORK: R4-215 (r4) -- what each action group does (the build's 'actions' and the parts' own defaults), by the build's ids
+            JObj groups = ActionGroups.Report(ship.parts, part => idOf.TryGetValue(part.craftID, out string id) ? id : null);
+            if (groups != null) result.Add("action_groups", groups);
             // FORK: cs11 -- the pre-flight checks, before any launch
             result.Add("preflight", PreflightApi.Report(ship, builder.Facility));
             if (builder.Fairings.Count > 0) result.Add("fairings", builder.Fairings);
@@ -357,6 +360,10 @@ namespace AIBridge.Api
                 if (fields != null)
                     foreach (KeyValuePair<string, object> kv in fields.Map)
                         if (!SetField(part, kv.Key, kv.Value)) builder.Warnings.Add("'" + placed.Id + "' has no tweakable field '" + kv.Key + "'.");
+                // FORK: R4-215 (r4) -- 'actions': the part's actions in the craft's action groups, as the editor's Action Groups screen sets them
+                Args actions = placed.Spec.Obj("actions");
+                if (actions != null) ActionGroups.Apply(part, placed.Id, actions, builder.Warnings);
+                else if (placed.Spec.Has("actions")) builder.Warnings.Add("'" + placed.Id + "' actions: give an object of groups, e.g. {\"Abort\": [\"Decouple\"]}.");
                 // FORK: R4-97 (r4) -- 'unstaged': the editor's Disable Staging (PartModule.SetStagingState, which updates the part's stageability)
                 if (builder.Unstaged.Contains(placed))
                     foreach (PartModule m in part.Modules)
@@ -424,6 +431,8 @@ namespace AIBridge.Api
             if (ship == null || ship.parts.Count == 0) throw new ApiException("The editor is empty.");
             yield return WaitDeltaV(ship);
             JObj result = CraftStats(ship);
+            JObj groups = ActionGroups.Report(ship.parts, null);   // FORK: R4-215 (r4)
+            if (groups != null) result.Add("action_groups", groups);
             if (c.Args.Bool("parts", true))
             {
                 var parts = new List<object>();
@@ -822,6 +831,8 @@ namespace AIBridge.Api
             ShipConstruct ship = EditorLogic.fetch.ship;
             yield return WaitDeltaV(ship);
             JObj result = CraftStats(ship);
+            JObj groups = ActionGroups.Report(ship.parts, null);   // FORK: R4-215 (r4)
+            if (groups != null) result.Add("action_groups", groups);
             List<string> warnings = DesignWarnings(ship);
             if (warnings.Count > 0) result.Add("warnings", warnings);
             c.Result = result;

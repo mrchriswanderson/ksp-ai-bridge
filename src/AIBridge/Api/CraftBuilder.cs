@@ -70,7 +70,7 @@ namespace AIBridge.Api
         // FORK: R4-66 (r4) -- a field given at the wrong level was ignored without a word ("outset" beside "rotate" at part level left a leg
         // on its girder and the stance unchanged, and "rotate" inside "radial" left the feet pointing in): moved to where it works, and said
         static readonly string[] RadialOnly = { "outset", "shift", "side", "orient", "incidence", "dihedral", "angle", "count", "right", "up", "forward" };
-        static readonly string[] PartOnly = { "rotate", "resources", "fields", "autostrut", "rigid", "my_node", "deployed", "variant" };
+        static readonly string[] PartOnly = { "rotate", "resources", "fields", "autostrut", "rigid", "my_node", "deployed", "variant", "actions" };
 
         void MoveMisplaced(Args e, string where)
         {
