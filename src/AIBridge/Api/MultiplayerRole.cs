@@ -28,7 +28,7 @@ namespace AIBridge.Api
         static readonly HashSet<string> SpectatorRefused = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "control", "attitude", "autostage", "ascent", "execute_node", "land", "fly", "drive", "dock", "undock", "eva",
-            "part_do", "part_set", "science_run", "science_reset", "science_transmit", "sequence_start", "recover", "warp",
+            "part_do", "part_set", "science_run", "science_reset", "science_restore", "science_transmit", "sequence_start", "recover", "warp",
             "rename_vessel", "resource_transfer", "resource_flow", "resource_stop", "launch", "crew_hire", "building_upgrade",
             "contract_accept", "contract_cancel", "contract_decline", "research_buy", "research_unlock",
             "strategy_activate", "strategy_end", "vessel_recover", "vessel_terminate", "set_time",

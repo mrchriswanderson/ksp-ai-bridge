@@ -2182,7 +2182,10 @@ def t_universe(a):
       experiment's state; status's sub_biome, on a named spot (launch pad, runway, a KSC building), is where
       results there are filed in place of the biome; transmit sends stored data home by antenna (all of it by
       the antenna's own Transmit Data; the pay is transmit_value x transmit_bonus, the signal's multiplier); reset
-      clears used experiments (both take part= too). action=survey runs experiments by themselves as the craft
+      clears used experiments (both take part= too; a kerbal's own results on EVA are never reset: board first).
+      action=restore (flying a SCIENTIST on EVA) makes an inoperable experiment of a craft beside him (a used Goo
+      canister or Science Jr.) ready again, as the game's Restore: the nearest one, or the one part=/experiment=
+      names; refused with the distance when he is out of the game's reach (about 1-2 m). action=survey runs experiments by themselves as the craft
       comes over each biome (or into a situation) whose result is not aboard and not full in R&D, puts each result
       into a science box (an Experiment Storage Unit; container= picks one) and makes the experiment ready again:
       start it, then warp or wait over the world (keep the warp low enough over narrow biomes that the craft is
@@ -2200,12 +2203,12 @@ def t_universe(a):
       narrows it to one experiment (its id or part of its title), in full; all_experiments also lists those
       not available yet and why (no researched part, the R&D building's level). Values are as recovered;
       transmitting gives less.""",
-      {"action": enum("status", "run", "transmit", "reset", "archive", "survey", "survey_stop", "collect"), "experiment": STR, "body": STR,
+      {"action": enum("status", "run", "transmit", "reset", "restore", "archive", "survey", "survey_stop", "collect"), "experiment": STR, "body": STR,
        "experiments": {"type": "array", "items": STR, "description": "survey: the experiments to run (ids or titles, e.g. [\"gravityScan\"]); default every one aboard that can run more than once."},
        "container": desc(STR, "survey/collect: the science box results go into (part_id or a part name); default an Experiment Storage Unit, else a crewed pod's storage."),
        "collect": desc(BOOL, "survey: put each result into the box and ready the experiment again (default true)."),
        "reset_refused": desc(BOOL, "collect: discard the copies the box refused (it holds their subject), so their parts can run again (default false)."),
-       "part": desc(STR, "run/transmit/reset: only this part's experiments (part_id from status, or a part name)."),
+       "part": desc(STR, "run/transmit/reset: only this part's experiments (part_id from status, or a part name). restore: the part on the craft beside the kerbal (its name, or part_id from a restore reply)."),
        "all": desc(BOOL, "run: every COPY of each experiment, spares too (default false: every experiment once, spares kept for the next site)."),
        "all_experiments": BOOL, "detail": desc(BOOL, "archive: each situation's experiments and biomes, and the experiment list.")},
       ["action"], title="Science")
@@ -2230,6 +2233,9 @@ def t_science(a):
         return text(rpc("science_run", params, timeout=40))
     if action == "transmit":
         return text(rpc("science_transmit", params))
+    # FORK: R4-219 (r4) -- restore: an EVA scientist's Restore on a craft beside him
+    if action == "restore":
+        return text(rpc("science_restore", clean(a, "experiment", "part")))
     return text(rpc("science_reset", params))
 
 

@@ -22,6 +22,8 @@ namespace AIBridge.Api
             Rpc.Async("science_run", "Run experiments. params: {experiment, part, all} (omit experiment for every experiment that can run here; one copy of each unless all=true)", Run);
             Rpc.Sync("science_transmit", "Transmit stored science data with the best antenna. params: {experiment, part}", Transmit);
             Rpc.Sync("science_reset", "Reset experiments so they can run again, discarding their data. params: {experiment, part}", Reset);
+            // FORK: R4-219 (r4) -- an EVA scientist's Restore on an inoperable experiment of a craft beside him
+            Rpc.Sync("science_restore", "On EVA, a scientist restores an inoperable experiment (Goo, Science Jr.) of a craft beside him. params: {experiment, part}", Restore);
             // FORK: R4-182 (r4) -- science by the biome (BiomeSurvey.cs): the survey, and a collect that names what the box refused
             BiomeSurvey.Register(h);
             Rpc.Sync("science_survey", "Run experiments on each new biome or situation, into a science box. params: {experiment, part, container, collect}", BiomeSurvey.Start);
@@ -493,11 +495,66 @@ namespace AIBridge.Api
                 count++;
             }
             var o = new JObj().Add("reset", count);
+            // FORK: R4-219 (r4) -- an inoperable one (used Goo, Science Jr.) is not reset here: said, with the way that works
+            int broken = 0;
+            foreach (ModuleScienceExperiment exp in Experiments(v, a.Str("experiment"), a.Str("part"))) if (exp.Inoperable) broken++;
+            if (broken > 0)
+                o.Add("inoperable", broken).Add("inoperable_note", "an inoperable experiment (a used Goo canister or Science Jr.) is restored by a scientist " +
+                    "on EVA beside it (ksp_science action=restore, flying the kerbal), or in the lab, or by recovering the craft");
             if (kept.Count > 0)
                 o.Add("kept", kept).Add("kept_note", "a kerbal's results are never reset here (that would throw them away): board the craft with them " +
                     "(they go into its storage and his experiments are free again), or transmit them first (ksp_science transmit); " +
                     "to reset the craft's own experiments, fly the craft (not the kerbal)");
             return o;
+        }
+
+        // FORK: R4-219 (r4) -- the game's Restore (an EVA scientist within the part's reach) as a tool: reset skips an inoperable
+        // experiment, and ksp_part_action reaches only the flown craft's parts, so a used Goo canister or Science Jr. could not be made
+        // ready again in a crewed flight. The nearest inoperable experiment of another loaded craft (or the one part/experiment name);
+        // out of reach: refused with the distance; then the game's own event, and its state read back.
+        static object Restore(Args a)
+        {
+            Vessel k = FlightApi.Active();
+            if (k == null || !k.isEVA)
+                throw new ApiException("Restore is done by a scientist on EVA beside the craft: fly the kerbal (ksp_eva), within reach of the experiment.");
+            ProtoCrewMember who = k.GetVesselCrew().Count > 0 ? k.GetVesselCrew()[0] : null;
+            string trait = who != null && who.experienceTrait != null ? who.experienceTrait.TypeName : (who != null ? who.trait : "");
+            if (!string.Equals(trait, "Scientist", StringComparison.OrdinalIgnoreCase))
+                throw new ApiException((who != null ? who.name : k.vesselName) + " is " + (string.IsNullOrEmpty(trait) ? "not a scientist" : "a " + trait) +
+                    ": only a scientist restores an experiment on EVA (or recover the craft, or use a science lab).");
+            Vector3d at = k.GetWorldPos3D();
+            ModuleScienceExperiment best = null;
+            double bestD = double.MaxValue;
+            var seen = new List<object>();
+            foreach (Vessel o in FlightGlobals.VesselsLoaded)
+            {
+                if (o == null || o == k || o.isEVA) continue;
+                foreach (ModuleScienceExperiment exp in Experiments(o, a.Str("experiment"), a.Str("part")))
+                {
+                    if (!exp.Inoperable) continue;
+                    double d = Vector3d.Distance(at, exp.part.transform.position);
+                    seen.Add(new JObj().Add("craft", o.vesselName).Add("part", exp.part.partInfo.title).Add("part_id", exp.part.flightID)
+                        .Add("experiment", Localizer.Format(exp.experiment.experimentTitle)).Add("distance_m", Math.Round(d, 1)).Add("reach_m", Math.Round(exp.interactionRange, 1)));
+                    if (d < bestD) { bestD = d; best = exp; }
+                }
+            }
+            if (best == null)
+                throw new ApiException("No inoperable experiment" + (a.Has("part") || a.Has("experiment") ? " matching that" : "") +
+                    " on a craft near " + k.vesselName + " (only craft within the game's loading range count).");
+            string title = best.part.partInfo.title, exTitle = Localizer.Format(best.experiment.experimentTitle);
+            if (!best.resettableOnEVA)
+                throw new ApiException(title + " (" + exTitle + ") cannot be restored on EVA (the game's rule for this part): use a science lab or recover the craft.");
+            if (bestD > best.interactionRange)
+                throw new ApiException(title + " (" + exTitle + ") on " + best.vessel.vesselName + " is " + Math.Round(bestD, 1) + " m from " + k.vesselName +
+                    "; the game lets a kerbal restore it within " + Math.Round(best.interactionRange, 1) + " m: move closer (ksp_eva), then try again.");
+            best.CleanUpExperimentExternal();
+            bool ok = !best.Inoperable;
+            BridgeHost.Log("science: restore " + title + " (" + exTitle + ") by " + k.vesselName + " at " + Math.Round(bestD, 1) + " m: " + (ok ? "done" : "still inoperable"));
+            var r = new JObj().Add("restored", ok).Add("craft", best.vessel.vesselName).Add("part", title).Add("part_id", best.part.flightID)
+                .Add("experiment", exTitle).Add("distance_m", Math.Round(bestD, 1)).Add("reach_m", Math.Round(best.interactionRange, 1));
+            if (!ok) r.Add("note", "the game did not restore it (its own rule, e.g. the scientist's level): see its screen message (ksp_screenshot)");
+            if (seen.Count > 1) r.Add("others", seen);
+            return r;
         }
     }
 }

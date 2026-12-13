@@ -250,7 +250,7 @@ namespace AIBridge.Api
         static readonly System.Collections.Generic.HashSet<string> FliesTheShip = new System.Collections.Generic.HashSet<string>
         {
             "control", "attitude", "autostage", "ascent", "execute_node", "land", "fly", "drive", "dock", "undock", "eva",
-            "part_do", "part_set", "science_run", "science_reset", "science_transmit", "sequence_start", "recover", "warp",
+            "part_do", "part_set", "science_run", "science_reset", "science_restore", "science_transmit", "sequence_start", "recover", "warp",
             "rename_vessel", "resource_transfer", "resource_flow",
         };
 
