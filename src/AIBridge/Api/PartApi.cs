@@ -75,10 +75,15 @@ namespace AIBridge.Api
             List<string> texts = MenuTexts(w);
             if (hit == null) throw new ApiException("The menu of " + title + " shows no '" + want + "'. Its texts: " + string.Join(" | ", texts.ToArray()) + ". Nothing was pressed.");
             string label = Plain(hit.text);
+            // FORK: R4-217 (r4) RS3e -- the click is taken by something above the label, else by something in the label's menu row (a Button
+            // beside it, any Selectable, anything that takes a click or a press: the engineer's "Collect Data" had nothing above its text)
             GameObject taker = UnityEngine.EventSystems.ExecuteEvents.GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(hit.gameObject);
-            if (taker == null) throw new ApiException("'" + label + "' in the menu of " + title + " is a text with nothing above it that takes a click. Its texts: " + string.Join(" | ", texts.ToArray()) + ". Nothing was pressed.");
+            GameObject inRow = RowTaker(hit, out UnityEngine.UI.Button rowButton, out string row);
+            if (taker == null) taker = inRow;
+            if (taker == null) throw new ApiException("'" + label + "' in the menu of " + title + " is a text, and nothing above it or in its row takes a click or a press (" + row + "). Its texts: " + string.Join(" | ", texts.ToArray()) + ". Nothing was pressed.");
             var takers = new List<string>();
-            foreach (UnityEngine.EventSystems.IPointerClickHandler h in taker.GetComponents<UnityEngine.EventSystems.IPointerClickHandler>()) takers.Add(h.GetType().Name);
+            foreach (Component h in taker.GetComponents<Component>())
+                if (h is UnityEngine.EventSystems.IPointerClickHandler || h is UnityEngine.EventSystems.IPointerDownHandler || h is UnityEngine.UI.Selectable) takers.Add(h.GetType().Name);
             UnityEngine.UI.Selectable selectable = taker.GetComponent<UnityEngine.UI.Selectable>();
             var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
             {
@@ -88,7 +93,16 @@ namespace AIBridge.Api
                 pointerPress = taker,
                 rawPointerPress = hit.gameObject,
             };
-            bool taken = UnityEngine.EventSystems.ExecuteEvents.Execute(taker, click, UnityEngine.EventSystems.ExecuteEvents.pointerClickHandler);
+            bool taken;
+            UnityEngine.UI.Button asButton = taker.GetComponent<UnityEngine.UI.Button>() ?? (taker == inRow ? rowButton : null);
+            if (asButton != null && asButton.IsInteractable()) { asButton.onClick.Invoke(); taken = true; takers.Add("onClick"); }
+            else
+            {
+                // (a press as the pointer makes it: down, up, then the click)
+                bool down = UnityEngine.EventSystems.ExecuteEvents.Execute(taker, click, UnityEngine.EventSystems.ExecuteEvents.pointerDownHandler);
+                bool up = UnityEngine.EventSystems.ExecuteEvents.Execute(taker, click, UnityEngine.EventSystems.ExecuteEvents.pointerUpHandler);
+                taken = UnityEngine.EventSystems.ExecuteEvents.Execute(taker, click, UnityEngine.EventSystems.ExecuteEvents.pointerClickHandler) || down || up;
+            }
             BridgeHost.Log("part menu press: '" + label + "' on " + title + " (" + (p.vessel != null ? p.vessel.vesselName : "?") + ")" + (kerbal != null ? ", by " + kerbal.vesselName + (outside ? " (outside)" : "") : "")
                 + ", click to " + taker.name + " (" + string.Join(", ", takers.ToArray()) + (selectable != null ? ", interactable " + selectable.IsInteractable() : "") + "), taken " + taken);
 
@@ -103,6 +117,7 @@ namespace AIBridge.Api
             var o = new JObj().Add("pressed", label).Add("part", title).Add("craft", p.vessel != null ? p.vessel.vesselName : "");
             if (kerbal != null) o.Add("from_kerbal_m", Math.Round(Vector3d.Distance(kerbal.GetWorldPos3D(), p.transform.position), 2));
             o.Add("click_taken_by", taker.name + " (" + string.Join(", ", takers.ToArray()) + ")");
+            o.Add("menu_row", row);   // FORK: R4-217 (r4) RS3e -- what in the label's row takes a click or a press
             if (selectable != null && !selectable.IsInteractable()) o.Add("warning", "the button was greyed out (not interactable): the game ignores a click on it");
             List<string> said = NewMessages(shown);
             if (said.Count > 0) o.Add("game_said", new List<object>(said.ToArray()));
@@ -120,6 +135,33 @@ namespace AIBridge.Api
             o.Add("menu_texts", new List<object>(texts.ToArray()));
             host.Note("menu press '" + label + "' on " + title);
             c.Result = o.Add("next", "ksp_ui action=buttons lists a dialog the press opened; part_menu_open close=true closes the menu");
+        }
+
+        /// <summary>
+        /// FORK: R4-217 (r4) RS3e -- the label's row in the menu (its UIPartActionItem, else two levels above the label): the first Button
+        /// in it, else the first thing that takes a click or a press (a Selectable, a click or pointer-down handler), hidden ones too; and
+        /// what it holds, named, for the reply.
+        /// </summary>
+        static GameObject RowTaker(TMPro.TMP_Text label, out UnityEngine.UI.Button button, out string found)
+        {
+            button = null;
+            UIPartActionItem item = label.GetComponentInParent<UIPartActionItem>();
+            Transform row = item != null ? item.transform : (label.transform.parent != null && label.transform.parent.parent != null ? label.transform.parent.parent : label.transform.parent);
+            if (row == null) { found = "no row"; return null; }
+            var names = new List<string>();
+            GameObject first = null;
+            foreach (Component c in row.GetComponentsInChildren<Component>(true))
+            {
+                if (c == null) continue;
+                bool sel = c is UnityEngine.UI.Selectable;
+                if (!sel && !(c is UnityEngine.EventSystems.IPointerClickHandler) && !(c is UnityEngine.EventSystems.IPointerDownHandler)) continue;
+                string n = c.GetType().Name + " on " + c.gameObject.name + (c.gameObject.activeInHierarchy ? "" : " (hidden)") + (sel && !((UnityEngine.UI.Selectable)c).IsInteractable() ? " (greyed)" : "");
+                if (!names.Contains(n)) names.Add(n);
+                if (button == null && c is UnityEngine.UI.Button b && c.gameObject.activeInHierarchy) button = b;
+                if (first == null && c.gameObject.activeInHierarchy) first = c.gameObject;
+            }
+            found = (item != null ? item.GetType().Name : "row " + row.name) + ": " + (names.Count == 0 ? "nothing that takes a click or a press" : string.Join(", ", names.ToArray()));
+            return button != null ? button.gameObject : first;
         }
 
         /// <summary>FORK: R4-217 (r4) -- the part's menu window on the screen, or null.</summary>
