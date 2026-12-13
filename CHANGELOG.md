@@ -5,6 +5,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_plan rendezvous` meets a target that is higher or lower where they meet. One phasing burn brings the craft back to the
+  height it burned at, so a target 2.6 km higher was missed by 2.6 km however the burn was tuned. Where that gap would be more
+  than a few hundred metres the plan now has two nodes (`burns: 2`): the first takes the far side of the orbit to the target's
+  height, and the phasing burn is made there, half an orbit on. The reply adds `burns`, `dv_total`, `meet_ut` and, for two
+  burns, `height_gap_m`; `min_lead_s` (the earliest burn) now reaches the planner from the tool. The text said one to four
+  orbits; it is one to eight.
 - `ksp_dock` (and the Klaw) size their speeds on the push the RCS thrusters really give, measured as they fire, not on
   their rated thrust alone. `speed` is now the top speed at every range (it was the lowest speed far out, up to 8 m/s);
   without it the docking goes up to 2 m/s near the target and 5 m/s far out. A 9 t craft whose four RV-105 blocks sat off

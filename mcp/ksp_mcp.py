@@ -1508,7 +1508,11 @@ def t_ascent(a):
       for the right departure time and tunes the burn for an encounter with periapsis_km at the target);
       rendezvous (with a target craft on nearly the same orbit, a few km away: a phasing burn so that
       it is met after one to eight orbits; the result's meet_in_s says when: plan
-      match_velocity with in_seconds then; transfer would wait days for the phase to come round);
+      match_velocity with in_seconds then; transfer would wait days for the phase to come round).
+      When the target is more than a few hundred metres higher or lower where you meet, the plan has
+      TWO nodes (burns: 2): the first takes the far side of your orbit to the target's height, the
+      phasing burn is half an orbit on (one burn alone missed by the height gap, 2.6 km); execute both,
+      then match_velocity);
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
       as Kerbin on the way home; use it after any long transfer burn; on the way out to a moon with no
       in_seconds or ut it tries 600 s from now and the coast's cheap point, keeps the cheapest that
@@ -1559,7 +1563,9 @@ def t_ascent(a):
        "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes whenever it has parachutes)."),
        # FORK: R4-227 (r4) -- correct with the arrival's inclination
        "inclination_deg": desc(NUM, "correct (no landing spot): the arrival's inclination at the body, 0-180 degrees (0 = round its equator the way it turns, 90 = over its poles, above 90 = against its turn); the burn sets it with periapsis_km."),
-       "inclination_within_deg": desc(NUM, "correct with inclination_deg: how far the inclination may be from it (default 2).")},
+       "inclination_within_deg": desc(NUM, "correct with inclination_deg: how far the inclination may be from it (default 2)."),
+       # FORK: R4-258 (r4) -- the rendezvous's earliest burn
+       "min_lead_s": desc(NUM, "rendezvous: the earliest burn, in seconds from now (default 60; time to turn the craft).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1570,7 +1576,7 @@ def t_plan(a):
     # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
                                   "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
-                                  "inclination_deg", "inclination_within_deg"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg
+                                  "inclination_deg", "inclination_within_deg", "min_lead_s"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s
 
 
 @tool("ksp_node",
