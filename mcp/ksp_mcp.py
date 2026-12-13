@@ -1371,8 +1371,9 @@ SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits unt
       """Direct controls for the active vessel. Any combination of: throttle (0 to 1, held until changed),
       stage=true (fire the next stage), sas / rcs / gear / lights / brakes (true or false), sas_mode
       (stock SAS: StabilityAssist, Prograde, Retrograde, Normal, Antinormal, RadialIn, RadialOut, Target,
-      AntiTarget, Maneuver), abort=true (fires the Abort action group; ksp_build's per-part "actions" put
-      parts in it), action_group (1 to 10: Custom01 .. Custom10), and raw stick input pitch / yaw / roll and
+      AntiTarget, Maneuver), abort=true (fires the Abort action group, ksp_build's per-part "actions" put
+      parts in it; it first stops the running autopilot program and lets go of every hold, throttle 0, so
+      nothing flies against the abort; never waits), action_group (1 to 10: Custom01 .. Custom10), and raw stick input pitch / yaw / roll and
       RCS translation x / y / z or wheel_steer / wheel_throttle (each -1 to 1) held for 'seconds'.
       Prefer ksp_attitude for pointing and the autopilot tools for whole maneuvers. A program ending turns
       SAS on (stability assist) to hold the craft, unless sas=false was sent while it ran; its result says
@@ -3123,6 +3124,8 @@ Example to reach Mun orbit:
 [{"do":"launch","craft":"Mun Lander I"},{"do":"ascent","altitude_km":80},{"do":"set_target","name":"Mun"},
  {"do":"plan","maneuver":"transfer"},{"do":"execute_node"},{"do":"warp","to":"soi"},
  {"do":"plan","maneuver":"circularize","at":"periapsis"},{"do":"execute_node"},{"do":"quicksave","name":"mun_orbit"}]
+A step waits for an autopilot program only if the step itself started it: a step (a mark, a control or an abort)
+while a program started before it runs goes at once and the program runs on.
 A step that opens the throttle from rest, a stable orbit or the pad (control with throttle, ascent, execute_node,
 land, fly takeoff) first waits for the craft to settle (the settle gate: ksp_land's description); a pending clock
 sync is let in meanwhile. Add "settle": false to such a step to skip it.

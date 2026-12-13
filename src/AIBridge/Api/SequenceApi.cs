@@ -222,6 +222,8 @@ namespace AIBridge.Api
                 var call = new Call { Method = step.Do, Args = step.Params };
                 float deadline = Time.realtimeSinceStartup + step.TimeoutS;
                 string programBefore = Autopilot.I.LastProgramSummary;
+                // FORK: R4-222 (r4) -- the program running before this step (one the step did not start is not waited for)
+                Program runningBefore = Autopilot.I.Program;
                 int programsBefore = Autopilot.I.ProgramsFinished;
 
                 // FORK: cs18 -- F26: the settling waits up to 5 s or the timeout, whichever is longer, and the step's own time counts from after it; before the step: upstream's settling moved up from the block below; F05: a staging step waits out the game's staging cool-down, up to 5 s; F06: nothing more is sent once a load or an abort has ended the plan; C: the abort_if's, then the require, every condition of which must hold
@@ -287,7 +289,9 @@ namespace AIBridge.Api
                     }
 
                     // A command that starts an autopilot program is only finished when the program is.
-                    while (call.Error == null && Autopilot.I.Program != null)
+                    // FORK: R4-222 (r4) -- only a program this step started (or one that replaced the one before it): a mark or an abort step
+                    // during an ascent started before it waited for the ascent to end (a crewed abort test held up to the end of the ascent)
+                    while (call.Error == null && Autopilot.I.Program != null && Autopilot.I.Program != runningBefore)
                     {
                         // FORK: cs18 -- C: the abort_if's each frame of the program; the safe stop keeps the attitude hold
                         if ((call.Error = Guard(plan, step)) != null) break;

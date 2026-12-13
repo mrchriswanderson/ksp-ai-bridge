@@ -408,7 +408,15 @@ namespace AIBridge.Api
             }
             Toggle(a, v, "lights", KSPActionGroup.Light, done);
             Toggle(a, v, "brakes", KSPActionGroup.Brakes, done);
-            if (a.Bool("abort", false)) { v.ActionGroups.ToggleGroup(KSPActionGroup.Abort); done.Add("ABORT group fired"); }
+            if (a.Bool("abort", false))
+            {
+                // FORK: R4-222 (r4) -- an abort stops the program it aborts and lets go of every hold (the throttle cut), so nothing flies
+                // against it: the abort group itself does the rest (the tower, the decoupler, engines shut down)
+                string stopped = ap.Program != null ? ap.Program.Name : null;
+                if (ap.IsEngaged) ap.Release("ABORT fired", true);
+                v.ActionGroups.ToggleGroup(KSPActionGroup.Abort);
+                done.Add("ABORT group fired" + (stopped != null ? "; " + stopped + " stopped" : "") + "; the autopilot's holds let go, throttle 0");
+            }
             if (a.Has("action_group"))
             {
                 int n = a.Int("action_group");
