@@ -44,9 +44,36 @@ namespace AIBridge.Api
             o.Add("size", n.nodeType);
             o.Add("state", n.state);
             if (n.otherNode != null && n.otherNode.part != null) o.Add("joined_to", n.otherNode.part.partInfo.title);
+            // FORK: R4-254 (r4) -- which side of a docked pair this port is, and a pair an undock left joined
+            ModuleDockingNode partner = TreePartner(n);
+            if (partner != null)
+            {
+                o.Add("side", n.part.parent == partner.part ? "child: an undock splits the craft here" : "parent: an undock splits the craft at the other port");
+                if (!DockProgram.IsDocked(n)) o.Add("stuck", "'" + n.state + "' but still joined to " + partner.part.partInfo.title + " (" + partner.part.flightID + "): undock again to free it");
+            }
+            if (n.sameVesselDockJoint != null) o.Add("extra_joint", true);
             if (n.part.ShieldedFromAirstream) o.Add("note", "inside a closed bay or fairing");
             return o;
         }
+
+        // FORK: R4-254 (r4) -- the docking port at the other end of this port's own link in the part tree (they are parent and
+        // child, and one names the other), or null. A docked pair joined by the tree splits only where the tree does.
+        static ModuleDockingNode TreePartner(ModuleDockingNode n)
+        {
+            if (n == null || n.part == null) return null;
+            Part p = n.part;
+            if (p.parent != null)
+                foreach (PartModule m in p.parent.Modules)
+                    if (m is ModuleDockingNode o && Names(n, o)) return o;
+            foreach (Part ch in p.children)
+                if (ch != null)
+                    foreach (PartModule m in ch.Modules)
+                        if (m is ModuleDockingNode o && Names(n, o)) return o;
+            return null;
+        }
+
+        static bool Names(ModuleDockingNode a, ModuleDockingNode b) =>
+            a.otherNode == b || b.otherNode == a || (b.part != null && a.dockedPartUId == b.part.flightID) || (a.part != null && b.dockedPartUId == a.part.flightID);
 
         static Vessel ResolveTarget(Args a, Vessel v, bool required)
         {
@@ -178,6 +205,16 @@ namespace AIBridge.Api
             return status;
         }
 
+        static string FsmState(ModuleDockingNode n) => (n.fsm != null && n.fsm.Started ? n.fsm.currentStateName : n.state) ?? "";
+
+        // FORK: R4-254 (r4) -- each port's id and state, for the undock's messages
+        static string States(List<ModuleDockingNode> ports)
+        {
+            var parts = new List<string>();
+            foreach (ModuleDockingNode n in ports) parts.Add(n.part.partInfo.title + " " + n.part.flightID + " '" + n.state + "'");
+            return string.Join(", ", parts.ToArray());
+        }
+
         static string Sizes(List<ModuleDockingNode> ports)
         {
             var parts = new List<string>();
@@ -189,28 +226,64 @@ namespace AIBridge.Api
         {
             Vessel v = FlightApi.Active();
             var joined = new List<ModuleDockingNode>();
-            foreach (ModuleDockingNode n in PortsOf(v)) if (DockProgram.IsDocked(n)) joined.Add(n);
+            List<ModuleDockingNode> all = PortsOf(v);
+            // FORK: R4-254 (r4) -- a pair an earlier undock left "Disengage" but still joined counts as docked
+            foreach (ModuleDockingNode n in all) if (DockProgram.IsDocked(n) || TreePartner(n) != null) joined.Add(n);
             // FORK: cs29 -- a Klaw that holds something lets go
             ModuleGrappleNode klaw = KlawApi.Held(v, c.Args.Str("port"), joined.Count);
             if (klaw != null) { IEnumerator letGo = KlawApi.Release(c, klaw, host); while (letGo.MoveNext()) yield return letGo.Current; yield break; }
-            if (joined.Count == 0) throw new ApiException("No docking port of this vessel is docked.");
-            ModuleDockingNode port = Pick(joined, c.Args.Str("port"), "this vessel") ?? joined[0];
-            string was = port.state;
+            if (joined.Count == 0) throw new ApiException("No docking port of this vessel is docked" + (all.Count > 0 ? " (ports: " + States(all) + ")." : "."));
+            // FORK: R4-254 (r4) -- no port named: a docked pair before a port joined in the editor (that one is decoupled)
+            ModuleDockingNode port = Pick(joined, c.Args.Str("port"), "this vessel") ?? joined.Find(n => (n.state == null || !n.state.Contains("PreAttached")) && TreePartner(n) != null) ?? joined[0];
+            string was = port.state ?? "";
             int before = v.parts.Count;
             Autopilot.I.Release("undocking", true);
             host.Note("undocking " + port.part.partInfo.title);
-            if (was.Contains("PreAttached")) port.Decouple();
-            else if (port.sameVesselDockJoint != null) port.UndockSameVessel();
-            else port.Undock();
+            // FORK: R4-254 (r4) -- a pair joined by the part tree is undocked from its child port, the one place the tree splits,
+            // after a port of the pair that is in no docked state (left "Disengage" by an earlier try) is set back (was: the port
+            // listed first, here the parent, or KSP's same-vessel undock: both ports went "Disengage", the craft stayed whole, and
+            // the reply said "undocked"). The same-vessel undock is kept for an extra joint that closes a loop: it releases that
+            // joint only.
+            ModuleDockingNode partner = was.Contains("PreAttached") ? null : TreePartner(port), cut = port, other = partner;
+            string how, restored = null;
+            bool loopJoint = false;
+            if (was.Contains("PreAttached")) { how = "decoupled (the port was joined in the editor)"; port.Decouple(); }
+            else if (partner != null)
+            {
+                cut = port.part.parent == partner.part ? port : partner;
+                other = cut == port ? partner : port;
+                // Only a port in no docked state is set back (the child as the docker, as KSP leaves a fresh dock); a docked
+                // state of either kind is left as it is: KSP splits from the child's side in each.
+                string cutState = FsmState(cut), otherState = FsmState(other);
+                bool cutDocked = cutState.StartsWith("Docked"), otherDocked = otherState.StartsWith("Docked");
+                if (!cutDocked || !otherDocked || cut.otherNode != other || other.otherNode != cut)
+                {
+                    cut.otherNode = other; other.otherNode = cut;
+                    cut.dockedPartUId = other.part.flightID; other.dockedPartUId = cut.part.flightID;
+                    if (!cutDocked && cut.fsm != null) cut.fsm.StartFSM(otherState == "Docked (docker)" ? "Docked (dockee)" : "Docked (docker)");
+                    if (!otherDocked && other.fsm != null) other.fsm.StartFSM(FsmState(cut) == "Docked (docker)" ? "Docked (dockee)" : "Docked (docker)");
+                    restored = "'" + cutState + "' / '" + otherState + "' -> '" + FsmState(cut) + "' / '" + FsmState(other) + "'";
+                }
+                how = "undocked at " + cut.part.partInfo.title + " (" + cut.part.flightID + "), the child side of the pair";
+                cut.Undock();
+            }
+            else if (port.sameVesselDockJoint != null) { loopJoint = true; how = "released an extra joint (KSP's same-vessel undock); the craft stays one where it is joined elsewhere"; port.UndockSameVessel(); }
+            else { how = "undocked"; port.Undock(); }
             yield return new WaitSec(1.5f);
             Vessel active = FlightGlobals.ActiveVessel;
-            var o = new JObj().Add("undocked", port.part.partInfo.title).Add("now_flying", active.GetDisplayName()).Add("parts", active.parts.Count).Add("parts_before", before);
+            // FORK: R4-254 (r4) -- say so when nothing came apart
+            bool apart = active.parts.Count < before || (partner != null && cut.part != null && other.part != null && cut.part.vessel != other.part.vessel);
+            if (!apart && !loopJoint)
+                throw new ApiException("The undock did not split the craft: still " + active.parts.Count + " parts. Tried: " + how + (restored != null ? " (ports " + restored + ")" : "") +
+                    ". Ports now: " + States(PortsOf(active)) + ". Run undock once more (a pair left joined is set back and released from its child port); if it still holds, quickload a save from before the dock.");
+            var o = new JObj().Add("undocked", cut.part.partInfo.title).Add("how", how).Add("now_flying", active.GetDisplayName()).Add("parts", active.parts.Count).Add("parts_before", before);
+            if (restored != null) o.Add("ports_set_back", restored);
             var near = new List<object>();
-            foreach (Vessel other in FlightGlobals.Vessels)
+            foreach (Vessel ov in FlightGlobals.Vessels)
             {
-                if (other == null || other == active || !other.loaded) continue;
-                double d = (other.GetWorldPos3D() - active.GetWorldPos3D()).magnitude;
-                if (d < 500) near.Add(new JObj().Add("name", other.GetDisplayName()).Add("id", other.persistentId).Add("distance_m", Math.Round(d, 1)).Add("parts", other.parts.Count));
+                if (ov == null || ov == active || !ov.loaded) continue;
+                double d = (ov.GetWorldPos3D() - active.GetWorldPos3D()).magnitude;
+                if (d < 500) near.Add(new JObj().Add("name", ov.GetDisplayName()).Add("id", ov.persistentId).Add("distance_m", Math.Round(d, 1)).Add("parts", ov.parts.Count));
             }
             o.Add("nearby", near);
             c.Result = o;

@@ -5,6 +5,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_dock` `undock` releases a docked pair from its child port, where the craft's part tree joins the two, whichever
+  port of the pair is named, and fails with the ports' states when nothing came apart. An undock with no port named, of a
+  pair the other craft had docked with, left both ports "Disengage" and the craft whole, and the reply still said
+  "undocked"; a pair left like that is set back and released by the next `undock`. With no port named, a docked pair goes
+  before a port joined in the editor (that one is decoupled). `ksp_dock` `ports` says which side of its pair each port is
+  (`side`), a pair left joined (`stuck`), and an extra joint (`extra_joint`).
 - A flight plan can watch beside a running program and end quietly: a wait step's `expire_if` ends the plan as done when
   it holds, the steps after it are skipped, and nothing is stopped (no program, throttle, warp or hold is touched). An abort
   watcher beside `ksp_ascent` had no quiet way out: it ended on a failed `require` once the guarded part of the climb was
