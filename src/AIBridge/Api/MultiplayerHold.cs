@@ -287,6 +287,10 @@ namespace AIBridge.Api
                     }
                 string why = hold ? "the incident hold is on" + (string.IsNullOrEmpty(holdReason) ? "" : " (" + holdReason + ")")
                     : first == null ? null : first + (windows.Count > 1 ? " (and " + (windows.Count - 1) + " more)" : "");
+                // FORK: cs70 (r4) phase 3 test fix (test-14 H4) -- a flight hold closes the gate for the server as a whole too (open read
+                // true while another game's flight held every other warp)
+                if (why == null && StaticValue(lmpGate, "Holds") is Array flying && flying.Length > 0 && flying.GetValue(0) is object first0)
+                    why = "held by " + (GateMember(first0, "Owner") as string) + "'s flight (" + (GateMember(first0, "Reason") as string) + ")" + (flying.Length > 1 ? " and " + (flying.Length - 1) + " more" : "");
                 // FORK: cs70 (r4) -- the turn and the queue (an LMP before lmp-cs41 has none: left empty)
                 gateHoldOn = hold; gateHoldReason = holdReason;
                 gateKeepsTurns = StaticValue(lmpGate, "ServerKeepsTurns") is bool keeps && keeps;
@@ -479,6 +483,9 @@ namespace AIBridge.Api
             if (why.StartsWith("the incident hold", StringComparison.Ordinal) || why.StartsWith("no-warp window", StringComparison.Ordinal))
                 return "No warp: " + why + ". Nobody warps while the hold is on or another player's no-warp window is open (LunaMultiplayer refuses it in the game too)" + (gateKeepsTurns ? "; a window's owner may warp inside its own window." : ".")
                     + (gateKeepsTurns ? "" : " This game's own window ends with ksp_multiplayer action=stay off=true;") + " Another player's window ends when they end it or its time is up.";
+            // FORK: cs70 (r4) phase 3 test fix (test-14 H4) -- a flight hold is no warp running: its own words
+            if (why.StartsWith("held by ", StringComparison.Ordinal))
+                return "No warp: " + why + ". Wait for that flight's hold to end (the chat says \"hold ended\"; ksp_wait until {\"warp_gate_open\": true} waits for it); this game's own flights never hold its own warps.";
             return "No warp: " + why + ", and only one player warps at a time. Wait for that warp to end; this game is moved forward to it when idle.";
         }
 
