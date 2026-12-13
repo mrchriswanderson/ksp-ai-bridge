@@ -418,7 +418,10 @@ namespace AIBridge.Api
                     if (h.Key != me) return "held by " + h.Key + "'s flight (" + h.Value + "): nobody else warps until it ends";
                 // FORK: cs70 (r4) phase 3 test fix -- a spent turn (time up, nobody queued, no hold) gives way: the server hands it over
                 bool spent = gateKeepsTurns && !double.IsNaN(gateTurnLeft) && gateTurnLeft <= 0 && gateQueue.Length == 0 && gateHolds.Count == 0;
-                if (!string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != me && !spent)
+                // FORK: R4-234 (r4) -- this game's own flight hold lets it warp past another's turn (LMP lmp-cs41 (36)): the hold keeps
+                // the turn's owner from warping and stands its clock still, so a landing's coast could not warp and nobody else could
+                bool ownHold = gateHolds.Exists(h => h.Key == me);
+                if (!string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != me && !spent && !ownHold)
                     return gateTurnOwner + " has the warp turn (" + TurnLeftText() + " left)" + (gateQueuePlace > 0 ? "; this game is queued " + Ordinal(gateQueuePlace) + " of " + gateQueue.Length : "");
             }
             else if (gateWhy != null) return gateWhy;
