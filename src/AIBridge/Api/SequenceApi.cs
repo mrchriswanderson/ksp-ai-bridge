@@ -105,6 +105,15 @@ namespace AIBridge.Api
                 // FORK: cs18 -- F26: as short as 0.1 s, a timed burn: 1.46 s ran 4.9 s; upstream: at least 5
                 step.TimeoutS = (float)OrbitMath.Clamp(s.Num("timeout_s", 1800), 0.1, 6 * 3600);
                 if (what == "wait" && step.Until == null && !s.Has("timeout_s")) throw new ApiException("steps[" + n + "]: a wait step needs \"until\": {...} conditions (or timeout_s for a plain pause).");
+                // FORK: R4-223 (r4) -- a wait reads only its until: keys beside it (a top-level "all" holding the conditions) were dropped
+                // without a word, and the step ran as a plain pause to its timeout_s (a capsule's chute step waited on while it fell; the
+                // chutes were staged by hand at 154 m/s and 2.1 km). Refused here, naming them; an empty until too (nothing to wait for)
+                var ignored = what == "wait" ? new List<string>(p.Keys).FindAll(k => k != "note" && k != "comment" && k != "label" && k != "why") : null;   // (words for the reader pass)
+                if (ignored != null && ignored.Count > 0)
+                    throw new ApiException("steps[" + n + "]: a wait step reads its conditions only under \"until\": {...}; " + string.Join(", ", ignored.ConvertAll(k => "\"" + k + "\"").ToArray())
+                        + " beside it would be ignored and the step would only pause for timeout_s. Put the conditions under until: it ends at any one of them, and conditions that must hold together go in \"all\": {...} inside it, e.g. {\"do\": \"wait\", \"until\": {\"all\": {...}}, \"timeout_s\": 600}.");
+                if (what == "wait" && step.Until != null && step.Until.Map.Count == 0)
+                    throw new ApiException("steps[" + n + "]: this wait step's \"until\" is empty: give the conditions to wait for (or leave until out and give timeout_s for a plain pause).");
                 // FORK: R4-171 (r4) -- for_s taken out of the until
                 if (step.Until != null) { step.Until = Hold.Split(step.Until, out double untilHoldS); step.UntilHold = new Hold(untilHoldS); }
                 if (step.Until != null) NavApi.CheckConditions(step.Until);
