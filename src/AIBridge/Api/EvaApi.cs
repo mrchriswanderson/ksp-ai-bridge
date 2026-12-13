@@ -473,6 +473,7 @@ namespace AIBridge.Api
             KerbalEVA eva = RequireKerbal();
             EvaControl ctl = EvaControl.For(eva);
             string chuteSaid = null;
+            ModuleParachute toArm = null;
             switch (action)
             {
                 case "let_go": case "letgo": case "release_ladder":
@@ -485,12 +486,8 @@ namespace AIBridge.Api
                     Autopilot.I.Release("letting go of the ladder", false);
                     eva.fsm.RunEvent(eva.On_ladderLetGo);
                     yield return new WaitSec(0.8f);
-                    if (arm)
-                    {
-                        chuteSaid = ArmChute(chute);
-                        host.Note(v.GetDisplayName() + "'s parachute: " + chuteSaid);
-                        yield return new WaitSec(0.5f);
-                    }
+                    // (armed below, once the kerbal is clear of the craft)
+                    toArm = chute;
                     break;
                 }
 
@@ -502,9 +499,7 @@ namespace AIBridge.Api
                     if (chute == null) throw new ApiException("This kerbal carries no parachute.");
                     if (v.LandedOrSplashed) throw new ApiException("The kerbal is on the ground (" + ctl.State + ").");
                     if (eva.OnALadder) throw new ApiException("The kerbal is holding a ladder: let_go first (let_go chute=true does both).");
-                    chuteSaid = ArmChute(chute);
-                    host.Note(v.GetDisplayName() + "'s parachute: " + chuteSaid);
-                    yield return new WaitSec(0.5f);
+                    toArm = chute;
                     break;
                 }
 
@@ -675,6 +670,40 @@ namespace AIBridge.Api
                 default:
                     throw new ApiException("action must be one of: status, start, walk, fly, board, parts, repair, let_go, chute, get_up, jump, jetpack, flag, stop.");
             }
+            // FORK: R4-259 (r4) -- the parachute armed once the kerbal is clear of every craft and not tumbling (ChuteClearM), then
+            // watched for a cut while the call lasts
+            if (toArm != null)
+            {
+                if (toArm.deploymentState != ModuleParachute.deploymentStates.STOWED) chuteSaid = ArmChute(toArm);
+                else
+                {
+                    float t0 = Time.realtimeSinceStartup, until = t0 + ChuteWaitS;
+                    string hold = ChuteHold(eva, ctl, v), first = hold;
+                    while (hold != null && Time.realtimeSinceStartup < until && eva != null && eva.vessel == v && !v.LandedOrSplashed && v.radarAltitude > ChuteFloorM)
+                    {
+                        yield return null;
+                        hold = eva != null && eva.vessel == v ? ChuteHold(eva, ctl, v) : null;
+                    }
+                    if (eva == null || eva.vessel != v || toArm.part == null) throw new ApiException("The kerbal was lost before the parachute could be armed.");
+                    float waited = Time.realtimeSinceStartup - t0;
+                    string when;
+                    if (first == null) when = "clear of every craft at once";
+                    else if (hold == null) when = "waited " + Math.Round(waited, 1) + " s until clear (it was " + first + ")";
+                    else when = "armed after " + Math.Round(waited, 1) + " s although still " + hold
+                        + (v.LandedOrSplashed ? " (on the ground)" : v.radarAltitude <= ChuteFloorM ? " (only " + Math.Round(v.radarAltitude) + " m above the ground: no time to wait)" : " (the longest wait)")
+                        + ": the game cuts a canopy that meets a craft or opens on a tumbling kerbal";
+                    chuteSaid = ArmChute(toArm) + "; " + when;
+                }
+                host.Note(v.GetDisplayName() + "'s parachute: " + chuteSaid);
+                float armedAt = Time.realtimeSinceStartup, watch = armedAt + 1.5f;
+                while (Time.realtimeSinceStartup < watch && toArm.part != null && toArm.deploymentState != ModuleParachute.deploymentStates.CUT) yield return null;
+                if (toArm.part != null && toArm.deploymentState == ModuleParachute.deploymentStates.CUT && eva != null && eva.vessel != null)
+                {
+                    double d = NearestCraft(eva.vessel, out Vessel o);
+                    chuteSaid += "; CUT by the game " + Math.Round(Time.realtimeSinceStartup - armedAt, 1) + " s later (kerbal " + ctl.State
+                        + (o != null && d < 200 ? ", " + Math.Round(d, 1) + " m from " + o.GetDisplayName() : "") + "): the kerbal has NO parachute now";
+                }
+            }
             JObj done = Status(FlightGlobals.ActiveVessel);
             if (chuteSaid != null) done.Add("chute_pressed", chuteSaid);
             c.Result = done;
@@ -682,6 +711,46 @@ namespace AIBridge.Api
 
         /// <summary>FORK: R4-259 (r4) -- the parachute a kerbal carries (the game puts one on its part), or null.</summary>
         static ModuleParachute KerbalChute(KerbalEVA eva) => eva != null && eva.part != null ? eva.part.FindModuleImplementing<ModuleParachute>() : null;
+
+        // FORK: R4-259 (r4) -- a bail-out test armed the parachute 0.8 s after letting go, 3.6 m from the pod with the pod falling
+        // 5.5 m/s faster than the slowing kerbal; 0.7 s later the game cut the parachute and the kerbal was tumbling (most likely
+        // the pod ran into him): he fell at 120 m/s. Armed 7.7 m off at 2.8 m/s, and 36 m off, it opened. So a kerbal's parachute is
+        // armed once he is ChuteClearM from every craft and not tumbling, waiting for that up to ChuteWaitS and never below
+        // ChuteFloorM above the ground (falling apart, kerbal and pod were 36 m apart 2 s after letting go).
+        const double ChuteClearM = 20.0;
+        const float ChuteWaitS = 6f;
+        const double ChuteFloorM = 1500.0;
+
+        /// <summary>Why the kerbal's parachute should not be armed yet (tumbling, or a craft too near), or null when it can.</summary>
+        static string ChuteHold(KerbalEVA eva, EvaControl ctl, Vessel v)
+        {
+            if (eva.isRagdoll || ctl.In(eva.st_ragdoll, eva.st_recover)) return "tumbling (" + ctl.State + ")";
+            double d = NearestCraft(v, out Vessel o);
+            return d < ChuteClearM && o != null ? Math.Round(d, 1) + " m from " + o.GetDisplayName() : null;
+        }
+
+        /// <summary>FORK: R4-259 (r4) -- metres from this kerbal to the nearest part (its collider's box) of any other loaded
+        /// craft within 500 m, and that craft; +infinity and null when there is none.</summary>
+        internal static double NearestCraft(Vessel v, out Vessel which)
+        {
+            which = null;
+            double best = double.PositiveInfinity;
+            if (v == null) return best;
+            Vector3 me = v.transform.position;
+            foreach (Vessel other in FlightGlobals.Vessels)
+            {
+                if (other == null || other == v || !other.loaded || other.parts == null) continue;
+                if ((other.transform.position - me).sqrMagnitude > 500f * 500f) continue;
+                foreach (Part p in other.parts)
+                {
+                    if (p == null) continue;
+                    Vector3 q = p.collider != null && p.collider.enabled ? p.collider.ClosestPointOnBounds(me) : p.transform.position;
+                    double d = (q - me).magnitude;
+                    if (d < best) { best = d; which = other; }
+                }
+            }
+            return best;
+        }
 
         static string ChuteState(ModuleParachute chute)
         {

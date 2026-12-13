@@ -15,7 +15,12 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
   the port and fails at rest. The program's detail shows push_m_s2, push_rated_m_s2, mono_left and mono_per_s.
 - `ksp_eva action=chute` arms a kerbal's parachute in the air with its own Deploy button, and `let_go chute=true` arms it
   as the kerbal lets go of the ladder (a bail-out). After a bail-out at 3.2 km the parachute stayed stowed unarmed and the
-  kerbal hit the ground at 136 m/s. The EVA status shows the chute's state.
+  kerbal hit the ground at 136 m/s. The EVA status shows the chute's state. Both arm the parachute only once the kerbal is
+  20 m clear of every craft and not tumbling, waiting for that up to 6 s (not below 1,500 m above the ground): armed 0.8 s
+  after letting go, 3.6 m from a pod falling 5.5 m/s faster, the parachute was cut by the game within a second, the kerbal
+  tumbling. The reply says how long it waited and why, and a parachute cut while the call lasts. Each parachute event
+  on a kerbal names the kerbal's state and the nearest craft, and an event says when a kerbal in the air starts or stops
+  tumbling.
 - `ksp_execute_node` no longer chases a small node with wrong-way thrust. Its steering throttle (a small throttle that lets
   the engine's gimbal turn a craft that does not turn by itself) now uses at most a quarter of the node's dv (1 m/s at
   least), and none at all more than 90 degrees off a node under 20 m/s; past that the craft must turn by itself, and the

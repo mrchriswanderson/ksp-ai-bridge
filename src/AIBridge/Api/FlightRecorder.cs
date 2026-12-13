@@ -400,9 +400,38 @@ namespace AIBridge.Api
                     // (1.5.1: into the flight log, where ksp_events and ksp_wait read it; the recorder takes it from there as a
                     // "parachute" event, as the other flight-log lines)
                     Autopilot.I?.Log?.Add("parachute " + p.partInfo.title + ": " + was + " -> " + st + " at " + Num(v.srfSpeed, 0) + " m/s, alt "
-                        + Num(v.altitude, 0) + " m, height " + Num(v.radarAltitude, 0) + " m, " + Num(v.geeForce, 1) + " g");
+                        + Num(v.altitude, 0) + " m, height " + Num(v.radarAltitude, 0) + " m, " + Num(v.geeForce, 1) + " g" + KerbalNote(v));
                 }
             }
+        }
+
+        // FORK: R4-259 (r4) -- a kerbal's parachute: the kerbal's state and the nearest craft with each change, and a line when a
+        // kerbal in the air starts or stops tumbling (a bail-out's canopy was cut with the pod 3.6 m away and a tumble no line showed)
+        static KerbalEVA EvaOf(Vessel v) => v != null && v.isEVA && v.rootPart != null ? v.rootPart.FindModuleImplementing<KerbalEVA>() : null;
+
+        static string KerbalNote(Vessel v)
+        {
+            KerbalEVA eva = EvaOf(v);
+            if (eva == null || eva.fsm == null || !eva.fsm.Started) return "";
+            double d = EvaApi.NearestCraft(v, out Vessel o);
+            return " (kerbal: " + eva.fsm.currentStateName + (o != null && d < 200 ? ", " + Num(d, 1) + " m from " + o.GetDisplayName() : "") + ")";
+        }
+
+        Guid tumbleVessel;
+        bool tumbling;
+
+        void Tumble(Vessel v)
+        {
+            KerbalEVA eva = EvaOf(v);
+            if (eva == null || eva.fsm == null || !eva.fsm.Started) { tumbleVessel = Guid.Empty; return; }
+            bool now = eva.isRagdoll || eva.fsm.CurrentState == eva.st_ragdoll;
+            if (v.id != tumbleVessel) { tumbleVessel = v.id; tumbling = now; return; }
+            if (now == tumbling) return;
+            tumbling = now;
+            if (v.LandedOrSplashed && now) return;
+            double d = EvaApi.NearestCraft(v, out Vessel o);
+            Autopilot.I?.Log?.Add(v.GetDisplayName() + (now ? ": tumbling (" + eva.fsm.currentStateName + ")" : ": no longer tumbling (" + eva.fsm.currentStateName + ")")
+                + " at " + Num(v.srfSpeed, 0) + " m/s, height " + Num(v.radarAltitude, 0) + " m" + (o != null && d < 200 ? ", " + Num(d, 1) + " m from " + o.GetDisplayName() : ""));
         }
 
         static string ChuteState(ModuleParachute.deploymentStates s)
@@ -440,6 +469,7 @@ namespace AIBridge.Api
             }
             lastRate = rate;
             Chutes(v);
+            Tumble(v);
             string plan = SequenceApi.Summary();
             if (plan != lastPlan) { if (plan != null && SequenceApi.Running) Event("plan_step", plan, null); lastPlan = plan; }
             int last = Autopilot.I.Log.LastId;

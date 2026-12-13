@@ -1826,10 +1826,15 @@ def t_dock(a):
       start - send a kerbal out of the vessel being flown (kerbal: a name; default the first aboard). The
         kerbal becomes the vessel you control, usually holding the ladder by the hatch. A hatch the game
         finds blocked refuses it, naming the parts in front of it (ksp_build warns of them at the build).
-      let_go - release the ladder (chute: true arms the parachute as the kerbal lets go: a bail-out).
+      let_go - release the ladder (chute: true arms the parachute once the kerbal is clear: a bail-out).
       chute - arm the kerbal's parachute in the air (its own "Deploy Chute" button): it opens by itself as
         the air allows. Do NOT count on a kerbal's parachute opening unarmed: after a bail-out at 3.2 km it
         stayed stowed and the kerbal hit the ground at 136 m/s. status shows "chute" (stowed, active, ...).
+        Both arm it only when the kerbal is 20 m clear of every craft and not tumbling: the call waits
+        for that up to 6 s (not below 1,500 m above the ground). Armed 3.6 m from a falling pod, the
+        parachute was CUT by the game within a second, the kerbal tumbling: a cut one cannot be armed
+        again. chute_pressed says how long it waited and names a cut. Bail out high (3 km or more above
+        the ground).
       get_up - stand a fallen kerbal up. jump. jetpack (on: true/false).
       walk - on the ground, walk or run to lat/lon, a vessel (target), or heading + distance_m.
       fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity. part
