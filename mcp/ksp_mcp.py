@@ -1356,6 +1356,16 @@ def t_events(a):
 
 # ---- flight: control -------------------------------------------------------
 
+# FORK: cs72 (r4) -- the settle gate before a powered start
+SETTLE_PARAM = {"settle": desc(BOOL, "Default true: from rest, a stable orbit or the pad, wait for the craft to settle before the first throttle (see the description). false starts at once.")}
+SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits until the craft has settled: 30 s of
+      physics since the last scene load, craft switch, coming off rails or clock jump (10 s offline) and two quiet
+      reads a second apart (under 0.1 m/s, not turning; afloat no reads); in a stable orbit or on the pad 5 s. On a server a pending
+      forced sync of the clock is let in first while the craft is parked (the count then starts again); one held by
+      a node or a wait inside the jump is said and comes after. In the air it never waits. Meanwhile the phase is
+      "settling" with 'waiting_for'; the status's 'settle' then says what it waited for. After 120 s it fails only
+      if the craft never came to rest. settle=false skips it; ksp_status's 'settle' says how settled the craft is."""
+
 @tool("ksp_control",
       """Direct controls for the active vessel. Any combination of: throttle (0 to 1, held until changed),
       stage=true (fire the next stage), sas / rcs / gear / lights / brakes (true or false), sas_mode
@@ -1429,15 +1439,6 @@ LIMIT_PARAMS = {
                               "execute_node and the ascent then fail with the reason, a landing goes on another way)."),
     "time_limit_s": desc(NUM, "Stop the program (throttle 0, failed) after this many game seconds from its start (default: none)."),
 }
-# FORK: cs72 (r4) -- the settle gate before a powered start
-SETTLE_PARAM = {"settle": desc(BOOL, "Default true: from rest, a stable orbit or the pad, wait for the craft to settle before the first throttle (see the description). false starts at once.")}
-SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits until the craft has settled: 30 s of
-      physics since the last scene load, craft switch, coming off rails or clock jump (10 s offline) and two quiet
-      reads a second apart (under 0.1 m/s, not turning; afloat no reads); in a stable orbit or on the pad 5 s. On a server a pending
-      forced sync of the clock is let in first while the craft is parked (the count then starts again); one held by
-      a node or a wait inside the jump is said and comes after. In the air it never waits. Meanwhile the phase is
-      "settling" with 'waiting_for'; the status's 'settle' then says what it waited for. After 120 s it fails only
-      if the craft never came to rest. settle=false skips it; ksp_status's 'settle' says how settled the craft is."""
 ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a braking burn pushes with the share
       that goes the right way); a craft that does not turn back by itself gets a small throttle so its engine's
       gimbal can turn it (from the burn's planned start, not from the call). Status and ksp_wait show 'waiting_for'
