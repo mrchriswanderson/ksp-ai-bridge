@@ -1826,7 +1826,21 @@ namespace AIBridge.Api
             string name = c.Args.Require("name");
             if (!HighLogic.LoadedSceneIsGame || FlightGlobals.Vessels == null) throw new ApiException("No game is loaded.");
             Vessel target = FindVessel(name);
-            if (target == null) throw new ApiException("No vessel named '" + name + "'. Use vessels to list them.");
+            // FORK: R4-243 (r4) -- after a scene change LunaMultiplayer loads the server's craft into the scene over a few seconds (the
+            // editor: a craft in orbit 5.6 s after entering it): a name not found yet is looked for again, up to 15 s, before refusing
+            bool lookedAgain = false;
+            if (target == null && Multiplayer.Connected)
+            {
+                lookedAgain = true;
+                float until = Time.realtimeSinceStartup + 15f;
+                while (target == null && Time.realtimeSinceStartup < until)
+                {
+                    yield return new WaitSec(0.5f);
+                    if (!HighLogic.LoadedSceneIsGame || FlightGlobals.Vessels == null) break;
+                    target = FindVessel(name);
+                }
+            }
+            if (target == null) throw new ApiException("No vessel named '" + name + "'" + (lookedAgain ? " (looked for 15 s while LunaMultiplayer loads the craft into this scene)" : "") + ". Use vessels to list them.");
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && target == FlightGlobals.ActiveVessel) { c.Result = FlightApi.VesselSummary(target); yield break; }
 
             // FORK: R4-155 (b) (r4) -- a switch the game will refuse lets nothing go: the save check comes first (was: the autopilot
