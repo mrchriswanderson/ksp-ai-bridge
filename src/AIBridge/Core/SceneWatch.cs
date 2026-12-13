@@ -58,19 +58,26 @@ namespace AIBridge
         public static bool Loading => loading || HighLogic.LoadedScene == GameScenes.LOADING || HighLogic.LoadedScene == GameScenes.LOADINGBUFFER || OverlayShowing;
 
         /// <summary>True once the current scene can take commands.</summary>
-        public static bool Ready
+        public static bool Ready => NotReadyWhy == null;
+
+        // FORK: R4-201 (r4) -- a spectator's ksp_status read scene_ready false in flight with nothing to say why; the status now names the test that failed
+        /// <summary>Null once the current scene can take commands; else which test failed, in words.</summary>
+        public static string NotReadyWhy
         {
             get
             {
-                if (Loading) return false;
+                if (loading) return "a scene change was asked for and the game has not yet said the new scene is loaded";
+                if (HighLogic.LoadedScene == GameScenes.LOADING || HighLogic.LoadedScene == GameScenes.LOADINGBUFFER) return "the game is loading";
+                if (OverlayShowing) return "the game's Loading overlay is still shown";
                 switch (HighLogic.LoadedScene)
                 {
                     case GameScenes.FLIGHT:
-                        return FlightGlobals.ready && FlightGlobals.ActiveVessel != null;
+                        if (!FlightGlobals.ready) return "the flight scene is not ready yet (FlightGlobals.ready false)";
+                        return FlightGlobals.ActiveVessel == null ? "the flight scene has no active craft" : null;
                     case GameScenes.EDITOR:
-                        return EditorLogic.fetch != null && EditorLogic.fetch.ship != null;
+                        return EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? null : "the editor has no craft open yet";
                     default:
-                        return true;
+                        return null;
                 }
             }
         }

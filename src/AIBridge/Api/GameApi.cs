@@ -825,7 +825,9 @@ namespace AIBridge.Api
             o.Add("game_started", nowUtc.AddSeconds(-Time.realtimeSinceStartup).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
             o.Add("ksp_version", Versioning.version_major + "." + Versioning.version_minor + "." + Versioning.Revision);
             o.Add("scene", SceneName(HighLogic.LoadedScene));
-            o.Add("scene_ready", SceneWatch.Ready);
+            string notReady = SceneWatch.NotReadyWhy;
+            o.Add("scene_ready", notReady == null);
+            if (notReady != null) o.Add("scene_not_ready", notReady);  // FORK: R4-201 (r4)
             o.Add("ai_control_enabled", host.AiEnabled);
             o.Add("simulation", SimulationApi.On);  // FORK: cs67 (r4) -- Simulation mode on (ksp_sim): craft placed and the clock set by hand
             if (HighLogic.LoadedSceneIsGame && HighLogic.CurrentGame != null)
