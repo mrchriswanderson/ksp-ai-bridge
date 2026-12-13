@@ -395,14 +395,17 @@ namespace AIBridge.Api
         // FORK: cs40 -- sec. 5: no repair on a craft another player controls
         /// <summary>The player holding a craft's Control lock, when it is another player; null when not connected, when
         /// nobody or this game holds it, or when LMP's locks cannot be read.</summary>
-        public static string ControlHeldByOther(Vessel v)
+        public static string ControlHeldByOther(Vessel v) => v == null ? null : ControlHeldByOther(v.id);
+
+        /// <summary>FORK: R4-244 (r4) -- the same by the craft's id (a craft not loaded in this scene: the editor's launch site).</summary>
+        public static string ControlHeldByOther(Guid id)
         {
-            if (v == null || !Connected) return null;
+            if (id == Guid.Empty || !Connected) return null;
             try
             {
                 object query = StaticValue(lmp.GetType("LmpClient.Systems.Lock.LockSystem"), "LockQuery");
                 MethodInfo owner = query != null ? query.GetType().GetMethod("GetControlLockOwner", new[] { typeof(Guid) }) : null;
-                string who = owner != null ? owner.Invoke(query, new object[] { v.id }) as string : null;
+                string who = owner != null ? owner.Invoke(query, new object[] { id }) as string : null;
                 if (string.IsNullOrEmpty(who) || who == MyName()) return null;
                 return who;
             }

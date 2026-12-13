@@ -1007,6 +1007,21 @@ namespace AIBridge.Api
             {
                 if (!c.Args.Bool("clear_site", true))
                     throw new ApiException(site + " is occupied by '" + blocking[0].GetDisplayName() + "'. Pass clear_site=true to recover it first.");
+                // FORK: R4-244 (r4) -- on a LunaMultiplayer server the site is shared: a launch recovered another player's craft standing on
+                // the pad (and took it off the server). A craft another player flies is never recovered; any other craft but debris only
+                // when clear_site=true is given (debris is cleared as before)
+                if (Multiplayer.Connected)
+                    foreach (ProtoVessel pv in blocking)
+                    {
+                        string flier = Multiplayer.ControlHeldByOther(pv.vesselID);
+                        int crew = pv.GetVesselCrew().Count;
+                        string what = "'" + pv.GetDisplayName() + "' (" + pv.vesselType.ToString().ToLowerInvariant() + (crew > 0 ? ", " + crew + " crew" : "") + ")";
+                        if (flier != null)
+                            throw new ApiException(site + " holds " + what + ", which " + flier + " flies now: launching here would recover it from them. Nothing was launched. Use another launch site, or ask " + flier + " to move it.");
+                        if (pv.vesselType != VesselType.Debris && !c.Args.Has("clear_site"))
+                            throw new ApiException(site + " holds " + what + ". On a LunaMultiplayer server it may be another player's craft: launching here recovers it" + (crew > 0 ? " and its crew" : "")
+                                + " and takes it off the server. Nothing was launched. If it is yours (or its owner agrees), recover it first (ksp_vessels action=recover name='" + pv.GetDisplayName() + "') or launch with clear_site=true; else use another launch site.");
+                    }
                 foreach (ProtoVessel pv in blocking)
                 {
                     host.Note("recovered '" + pv.GetDisplayName() + "' to clear the " + site);

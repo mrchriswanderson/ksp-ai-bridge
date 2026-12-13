@@ -1142,7 +1142,9 @@ def t_craft(a):
       the reply (gaps_allowed) and the flight record (launched_with_gaps) say so.
       check_only=true runs the checks and launches nothing; its control-source test uses the crew
       this launch would take (uncrewed, crew, crew_count), named in control_checked_with. Anything already sitting on the
-      launch site is recovered first. Returns telemetry on the pad with crew_aboard, the kerbals really aboard:
+      launch site is recovered first; on a LunaMultiplayer server (shared site) only debris is, unless clear_site=true:
+      a craft another player flies is never recovered, any other is refused by name (recover it first if it is yours,
+      or launch from another site). Returns telemetry on the pad with crew_aboard, the kerbals really aboard:
       read it back before anything is ignited.""",
       {"craft": desc(STR, "Saved craft name; omit to use the editor's craft."),
        "site": desc(STR, "LaunchPad (default for VAB craft) or Runway."),
@@ -1151,10 +1153,11 @@ def t_craft(a):
        "uncrewed": desc(BOOL, "Launch with empty seats (the same as crew=[])."),
        "check_only": desc(BOOL, "Only run the pre-flight checks and say what they find; nothing is launched."),
        "anyway": desc(BOOL, "Launch despite the checks' warnings (never their stops). Only when the player has said so."),
-       "allow_gap": desc(BOOL, "Offline only, for an experiment: launch a craft with parts more than 0.05 m off the part they are attached to. Said in the reply and marked in the flight record; refused while connected to a LunaMultiplayer server.")},
+       "allow_gap": desc(BOOL, "Offline only, for an experiment: launch a craft with parts more than 0.05 m off the part they are attached to. Said in the reply and marked in the flight record; refused while connected to a LunaMultiplayer server."),
+       "clear_site": desc(BOOL, "On a LunaMultiplayer server: recover a craft (not debris) standing on the launch site before the launch. Only when it is yours or its owner agrees; never for a craft another player flies (refused).")},
       title="Launch craft")
 def t_launch(a):
-    params = clean(a, "craft", "site", "crew", "check_only", "anyway", "allow_gap")
+    params = clean(a, "craft", "site", "crew", "check_only", "anyway", "allow_gap", "clear_site")
     if a.get("crew_count") and not params.get("crew"):
         params["crew"] = int(a["crew_count"])
     # FORK: R4-42 (r4) -- crew=[] and uncrewed=true both mean empty seats (r3: an empty list fell through to the game's default crew)
