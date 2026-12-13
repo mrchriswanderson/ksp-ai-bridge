@@ -404,16 +404,22 @@ namespace AIBridge.Pilot
                 // turn, a flight hold, a window, another game warping): a program asks for its warp once, so an execute_node refused while
                 // another game held the turn sat at 1x after the turn came free. (A stop of the program's own, or the watch's, leaves no
                 // gate reason and is not resumed.)
-                if (!rateArmed && !double.IsNaN(autoTarget) && double.IsNaN(alarmResumeTo) && Autopilot.I?.Program != null && real - autoSetAt > 1.5f)
+                // FORK: cs70 (r4) test-14 X1 fix -- also when a resume after an alarm is armed and that alarm is still ahead: a program's warp cut
+                // at its own burn alarm (every warp stops 60 s before it) and then refused by the gate (another game held the turn) waited
+                // silently for the alarm, 6,990 s at 1x; it now waits for the gate instead, and the alarm cuts it again at the resume
+                double nowUT0 = Planetarium.GetUniversalTime();
+                bool armedForAlarmAhead = !double.IsNaN(alarmResumeTo) && resumeAfterAlarm && alarmPassUT > nowUT0;
+                if (!rateArmed && !double.IsNaN(autoTarget) && (double.IsNaN(alarmResumeTo) || armedForAlarmAhead) && Autopilot.I?.Program != null && real - autoSetAt > 1.5f)
                 {
                     string paused = Multiplayer.PausedNow();
                     string shut = paused ?? Multiplayer.WhyNoWarpHere(true);   // (fresh: at the stop the cached copy can still read open)
-                    double nowUT = Planetarium.GetUniversalTime();
+                    double nowUT = nowUT0;
                     if (shut != null && autoTarget > nowUT + 30)
                     {
-                        alarmResumeTo = autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = shut;
-                        Autopilot.I.Log.Add((paused != null ? "warp stopped: " + paused + "; it goes on to UT " + Math.Round(autoTarget) + " once the pause is over"
-                                                           : "warp stopped or not started: " + shut + "; it goes on to UT " + Math.Round(autoTarget) + " once this game may warp"));
+                        // (the program's own end where the alarm's resume knew it, else this warp's)
+                        alarmResumeTo = armedForAlarmAhead ? alarmResumeTo : autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = shut;
+                        Autopilot.I.Log.Add((paused != null ? "warp stopped: " + paused + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once the pause is over"
+                                                           : "warp stopped or not started: " + shut + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once this game may warp"));
                     }
                 }
                 // (a warp just asked for can take a moment to start)

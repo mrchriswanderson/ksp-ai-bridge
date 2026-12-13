@@ -434,9 +434,9 @@ namespace AIBridge.Api
         {
             if (!Connected) return null;
             ReadLocalGate(false);
-            foreach (object al in gateAlarms)
+            foreach (JObj j in AlarmsAhead(now))   // FORK: cs70 (r4) test-14 X1 fix -- the earliest first
             {
-                if (!(al is JObj j) || !(j["ut"] is double ut) || ut <= now) continue;
+                double ut = (double)j["ut"];
                 string who = j["owner"] + "'s alarm '" + j["name"] + "' at UT " + Math.Round(ut);
                 if (ut - AlarmLeadS <= now + 0.5)
                     throw new ApiException("No warp: " + who + " is " + Math.Round(ut - now) + " s away. Every warp stops " + AlarmLeadS + " s before a shared alarm, so none starts inside those "
@@ -453,6 +453,17 @@ namespace AIBridge.Api
 
         const double AlarmLeadS = 60;
 
+        /// <summary>FORK: cs70 (r4) test-14 X1 fix -- the shared alarms after now, earliest first (the gate's list is in the order they were
+        /// set: a check that stopped at the first one ahead could miss an earlier alarm set later).</summary>
+        static List<JObj> AlarmsAhead(double now)
+        {
+            var list = new List<JObj>();
+            foreach (object al in gateAlarms)
+                if (al is JObj j && j["ut"] is double ut && ut > now) list.Add(j);
+            list.Sort((a, b) => ((double)a["ut"]).CompareTo((double)b["ut"]));
+            return list;
+        }
+
         // FORK: cs70 (r4) phase 2 -- the bridge's own warp-to (a program's, WarpWatch.WarpTo) ends at the next shared alarm instead of LMP
         // pulling the rate down under KSP's warp-to; never refused (a program goes on at 1x)
         /// <summary>The UT of the first shared alarm a warp from now to target would pass (NaN: none in the way), with target cut to 60 s
@@ -462,10 +473,12 @@ namespace AIBridge.Api
             who = null;
             if (!Connected) return double.NaN;
             ReadLocalGate(false);
-            foreach (object al in gateAlarms)
+            foreach (JObj j in AlarmsAhead(now))   // FORK: cs70 (r4) test-14 X1 fix -- the earliest first
             {
-                if (!(al is JObj j) || !(j["ut"] is double ut) || ut <= now) continue;
-                if (ut - AlarmLeadS >= target) return double.NaN;
+                double ut = (double)j["ut"];
+                // FORK: cs70 (r4) test-14 X1 fix -- a target already cut to this alarm is not cut again (within 0.5 s: in a test the watch
+                // cut the same warp again every second, each time starting KSP's warp-to anew)
+                if (ut - AlarmLeadS >= target - 0.5) return double.NaN;
                 who = j["owner"] + "'s alarm '" + j["name"] + "' at UT " + Math.Round(ut);
                 target = ut - AlarmLeadS;
                 return ut;
