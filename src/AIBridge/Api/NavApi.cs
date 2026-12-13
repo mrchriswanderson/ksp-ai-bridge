@@ -1361,6 +1361,8 @@ namespace AIBridge.Api
                 }
             }
             target -= lead;
+            // FORK: cs70 (r4) phase 2 test fix (test-14 A3) -- the shared alarms: the end cut to 60 s before the next, refused inside it
+            string alarmStop = Multiplayer.AlarmStop(now, ref target);
             // FORK: R4-72 (r4) -- a warp by time (seconds, ut, apoapsis) stops 30 s before the craft enters the atmosphere on the way,
             // as the game stops at a sphere-of-influence change: warp seconds=149000 carried a probe into the air at 3,015 m/s
             string airStop = null;
@@ -1601,6 +1603,7 @@ namespace AIBridge.Api
             var o = new JObj().Add("stopped_because", stopped).Add("warped_s", R(setBack ? forwardS : forwardS - backS, 1)).Add("ut", R(Planetarium.GetUniversalTime(), 1));
             if (setBack) o.Add("clock_set_back_s", R(backS, 1)).Add("clock_note", "the game clock was set back " + R(backS, 0) + " s during this warp (a spawn, a quickload or a sync): warped_s counts only the time gone forward");
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
+            if (alarmStop != null) o.Add("alarm", alarmStop);    // FORK: cs70 (r4) phase 2 test fix
             if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
             // FORK: R4-153 (r4) -- with the charge at the stop (check H2: the text said 5 % where the warp had stopped at 1 %)
             if (chargeStop != null)

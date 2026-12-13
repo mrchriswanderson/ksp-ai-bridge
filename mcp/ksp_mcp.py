@@ -1958,7 +1958,9 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
 # FORK: R4-145 (r4) -- a contract objective that comes and goes ends no warp
 @tool("ksp_warp",
       """Time warp. Give one of: to (apoapsis, periapsis, node, soi), seconds, ut, or rate (0 to 7, where 0
-      is normal speed). Warping to a node stops a minute before it by default (lead_s). It returns when the
+      is normal speed). Warping to a node stops a minute before it by default (lead_s). On a server with shared
+      alarms (ksp_multiplayer status warp_gate.alarms), a warp by time ends 60 s before the next alarm (the reply's
+      "alarm" says so) and none starts inside those 60 s (refused, naming the alarm). It returns when the
       time is reached or a flight event occurs (not a contract objective that comes and goes); a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again (with ut set to the reply's target_ut after a warp by
       seconds, which count from each call; else with the same arguments) until it says

@@ -401,6 +401,33 @@ namespace AIBridge.Api
             return null;
         }
 
+        // FORK: cs70 (r4) phase 2 test fix (test-14 A3) -- a warp by time knows the shared alarms: LMP stops every warp 60 s before one and
+        // refuses any inside those 60 s, but ksp_warp said "still warping" while the game ran at 1x through the window
+        /// <summary>Cuts a warp's end to 60 s before the next shared alarm after now (the reason, or null), and refuses one inside those
+        /// 60 s naming the alarm.</summary>
+        public static string AlarmStop(double now, ref double target)
+        {
+            if (!Connected) return null;
+            ReadLocalGate(false);
+            foreach (object al in gateAlarms)
+            {
+                if (!(al is JObj j) || !(j["ut"] is double ut) || ut <= now) continue;
+                string who = j["owner"] + "'s alarm '" + j["name"] + "' at UT " + Math.Round(ut);
+                if (ut - AlarmLeadS <= now + 0.5)
+                    throw new ApiException("No warp: " + who + " is " + Math.Round(ut - now) + " s away. Every warp stops " + AlarmLeadS + " s before a shared alarm, so none starts inside those "
+                        + AlarmLeadS + " s; time runs on at normal speed to it (ksp_wait until {\"ut\": " + Math.Round(ut + 1) + "} waits it out). Its owner may remove it (/alarm off " + j["name"] + " in the chat).");
+                if (ut - AlarmLeadS < target)
+                {
+                    target = ut - AlarmLeadS;
+                    return "cut to UT " + Math.Round(target) + ", " + AlarmLeadS + " s before " + who + ": every warp stops there; warp on once it has passed (status warp_gate.alarms)";
+                }
+                return null;
+            }
+            return null;
+        }
+
+        const double AlarmLeadS = 60;
+
         static string HoldsText(List<KeyValuePair<string, string>> holds)
         {
             var parts = new List<string>();
