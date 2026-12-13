@@ -1504,7 +1504,8 @@ def t_ascent(a):
       (90 = over the poles), both in one burn. With lat and lon, place or target on a world with air it
       AIMS THE LANDING instead: the small burn that brings the predicted landing to that spot with the
       periapsis inside the entry corridor periapsis_min_km..periapsis_max_km (default 35-65 % of the air's
-      depth: 24.5-45.5 km at Kerbin), refused when the landing stays over aim_within_km (default 10) away;
+      depth: 24.5-45.5 km at Kerbin; periapsis_km instead: that height within 2 km), refused when the
+      landing stays over aim_within_km (default 10) away;
       plan it again closer in to trim it); return (from a moon's orbit back
       to its planet with periapsis_km there, default a reentry altitude; in_seconds or ut: searched from
       then; max_dv: the earliest return within it, searched ahead over half the moon's orbit, since from

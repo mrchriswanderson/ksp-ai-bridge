@@ -905,14 +905,30 @@ namespace AIBridge.Api
         /// The landing is flown on paper for each try (the craft as it will be at entry, the air's warmth along the way), so the
         /// search is slower than correct's: 2 tries a frame, 1,200 at most.
         /// </summary>
+        /// <summary>FORK: R4-236 (r4) -- how far from periapsis_km an aimed correction's periapsis may come out (the corridor round it).</summary>
+        const double PeAround = 2000.0;
+
         static IEnumerator CorrectAim(Call c, Vessel v, PatchedConicSolver solver, CelestialBody body)
         {
             SurfaceApi.Spot spot = SurfaceApi.Resolve(c.Args, v, body);
             double depth = body.atmosphereDepth;
             double peMin = c.Args.Has("periapsis_min_km") ? c.Args.Num("periapsis_min_km") * 1000.0 : 0.35 * depth;
             double peMax = c.Args.Has("periapsis_max_km") ? c.Args.Num("periapsis_max_km") * 1000.0 : 0.65 * depth;
+            // FORK: R4-236 (r4) -- periapsis_km with a spot was passed over without a word (35 km asked, 30.3 km planned: inside the
+            // default corridor): it now sets the corridor to that height within PeAround; with periapsis_min_km or _max_km it is refused
+            bool peAsked = c.Args.Has("periapsis_km");
+            if (peAsked)
+            {
+                if (c.Args.Has("periapsis_min_km") || c.Args.Has("periapsis_max_km"))
+                    throw new ApiException("Give the entry's periapsis either as periapsis_km (kept within " + Math.Round(PeAround / 1000.0) + " km of it) or as the corridor periapsis_min_km .. periapsis_max_km, not both.");
+                double pe = c.Args.Num("periapsis_km") * 1000.0;
+                peMin = pe - PeAround;
+                peMax = pe + PeAround;
+            }
             if (peMin < 0 || peMin >= peMax || peMax > 0.9 * depth)
-                throw new ApiException("The entry corridor periapsis_min_km .. periapsis_max_km must be a span inside the air (top " + Math.Round(depth / 1000.0) + " km), below 90 % of its depth.");
+                throw new ApiException(peAsked
+                    ? "periapsis_km with a landing spot must lie " + Math.Round(PeAround / 1000.0) + " to " + Math.Round((0.9 * depth - PeAround) / 1000.0) + " km up: inside the air (top " + Math.Round(depth / 1000.0) + " km), " + Math.Round(PeAround / 1000.0) + " km clear of the ground and of 90 % of its depth."
+                    : "The entry corridor periapsis_min_km .. periapsis_max_km must be a span inside the air (top " + Math.Round(depth / 1000.0) + " km), below 90 % of its depth.");
             double within = Math.Max(1000.0, c.Args.Num("aim_within_km", 10) * 1000.0);
             double now = Planetarium.GetUniversalTime();
             Orbit orbit = v.orbit;
