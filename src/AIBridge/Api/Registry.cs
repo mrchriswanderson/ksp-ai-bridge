@@ -56,6 +56,7 @@ namespace AIBridge.Api
             Company.Register(host);
             StructureApi.Register(host);
             AirApi.Register(host);
+            RockApi.Register(host);   // FORK: R4-250 (r4) -- surface features near the craft (rocks)
             WeatherApi.Register(host);
             // FORK: cs62 -- ui_windows: the interface, the panel, LMP's window
             WindowsApi.Register(host);
