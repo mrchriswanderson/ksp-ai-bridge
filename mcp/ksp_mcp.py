@@ -1977,7 +1977,8 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
       alarms (ksp_multiplayer status warp_gate.alarms), a warp by time ends 60 s before the next alarm (the reply's
       "alarm" says so) and none starts inside those 60 s (refused, naming the alarm); a warp with an end (to, seconds,
       ut, or rate with ut or seconds) stopped by a pause of the warp (the server's checkpoint, a player's pause) goes
-      on by itself once the pause is over (the reply's "paused" says so: wait, do not warp again). It returns when the
+      on by itself once the pause is over, and one stopped by another player's flight hold, warp turn or warp once that
+      ends (up to 20 min) (the reply's "paused" says so: wait, do not warp again). It returns when the
       time is reached or a flight event occurs (not a contract objective that comes and goes); a warp that outlasts this client's call budget reports
       "still warping" and keeps going by itself, so call it again (with ut set to the reply's target_ut after a warp by
       seconds, which count from each call; else with the same arguments) until it says

@@ -172,18 +172,25 @@ namespace AIBridge.Pilot
         static float plainUntil, plainTry;
         static string plainSaid;
 
-        /// <summary>A plain warp waits for a pause to end (ksp_warp's own loop waits for it instead of trying physics warp).</summary>
+        // FORK: R4-239 (r4) -- stopped for another player (its flight hold, warp turn or warp), not a pause: how long it may wait
+        const float PlainOthersWaitS = 1200f;
+        static bool plainOthers;
+        static string PlainOver() => plainOthers ? "the other player's hold, turn or warp is over" : "the pause is over";
+
+        /// <summary>A plain warp waits for a pause (or, R4-239, another player's hold, turn or warp) to end (ksp_warp's own loop waits for
+        /// it instead of trying physics warp).</summary>
         public static bool PlainResumeWaiting => !double.IsNaN(plainTo);
         public static string PlainResumeText() => double.IsNaN(plainTo) ? null
-            : "the warp is paused; it goes on to UT " + Math.Round(plainTo) + (plainRate > 0 ? " at rate " + plainRate : "") + " by itself once the pause is over (watch for \"the pause is over\" in the events)";
-        public static void ForgetPlainResume() { plainTo = double.NaN; plainSaid = null; }
+            : (plainOthers ? "the warp waits for another player" : "the warp is paused") + "; it goes on to UT " + Math.Round(plainTo) + (plainRate > 0 ? " at rate " + plainRate : "")
+              + " by itself once " + PlainOver() + " (watch for \"the warp goes on\" in the events)";
+        public static void ForgetPlainResume() { plainTo = double.NaN; plainSaid = null; plainOthers = false; }
 
         static void PlainResume(float real)
         {
             double now = Planetarium.GetUniversalTime();
             Vessel v = FlightGlobals.ActiveVessel;
             string drop = Autopilot.I?.Program != null ? "a program started" : v == null || v.id != plainVessel ? "another craft is flown"
-                        : plainTo <= now + 1 ? "its end, UT " + Math.Round(plainTo) + ", has come" : real > plainUntil ? "no end of the pause within " + PlainWaitS + " s"
+                        : plainTo <= now + 1 ? "its end, UT " + Math.Round(plainTo) + ", has come" : real > plainUntil ? (plainOthers ? "the other player's hold, turn or warp lasted over " + PlainOthersWaitS + " s" : "no end of the pause within " + PlainWaitS + " s")
                         : !Multiplayer.Connected ? "the game left the server" : TimeWarp.CurrentRateIndex != 0 ? "the game warps again (another warp, or the game's own)" : null;
             if (drop != null) { BridgeHost.Log("plain warp resume dropped: " + drop); ForgetPlainResume(); return; }
             if (real - plainTry < 1f) return;
@@ -200,9 +207,10 @@ namespace AIBridge.Pilot
             int rate = plainRate;
             bool intoAir = plainIntoAir;
             double airLead = plainAirLead;
+            string over = PlainOver();
             ForgetPlainResume();
             // (quiet: ksp_warp's own loop, waiting through the pause, would end at a loud line and stop the warp it just got back)
-            Autopilot.I?.Log.Add("the pause is over: the warp goes on to UT " + Math.Round(to) + (rate > 0 ? " at rate " + rate : ""), true);
+            Autopilot.I?.Log.Add(over + ": the warp goes on to UT " + Math.Round(to) + (rate > 0 ? " at rate " + rate : ""), true);
             if (rate < 0) WarpTo(to);   // (cut again at a next alarm; refused by the gate, it is armed again in Tick)
             else
             {
@@ -520,8 +528,8 @@ namespace AIBridge.Pilot
                     }
                 }
                 // FORK: R4-230 (r4) -- a plain ksp_warp with an end of its own, stopped by a pause: remembered here before the Reset below
-                // forgets it, and gone on with by PlainResume once the pause is over (only a pause: a warp refused or stopped for another
-                // reason, a turn or a hold, is said by ksp_warp as before)
+                // forgets it, and gone on with by PlainResume once the pause is over (R4-239: or another player's flight hold, warp turn or
+                // warp; a warp refused or stopped for another reason, the incident hold or a no-warp window, is said by ksp_warp as before)
                 if (double.IsNaN(plainTo) && Autopilot.I?.Program == null && Multiplayer.Connected)
                 {
                     bool auto = !rateArmed && !double.IsNaN(autoTarget) && real - autoSetAt > 1.5f;
@@ -531,12 +539,17 @@ namespace AIBridge.Pilot
                     {
                         Multiplayer.WhyNoWarpHere(true);   // (fresh: at the stop the cached copy can still read open)
                         string paused = Multiplayer.PausedNow();
+                        // FORK: R4-239 (r4) -- or another player's flight hold, warp turn or warp (each ends by itself): the same resume,
+                        // waiting longer (a hold lasted 6 min in test-14 TH1, and the bot had to ask for its warp again)
+                        string others = paused == null ? Multiplayer.OthersHoldNow() : null;
+                        string why = paused ?? others;
                         double end = auto ? autoTarget : rateUntil;
-                        if (paused != null && end > nowUT0 + 1)
+                        if (why != null && end > nowUT0 + 1)
                         {
                             plainTo = end; plainRate = auto ? -1 : rateIndex; plainIntoAir = rateIntoAir; plainAirLead = rateAirLead;
-                            plainVessel = pv.id; plainUntil = real + PlainWaitS; plainTry = real; plainSaid = WaitKey(paused);
-                            Autopilot.I?.Log.Add("warp stopped: " + paused + "; it goes on to UT " + Math.Round(end) + (plainRate > 0 ? " at rate " + plainRate : "") + " once the pause is over", true);
+                            plainOthers = paused == null;
+                            plainVessel = pv.id; plainUntil = real + (plainOthers ? PlainOthersWaitS : PlainWaitS); plainTry = real; plainSaid = WaitKey(why);
+                            Autopilot.I?.Log.Add("warp stopped: " + why + "; it goes on to UT " + Math.Round(end) + (plainRate > 0 ? " at rate " + plainRate : "") + " by itself once " + PlainOver(), true);
                         }
                     }
                 }

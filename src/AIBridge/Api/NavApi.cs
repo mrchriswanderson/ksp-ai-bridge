@@ -1636,7 +1636,7 @@ namespace AIBridge.Api
             if (stopped == "still warping")
                 // FORK: R4-196 (r4) -- the end as a UT, and the next call to it by ut: seconds count from each call (a warp re-sent with the
                 // same seconds every 30 s ran 8.7 million s past its end)
-                o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("target_ut", R(target, 1)).Add("next", (leaveRunning ? (WarpWatch.PlainResumeWaiting ? "The warp is paused and goes on by itself after the pause; to keep waiting, call warp again with ut="   // FORK: R4-230 (r4)
+                o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("target_ut", R(target, 1)).Add("next", (leaveRunning ? (WarpWatch.PlainResumeWaiting ? "The warp waits (a pause, or another player's hold, turn or warp: see 'paused') and goes on by itself when that ends; to keep waiting, call warp again with ut="   // FORK: R4-230 (r4); R4-239 (r4)
                                                                      : "The warp is still running and will stop by itself; to keep waiting, call warp again with ut=") : "To continue, call warp again with ut=")
                     + R(target, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + (a.Has("seconds") ? " (not the same seconds: they count from each call, and the end would move on)." : " (or the same arguments)."));
             if (WarpWatch.PlainResumeWaiting) o.Add("paused", WarpWatch.PlainResumeText());   // FORK: R4-230 (r4)

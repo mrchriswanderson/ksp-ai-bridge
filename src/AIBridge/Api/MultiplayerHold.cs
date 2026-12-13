@@ -70,6 +70,17 @@ namespace AIBridge.Api
         public static string PausedNow() { if (!Connected) return null; ReadLocalGate(false); return gateLocal ? gatePause : null; }
         /// <summary>FORK: cs70 (r4) test-14 R1 fix -- why THIS game may not start a warp now (a pause, a hold, another's window, turn or warp), or null.</summary>
         public static string WhyNoWarpHere(bool fresh = false) { if (!Connected) return null; ReadLocalGate(fresh); return WhyNotMe(); }
+
+        /// <summary>FORK: R4-239 (r4) -- why this game may not warp now when it is another player's doing that ends by itself (its flight
+        /// hold, its warp turn, its warp), or null: not the incident hold, a pause (PausedNow's) or a no-warp window.</summary>
+        public static string OthersHoldNow(bool fresh = false)
+        {
+            if (!Connected) return null;
+            ReadLocalGate(fresh);
+            string why = WhyNotMe();
+            if (why == null) return null;
+            return why.StartsWith("held by ", StringComparison.Ordinal) || why.Contains(" has the warp turn (") || why.EndsWith(" is warping", StringComparison.Ordinal) ? why : null;
+        }
         static double gateTurnLeft = double.NaN;
         static string[] gateQueue = new string[0];
         static int gateQueuePlace;
