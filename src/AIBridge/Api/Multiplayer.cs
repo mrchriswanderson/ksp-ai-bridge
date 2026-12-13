@@ -151,6 +151,14 @@ namespace AIBridge.Api
             // FORK: cs50 -- the server's warp gate (lmp-cs27): no warp in a no-warp window, under the hold, or while another player warps
             string gated = GateRefusal(command, a);
             if (gated != null) return gated;
+            // FORK: R4-235 (r4) -- no leaving the flight, switching craft or quitting while a clock jump waits that would carry this craft
+            // into the air or the ground on rails: LunaMultiplayer holds its forced sync only while the craft it reads (the active one, in
+            // the flight scene) flies, and a join goes to the newest time
+            if (command == "goto" || command == "switch_vessel" || command == "quit")
+            {
+                string trap = JumpTrapRefusal(command, a);
+                if (trap != null) return trap;
+            }
             if (FliesTheShip.Contains(command) && Spectating())
                 return No("flying or changing a craft you are only watching (" + command + ")", "You are watching a craft another player flies (spectating): only its pilot flies it. Switch to a craft of your own (ksp_vessels, then switch_vessel), or wait until the other player has left it.");
             switch (command)
@@ -202,6 +210,40 @@ namespace AIBridge.Api
                     return No("allow_gap (launching a craft with parts that do not touch what they are attached to)", "A craft like that is always refused while connected, so that it never goes to the server: the game would join each such part across its gap as if by an invisible stiff arm. Launch without allow_gap; the pre-flight check (ksp_launch check_only, or the preflight in ksp_craft info) lists any part that is not attached, and the craft is built again with each part on its parent or a real part in between.");
             }
             return null;
+        }
+
+        /// <summary>FORK: R4-235 (r4) -- why leaving the flight, switching craft or quitting would let a waiting clock jump carry the active
+        /// craft through the air or into the ground (a crewed capsule 164,859 s behind the newest time, its periapsis inside the air and
+        /// inside the jump: LunaMultiplayer's forced sync is safe outside the flight scene and for another craft), or null.</summary>
+        static string JumpTrapRefusal(string command, Args a)
+        {
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || Spectating()) return null;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null || v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH) return null;
+            double behind = BehindByS();
+            bool pending = ForcedSyncPending(out string _);
+            if (!pending && !(behind > 60)) return null;
+            double now = Planetarium.GetUniversalTime();
+            double jump = double.IsNaN(behind) || behind <= 0 ? 1e6 : behind;
+            string path = null;
+            CelestialBody b = v.mainBody;
+            if (v.situation == Vessel.Situations.FLYING) path = "it flies in " + AIBridge.Api.Places.Name(b) + "'s air";
+            else
+            {
+                double entry = b.atmosphere && v.altitude > b.atmosphereDepth ? NavApi.AtmosphereEntryUT(v.orbit, now, now + jump + 60) : double.NaN;
+                if (!double.IsNaN(entry)) path = "its path enters " + AIBridge.Api.Places.Name(b) + "'s air in " + Math.Round(entry - now) + " s, inside that jump";
+                else
+                {
+                    double impact = Pilot.WarpWatch.ImpactUT(v.orbit, now, now + jump + 60, out double _, out double _, out double _);
+                    if (!double.IsNaN(impact)) path = "its path meets the ground in " + Math.Round(impact - now) + " s, inside that jump";
+                }
+            }
+            if (path == null) return null;
+            string what = command == "goto" ? "leaving the flight (" + (a.Str("scene") ?? "another scene") + ")" : command == "switch_vessel" ? "switching to another craft" : "quitting the game";
+            return "Not now: " + what + ". This game is " + (double.IsNaN(behind) ? "behind" : Math.Round(behind) + " s behind") + " the newest time, and LunaMultiplayer moves it forward"
+                + " at the first safe moment; it holds that only while " + v.vesselName + " is flown here in the flight scene. Now " + path + ": outside the flight, with another craft"
+                + " active, or after leaving and rejoining the server, the clock would jump forward and carry " + v.vesselName + " along its path on rails, through the air or into the ground."
+                + " Bring it down first (landed or splashed, at rest), or raise its periapsis above the air, or warp this game forward to the event (ksp_warp: its own time moves, the craft with it); then go.";
         }
 
         /// <summary>The commands that fly or change the active craft: refused while spectating (reading, planning and switching are not).</summary>
