@@ -90,7 +90,37 @@ namespace AIBridge.Pilot
         {
             wantSince = -1f;
             lastStagedAt = Time.realtimeSinceStartup;
+            if (RelightShutdown(ap, FlightGlobals.ActiveVessel, why)) return;   // FORK: R4-221 (r4)
             ActivateNextStage(ap, why);
+        }
+
+        // FORK: R4-221 (r4) -- an engine of a stage already fired that is off (shut down by hand: ksp_part_action "Shutdown Engine") is lit
+        // again before a program or the auto-stager stages for want of thrust: the ascent took that stage for spent and dropped it, with its
+        // decoupler and the Terrier above, on the pad (test-14). Once per engine in 30 s, and not a dry one, so an engine that does not
+        // light lets the staging go ahead the next time. The AI's own staging (ksp_control stage, a plan's stage step) is not touched.
+        readonly Dictionary<uint, float> relitAt = new Dictionary<uint, float>();
+
+        bool RelightShutdown(Autopilot ap, Vessel v, string why)
+        {
+            if (v == null) return false;
+            float now = Time.realtimeSinceStartup;
+            var names = new List<string>();
+            foreach (Part p in v.parts)
+            {
+                if (p.inverseStage < v.currentStage) continue;   // (its stage not fired yet)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || e.EngineIgnited || !e.isEnabled || !e.allowRestart) continue;
+                    if (relitAt.TryGetValue(p.flightID, out float at) && now - at < 30f) continue;
+                    if (Guidance.DryPropellant(e) != null) continue;
+                    relitAt[p.flightID] = now;
+                    try { e.Activate(); names.Add(p.partInfo != null ? p.partInfo.title : p.name); }
+                    catch (Exception ex) { BridgeHost.LogWarn("relight " + p.name + ": " + ex.Message); }
+                }
+            }
+            if (names.Count == 0) return false;
+            ap?.Log.Add("lit again instead of staging (" + why + "): " + string.Join(", ", names.ToArray()) + ", in a stage already fired, had been shut down");
+            return true;
         }
 
         /// <summary>FORK: R4-72 (r4) -- every stage the bridge fires goes through here: the throttle as set now is written into
