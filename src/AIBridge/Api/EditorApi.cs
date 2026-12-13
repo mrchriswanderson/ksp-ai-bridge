@@ -211,7 +211,7 @@ namespace AIBridge.Api
             if (builder.Fairings.Count > 0) result.Add("fairings", builder.Fairings);
             result.Add("ids", IdMap(builder));
             var warnings = new List<string>(builder.Warnings);
-            warnings.AddRange(DesignWarnings(ship));
+            warnings.AddRange(DesignWarnings(ship, part => idOf.TryGetValue(part.craftID, out string id) ? id : null));   // FORK: R4-213 (r4) -- by the build's ids
             if (warnings.Count > 0) result.Add("warnings", warnings);
             if (builder.Notes.Count > 0) result.Add("notes", builder.Notes);
             result.Add("saved_as", fileName);
@@ -554,9 +554,11 @@ namespace AIBridge.Api
             return stages;
         }
 
-        static List<string> DesignWarnings(ShipConstruct ship)
+        static List<string> DesignWarnings(ShipConstruct ship, Func<Part, string> idOf = null)
         {
             var w = new List<string>();
+            // FORK: R4-213 (r4) -- a part in front of a crew hatch (said at the build, not at the hatch after landing)
+            try { w.AddRange(HatchCheck.Warnings(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("hatch check: " + ex.Message); }
             bool command = false, chute = false, crewed = false, power = false, engine = false;
             foreach (Part p in ship.parts)
             {

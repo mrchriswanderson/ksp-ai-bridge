@@ -359,6 +359,49 @@ namespace AIBridge.Api
         }
 
         /// <summary>The closest part of a vessel that has a hatch and an empty seat.</summary>
+        // FORK: R4-212 (r4) -- what a kerbal on the ground reaches: a hatch up to about 1.4 m over the ground under it, else a ladder of the
+        // craft that comes down to within 1.3 m of the ground, else the jetpack where it can lift the kerbal (Kerbin's gravity it cannot):
+        // a Mk1 pod's hatch 1.5 m over the pad, no ladder, sent a kerbal walking until "stuck 3.1 m from the pod" (twice)
+        const double ReachM = 1.4, LadderFootM = 1.3;
+
+        static double OverGround(Vector3 at, Vector3 up)
+        {
+            if (Physics.Raycast(at, -up, out RaycastHit hit, 60f, 1 << 15, QueryTriggerInteraction.Ignore)) return hit.distance;
+            return double.NaN;
+        }
+
+        static string OutOfReach(KerbalEVA eva, Part seat, Vessel ship)
+        {
+            Vessel k = eva.vessel;
+            if (k == null || !k.LandedOrSplashed || seat.airlock == null || k.Splashed) return null;
+            Vector3 up = (Vector3)Pilot.Guidance.Up(k);
+            double hatch = OverGround(seat.airlock.position, up);
+            if (double.IsNaN(hatch) || hatch <= ReachM) return null;
+            // (a ladder down to the ground: any collider of the craft the game calls a ladder)
+            foreach (Part p in ship.parts)
+            {
+                if (p == null) continue;
+                foreach (Collider c in p.GetComponentsInChildren<Collider>())
+                {
+                    bool ladder;
+                    try { ladder = c != null && c.enabled && c.CompareTag("Ladder"); } catch (Exception) { ladder = false; }
+                    if (!ladder) continue;
+                    Bounds b = c.bounds;
+                    Vector3 low = b.center - up * Vector3.Dot(b.extents, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+                    double foot = OverGround(low + up * 0.05f, up);
+                    if (!double.IsNaN(foot) && foot <= LadderFootM) return null;
+                }
+            }
+            // (the jetpack: as the boarding flight tests it, its push against the kerbal's weight with a margin)
+            double g = Pilot.Guidance.LocalGravity(k), power = eva.linPower / Math.Max(0.01, k.totalMass);
+            string pack = !eva.HasJetpack ? "this kerbal has no jetpack" : eva.Fuel <= 0.0001 ? "the jetpack is out of propellant"
+                : power < g * 1.15 ? "the jetpack cannot lift a kerbal in " + Places.Name(k.mainBody) + "'s gravity (" + Math.Round(power, 1) + " against " + Math.Round(g, 1) + " m/s2)" : null;
+            if (pack == null) return null;
+            return "Not boarding: the hatch of " + seat.partInfo.title + " on '" + ship.GetDisplayName() + "' is " + Math.Round(hatch, 1) + " m above the ground under it, higher than a kerbal reaches from the ground (about "
+                + ReachM + " m), no ladder of the craft comes down to the ground, and " + pack + ". What would make it possible: a ladder in a column under the hatch down to the ground (ksp_build ladder1 at the hatch angle, ksp_part_info gives it), "
+                + "a craft that stands lower, or a world where the jetpack lifts. anyway=true walks to it all the same.";
+        }
+
         static Part FreeSeat(Vessel ship, Vector3 from)
         {
             Part best = null;
@@ -405,7 +448,8 @@ namespace AIBridge.Api
                     host.Note(who.name + " is going on EVA");
                     string ship = v.GetDisplayName();
                     KerbalEVA spawned = FlightEVA.fetch.spawnEVA(who, from, from.airlock, true);
-                    if (spawned == null) throw new ApiException("The hatch is blocked, so " + who.name + " cannot get out.");
+                    // FORK: R4-213 (r4) -- what is in front of it, named
+                    if (spawned == null) { string why = HatchCheck.Why(from); throw new ApiException("The hatch is blocked, so " + who.name + " cannot get out" + (why != null ? ": " + why : "") + "."); }
                     float deadline = Time.realtimeSinceStartup + 8f;
                     while (Time.realtimeSinceStartup < deadline && (FlightGlobals.ActiveVessel == null || !FlightGlobals.ActiveVessel.isEVA || FlightGlobals.ActiveVessel.packed)) yield return null;
                     yield return new WaitSec(1.0f);
@@ -522,6 +566,8 @@ namespace AIBridge.Api
                     Vessel ship = ResolveShip(a, v, true);
                     Part seat = FreeSeat(ship, eva.transform.position);
                     if (seat == null) throw new ApiException("'" + ship.GetDisplayName() + "' has no free seat behind a hatch.");
+                    // FORK: R4-212 (r4) -- a hatch out of reach said before the walk, not as "stuck 3.1 m from the pod" a minute later
+                    if (!a.Bool("anyway", false)) { string beyond = OutOfReach(eva, seat, ship); if (beyond != null) throw new ApiException(beyond); }
                     var p = new EvaProgram { Mode = EvaProgram.Kind.Board, Eva = eva, Goal = seat, Label = ship.GetDisplayName(), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6) };
                     Autopilot.I.Start(p);
                     c.Result = Status(v);
