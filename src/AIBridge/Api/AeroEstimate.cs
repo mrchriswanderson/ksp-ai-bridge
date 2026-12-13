@@ -82,6 +82,16 @@ namespace AIBridge.Api
             Look worst = looks[0];
             foreach (Look l in looks) if (l.Margin < worst.Margin) worst = l;
             var o = new JObj();
+            // FORK: R4-246 (r4) -- no stage gave a reading (no push square to the nose was found): say so; it was "stable" with a null margin,
+            // and a squat stack read that way turned over at Mach 0.97
+            if (double.IsPositiveInfinity(worst.Margin))
+            {
+                o.Add("verdict", "unknown");
+                o.Add("note", "The estimate could not work out the air's push on this craft (no stage gave a reading), so it says nothing about whether the craft flies straight. Fins at the bottom, a nose cone or a fairing on a blunt top keep the push behind the centre of mass; in flight ksp_air measures it (push_behind_centre_of_mass_m).");
+                string blunt = BluntTop(ship, axis);
+                if (blunt != null) o.Add("top_warning", blunt);
+                return o;
+            }
             string verdict = worst.Margin < 0 ? "unstable" : worst.Margin < 0.03 * length ? "barely stable" : "stable";
             o.Add("verdict", verdict);
             o.Add("push_behind_centre_of_mass_m", R(worst.Margin, 2)).Add("worst_at", Where(worst, phases.Count) + ", Mach " + R(worst.MarginMach, 2));
