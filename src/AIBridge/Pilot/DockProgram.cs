@@ -199,12 +199,13 @@ namespace AIBridge.Pilot
                     wantedVelocity = Vector3d.zero;
                     if (alignedSince >= 0 && ut - alignedSince > 1.5)
                     {
-                        // FORK: R4-268 (r4) -- lined up: brake to rest, then the test pulses, before any speed builds (left out when moving
-                        // faster than 0.5 m/s, or not at rest 15 s after lining up). Slower near the port: the pulses take up to 9 s.
+                        // FORK: R4-268 (r4) -- lined up: the test pulses, before any speed builds. A drift is allowed where 9 s of it stays well
+                        // short of the port (about 0.03 m/s per metre, at most 1 m/s: turning to face the port with thrusters off the centre of
+                        // mass leaves Lab B4 drifting at 0.56 m/s); faster, brake first (left out after 15 s, or above 1 m/s).
                         if (push.Pulsed) state = AfterAlign();
-                        else if (relSpeed < Math.Min(0.3, 0.03 * range + 0.02)) state = State.Pulse;
-                        else if (relSpeed > 0.5 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); }
-                        else Phase = "lined up, braking to rest before the test pulses, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from the port";
+                        else if (relSpeed < Math.Min(1.0, 0.03 * range + 0.02)) state = State.Pulse;
+                        else if (relSpeed > 1.0 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); }
+                        else Phase = "lined up, braking before the test pulses, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from the port";
                     }
                     break;
 

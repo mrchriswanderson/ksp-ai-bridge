@@ -43,7 +43,7 @@ namespace AIBridge.Pilot
         public bool Pulsed;
         int pulseAxis = -1, pulseHalf;
         double pulseStart = -1, pulseLength, pulseFirst, pulseBeganUT, pulseMono;
-        Vector3d pulseVelocity;
+        Vector3d pulseVelocity, pulseBeganVelocity;
         string pulseNote;
 
         /// <summary>The world direction of one axis of the controlling part's frame, as the translation input maps it (Autopilot.OnFlyByWire).</summary>
@@ -75,10 +75,12 @@ namespace AIBridge.Pilot
             if (pulseAxis < 0)
             {
                 pulseAxis = 0; pulseHalf = 0; pulseBeganUT = ut; pulseMono = MonoLeft;
-                pulseStart = ut; pulseVelocity = relative;
+                pulseStart = ut; pulseVelocity = pulseBeganVelocity = relative;
                 return Axis(t, 0);
             }
-            if (relative.magnitude > 0.5 || ut - pulseBeganUT > 20) return EndPulses(ap, ut, "stopped early: " + Math.Round(relative.magnitude, 2) + " m/s, " + Math.Round(ut - pulseBeganUT, 1) + " s");
+            // A drift the craft had already does not spoil a reading (each half reads the speed it GAINED); a change of more than 0.3 m/s does.
+            double changed = (relative - pulseBeganVelocity).magnitude;
+            if (changed > 0.3 || ut - pulseBeganUT > 20) return EndPulses(ap, ut, "stopped early: speed changed by " + Math.Round(changed, 2) + " m/s in " + Math.Round(ut - pulseBeganUT, 1) + " s");
             Vector3d dir = Axis(t, pulseAxis) * (pulseHalf == 0 ? 1.0 : -1.0);
             double elapsed = ut - pulseStart, gained = Vector3d.Dot(relative - pulseVelocity, dir);
             bool over = pulseHalf == 0 ? elapsed >= 1.5 || (elapsed >= 0.4 && Math.Abs(gained) >= 0.06) : elapsed >= pulseLength;
@@ -122,7 +124,7 @@ namespace AIBridge.Pilot
             return null;
         }
 
-        /// <summary>No test pulses (the craft was already moving when lined up): the sign and push are found on the way, as before.</summary>
+        /// <summary>No test pulses (the craft was moving too fast for the room it had when lined up): the sign and push are found on the way, as before.</summary>
         public void NoPulses(Autopilot ap, double speed)
         {
             if (Pulsed) return;
