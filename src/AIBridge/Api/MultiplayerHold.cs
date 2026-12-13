@@ -391,7 +391,9 @@ namespace AIBridge.Api
                 // FORK: cs70 (r4) phase 3 -- another player's flight hold (this game's own never holds it back: review H1)
                 foreach (KeyValuePair<string, string> h in gateHolds)
                     if (h.Key != me) return "held by " + h.Key + "'s flight (" + h.Value + "): nobody else warps until it ends";
-                if (!string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != me)
+                // FORK: cs70 (r4) phase 3 test fix -- a spent turn (time up, nobody queued, no hold) gives way: the server hands it over
+                bool spent = gateKeepsTurns && !double.IsNaN(gateTurnLeft) && gateTurnLeft <= 0 && gateQueue.Length == 0 && gateHolds.Count == 0;
+                if (!string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != me && !spent)
                     return gateTurnOwner + " has the warp turn (" + TurnLeftText() + " left)" + (gateQueuePlace > 0 ? "; this game is queued " + Ordinal(gateQueuePlace) + " of " + gateQueue.Length : "");
             }
             else if (gateWhy != null) return gateWhy;
