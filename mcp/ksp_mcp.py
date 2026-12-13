@@ -2957,7 +2957,9 @@ def t_milestones(a):
       is moved); off=true with name (or "all") removes yours. The reply waits a few seconds for the server
       (confirmed, server_said). ksp_execute_node and a de-orbit burn set their own ("<craft> burn") and
       remove it when the burn starts or the program ends; a program's warp cut short by another's alarm goes
-      on after it has passed. ksp_warp
+      on after it has passed. The time keeper's game (the Master) sets "safety: <craft> [id]" 5 min before
+      the path of a crewed craft nobody is flying enters the air or meets the ground, and removes it once the
+      path is safe or a player takes the craft: the craft's player should act on it. ksp_warp
       is refused while the gate is shut for this game (the hold, another's window, another's turn: it then
       asks for a turn by itself): wait (ksp_wait until {"warp_gate_open": true}), or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,

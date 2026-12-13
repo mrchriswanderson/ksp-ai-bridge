@@ -94,6 +94,7 @@ namespace AIBridge.Api
             }
             ReadLocalGate(false);   // FORK: R4-13 (r4) -- LMP's own copy of the gate, every 0.25 s
             ProgramAlarmTick();     // FORK: cs70 (r4) phase 2 (review H2) -- a program's burn alarm, and the alarm lines waiting to go
+            SafetyTick();           // FORK: cs70 (r4) phase 2 (design R13) -- the time keeper's safety alarms (MultiplayerSafety.cs)
             if (holdPending != 0)
             {
                 if (UniverseTake(holdPending, out string json))
@@ -747,6 +748,8 @@ namespace AIBridge.Api
                 o.Add("flight_holds", list);
             }
             if (gateQueue.Length > 0) o.Add("queue", new List<object>(gateQueue)).Add("queue_place", gateQueuePlace);
+            JObj watch = SafetyStatus();   // FORK: cs70 (r4) phase 2 (design R13)
+            if (watch != null) o.Add("safety_alarms", watch);
             return o;
         }
 
