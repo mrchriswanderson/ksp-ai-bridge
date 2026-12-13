@@ -5,6 +5,9 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_dock action=abort` stops a running docking or Klaw grab with a brake: the craft brakes to rest against the target on
+  its RCS, still facing it, and the program ends at rest ("aborted as asked: at rest N m from the port"). Before, the only way
+  out was to turn RCS off, which left a closing craft with nothing to stop it.
 - `ksp_plan rendezvous` meets a target that is higher or lower where they meet. One phasing burn brings the craft back to the
   height it burned at, so a target 2.6 km higher was missed by 2.6 km however the burn was tuned. Where that gap would be more
   than a few hundred metres the plan now has two nodes (`burns: 2`): the first takes the far side of the orbit to the target's

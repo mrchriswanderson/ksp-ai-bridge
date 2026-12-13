@@ -17,6 +17,19 @@ namespace AIBridge.Api
             Rpc.Sync("ports", "Docking ports on this vessel and on the target vessel, with their state. params: {target}", Ports).AlwaysAllowed = true;
             Rpc.Sync("dock", "Dock with another vessel using RCS (rendezvous first). params: {target: vessel name or id (default: the current target), my_port, target_port, speed, roll}", Dock);
             Rpc.Async("undock", "Release a docked docking port; the vessel becomes two. params: {port}", Undock);
+            // FORK: R4-267 (r4) -- stop a docking with a brake, not by cutting the thrusters
+            Rpc.Sync("dock_abort", "Abort a running docking (or Klaw grab): it brakes to rest against the target, then ends.", DockAbort);
+        }
+
+        /// <summary>FORK: R4-267 (r4) -- the running docking or Klaw program told to brake to rest and end.</summary>
+        static object DockAbort(Args a)
+        {
+            Program p = Autopilot.I.Program;
+            if (p is DockProgram d) d.Abort(Autopilot.I);
+            else if (p is GrappleProgram g) g.Abort(Autopilot.I);
+            else throw new ApiException("No docking is running" + (p != null ? " (running: " + p.Name + ")" : "") + "; nothing to abort. To stop a drift, hold target_retrograde with RCS (ksp_attitude) or plan match_velocity.");
+            return new JObj().Add("aborting", p.Name).Add("doing", "braking to rest against the target on RCS, still facing it; the program ends at rest (or fails after 3 minutes)")
+                .Add("next", "ksp_wait until={\"program_done\": true}; then RCS and SAS are as they were before the docking");
         }
 
         static List<ModuleDockingNode> PortsOf(Vessel v)

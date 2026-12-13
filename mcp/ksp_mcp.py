@@ -1796,7 +1796,10 @@ def t_fly(a):
       turning slowly is followed round (up to about 12 degrees a second; steadier is cheaper), and roll is
       matched then, or whenever you give roll (degrees between the two ports' "up" marks). Returns at
       once; ksp_wait until={"program_done": true}. action=undock releases a docked port (the vessel becomes
-      two; the reply names the other half).
+      two; the reply names the other half). action=abort stops a running docking (or Klaw grab) with a BRAKE:
+      it brakes to rest against the target on RCS, still facing it, then ends ("aborted as asked: at rest
+      N m from the port"); ksp_wait until={"program_done": true}. Do not stop a closing craft by turning RCS
+      off: nothing brakes it then.
       Speeds follow the push the thrusters really give, measured as they fire (ksp_status program detail
       "push": push_m_s2, push_rated_m_s2, mono_left, mono_per_s). An event says when the push is under half
       the rated one (thrusters off the centre of mass hold the attitude against each other: spread RCS blocks
@@ -1806,7 +1809,7 @@ def t_fly(a):
       when this vessel has a Klaw and no free pair of ports fits. It is armed, turned to face a part of the
       target (target_part, or whichever part it meets first), and closes until it grabs on touching (below
       1 m/s). action=ports lists this vessel's Klaws too; action=undock port="klaw" lets go.""",
-      {"action": enum("ports", "dock", "undock"),
+      {"action": enum("ports", "dock", "undock", "abort"),
        "target": desc(STR, "Vessel to dock with (name or id); default the current target."),
        "my_port": desc(STR, "Which of this vessel's ports to use (id or name from action=ports)."),
        "target_port": STR, "port": desc(STR, "For undock: which port to release."),
@@ -1820,6 +1823,15 @@ def t_dock(a):
         return text(rpc("ports", clean(a, "target")))
     if action == "undock":
         return text(note_events(rpc("undock", clean(a, "port"), timeout=30)))
+    if action == "abort":   # FORK: R4-267 (r4) -- a braking stop
+        try:
+            return text(rpc("dock_abort", {}))
+        except BridgeError as e:
+            if "Unknown method" not in str(e):
+                raise
+            raise BridgeError("This game's bridge is older and has no docking abort; nothing was changed. Brake by hand: "
+                              "ksp_attitude target_retrograde with RCS on until the relative speed is near 0, then stop the program "
+                              "(turning RCS off alone leaves a closing craft with nothing to stop it).")
     return text(rpc("dock", clean(a, "target", "my_port", "target_port", "target_part", "speed", "roll")))
 
 

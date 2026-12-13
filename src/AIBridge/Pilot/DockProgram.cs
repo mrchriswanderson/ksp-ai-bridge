@@ -29,6 +29,8 @@ namespace AIBridge.Pilot
         // FORK: R4-260 (r4) -- which way and how hard the thrusters push, measured; the stop while there is enough to stop with
         readonly RcsPush push = new RcsPush();
         bool stoppingDry;
+        // FORK: R4-267 (r4) -- an abort asked: brake to rest against the target, then end (cutting RCS left a closing craft unbraked)
+        double abortSince = -1;
         Vessel targetVessel;
         int retries;
 
@@ -68,6 +70,16 @@ namespace AIBridge.Pilot
             clearRadius = OrbitMath.Clamp(reach * 0.6 + own * 0.6 + 4, 5, 80);
             StandoffDistance = Math.Max(StandoffDistance, Math.Min(40, own * 0.5 + 8));
         }
+
+        /// <summary>FORK: R4-267 (r4) -- stop docking: brake to rest against the target on the thrusters, then end.</summary>
+        public void Abort(Autopilot ap)
+        {
+            if (abortSince >= 0) return;
+            abortSince = Planetarium.GetUniversalTime();
+            ap.Log.Add("docking aborted: braking to rest against " + targetName);
+        }
+
+        public bool Aborting => abortSince >= 0;
 
         static double Monoprop(Vessel v)
         {
@@ -165,6 +177,15 @@ namespace AIBridge.Pilot
             double speedCap = range > 60 ? OrbitMath.Clamp(push.BrakeSpeed(range - 40), Math.Min(MaxSpeed, 0.5), SpeedGiven ? MaxSpeed : 5.0)
                                          : Math.Min(OrbitMath.Clamp(range / 40.0, 0.25, MaxSpeed), Math.Max(0.25, push.BrakeSpeed(range)));
             Vector3d sideDir = lateral > 0.05 ? side / lateral : Vector3d.Exclude(axis, (Vector3d)theirs.up).normalized;
+            // FORK: R4-267 (r4) -- aborted: nothing but braking, still facing the port, until at rest against the target
+            if (abortSince >= 0)
+            {
+                Phase = "aborted: braking to rest, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from the port";
+                if (relSpeed < 0.05) { Finish("aborted as asked: at rest " + Math.Round(range, 1) + " m from the port (" + Describe() + ")" + UsedNote(v)); return; }
+                if (ut - abortSince > 180) { Fail("aborted, but not at rest after 3 minutes of braking: " + Describe()); return; }
+                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v);
+                return;
+            }
             switch (state)
             {
                 case State.Align:

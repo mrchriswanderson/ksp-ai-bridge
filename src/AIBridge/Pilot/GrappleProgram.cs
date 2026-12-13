@@ -57,10 +57,22 @@ namespace AIBridge.Pilot
         // FORK: R4-260 (r4) -- which way and how hard the thrusters push, measured (as DockProgram)
         readonly RcsPush push = new RcsPush();
         bool stoppingDry;
+        // FORK: R4-267 (r4) -- an abort asked: brake to rest against the target, then end (as DockProgram)
+        double abortSince = -1;
         int retries;
         // The place on the hull, in the anchor part's own frame.
         Part anchor;
         Vector3 localPoint, localFacing;
+
+        /// <summary>FORK: R4-267 (r4) -- stop the grab: brake to rest against the target on the thrusters, then end.</summary>
+        public void Abort(Autopilot ap)
+        {
+            if (abortSince >= 0) return;
+            abortSince = Planetarium.GetUniversalTime();
+            ap.Log.Add("Klaw approach aborted: braking to rest against " + targetName);
+        }
+
+        public bool Aborting => abortSince >= 0;
 
         public static bool Grabbed(ModuleGrappleNode k) => k != null && k.state != null && k.state.StartsWith("Grappled", StringComparison.OrdinalIgnoreCase);
         public static bool Ready(ModuleGrappleNode k) => k != null && k.state != null && k.state.StartsWith("Ready", StringComparison.OrdinalIgnoreCase);
@@ -237,6 +249,15 @@ namespace AIBridge.Pilot
                                          : Math.Min(OrbitMath.Clamp(range / 40.0, 0.25, Math.Max(0.25, MaxSpeed)), Math.Max(0.25, push.BrakeSpeed(range)));
             Vector3d sideDir = lateral > 0.05 ? side / lateral : Vector3d.Exclude(axis, (Vector3d)anchor.transform.up).normalized;
             if (sideDir.magnitude < 0.5) sideDir = Vector3d.Exclude(axis, (Vector3d)anchor.transform.right).normalized;
+            // FORK: R4-267 (r4) -- aborted: nothing but braking until at rest against the target
+            if (abortSince >= 0)
+            {
+                Phase = "aborted: braking to rest, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from " + targetName;
+                if (relSpeed < 0.05) { Finish("aborted as asked: at rest " + Math.Round(range, 1) + " m from " + targetName + " (" + Describe() + ")"); return; }
+                if (ut - abortSince > 180) { Fail("aborted, but not at rest after 3 minutes of braking: " + Describe()); return; }
+                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v);
+                return;
+            }
             switch (state)
             {
                 case State.Align:
