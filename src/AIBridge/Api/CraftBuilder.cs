@@ -586,6 +586,28 @@ namespace AIBridge.Api
                 }
             }
 
+            // FORK: R4-251 (r4) -- a copy round a part that is not round: each copy after the first is the first turned about the parent's
+            // axis, which on a round tank lands on its surface; on a part with openings between its beams (the KV-3 pod) a turned copy can
+            // land over an opening, and the build was refused ("3 copies of 'rcs' are 0.06 m off 'pod'"), though the first copy, placed by
+            // its own ray, was moved to solid. Now such a copy is placed by its own ray along its turned side (the nearest solid spot within
+            // Reach, at about the same depth: not through an opening onto the far inside), and the reply says how far it moved.
+            bool HitNear(Vector3 dirN, Vector3 atL, out Vector3 hitN, out float lateral)
+            {
+                hitN = Vector3.zero; lateral = 0f;
+                float depth = Vector3.Dot(atL, dirN);
+                Vector3 lane = atL - dirN * depth;
+                Vector3 across = Vector3.Cross(dirN, Mathf.Abs(dirN.y) < 0.9f ? Vector3.up : Vector3.right).normalized, other = Vector3.Cross(dirN, across);
+                for (float r = 0f; r < Reach + 0.005f; r += 0.02f)
+                    for (int k = 0; k < (r == 0f ? 1 : 16); k++)
+                    {
+                        float a = k * Mathf.PI / 8f;
+                        Vector3 start = lane + (across * Mathf.Cos(a) + other * Mathf.Sin(a)) * r + dirN * 60f;
+                        if (geo.Raycast(start, -dirN, out Vector3 h, out Vector3 _) && Mathf.Abs(Vector3.Dot(h, dirN) - depth) <= Reach) { hitN = h; lateral = r; return true; }
+                    }
+                return false;
+            }
+            bool nudged = outset > AttachCheck.Tolerance || Mathf.Abs(shiftBy) > AttachCheck.Tolerance;
+
             for (int n = 0; n < count; n++)
             {
                 Quaternion q = Quaternion.AngleAxis(n * 360f / count, axis);
@@ -595,6 +617,21 @@ namespace AIBridge.Api
                 c.Pos = parent.Pos + q * (pos0 - parent.Pos);
                 c.Outward = q * radialWorld;
                 c.AttachPoint = parent.Pos + q * (hitWorld - parent.Pos);
+                if (n > 0 && !endMount && !nudged)   // FORK: R4-251 (r4)
+                {
+                    Vector3 atL = Quaternion.Inverse(parent.Rot) * (c.AttachPoint - parent.Pos);
+                    float off = AttachCheck.Distance(parent.Info, atL, parent.Mir);
+                    if (off > AttachCheck.Tolerance && HitNear(Quaternion.AngleAxis(n * 360f / count, Vector3.up) * dirLocal, atL, out Vector3 hitN, out float lateral))
+                    {
+                        Vector3 own = parent.Pos + parent.Rot * hitN;
+                        c.Pos += own - c.AttachPoint;
+                        string said = "'" + id + "' on '" + parent.Id + "': copy " + (n + 1) + " of " + count + ", turned from the first, came " + Math.Round(off, 2) + " m off the " + parent.Info.title
+                                      + " (an opening between its beams, or a part that is not round there); it is mounted on its surface by its own side, " + Math.Round((own - c.AttachPoint).magnitude, 2) + " m from the turned spot"
+                                      + (lateral > 0f ? " (" + Math.Round(lateral, 2) + " m sideways)" : "") + ".";
+                        c.AttachPoint = own;
+                        if (!Notes.Contains(said)) Notes.Add(said);
+                    }
+                }
                 c.UsedNode = cp.srfAttachNode;
                 c.Mir = MirrorScale(c);
                 Link(parent, c);
