@@ -304,6 +304,13 @@ namespace AIBridge.Api
 
             Vector3 pnPosition = Vector3.Scale(pn.position + pn.offset, parent.Mir);
             Vector3 parentDir = (parent.Rot * Vector3.Scale(pn.orientation, parent.Mir)).normalized;
+            // FORK: R4-100 (r4) -- the frame the new part is placed in. As in the editor, a part keeps the craft's up: under a part turned
+            // over against the root (a "my_node" bottom-first adapter) it is placed upright, not turned over with its parent. (It was
+            // placed in the parent's frame, so every part under a flipped one was flipped too: a tank hung by its bottom node and the
+            // engine under it bell-up into the tank.) A part turned sideways keeps its parent's frame as before.
+            Quaternion baseRot = parent.Rot;
+            if (Parts.Count > 0 && Vector3.Dot((parent.Rot * Vector3.up).normalized, (Parts[0].Rot * Vector3.up).normalized) < -0.99f)
+                baseRot = Quaternion.AngleAxis(180f, (parent.Rot * Vector3.right).normalized) * parent.Rot;
             AttachNode cn;
             string mine = e.Str("my_node");
             if (!string.IsNullOrEmpty(mine))
@@ -318,7 +325,7 @@ namespace AIBridge.Api
                 foreach (AttachNode n in cp.attachNodes)
                 {
                     if (Inner(n)) continue;
-                    float d = Vector3.Dot((parent.Rot * n.orientation).normalized, parentDir);
+                    float d = Vector3.Dot((baseRot * n.orientation).normalized, parentDir);
                     // FORK: R4-77 (r4) -- on a tie a sized node beats a size-0 one: HeatShield1's 'direct' (size 0) points down like its
                     // 'bottom' and came first, which left the bottom free and pointing back into the part below
                     if (cn == null || d < best - 0.01f || d < best + 0.01f && n.size > 0 && cn.size == 0) { best = d; cn = n; }
@@ -327,7 +334,6 @@ namespace AIBridge.Api
             }
 
             Placed c = NewPlaced(id, order, info, e);
-            Quaternion baseRot = parent.Rot;
             Vector3 childDir = (baseRot * cn.orientation).normalized;
             Quaternion align;
             if (Vector3.Dot(childDir, -parentDir) < -0.999f)

@@ -988,7 +988,8 @@ aircraft: the cockpit at the nose). Every later entry attaches to an earlier one
   {"id": "fins", "part": "basicFin", "on": "tank1", "radial": {"count": 4, "height": -1.2, "angle": 45}}
 Fields: part (exact name from ksp_parts), id (your label), on (parent id), node (parent's stack node, default
 its free 'bottom'; a node pointing back into the part below is never taken unasked: the build stops and says
-which to name), my_node (which of this part's nodes to use), rotate (degrees), resources
+which to name), my_node (which of this part's nodes to use: "bottom" turns this part over, and only this part;
+the parts hung on it stay upright, as in the editor, so turn each one that must point the other way), rotate (degrees), resources
 {"LiquidFuel": 90} to part-fill a tank, fields {"thrustPercentage": 60} for tweakables, autostrut
 (root | heaviest | grandparent; also accepted once at the top level for every part), rigid (true), actions
 (the part's actions in action groups, below).
