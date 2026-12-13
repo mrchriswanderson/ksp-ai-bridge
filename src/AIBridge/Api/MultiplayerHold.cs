@@ -68,6 +68,8 @@ namespace AIBridge.Api
 
         /// <summary>The pause of the warp under way in words, or null (for WarpWatch: a program's warp goes on after it).</summary>
         public static string PausedNow() { if (!Connected) return null; ReadLocalGate(false); return gateLocal ? gatePause : null; }
+        /// <summary>FORK: cs70 (r4) test-14 R1 fix -- why THIS game may not start a warp now (a pause, a hold, another's window, turn or warp), or null.</summary>
+        public static string WhyNoWarpHere(bool fresh = false) { if (!Connected) return null; ReadLocalGate(fresh); return WhyNotMe(); }
         static double gateTurnLeft = double.NaN;
         static string[] gateQueue = new string[0];
         static int gateQueuePlace;
