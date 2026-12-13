@@ -1036,7 +1036,8 @@ the nose and, mirrored, under the wings just behind the centre of mass. Wheels a
 Keep the centre of lift a little behind the centre of mass. Rovers: wheels mirrored on the sides of a body
 or beam ({"radial": {"mirror": true, "side": "right", "forward": 0.6}}), a probe core or seat, a battery.
 Ladders for crew: {"part": "ladder1", "on": "tank", "radial": {"angle": A, "height": h}} in a column under the
-hatch, where A is the pod's hatch angle from ksp_part_info; keep the hatch itself clear. A part in front of a
+hatch, where A is the pod's hatch angle from ksp_part_info, on the parts BELOW the pod: a ladder on the pod itself at
+the hatch angle blocks the hatch (both kerbals refused in a test); keep the hatch itself clear. A part in front of a
 crew hatch (within 1 m straight out of it) is a warning naming it, with the game's own hatch test where it answers:
 a kerbal could not get out there ("The hatch is blocked"); mount such parts at least 60 deg round from the hatch.
 
