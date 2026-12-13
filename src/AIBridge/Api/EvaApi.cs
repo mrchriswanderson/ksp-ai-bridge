@@ -15,7 +15,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Async("eva", "Extra-vehicular activity. params: {action: status|start|walk|fly|board|parts|repair|let_go|get_up|jump|jetpack|flag|stop, kerbal, part, lat, lon, target, heading, distance_m, radius_m, run, on, name, speed}", Eva);
+            Rpc.Async("eva", "Extra-vehicular activity. params: {action: status|start|walk|fly|board|parts|repair|let_go|chute|get_up|jump|jetpack|flag|stop, kerbal, part, lat, lon, target, heading, distance_m, radius_m, run, on, name, speed, chute}", Eva);
         }
 
         static KerbalEVA Kerbal(Vessel v) => v != null && v.isEVA ? v.rootPart.FindModuleImplementing<KerbalEVA>() : null;
@@ -87,6 +87,9 @@ namespace AIBridge.Api
                 if (v.LandedOrSplashed || v.radarAltitude < 2000) pack.Add("can_lift_here", power > gravity * 1.15);
             }
             o.Add("jetpack", pack);
+            // FORK: R4-259 (r4) -- the kerbal's own parachute and whether it is armed
+            ModuleParachute chute = KerbalChute(eva);
+            if (chute != null) o.Add("chute", ChuteState(chute));
             Part hatch = ctl.HatchInReach;
             if (hatch != null) o.Add("hatch_in_reach", hatch.partInfo.title + " of " + hatch.vessel.GetDisplayName());
             if (ctl.LadderInReach && !eva.OnALadder) o.Add("ladder_in_reach", true);
@@ -469,14 +472,41 @@ namespace AIBridge.Api
 
             KerbalEVA eva = RequireKerbal();
             EvaControl ctl = EvaControl.For(eva);
+            string chuteSaid = null;
             switch (action)
             {
                 case "let_go": case "letgo": case "release_ladder":
+                {
                     if (!eva.OnALadder) throw new ApiException("The kerbal is not holding a ladder (" + ctl.State + ").");
+                    // FORK: R4-259 (r4) -- chute=true arms the parachute as the kerbal lets go (a bail-out); checked before letting go
+                    bool arm = a.Bool("chute", a.Bool("deploy_chute", false));
+                    ModuleParachute chute = arm ? KerbalChute(eva) : null;
+                    if (arm && chute == null) throw new ApiException("This kerbal carries no parachute; nothing was done.");
                     Autopilot.I.Release("letting go of the ladder", false);
                     eva.fsm.RunEvent(eva.On_ladderLetGo);
                     yield return new WaitSec(0.8f);
+                    if (arm)
+                    {
+                        chuteSaid = ArmChute(chute);
+                        host.Note(v.GetDisplayName() + "'s parachute: " + chuteSaid);
+                        yield return new WaitSec(0.5f);
+                    }
                     break;
+                }
+
+                // FORK: R4-259 (r4) -- the kerbal's own parachute armed, as its "Deploy Chute" button does (a bail-out in the air: the game
+                // did not open it by itself at 3.2 km, 194 m/s; the kerbal hit the ground at 136 m/s)
+                case "chute": case "parachute": case "deploy_chute":
+                {
+                    ModuleParachute chute = KerbalChute(eva);
+                    if (chute == null) throw new ApiException("This kerbal carries no parachute.");
+                    if (v.LandedOrSplashed) throw new ApiException("The kerbal is on the ground (" + ctl.State + ").");
+                    if (eva.OnALadder) throw new ApiException("The kerbal is holding a ladder: let_go first (let_go chute=true does both).");
+                    chuteSaid = ArmChute(chute);
+                    host.Note(v.GetDisplayName() + "'s parachute: " + chuteSaid);
+                    yield return new WaitSec(0.5f);
+                    break;
+                }
 
                 case "get_up": case "stand": case "recover":
                 {
@@ -643,9 +673,36 @@ namespace AIBridge.Api
 #endif
 
                 default:
-                    throw new ApiException("action must be one of: status, start, walk, fly, board, parts, repair, let_go, get_up, jump, jetpack, flag, stop.");
+                    throw new ApiException("action must be one of: status, start, walk, fly, board, parts, repair, let_go, chute, get_up, jump, jetpack, flag, stop.");
             }
-            c.Result = Status(FlightGlobals.ActiveVessel);
+            JObj done = Status(FlightGlobals.ActiveVessel);
+            if (chuteSaid != null) done.Add("chute_pressed", chuteSaid);
+            c.Result = done;
+        }
+
+        /// <summary>FORK: R4-259 (r4) -- the parachute a kerbal carries (the game puts one on its part), or null.</summary>
+        static ModuleParachute KerbalChute(KerbalEVA eva) => eva != null && eva.part != null ? eva.part.FindModuleImplementing<ModuleParachute>() : null;
+
+        static string ChuteState(ModuleParachute chute)
+        {
+            ModuleParachute.deploymentStates st = chute.deploymentState;
+            string s = st.ToString().ToLowerInvariant();
+            if (st == ModuleParachute.deploymentStates.STOWED) s += " (not armed; deploy now would be " + chute.deploymentSafeState.ToString().ToLowerInvariant() + ")";
+            else if (st == ModuleParachute.deploymentStates.ACTIVE) s += " (armed: opens by itself as the air thickens)";
+            return s;
+        }
+
+        /// <summary>Arms a stowed parachute by its own "Deploy" button (the one a player presses), else its Deploy method; says what it is now.</summary>
+        static string ArmChute(ModuleParachute chute)
+        {
+            ModuleParachute.deploymentStates before = chute.deploymentState;
+            if (before != ModuleParachute.deploymentStates.STOWED) return "already " + ChuteState(chute) + "; nothing pressed";
+            string safe = chute.deploymentSafeState.ToString().ToLowerInvariant();
+            BaseEvent press = null;
+            foreach (BaseEvent e in chute.Events)
+                if (e.active && e.guiActive && !string.IsNullOrEmpty(e.guiName) && e.guiName.IndexOf("Deploy", StringComparison.OrdinalIgnoreCase) >= 0) { press = e; break; }
+            if (press != null) press.Invoke(); else chute.Deploy();
+            return "armed (" + (press != null ? "'" + press.guiName + "'" : "Deploy") + ", deploying was " + safe + "): now " + ChuteState(chute);
         }
 
         /// <summary>The range of a part's EVA-only buttons (the shortest of them), or 0 where it has none.</summary>

@@ -5,6 +5,17 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `ksp_dock` (and the Klaw) size their speeds on the push the RCS thrusters really give, measured as they fire, not on
+  their rated thrust alone. `speed` is now the top speed at every range (it was the lowest speed far out, up to 8 m/s);
+  without it the docking goes up to 2 m/s near the target and 5 m/s far out. A 9 t craft whose four RV-105 blocks sat off
+  its centre of mass was rated 0.44 m/s2 but moved at 0.07: on speed=1 it reached 5.4 m/s from 300 m, passed the port and
+  ran out of monopropellant. Now the braking and the final approach follow the measured push; an event says when it is
+  under half the rated push (blocks off the centre of mass hold the attitude against each other: spread them ahead of and
+  behind it) and when monopropellant lasts under 2 minutes, and with only enough left to stop the docking stops short of
+  the port and fails at rest. The program's detail shows push_m_s2, push_rated_m_s2, mono_left and mono_per_s.
+- `ksp_eva action=chute` arms a kerbal's parachute in the air with its own Deploy button, and `let_go chute=true` arms it
+  as the kerbal lets go of the ladder (a bail-out). After a bail-out at 3.2 km the parachute stayed stowed unarmed and the
+  kerbal hit the ground at 136 m/s. The EVA status shows the chute's state.
 - `ksp_execute_node` no longer chases a small node with wrong-way thrust. Its steering throttle (a small throttle that lets
   the engine's gimbal turn a craft that does not turn by itself) now uses at most a quarter of the node's dv (1 m/s at
   least), and none at all more than 90 degrees off a node under 20 m/s; past that the craft must turn by itself, and the

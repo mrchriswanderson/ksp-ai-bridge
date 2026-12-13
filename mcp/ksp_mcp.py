@@ -1791,6 +1791,11 @@ def t_fly(a):
       matched then, or whenever you give roll (degrees between the two ports' "up" marks). Returns at
       once; ksp_wait until={"program_done": true}. action=undock releases a docked port (the vessel becomes
       two; the reply names the other half).
+      Speeds follow the push the thrusters really give, measured as they fire (ksp_status program detail
+      "push": push_m_s2, push_rated_m_s2, mono_left, mono_per_s). An event says when the push is under half
+      the rated one (thrusters off the centre of mass hold the attitude against each other: spread RCS blocks
+      ahead of and behind the centre of mass), and one when monopropellant lasts under 2 minutes at the rate
+      used. With only enough left to stop, the program stops short of the port and fails, at rest.
       A Klaw (Advanced Grabbing Unit) holds on to a craft with no docking port: my_port="klaw", or by itself
       when this vessel has a Klaw and no free pair of ports fits. It is armed, turned to face a part of the
       target (target_part, or whichever part it meets first), and closes until it grabs on touching (below
@@ -1800,7 +1805,7 @@ def t_fly(a):
        "my_port": desc(STR, "Which of this vessel's ports to use (id or name from action=ports)."),
        "target_port": STR, "port": desc(STR, "For undock: which port to release."),
        "target_part": desc(STR, "For a Klaw: which part of the target to grab (title, name or id)."),
-       "speed": desc(NUM, "Top closing speed near the target, m/s (default 2; with a Klaw 1, at most 1)."),
+       "speed": desc(NUM, "Top speed at every range, m/s (default: 2 within 60 m of the target, up to 5 farther out; with a Klaw 1, at most 1). Lower wherever the measured push could not stop from it."),
        "roll": desc(NUM, "Match roll: degrees between the ports' up marks (0 lines them up).")},
       ["action"], title="Docking")
 def t_dock(a):
@@ -1821,7 +1826,11 @@ def t_dock(a):
       start - send a kerbal out of the vessel being flown (kerbal: a name; default the first aboard). The
         kerbal becomes the vessel you control, usually holding the ladder by the hatch. A hatch the game
         finds blocked refuses it, naming the parts in front of it (ksp_build warns of them at the build).
-      let_go - release the ladder. get_up - stand a fallen kerbal up. jump. jetpack (on: true/false).
+      let_go - release the ladder (chute: true arms the parachute as the kerbal lets go: a bail-out).
+      chute - arm the kerbal's parachute in the air (its own "Deploy Chute" button): it opens by itself as
+        the air allows. Do NOT count on a kerbal's parachute opening unarmed: after a bail-out at 3.2 km it
+        stayed stowed and the kerbal hit the ground at 136 m/s. status shows "chute" (stowed, active, ...).
+      get_up - stand a fallen kerbal up. jump. jetpack (on: true/false).
       walk - on the ground, walk or run to lat/lon, a vessel (target), or heading + distance_m.
       fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity. part
         takes the id from ksp_eva parts or ksp_vessel_parts, or a title; one that matches nothing is refused.
@@ -1844,14 +1853,16 @@ def t_dock(a):
       Walk, fly and board return at once; ksp_wait until={"program_done": true}. EVA reports and surface
       samples: ksp_science run while the kerbal is the vessel being flown. Switch back to the ship with
       ksp_vessels switch.""",
-      {"action": enum("status", "start", "walk", "fly", "board", "parts", "repair", "let_go", "get_up", "jump", "jetpack", "flag", "stop"),
+      {"action": enum("status", "start", "walk", "fly", "board", "parts", "repair", "let_go", "chute", "get_up", "jump", "jetpack", "flag", "stop"),
        "kerbal": STR, "target": STR, "part": STR, "lat": NUM, "lon": NUM, "heading": NUM, "distance_m": NUM,
        "radius_m": NUM, "run": BOOL, "on": BOOL, "name": STR, "speed": NUM,
        # FORK: R4-212 (r4)
-       "anyway": desc(BOOL, "board: walk to a hatch the bridge finds out of reach from the ground all the same.")},
+       "anyway": desc(BOOL, "board: walk to a hatch the bridge finds out of reach from the ground all the same."),
+       # FORK: R4-259 (r4)
+       "chute": desc(BOOL, "let_go: arm the kerbal's parachute as it lets go.")},
       ["action"], title="EVA")
 def t_eva(a):
-    params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway")
+    params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway", "chute")
     return text(note_events(rpc("eva", params, timeout=40)))
 
 

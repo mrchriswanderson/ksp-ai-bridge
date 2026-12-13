@@ -14,6 +14,8 @@ namespace AIBridge.Pilot
 
         public ModuleDockingNode Mine, Theirs;
         public double MaxSpeed = 2.0, StandoffDistance = 15.0;
+        // FORK: R4-260 (r4) -- speed given: the top speed at every range (was the lowest far out, up to 8 m/s); not given: up to 5 m/s far out
+        public bool SpeedGiven;
         /// <summary>Degrees to turn this port's "up" mark from the target port's; null leaves roll alone unless the target is turning.</summary>
         public double? Roll;
 
@@ -21,12 +23,12 @@ namespace AIBridge.Pilot
         State state = State.Align;
         bool started, rcsWasOn, sasWasOn, docked;
         string targetName = "the target";
-        double startUT, alignedSince = -1, captureSince = -1, rcsAccel = 0.2, clearRadius = 6, lastGoodUT, startMono;
+        double startUT, alignedSince = -1, captureSince = -1, clearRadius = 6, lastGoodUT, startMono;
         double axial, lateral, relSpeed, alignError, turnRate;
         bool turnLogged, grabTurnLogged;
-        // Self-check of which way the thrusters push.
-        double sign = 1, checkUT = -1;
-        Vector3d checkVelocity, checkCommand;
+        // FORK: R4-260 (r4) -- which way and how hard the thrusters push, measured; the stop while there is enough to stop with
+        readonly RcsPush push = new RcsPush();
+        bool stoppingDry;
         Vessel targetVessel;
         int retries;
 
@@ -55,12 +57,8 @@ namespace AIBridge.Pilot
             try { FlightGlobals.fetch.SetVesselTarget(Theirs, true); } catch { }
             startMono = Monoprop(v);
 
-            // How hard the thrusters can push, to size the corrections.
-            double thrust = 0;
-            foreach (Part p in v.parts)
-                foreach (PartModule m in p.Modules)
-                    if (m is ModuleRCS r && r.rcsEnabled && r.isEnabled) thrust += r.thrusterPower * Math.Max(1, r.thrusterTransforms.Count) / 4.0;
-            rcsAccel = OrbitMath.Clamp(thrust / Math.Max(0.01, v.totalMass), 0.02, 3.0);
+            // How hard the thrusters can push, to size the corrections (rated now, measured once they fire).
+            push.Begin(v);
 
             // Keep clear of the other vessel's hull when flying round it.
             double reach = 0;
@@ -162,8 +160,10 @@ namespace AIBridge.Pilot
 
             // Where to go next, as a point relative to the target port.
             Vector3d wantedVelocity;
-            // Far out, go as fast as the thrusters can comfortably stop from; near the target, the chosen crawl.
-            double speedCap = range > 60 ? OrbitMath.Clamp(Math.Sqrt(2.0 * 0.4 * rcsAccel * (range - 40)), MaxSpeed, 8.0) : OrbitMath.Clamp(range / 40.0, 0.25, MaxSpeed);
+            // Far out, go as fast as the thrusters can comfortably stop from; near the target, the chosen crawl. The speed asked for
+            // is the top at every range, and the push is the measured one (R4-260).
+            double speedCap = range > 60 ? OrbitMath.Clamp(push.BrakeSpeed(range - 40), Math.Min(MaxSpeed, 0.5), SpeedGiven ? MaxSpeed : 5.0)
+                                         : Math.Min(OrbitMath.Clamp(range / 40.0, 0.25, MaxSpeed), Math.Max(0.25, push.BrakeSpeed(range)));
             Vector3d sideDir = lateral > 0.05 ? side / lateral : Vector3d.Exclude(axis, (Vector3d)theirs.up).normalized;
             switch (state)
             {
@@ -181,7 +181,7 @@ namespace AIBridge.Pilot
                     if (lateral < clearRadius) goal = axis * axial + sideDir * (clearRadius + 3);
                     else goal = axis * StandoffDistance + sideDir * lateral;
                     Phase = "flying round to the front of the port, " + Math.Round(range, 1) + " m away";
-                    wantedVelocity = Toward(goal - offset, speedCap);
+                    wantedVelocity = push.Toward(goal - offset, speedCap);
                     break;
                 }
 
@@ -190,7 +190,7 @@ namespace AIBridge.Pilot
                     Vector3d goal = axis * StandoffDistance;
                     Vector3d gap = goal - offset;
                     Phase = "lining up " + Math.Round(StandoffDistance) + " m in front of the port, " + Math.Round(gap.magnitude, 1) + " m to go";
-                    wantedVelocity = Toward(gap, speedCap);
+                    wantedVelocity = push.Toward(gap, speedCap);
                     if (axial < 2 && lateral > 2) { state = State.Clear; break; }
                     if ((gap.magnitude < 1.5 || (lateral < 1.2 && axial > 2 && axial < StandoffDistance + 4)) && relSpeed < 0.3 && aligned) state = State.Approach;
                     break;
@@ -202,6 +202,7 @@ namespace AIBridge.Pilot
                     Phase = "closing in, " + Math.Round(axial, 2) + " m out, " + Math.Round(lateral, 2) + " m off the line, " + Math.Round(relSpeed, 2) + " m/s";
                     // Slow down as the gap closes, never quite stopping: the ports need a gentle push to latch.
                     double closing = OrbitMath.Clamp(axial / 15.0, 0.07, Math.Min(1.0, MaxSpeed));
+                    closing = Math.Min(closing, Math.Max(0.07, push.BrakeSpeed(axial)));   // FORK: R4-260 (r4) -- no faster than the push stops from
                     if (!aligned || lateral > 0.25 + 0.06 * Math.Max(0, axial)) closing = Math.Min(closing, 0.03);   // off the line: fix that first
                     Vector3d sideways = -side * 0.3;
                     if (sideways.magnitude > 0.4) sideways = sideways.normalized * 0.4;
@@ -211,34 +212,23 @@ namespace AIBridge.Pilot
                 }
             }
 
-            // Thruster effort: proportional to the speed error, full effort when the error is what a second and a half of thrust would fix.
-            Vector3d error = wantedVelocity - relative;
-            Vector3d command = error / (rcsAccel * 1.5);
-            // Thrusters ignore a feather-light touch, so anything worth correcting gets a firm minimum push.
-            if (error.magnitude < 0.015) command = Vector3d.zero;
-            else if (command.magnitude < 0.2) command = command.normalized * 0.2;
-            if (command.magnitude > 1) command = command.normalized;
-            ap.Translation = command * sign;
-
-            // If the vessel is being pushed the wrong way, the thrusters are mounted the other way round from the usual.
-            if (command.magnitude > 0.5)
+            // FORK: R4-260 (r4) -- only what it takes to stop is left (at the highest rate seen): stop here, short of the port, rather than
+            // run dry still moving (Lab B4 went dry at 133 m, drifting at 4.5 m/s). Not in the last metres of the approach.
+            if (!stoppingDry && range > 10 && !(state == State.Approach && axial < 5) && push.MonoPeak > 0 && push.MonoLeft < push.StopReserve(relSpeed))
             {
-                if (checkUT < 0) { checkUT = ut; checkVelocity = relative; checkCommand = command.normalized; }
-                else if (ut - checkUT > 2.0)
-                {
-                    double gained = Vector3d.Dot(relative - checkVelocity, checkCommand);
-                    if (gained < -0.3 * rcsAccel) { sign = -sign; ap.Log.Add("RCS pushes the opposite way on this vessel; reversed the commands"); }
-                    checkUT = -1;
-                }
+                stoppingDry = true;
+                ap.Log.Add("monopropellant low (" + Math.Round(push.MonoLeft, 1) + " units, " + Math.Round(push.MonoPeak, 2) + " a second at full push): stopping " + Math.Round(range) + " m from the port while it can");
             }
-            else checkUT = -1;
-        }
+            if (stoppingDry)
+            {
+                Phase = "stopping short of the port: monopropellant low, " + Math.Round(relSpeed, 2) + " m/s";
+                wantedVelocity = Vector3d.zero;
+                if (relSpeed < 0.05) { Fail("stopped " + Math.Round(range, 1) + " m from the port with " + Math.Round(push.MonoLeft, 1) + " units of monopropellant: too little to finish at this craft's rate (" + Math.Round(push.MonoPeak, 2) + " a second at full push); " + Describe()); return; }
+            }
 
-        static Vector3d Toward(Vector3d gap, double speedCap)
-        {
-            double distance = gap.magnitude;
-            if (distance < 0.05) return Vector3d.zero;
-            return gap / distance * Math.Min(speedCap, distance * 0.12 + 0.03);
+            // Thruster effort: proportional to the speed error, full effort when the error is what a second and a half of the measured
+            // push would fix; the commands reversed where the thrusters push the other way.
+            ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v);
         }
 
         void Retreat(Autopilot ap, string why)
@@ -258,7 +248,8 @@ namespace AIBridge.Pilot
         }
 
         public override JObj Detail() => new JObj().Add("along_axis_m", Math.Round(axial, 2)).Add("off_axis_m", Math.Round(lateral, 2)).Add("relative_speed", Math.Round(relSpeed, 3))
-            .Add("misaligned_deg", Math.Round(alignError, 1)).Add("target_turning_deg_s", Math.Round(turnRate, 2)).Add("attempt", retries + 1);
+            .Add("misaligned_deg", Math.Round(alignError, 1)).Add("target_turning_deg_s", Math.Round(turnRate, 2)).Add("attempt", retries + 1)
+            .AddIf(started, "push", started ? push.Detail(new JObj()) : null);
 
         public override void OnEnd(Autopilot ap)
         {

@@ -197,7 +197,7 @@ namespace AIBridge.Api
             if (bestMine == null)
                 throw new ApiException("No free pair of docking ports of the same size. This vessel: " + Sizes(mine) + ". Target: " + Sizes(theirs) + ".");
 
-            var p2 = new DockProgram { Mine = bestMine, Theirs = bestTheirs, MaxSpeed = OrbitMath.Clamp(a.Num("speed", 2), 0.3, 5) };
+            var p2 = new DockProgram { Mine = bestMine, Theirs = bestTheirs, MaxSpeed = OrbitMath.Clamp(a.Num("speed", 2), 0.3, 5), SpeedGiven = a.Has("speed") };
             if (a.Has("roll")) p2.Roll = a.Num("roll");
             Autopilot.I.Start(p2);
             JObj status = Autopilot.I.Status();

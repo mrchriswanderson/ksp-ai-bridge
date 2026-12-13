@@ -130,7 +130,7 @@ namespace AIBridge.Api
                     if (p.flightID.ToString() == wanted.Trim() || Title(p).IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0 || p.partInfo != null && p.partInfo.name.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0) { targetPart = p; break; }
                 if (targetPart == null) throw new ApiException("No part matching '" + wanted + "' on '" + target.GetDisplayName() + "'. ksp_vessel_parts on the target, or leave target_part out to grab the part the Klaw meets first.");
             }
-            var prog = new GrappleProgram { Klaw = klaw, Target = target, TargetPart = targetPart, MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1), 0.2, 1.0) };
+            var prog = new GrappleProgram { Klaw = klaw, Target = target, TargetPart = targetPart, MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1), 0.2, 1.0), SpeedGiven = a.Has("speed") };
             Autopilot.I.Start(prog);
             JObj status = Autopilot.I.Status();
             status.Add("klaw", Describe(klaw)).Add("target", target.GetDisplayName()).Add("distance_m", Math.Round(distance, 1)).Add("relative_speed", Math.Round(relative, 2));
