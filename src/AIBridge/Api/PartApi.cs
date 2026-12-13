@@ -162,6 +162,9 @@ namespace AIBridge.Api
                 state.Add(link.target != null ? "connects '" + (p.parent != null ? p.parent.partInfo.title : "?") + "' to '" + link.target.partInfo.title + "'" : "NOT CONNECTED (" + link.attachState + ")");
             }
             if (state.Count > 0) o.Add("state", string.Join("; ", state.ToArray()));
+            // FORK: R4-225 (r4) -- where on the craft: which of six alike legs is gone shows as the angle missing
+            object where = PartPlace.Json(p);
+            if (where != null) o.Add("where", where);
             if (p.Resources.Count > 0)
             {
                 var res = new JObj();

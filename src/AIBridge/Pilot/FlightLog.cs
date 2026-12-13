@@ -245,12 +245,11 @@ namespace AIBridge.Pilot
             int depth = 0;
             for (Part q = p; q.parent != null && depth < 500; q = q.parent) depth++;
             Part root = v.rootPart;
-            if (root != null && root != p)
+            // FORK: R4-225 (r4) -- and the angle round the root's axis, as ksp_vessel_parts' "where" and ksp_build's radial angle count it
+            if (root != null && root != p && PartPlace.Of(p, out PartPlace.Place w))
             {
-                Vector3d axis = root.transform.up, d = p.transform.position - root.transform.position;
-                double along = Vector3d.Dot(d, axis), off = (d - axis * along).magnitude;
-                where.Add(depth + (depth == 1 ? " joint" : " joints") + " from the root (" + root.partInfo.title + "), " + Math.Round(Math.Abs(along), 1) + " m " + (along >= 0 ? "above" : "below") +
-                          " it along its axis and " + Math.Round(off, 1) + " m off it");
+                where.Add(depth + (depth == 1 ? " joint" : " joints") + " from the root (" + root.partInfo.title + "), " + Math.Round(Math.Abs(w.Height), 1) + " m " + (w.Height >= 0 ? "above" : "below") +
+                          " it along its axis and " + Math.Round(w.OffAxis, 1) + " m off it" + (w.HasAngle ? " at angle " + (Math.Round(w.Angle) % 360) : ""));
             }
             else if (root == p) where.Add("the root part");
             if (where.Count > 0) sb.Append(" (" + string.Join("; ", where.ToArray()) + ")");
