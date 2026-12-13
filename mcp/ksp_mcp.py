@@ -481,6 +481,8 @@ def parts_table(result):
         bits.append("cost %s" % p.get("cost"))
         if p.get("size"):
             bits.append("size " + p["size"])
+        if p.get("ends_m"):   # FORK: R4-100 (r4) -- an adapter's two ends, measured
+            bits.append("ends: " + ", ".join("%s %s m across" % kv for kv in p["ends_m"].items()))
         engines = [p["engine"]] if "engine" in p else p.get("engine_modes", [])
         for e in engines:
             s = "engine%s: %s kN vac / %s kN sea level, Isp %s / %s, %s" % (
