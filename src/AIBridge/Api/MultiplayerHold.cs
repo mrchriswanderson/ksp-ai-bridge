@@ -56,6 +56,9 @@ namespace AIBridge.Api
         // FORK: cs70 (r4) -- the warp turn and its queue (LMP lmp-cs41), from LMP's own copy: who holds the turn, its seconds left,
         // the queue in order and this game's place (0: not queued); the hold kept apart for this game's own refusal (R4-126)
         static string gateTurnOwner;
+        // FORK: cs70 (r4) phase 3 -- the flight holds (lmp-cs41 phase 3: owner, reason) and the turn's clock standing still
+        static List<KeyValuePair<string, string>> gateHolds = new List<KeyValuePair<string, string>>();
+        static bool gateTurnPaused;
         static double gateTurnLeft = double.NaN;
         static string[] gateQueue = new string[0];
         static int gateQueuePlace;
@@ -289,6 +292,14 @@ namespace AIBridge.Api
                 gateTurnLeft = StaticValue(lmpGate, "TurnSecondsLeft") is double left ? left : double.NaN;
                 gateQueue = StaticValue(lmpGate, "Queue") as string[] ?? new string[0];
                 gateQueuePlace = StaticValue(lmpGate, "QueuePlace") is int place ? place : 0;
+                // FORK: cs70 (r4) phase 3 -- the flight holds and the paused turn (an LMP before phase 3 sends none)
+                gateTurnPaused = StaticValue(lmpGate, "TurnPaused") is bool paused && paused;
+                var holds = new List<KeyValuePair<string, string>>();
+                if (StaticValue(lmpGate, "Holds") is Array held)
+                    foreach (object fh in held)
+                        if (fh != null) holds.Add(new KeyValuePair<string, string>(GateMember(fh, "Owner") as string ?? "", GateMember(fh, "Reason") as string ?? ""));
+                if (HoldsText(holds) != HoldsText(gateHolds)) BridgeHost.Log("multiplayer: flight holds now: " + (holds.Count == 0 ? "none" : HoldsText(holds)));
+                gateHolds = holds;
                 if (!busyHooked) HookBusy();
                 SetGate(why, warping, windows);
                 gateLocal = true;
@@ -365,12 +376,22 @@ namespace AIBridge.Api
                     string reason = WindowReason(w);
                     return "no-warp window by " + owner + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")");
                 }
+                // FORK: cs70 (r4) phase 3 -- another player's flight hold (this game's own never holds it back: review H1)
+                foreach (KeyValuePair<string, string> h in gateHolds)
+                    if (h.Key != me) return "held by " + h.Key + "'s flight (" + h.Value + "): nobody else warps until it ends";
                 if (!string.IsNullOrEmpty(gateTurnOwner) && gateTurnOwner != me)
                     return gateTurnOwner + " has the warp turn (" + TurnLeftText() + " left)" + (gateQueuePlace > 0 ? "; this game is queued " + Ordinal(gateQueuePlace) + " of " + gateQueue.Length : "");
             }
             else if (gateWhy != null) return gateWhy;
             if (!string.IsNullOrEmpty(gateWarping) && gateWarping != me) return gateWarping + " is warping";
             return null;
+        }
+
+        static string HoldsText(List<KeyValuePair<string, string>> holds)
+        {
+            var parts = new List<string>();
+            foreach (KeyValuePair<string, string> h in holds) parts.Add(h.Key + " (" + h.Value + ")");
+            return string.Join(", ", parts.ToArray());
         }
 
         static string Ordinal(int n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th");
@@ -469,7 +490,15 @@ namespace AIBridge.Api
             // FORK: cs70 (r4) test fix (test-14 F1) -- open read true while this game was queued behind an idle turn owner
             if (mine != null && gateWhy == null && string.IsNullOrEmpty(gateWarping))
                 o.Add("open_note", "open is for the server as a whole (no hold, no window, nobody warping); this game may not warp now: this_game_may_warp is the answer for this game");
-            if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText()).Add("mine", OwnTurn()));
+            if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText()).Add("mine", OwnTurn())
+                .AddIf(gateTurnPaused, "paused", "its clock stands still while a flight hold stands"));
+            // FORK: cs70 (r4) phase 3 -- the flight holds: a craft in the air, coming down or under power holds every other game's warp
+            if (gateHolds.Count > 0)
+            {
+                var list = new List<object>();
+                foreach (KeyValuePair<string, string> h in gateHolds) list.Add(new JObj().Add("player", h.Key).Add("reason", h.Value).Add("mine", h.Key == MyName()));
+                o.Add("flight_holds", list);
+            }
             if (gateQueue.Length > 0) o.Add("queue", new List<object>(gateQueue)).Add("queue_place", gateQueuePlace);
             return o;
         }
