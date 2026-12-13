@@ -353,9 +353,23 @@ namespace AIBridge.Pilot
             // FORK: R4-226 (r4) -- and when the capacity changes (a staging, a docking, a part lost): a staging that dropped a service
             // module's batteries (250 to 50 EC) was taken for a fall of 200 EC, and the next warp stopped at 50 of 50 EC "falling 6.4
             // EC/s" with nothing drawing (three times in one crewed flight)
+            bool panels = PanelsOut(v);
+            bool shade = panels && Shadowed(v);   // FORK: R4-242 (r4)
             if (last < 0 || now < ecUTs[last] || v.id != ecVessel || Math.Abs(max - ecMaxSeen) > 1e-3 * Math.Max(1.0, max))
             {
-                ecVessel = v.id; belowTold = false; ecMaxSeen = max;
+                ecVessel = v.id; belowTold = false; ecMaxSeen = max; ecShade = shade;
+                ecUTs.Clear(); ecVals.Clear();
+                ecUTs.Add(now); ecVals.Add(ec);
+                return double.NaN;
+            }
+            // FORK: R4-242 (r4) -- with panels out, the samples also start again when the craft passes into or out of a world's shadow
+            // (the floor's "told" is kept): a rate taken across a sunrise still held the night's fall, so an awake probe's long warp
+            // was slowed "the electric charge would run out" just after a sunrise and let go "the charge no longer falls" a moment
+            // later, about ten times in a 3-day warp (104 x 655 km Kerbin orbit, 0.02 EC/s). The span is a tenth of an orbit, and at
+            // 100,000x one frame is over half of such an orbit, so the sample before a sunrise was often taken in the dark.
+            if (panels && shade != ecShade)
+            {
+                ecShade = shade;
                 ecUTs.Clear(); ecVals.Clear();
                 ecUTs.Add(now); ecVals.Add(ec);
                 return double.NaN;
@@ -371,7 +385,6 @@ namespace AIBridge.Pilot
             if (sh < 0) return double.NaN;
             double shortRate = (ec - ecVals[sh]) / (now - ecUTs[sh]);
             double longRate = now - ecUTs[0] >= span ? (ec - ecVals[0]) / (now - ecUTs[0]) : double.NaN;
-            bool panels = PanelsOut(v);
             double rate;
             if (!panels) rate = shortRate;
             else
@@ -428,6 +441,7 @@ namespace AIBridge.Pilot
         static Guid belowVessel = Guid.Empty;   // (the craft it was told of)
         static Guid ecVessel = Guid.Empty;   // (the craft the samples are of)
         static double ecMaxSeen = double.NaN;   // FORK: R4-226 (r4) -- (and its capacity then)
+        static bool ecShade;   // FORK: R4-242 (r4) -- (and, with panels out, whether it was in a world's shadow then)
 
         /// <summary>
         /// R4-153 (review): solar panels out and none of them making charge, in a shadow or at night: the sun comes back.
