@@ -106,6 +106,9 @@ namespace AIBridge.Pilot
         // alarm passed and nothing said why); and whether it waits for an alarm (its "has passed" line) or for the gate
         static string resumeWaitSaid;
         static bool resumeAfterAlarm;
+        // FORK: R4-229 (r4) -- the reason compared without its numbers: a pause's "N s left at most" and a turn's "(N min left)" changed
+        // every try, so the say-once check said the same wait again every 5 s (about 60 lines in one 5-minute pause, test-14 P3)
+        static string WaitKey(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\d[\d,.]*", "#");
 
         /// <summary>Once the alarm that cut a program's warp has passed (or the gate that stopped it opens for this game), the warp goes
         /// on to the program's own end, while that program still runs, its end is more than 30 s away and this game may warp (a turn, a
@@ -130,8 +133,9 @@ namespace AIBridge.Pilot
                         : Multiplayer.Connected ? Multiplayer.WhyNoWarpHere(true) : null;
             if (wait != null)
             {
-                if (wait != resumeWaitSaid) Autopilot.I?.Log.Add("the warp waits to go on to UT " + Math.Round(alarmResumeTo) + ": " + wait);
-                resumeWaitSaid = wait;
+                string key = WaitKey(wait);   // FORK: R4-229 (r4)
+                if (key != resumeWaitSaid) Autopilot.I?.Log.Add("the warp waits to go on to UT " + Math.Round(alarmResumeTo) + ": " + wait);
+                resumeWaitSaid = key;
                 return;
             }
             double to = alarmResumeTo;
@@ -435,7 +439,7 @@ namespace AIBridge.Pilot
                     if (shut != null && autoTarget > nowUT + 30)
                     {
                         // (the program's own end where the alarm's resume knew it, else this warp's)
-                        alarmResumeTo = armedForAlarmAhead ? alarmResumeTo : autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = shut;
+                        alarmResumeTo = armedForAlarmAhead ? alarmResumeTo : autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = WaitKey(shut);
                         Autopilot.I.Log.Add((paused != null ? "warp stopped: " + paused + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once the pause is over"
                                                            : "warp stopped or not started: " + shut + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once this game may warp"));
                     }
