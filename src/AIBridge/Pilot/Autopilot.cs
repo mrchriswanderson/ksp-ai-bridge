@@ -763,6 +763,10 @@ namespace AIBridge.Pilot
             SkipSettle = !a.Bool("settle", true);   // FORK: cs72 (r4)
         }
 
+        // FORK: cs70 (r4) phase 2 (review H2) -- the UT of the burn this program waits for (NaN: none, or burning now): a game on a
+        // LunaMultiplayer server with shared alarms sets one there (Multiplayer.ProgramAlarmTick), so the other games' warps stop before it
+        public virtual double BurnAlarmUT => double.NaN;
+
         public abstract void Tick(Autopilot ap, Vessel v);
         public virtual JObj Detail() => null;
         public virtual void OnEnd(Autopilot ap) { }

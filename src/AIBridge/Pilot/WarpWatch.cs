@@ -98,9 +98,54 @@ namespace AIBridge.Pilot
         static double autoTarget = double.NaN;
         static float autoSetAt = -100f;
 
+        // FORK: cs70 (r4) phase 2 -- a program's warp-to cut at a shared alarm: its own end, the alarm, the program, the last try
+        static double alarmResumeTo = double.NaN, alarmPassUT = double.NaN;
+        static Program alarmResumeFor;
+        static float alarmResumeTry = -100f;
+
+        /// <summary>Once the alarm that cut a program's warp has passed, the warp goes on to the program's own end, while that program
+        /// still runs, its end is more than 30 s away and this game may warp (a turn, a hold: tried again every 5 s).</summary>
+        static void AlarmResume(float real)
+        {
+            double now = Planetarium.GetUniversalTime();
+            Program p = Autopilot.I?.Program;
+            if (alarmResumeFor == null || !ReferenceEquals(p, alarmResumeFor) || p.Done || alarmResumeTo <= now + 30)
+            {
+                alarmResumeTo = double.NaN; alarmResumeFor = null;
+                return;
+            }
+            if (now < alarmPassUT + 1 || TimeWarp.CurrentRateIndex != 0 || real - alarmResumeTry < 5f) return;
+            alarmResumeTry = real;
+            if (Multiplayer.Connected && Multiplayer.GateOpen() == null) return;   // (the gate shut for this game: another's turn, a hold)
+            double to = alarmResumeTo;
+            Autopilot.I?.Log.Add("the alarm has passed: the warp goes on to UT " + Math.Round(to));
+            WarpTo(to);   // (cut again at a next alarm)
+        }
+
         /// <summary>A "warp to" by the bridge (a program, ksp_warp): its end is known, so the watch acts only if the ground comes first.</summary>
         public static void WarpTo(double ut)
         {
+            // FORK: cs70 (r4) phase 2 -- the end cut at the next shared alarm (LMP stops every warp 60 s before one): the bridge ends there
+            // itself instead of LMP pulling the rate down under KSP's warp-to; a program's warp goes on to its own end once the alarm has
+            // passed (AlarmResume: it asked for one warp and would wait at 1x for the rest)
+            double now = Planetarium.GetUniversalTime(), cut = ut;
+            double alarmUT = Multiplayer.AlarmCut(now, ref cut, out string who);
+            alarmResumeTo = double.NaN; alarmResumeFor = null;
+            if (!double.IsNaN(alarmUT))
+            {
+                alarmResumeFor = Autopilot.I?.Program;
+                if (alarmResumeFor != null) { alarmResumeTo = ut; alarmPassUT = alarmUT; }
+                Autopilot.I?.Log.Add((cut > now + 1 ? "warp cut to UT " + Math.Round(cut) : "no warp for now") + ": " + who + " (every warp stops 60 s before a shared alarm)"
+                    + (alarmResumeFor != null ? "; it goes on to UT " + Math.Round(ut) + " once the alarm has passed" : ""));
+                if (cut <= now + 1)
+                {
+                    // (inside the alarm's last 60 s: no warp, and one under way stops)
+                    try { TimeWarp.fetch.CancelAutoWarp(); if (TimeWarp.CurrentRateIndex != 0) TimeWarp.SetRate(0, true, false); } catch { }
+                    autoTarget = double.NaN;
+                    return;
+                }
+                ut = cut;
+            }
             autoTarget = ut;
             autoSetAt = UnityEngine.Time.realtimeSinceStartup;
             rateArmed = false; stopUT = double.NaN; stopWhy = null;   // (it replaces a rate warp and its stops)
@@ -154,6 +199,7 @@ namespace AIBridge.Pilot
             rateArmed = false;
             autoTarget = double.NaN;
             stopUT = double.NaN; stopWhy = null; stopIsCharge = false; chargeCutAuto = double.NaN;
+            alarmResumeTo = double.NaN; alarmResumeFor = null;   // FORK: cs70 (r4) phase 2 -- a stop with a reason is not resumed after an alarm
         }
 
         static void Reset()
@@ -331,8 +377,9 @@ namespace AIBridge.Pilot
         /// <summary>Every frame, from the host.</summary>
         public static void Tick()
         {
-            if (HighLogic.LoadedScene != GameScenes.FLIGHT || TimeWarp.fetch == null || !FlightGlobals.ready) { Reset(); return; }
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || TimeWarp.fetch == null || !FlightGlobals.ready) { Reset(); alarmResumeTo = double.NaN; alarmResumeFor = null; return; }
             float real = UnityEngine.Time.realtimeSinceStartup;
+            if (!double.IsNaN(alarmResumeTo)) AlarmResume(real);   // FORK: cs70 (r4) phase 2
             if (TimeWarp.CurrentRateIndex == 0)
             {
                 // (a warp just asked for can take a moment to start)
@@ -346,6 +393,14 @@ namespace AIBridge.Pilot
             bool grounded = v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH;
             double now = Planetarium.GetUniversalTime();
             bool rails = TimeWarp.WarpMode == TimeWarp.Modes.HIGH;
+
+            // FORK: cs70 (r4) phase 2 -- an alarm set while the bridge's warp-to runs (another game's burn): cut at it and resumed after it,
+            // as if it had been there at the start (LMP would stop the warp there, and the program would wait at 1x for the rest)
+            if (!rateArmed && !double.IsNaN(autoTarget) && real - autoSetAt > 1f)
+            {
+                double t = autoTarget;
+                if (!double.IsNaN(Multiplayer.AlarmCut(now, ref t, out string _))) { WarpTo(!double.IsNaN(alarmResumeTo) ? alarmResumeTo : autoTarget); return; }   // (the program's own end, not an earlier cut)
+            }
 
             if (rateArmed && rateBody != null && v.mainBody != rateBody)
             {

@@ -73,6 +73,8 @@ namespace AIBridge.Pilot
         public bool OverTheSpot => state == State.Drop || state == State.FinalDescent || state == State.Settled;
         /// <summary>A program to finish first (the de-orbit burn), if any.</summary>
         public Program Prelude;
+        // FORK: cs70 (r4) phase 2 (review H2) -- the de-orbit burn's alarm (the landing itself: a flight hold, phase 3)
+        public override double BurnAlarmUT => Prelude != null && !Prelude.Done ? Prelude.BurnAlarmUT : double.NaN;
         /// <summary>When the de-orbit plan expects to be over the target; NaN without a plan.</summary>
         public double PlannedArrivalUT = double.NaN;
 

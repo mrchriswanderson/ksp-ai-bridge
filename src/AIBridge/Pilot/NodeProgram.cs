@@ -24,6 +24,9 @@ namespace AIBridge.Pilot
 
         enum State { Align, Wait, Burn }
         State state = State.Align;
+        // FORK: cs70 (r4) phase 2 (review H2) -- the burn's start while turning to it or waiting for it, for a shared alarm (NaN while burning)
+        double alarmAt = double.NaN;
+        public override double BurnAlarmUT => alarmAt;
         double totalDv = -1, alignSince = -1, minRemaining = double.MaxValue, noThrustSince = -1;
         Vector3d burnDirection;
         bool warpRequested, directionFrozen, stagerWasOn;
@@ -161,6 +164,7 @@ namespace AIBridge.Pilot
             double cap0 = state != State.Burn && (double.IsNaN(stagedTotal) || stagedStages <= 1) ? ShortBurnCap(burnTime) : 1.0;
             if (state != State.Burn) shortCap = cap0;
             double startUT = node.UT - (!double.IsNaN(stagedHalf) ? stagedHalf : burnTime / 2.0) / cap0;
+            alarmAt = state != State.Burn ? startUT : double.NaN;   // FORK: cs70 (r4) phase 2 (review H2)
 
             // FORK: R4-52 (r4) -- a sphere-of-influence change before the burn (an encounter on the way to the node) leaves a
             // node planned around another body: its burn vector no longer means what was planned. Stop, don't burn.

@@ -61,6 +61,7 @@ namespace AIBridge.Api
         static bool gateTurnPaused;
         // FORK: cs70 (r4) phase 2 -- the shared alarms (lmp-cs41 phase 2: UT, owner, name), earliest first
         static List<object> gateAlarms = new List<object>();
+        static bool gateHasAlarms;
         static double gateTurnLeft = double.NaN;
         static string[] gateQueue = new string[0];
         static int gateQueuePlace;
@@ -88,9 +89,11 @@ namespace AIBridge.Api
             {
                 holdOn = false; holdPending = 0; holdSeenAt = -1f;
                 gateLocal = false;
+                alarmOutbox.Clear(); progAlarm = null; progAlarmUT = double.NaN;   // FORK: cs70 (r4) phase 2 -- (the server drops a passed alarm after 10 min)
                 return;
             }
             ReadLocalGate(false);   // FORK: R4-13 (r4) -- LMP's own copy of the gate, every 0.25 s
+            ProgramAlarmTick();     // FORK: cs70 (r4) phase 2 (review H2) -- a program's burn alarm, and the alarm lines waiting to go
             if (holdPending != 0)
             {
                 if (UniverseTake(holdPending, out string json))
@@ -307,7 +310,9 @@ namespace AIBridge.Api
                 if (HoldsText(holds) != HoldsText(gateHolds)) BridgeHost.Log("multiplayer: flight holds now: " + (holds.Count == 0 ? "none" : HoldsText(holds)));
                 gateHolds = holds;
                 var alarms = new List<object>();
-                if (StaticValue(lmpGate, "Alarms") is Array set)
+                object alarmSet = StaticValue(lmpGate, "Alarms");
+                gateHasAlarms = alarmSet is Array;   // FORK: cs70 (r4) phase 2 -- an LMP before lmp-cs41 phase 2a keeps none
+                if (alarmSet is Array set)
                     foreach (object al in set)
                         if (al != null && GateMember(al, "Ut") is double aut)
                             alarms.Add(new JObj().Add("ut", Math.Round(aut)).Add("owner", GateMember(al, "Owner") as string ?? "").Add("name", GateMember(al, "Name") as string ?? ""));
@@ -427,6 +432,179 @@ namespace AIBridge.Api
         }
 
         const double AlarmLeadS = 60;
+
+        // FORK: cs70 (r4) phase 2 -- the bridge's own warp-to (a program's, WarpWatch.WarpTo) ends at the next shared alarm instead of LMP
+        // pulling the rate down under KSP's warp-to; never refused (a program goes on at 1x)
+        /// <summary>The UT of the first shared alarm a warp from now to target would pass (NaN: none in the way), with target cut to 60 s
+        /// before it (at or before now when the alarm is inside those 60 s) and the alarm in words.</summary>
+        public static double AlarmCut(double now, ref double target, out string who)
+        {
+            who = null;
+            if (!Connected) return double.NaN;
+            ReadLocalGate(false);
+            foreach (object al in gateAlarms)
+            {
+                if (!(al is JObj j) || !(j["ut"] is double ut) || ut <= now) continue;
+                if (ut - AlarmLeadS >= target) return double.NaN;
+                who = j["owner"] + "'s alarm '" + j["name"] + "' at UT " + Math.Round(ut);
+                target = ut - AlarmLeadS;
+                return ut;
+            }
+            return double.NaN;
+        }
+
+        // ------------------------------------------------------------------ FORK: cs70 (r4) phase 2 -- the shared alarms by hand (action=alarm)
+
+        static int alarmAskedChatId;
+        static float alarmAskedAt = -100f;
+
+        /// <summary>The multiplayer command's alarm: lists the shared alarms, or sets (ut or in_s, name) or removes (off, name) one of this
+        /// game's with LMP's /alarm in the chat (lmp-cs41 phase 2a).</summary>
+        static JObj AlarmCmd(Args a)
+        {
+            if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
+            ReadLocalGate(true);
+            double now = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            bool set = a.Has("ut") || a.Has("in_s"), off = a.Bool("off");
+            if (!set && !off) return AlarmList(now);
+            if (set && off) throw new ApiException("Either ut or in_s with name (sets an alarm), or off=true with name (removes one), not both.");
+            if (Role() == "spectator") throw new ApiException("Refused: a spectator sets and removes no alarms (the server refuses it too); action=alarm alone lists them.");
+            if (!gateHasAlarms) throw new ApiException("This game's LunaMultiplayer keeps no shared alarms: they need the LMP fork's lmp-cs41 phase 2 in the game and on the server.");
+            string name = (a.Str("name", "") ?? "").Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Trim();
+            string text;
+            double ut = double.NaN;
+            if (off)
+            {
+                if (name.Length == 0) throw new ApiException("Give name: the alarm to remove, as action=alarm lists it, or \"all\" for all of this game's.");
+                bool all = name.Equals("all", StringComparison.OrdinalIgnoreCase), mine = false, other = false;
+                string me = MyName();
+                foreach (object al in gateAlarms)
+                    if (al is JObj j && (all || string.Equals(j["name"] as string, name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if ((j["owner"] as string) == me) mine = true;
+                        else if (!all) other = true;
+                    }
+                if (!mine)
+                    throw new ApiException(other ? "The alarm '" + name + "' is another player's: only its owner (or the server's console) removes it."
+                        : all ? "This game has no alarms set." : "This game has no alarm '" + name + "' (action=alarm lists them all).");
+                text = "/alarm off " + name;
+            }
+            else
+            {
+                if (name.Length == 0) throw new ApiException("Give name: what the alarm is for (a burn, a docking, an arrival), for the other players.");
+                bool digits = true;
+                foreach (char c in name) if (!char.IsDigit(c)) { digits = false; break; }
+                if (digits || name.Equals("all", StringComparison.OrdinalIgnoreCase)) throw new ApiException("name may not be a number or \"all\" (those name alarms to remove).");
+                if (name.Length > 80) name = name.Substring(0, 80);
+                if (double.IsNaN(now)) throw new ApiException("No game time yet: load the game first.");
+                ut = a.Has("ut") ? a.Num("ut") : now + a.Num("in_s");
+                if (double.IsNaN(ut) || double.IsInfinity(ut)) throw new ApiException("ut (game time) or in_s (seconds from this game's time) is a number.");
+                if (ut <= now + AlarmLeadS)
+                    throw new ApiException("UT " + Math.Round(ut) + " is " + Math.Round(ut - now) + " s from this game's time: an alarm must be more than " + AlarmLeadS
+                        + " s ahead, since every warp stops " + AlarmLeadS + " s before it (the server also wants it that far ahead of the newest time of any game).");
+                text = "/alarm " + ut.ToString("0.#", CultureInfo.InvariantCulture) + " " + name;
+            }
+            alarmAskedChatId = chatNextId;
+            alarmAskedAt = Time.realtimeSinceStartup;
+            JObj sent = Say(new Args(new Dictionary<string, object> { { "text", text }, { "to", "all" } }));
+            var o = new JObj().Add("asked", text).Add("sent", sent).Add("name", name);
+            if (off) o.Add("off", true);
+            else o.Add("ut", Math.Round(ut, 1)).Add("in_s", Math.Round(ut - now));
+            return o.Add("note", "The server answers this game in the chat and tells every game; action=alarm alone (and status warp_gate.alarms) shows the alarms within a second or two.");
+        }
+
+        static JObj AlarmList(double now)
+        {
+            string me = MyName();
+            var list = new List<object>();
+            foreach (object al in gateAlarms)
+                if (al is JObj j && j["ut"] is double ut)
+                    list.Add(new JObj().Add("ut", ut).Add("owner", j["owner"]).Add("name", j["name"]).Add("mine", (j["owner"] as string) == me)
+                        .AddIf(!double.IsNaN(now), "in_s", double.IsNaN(now) ? 0 : Math.Round(ut - now)));
+            var o = new JObj().Add("alarms", list).Add("count", list.Count);
+            o.Add("note", gateHasAlarms
+                ? "Every warp, this game's too, stops " + AlarmLeadS + " s of game time before each alarm, and none starts inside those " + AlarmLeadS + " s. ksp_execute_node and a de-orbit burn set one at their burn (\"<craft> burn\") and remove it when the burn starts or the program ends."
+                : "This game's LunaMultiplayer keeps no shared alarms (they need the LMP fork's lmp-cs41 phase 2 in the game and on the server).");
+            // (the server's answers to this game's last set or remove, within a minute of it)
+            if (Time.realtimeSinceStartup - alarmAskedAt < 60f)
+            {
+                WatchChat(false);
+                var said = new List<object>();
+                foreach (ChatLine l in chatLines)
+                    if (l.Id >= alarmAskedChatId && !l.Mine) said.Add(l.From + ": " + l.Text);
+                if (said.Count > 0) o.Add("server_said", said);
+            }
+            return o;
+        }
+
+        // ------------------------------------------------------------------ FORK: cs70 (r4) phase 2 (review H2) -- a program's burn alarm
+
+        // A program's burn (ksp_execute_node, a plan's burn, ksp_land's de-orbit burn) gets a shared alarm, so every other game's warp, the
+        // keeper's skip included, stops 60 s before it and nobody is far ahead when it burns (the +14,052 s forced sync on a follower in Mun
+        // orbit, 2026-12-12). Set once the program knows the burn's time, moved when that moves by 20 s or more, removed when the burn
+        // starts (an engine pushing holds every other warp from then: phase 3) or the program ends. One chat line every 2 s at most: the
+        // lines wait in alarmOutbox.
+        static string progAlarm;                   // the name set on the server (null: none)
+        static double progAlarmUT = double.NaN;
+        static float progAlarmNext;
+        static readonly List<string> alarmOutbox = new List<string>();
+        const double ProgAlarmAheadS = 150;        // (a burn closer than this gets none: the server refuses one within 60 s of the newest time)
+
+        static void ProgramAlarmTick()
+        {
+            float real = Time.realtimeSinceStartup;
+            if (alarmOutbox.Count > 0 && real - lastSay >= SayEveryS)
+            {
+                string line = alarmOutbox[0];
+                alarmOutbox.RemoveAt(0);
+                try { Say(new Args(new Dictionary<string, object> { { "text", line }, { "to", "all" } })); }
+                catch (Exception ex) { BridgeHost.LogWarn("program alarm: " + ex.Message); }
+            }
+            if (real < progAlarmNext) return;
+            progAlarmNext = real + 1f;
+            double now = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            double want = double.NaN;
+            string name = null;
+            try
+            {
+                Pilot.Program p = Pilot.Autopilot.I?.Program;
+                Vessel v = FlightGlobals.ActiveVessel;
+                if (p != null && !p.Done && v != null && gateHasAlarms && Role() != "spectator")
+                {
+                    want = p.BurnAlarmUT;
+                    string craft = (v.vesselName ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    if (craft.Length == 0) craft = "craft";
+                    if (craft.Length > 60) craft = craft.Substring(0, 60);
+                    name = craft + " burn";
+                }
+            }
+            catch { want = double.NaN; }
+            if (progAlarm != null && (double.IsNaN(want) || !string.Equals(name, progAlarm, StringComparison.OrdinalIgnoreCase)))
+            {
+                ProgramAlarmOff(progAlarm);
+                progAlarm = null;
+                progAlarmUT = double.NaN;
+            }
+            if (double.IsNaN(want) || double.IsNaN(now) || want - now < ProgAlarmAheadS) return;
+            if (progAlarm != null && Math.Abs(want - progAlarmUT) < 20) return;
+            alarmOutbox.RemoveAll(l => l.EndsWith(" " + name, StringComparison.OrdinalIgnoreCase));   // (a line still waiting for it is replaced)
+            alarmOutbox.Add("/alarm " + want.ToString("0", CultureInfo.InvariantCulture) + " " + name);
+            BridgeHost.Log("multiplayer: program alarm '" + name + "' at UT " + Math.Round(want) + (progAlarm != null ? " (moved from UT " + Math.Round(progAlarmUT) + ")" : ""));
+            progAlarm = name;
+            progAlarmUT = want;
+        }
+
+        static void ProgramAlarmOff(string name)
+        {
+            int waiting = alarmOutbox.RemoveAll(l => l.EndsWith(" " + name, StringComparison.OrdinalIgnoreCase));
+            bool listed = false;
+            string me = MyName();
+            foreach (object al in gateAlarms)
+                if (al is JObj j && (j["owner"] as string) == me && string.Equals(j["name"] as string, name, StringComparison.OrdinalIgnoreCase)) listed = true;
+            // (a set that never left needs no remove; one sent but not yet in the gate copy gets it)
+            if (listed || waiting == 0) alarmOutbox.Add("/alarm off " + name);
+            BridgeHost.Log("multiplayer: program alarm '" + name + "' off" + (listed || waiting == 0 ? "" : " (its set had not gone yet)"));
+        }
 
         static string HoldsText(List<KeyValuePair<string, string>> holds)
         {
@@ -560,7 +738,7 @@ namespace AIBridge.Api
                 foreach (object al in gateAlarms)
                     if (al is JObj j && j["ut"] is double aut) shown.Add(new JObj().Add("ut", aut).Add("owner", j["owner"]).Add("name", j["name"])
                         .AddIf(!double.IsNaN(now), "in_s", double.IsNaN(now) ? 0 : Math.Round(aut - now)));
-                o.Add("alarms", shown).Add("alarms_note", "every warp, this game's too, stops 60 s of game time before each alarm; /alarm in the chat sets or removes one");
+                o.Add("alarms", shown).Add("alarms_note", "every warp, this game's too, stops 60 s of game time before each alarm; ksp_multiplayer action=alarm sets or removes one");
             }
             if (gateHolds.Count > 0)
             {
@@ -621,4 +799,9 @@ namespace AIBridge.Api
 //                     at most); warp_gate_open waits for this game's turn; status adds turn, queue,
 //                     this_game_may_warp; ksp_multiplayer action=turn and done; LMP's
 //                     WarpGate.WarpTurnBusy says when a program, flight plan or wait runs here.
+// 2026-12-13 - 1.5.0: cs70 (r4) phase 2, the shared alarms (lmp-cs41 phase 2a): ksp_multiplayer
+//                     action=alarm lists, sets (ut or in_s, name) and removes (off, name) them
+//                     with LMP's /alarm, and gives the server's answer (server_said); AlarmCut
+//                     for WarpWatch.WarpTo; a program's burn alarm (review H2: "<craft> burn",
+//                     set, moved, removed; lines through an outbox, one per 2 s).
 //-------------------------------------------------------------------------------------/

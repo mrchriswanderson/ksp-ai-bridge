@@ -2949,7 +2949,15 @@ def t_milestones(a):
       this_game_may_warp. Warp turns (a server with lmp-cs41): one player
       warps at a time, in turns of 5 minutes of real time (warp, stop, warp again); action=turn asks for one
       (given at once when free, else this game is queued), action=done ends it or leaves the queue; a turn
-      ends after 3 minutes without a warp, but not while a program, flight plan or wait runs here. ksp_warp
+      ends after 3 minutes without a warp, but not while a program, flight plan or wait runs here.
+      Shared alarms (a server with lmp-cs41 phase 2): every warp, yours too, stops 60 s of game time before
+      each alarm and none starts inside those 60 s, so set one for any moment another player's warp must not
+      jump past (a docking, an arrival, a crew event). action=alarm alone lists them (mine: yours); with ut
+      (game time) or in_s (seconds from your time) and name it sets one (an alarm of yours with the same name
+      is moved); off=true with name (or "all") removes yours. The reply waits a few seconds for the server
+      (confirmed, server_said). ksp_execute_node and a de-orbit burn set their own ("<craft> burn") and
+      remove it when the burn starts or the program ends; a program's warp cut short by another's alarm goes
+      on after it has passed. ksp_warp
       is refused while the gate is shut for this game (the hold, another's window, another's turn: it then
       asks for a turn by itself): wait (ksp_wait until {"warp_gate_open": true}), or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
@@ -2985,7 +2993,8 @@ def t_milestones(a):
       # FORK: cs35 -- servers, connect, disconnect, rejoin; server; the address out of status
       # FORK: R4-39 (r4) -- "offered" servers (the host's list) in the text
       # FORK: cs50 -- stay: a no-warp window; warp_gate in status
-      {"action": enum("status", "sync", "chat", "say", "stay", "turn", "done", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
+      # FORK: cs70 (r4) phase 2 -- alarm: the shared alarms (LMP lmp-cs41 phase 2a), with the server's answer
+      {"action": enum("status", "sync", "chat", "say", "stay", "turn", "done", "alarm", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
        "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
        "player": desc(STR, "sync: the player whose time to come to (their name as status shows it). locks: only this player's locks."),
        "text": desc(STR, "say: the line to write in the server's chat."),
@@ -2993,7 +3002,10 @@ def t_milestones(a):
        "last": desc(NUM, "chat: how many of the last lines (default 20)."),
        "minutes": desc(STR, "stay: how long nobody may warp, in minutes (any length), or \"open\" for until ended."),
        "reason": desc(STR, "stay: why, for the other players (docking, landing, a burn)."),
-       "off": desc(BOOL, "stay: true ends this game's no-warp window."),
+       "off": desc(BOOL, "stay: true ends this game's no-warp window. alarm: true removes this game's alarm named by name (\"all\": all of them)."),
+       "ut": desc(NUM, "alarm: when, in game time (UT); more than 60 s ahead."),
+       "in_s": desc(NUM, "alarm: when, in seconds from this game's time (instead of ut); more than 60."),
+       "name": desc(STR, "alarm: what it is for (a burn, a docking, an arrival), for the other players; to remove: its name, or \"all\"."),
        "role": desc(enum("full", "spectator"), "connect, rejoin: full (default) or spectator (watches, changes nothing; needs the LMP fork's lmp-cs20). A role change is a rejoin."),
        "parts": {"type": "array", "items": STR, "description": "parts: part names or titles to check (default: the craft in the editor or the craft flown)."}},
       title="Multiplayer: the server, the other players, their time and the chat")
@@ -3002,7 +3014,48 @@ def t_multiplayer(a):
         return text(join_or_leave(a))
     if a.get("action") == "locks":
         return text(multiplayer_locks(a))
+    if a.get("action") == "alarm":
+        return text(multiplayer_alarm(a))
     return text(rpc("multiplayer", clean(a, "action", "player", "text", "to", "last", "parts", "minutes", "reason", "off")))
+
+
+# FORK: cs70 (r4) phase 2 -- a set or remove waits up to 6 s for the gate copy to show it (or for the server's answer), so the AI
+# acts on what the server did, not on what was asked
+def multiplayer_alarm(a):
+    r = rpc("multiplayer", clean(a, "action", "ut", "in_s", "name", "off"))
+    if not isinstance(r, dict) or not r.get("asked"):
+        return r
+    name = str(r.get("name") or "").lower()
+    off = bool(r.get("off"))
+    deadline = time.time() + 6.0
+    said_since = None
+    last = None
+    while time.time() < deadline:
+        time.sleep(1.0)
+        try:
+            last = rpc("multiplayer", {"action": "alarm"}, timeout=10)
+        except BridgeError:
+            continue
+        mine = [x for x in last.get("alarms", []) if x.get("mine")]
+        if off:
+            done = not any(name == "all" or str(x.get("name", "")).lower() == name for x in mine)
+        else:
+            done = any(str(x.get("name", "")).lower() == name and abs(float(x.get("ut", 0)) - float(r.get("ut", 0))) < 1.5 for x in mine)
+        if done:
+            r["confirmed"] = True
+            break
+        if last.get("server_said"):
+            said_since = said_since or time.time()
+            if time.time() - said_since >= 2.0:   # (answered, and the gate copy has not changed: a refusal)
+                break
+    if "confirmed" not in r:
+        r["confirmed"] = False
+        r["note"] = "Not seen in the alarm list within a few seconds: read server_said (a refusal says why), or action=alarm again."
+    if last:
+        r["alarms"] = last.get("alarms", [])
+        if last.get("server_said"):
+            r["server_said"] = last["server_said"]
+    return r
 
 
 # FORK: cs35 -- a join longer than one request followed with the servers action
