@@ -1863,7 +1863,12 @@ def t_dock(a):
       ["action"], title="EVA")
 def t_eva(a):
     params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway", "chute")
-    return text(note_events(rpc("eva", params, timeout=40)))
+    result = note_events(rpc("eva", params, timeout=40))
+    # FORK: R4-259 (r4) -- a game on an older bridge lets go and ignores chute: say so, or the kerbal falls unarmed
+    if params.get("chute") and params.get("action") in ("let_go", "letgo", "release_ladder") and isinstance(result, dict) and "chute_pressed" not in result:
+        result["chute_NOT_ARMED"] = ("This game's bridge is older and ignored chute=true: the kerbal let go with the parachute NOT armed. "
+                                     "Arm it now: ksp_raw method=part_do params={\"part\": \"<the kerbal's part id>\", \"do\": \"Deploy Chute\"}.")
+    return text(result)
 
 
 # FORK: cs18 -- A: stage_dv_left and warp_rate, watchable and conditions
