@@ -219,6 +219,86 @@ namespace AIBridge.Api
             return problems;
         }
 
+        // ---------------------------------------------------------------- FORK: R4-224 (r4) -- other moons along the whole way
+        // A Minmus transfer whose plan showed no Mun met the Mun as flown (periapsis 2,218 km, inside its 2,429 km sphere): the checks
+        // above read the game's patches, which show another moon only once the game's encounter search has found it, and say nothing of
+        // a pass just outside a sphere, where a burn flown a little off (927 m/s given for 925.3 planned, on a long Poodle burn) can take
+        // the path in; which of the two it was is not known. The path is now measured against every other moon by sampling it, on every
+        // patch before the one around the body aimed at, and a close pass is kept clear of where the search can.
+
+        /// <summary>FORK: R4-224 (r4) -- the closest the path comes to another moon on the way, and when (Body null: no other moon there).</summary>
+        struct Pass
+        {
+            public CelestialBody Body;
+            public double Distance, UT;
+            public bool Inside => Body != null && Distance < Body.sphereOfInfluence;
+            public bool Near => Body != null && Distance < Body.sphereOfInfluence * (1.0 + NearShare);
+        }
+
+        /// <summary>FORK: R4-224 (r4) -- a pass closer than this share of a moon's sphere radius outside it counts as close.</summary>
+        const double NearShare = 0.30;
+
+        /// <summary>FORK: R4-224 (r4) -- in a search's cost: a close pass, above every clear arrival and below one that does not reach its periapsis.</summary>
+        const double NearMiss = 2e9;
+
+        /// <summary>
+        /// FORK: R4-224 (r4) -- of the other moons of each body the path after <paramref name="node"/> coasts around (through later nodes,
+        /// until it is around <paramref name="aim"/>), the one it comes closest to for the size of its sphere.
+        /// </summary>
+        static Pass Closest(ManeuverNode node, CelestialBody aim)
+        {
+            var best = new Pass();
+            double bestRatio = double.MaxValue;
+            int guard = 0;
+            for (Orbit p = node.nextPatch; p != null && p.activePatch && guard++ < 8; p = p.nextPatch)
+            {
+                CelestialBody home = p.referenceBody;
+                if (home == aim) break;
+                bool final = p.patchEndTransition == Orbit.PatchTransitionType.FINAL;
+                double from = Math.Max(p.StartUT, node.UT);
+                double to = !final ? p.EndUT : p.eccentricity < 1.0 ? from + p.period : from;
+                if (to > from && home.orbitingBodies != null)
+                    foreach (CelestialBody m in home.orbitingBodies)
+                    {
+                        if (m == null || m == aim || m.orbit == null || m.sphereOfInfluence <= 0) continue;
+                        double d = OrbitMath.ClosestApproach(p, m.orbit, from, to - from, out double t);
+                        // closest at the very start: the path moves away from it (a correction just after leaving the Mun's sphere starts
+                        // at its edge), no pass ahead
+                        if (t - from < 1.0) continue;
+                        double ratio = d / m.sphereOfInfluence;
+                        if (ratio < bestRatio) { bestRatio = ratio; best = new Pass { Body = m, Distance = d, UT = t }; }
+                    }
+                if (final) break;
+            }
+            return best;
+        }
+
+        static JObj PassJson(Pass p, double now) => new JObj().Add("body", Places.Name(p.Body)).Add("closest_km", Math.Round(p.Distance / 1000.0))
+            .Add("sphere_km", Math.Round(p.Body.sphereOfInfluence / 1000.0)).Add("in_s", Math.Round(p.UT - now))
+            .Add("state", p.Inside ? "inside its sphere of influence" : p.Near ? "close outside its sphere (within " + Math.Round(NearShare * 100) + " % of its radius)" : "clear");
+
+        /// <summary>
+        /// FORK: R4-224 (r4) -- 'passes' in a plan's reply (any other moon within twice its sphere radius), a problem when the path goes
+        /// inside one before <paramref name="aim"/>, and 'pass_warning' when it goes close by.
+        /// </summary>
+        static Pass AddPass(JObj result, List<string> problems, ManeuverNode node, CelestialBody aim, double now)
+        {
+            Pass pass = Closest(node, aim);
+            if (pass.Body == null || pass.Distance >= 2.0 * pass.Body.sphereOfInfluence) return pass;
+            result.Add("passes", PassJson(pass, now));
+            if (pass.Inside)
+            {
+                if (EnteredFirst(node, aim) == null)
+                    problems.Add("the path passes " + Places.Name(pass.Body) + " " + Math.Round(pass.Distance / 1000.0) + " km from its centre in " + Span(Math.Max(0, pass.UT - now)) + ", inside its sphere of influence ("
+                        + Math.Round(pass.Body.sphereOfInfluence / 1000.0) + " km), before " + Places.Name(aim) + ", though the game's path does not show it yet");
+            }
+            else if (pass.Near)
+                result.Add("pass_warning", "the path passes " + Places.Name(pass.Body) + " " + Math.Round(pass.Distance / 1000.0) + " km from its centre in " + Span(Math.Max(0, pass.UT - now))
+                    + ", close outside its sphere of influence (" + Math.Round(pass.Body.sphereOfInfluence / 1000.0) + " km): a burn flown a little off, or a long burn spread along the orbit, can take it in, and "
+                    + Places.Name(pass.Body) + " then bends the path (in a test, a Minmus transfer planned with no Mun on its path, flown with 927 m/s for 925.3 planned, met the Mun at 2,218 km). Fly the burn to a small residual, then plan correct before the pass and read 'passes' again.");
+            return pass;
+        }
+
         /// <summary>
         /// FORK: R4-165 (r4) -- ok and path in the reply; on problems the node is removed and the call refused (an error, so a flight
         /// plan's plan step fails), unless keep=true: then the node stays, with ok false and the problems listed.
@@ -361,7 +441,14 @@ namespace AIBridge.Api
                 {
                     Orbit encounter = PatchAround(node, targetBody);
                     // FORK: R4-165 (r4) -- an encounter that leaves (or meets a moon) before its periapsis counts less than one that gets there
-                    if (encounter != null) return (ReachesPeriapsis(encounter) ? 0 : NotReached) + Math.Abs(encounter.PeR - desired);
+                    if (encounter != null)
+                    {
+                        double arrives = (ReachesPeriapsis(encounter) ? 0 : NotReached) + Math.Abs(encounter.PeR - desired);
+                        // FORK: R4-224 (r4) -- another moon's sphere passed through (the game's patches not showing it) blocks the path; a
+                        // close pass counts below every clear one
+                        Pass pass = Closest(node, targetBody);
+                        return pass.Inside ? Blocked + arrives : pass.Near ? NearMiss + arrives : arrives;
+                    }
                 }
                 Orbit planned = node.nextPatch;
                 if (planned == null) return 1e15;
@@ -374,6 +461,7 @@ namespace AIBridge.Api
             // Coarse scan of the departure time first: the phase-angle estimate assumes circular, coplanar orbits.
             double[] xBest = { ut0, node.DeltaV.z };
             double bestCost = cost(xBest);
+            double firstCost = bestCost;   // FORK: R4-224 (r4)
             if (bestCost > (targetBody != null ? 1e9 : 20000))
             {
                 for (int n = -12; n <= 12; n++)
@@ -387,7 +475,8 @@ namespace AIBridge.Api
             }
             // FORK: R4-131 (r4) -- every departure near the first window meets another body first: the next windows, one
             // synodic period apart, until one is clear (the other body moves on meanwhile), at most 16
-            for (int k = 1; k <= 16 && bestCost >= Blocked; k++)
+            // FORK: R4-224 (r4) -- also while the best passes close by another moon
+            for (int k = 1; k <= 16 && (bestCost >= Blocked || CloseOnly(bestCost)); k++)
             {
                 double centre = ut0 + k * synodic;
                 for (int n = -6; n <= 6; n++)
@@ -463,6 +552,11 @@ namespace AIBridge.Api
             List<string> problems = CheckArrival(node, targetBody, desired, null, out Orbit arrival);
             CelestialBody inTheWay = MetFirst(node, body, targetBody);   // FORK: R4-131 (r4)
             if (inTheWay != null && problems.Count == 0) problems.Add("the path meets " + Places.Name(inTheWay) + " before " + Places.Name(targetBody));
+            Pass pass = AddPass(result, problems, node, targetBody, now);   // FORK: R4-224 (r4)
+            bool closeBy = pass.Near && !pass.Inside;
+            // FORK: R4-224 (r4) -- the first window passed close by (or through) another moon and a later one was taken
+            if ((firstCost >= Blocked || CloseOnly(firstCost)) && node.UT > ut0 + 0.5 * synodic)
+                result.Add("window_note", "the first window (in " + Span(Math.Max(0, ut0 - now)) + ") passes another moon too closely or meets it; this burn is a later window, in " + Span(Math.Max(0, node.UT - now)) + ".");
             if (arrival != null) result.Add("arrival", new JObj().Add("body", Places.Name(targetBody)).Add("periapsis_m", Math.Round(arrival.PeA)).Add("wanted_periapsis_m", Math.Round(desired - targetBody.Radius)).Add("reaches_its_soi_in_s", Math.Round(arrival.StartUT - now)));
             // FORK: R4-177 (r4) test note (check G7) -- with a long burn the next step says so ("ok" with "next: execute_node" read as no warning)
             if (problems.Count == 0) result.Add("next_step", longBurn != null
@@ -470,8 +564,10 @@ namespace AIBridge.Api
                 : fix != null   // FORK: R4-187 (r4)
                     ? "two nodes: the transfer burn, then the correction (" + Math.Round(fix.DeltaV.magnitude, 1) + " m/s in " + Span(fix.UT - now) + "). execute_node (the transfer burn); then plan correct with no in_seconds"
                       + " (it aims again from the path as flown, at the same cheap point; the second node here is the estimate), warp to=node, execute_node; then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture."
-                    : "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
-            string hint = inTheWay != null || EnteredFirst(node, targetBody) != null
+                    : closeBy   // FORK: R4-224 (r4)
+                        ? "execute_node, fly it to a small residual; then, before the close pass by " + Places.Name(pass.Body) + " (pass_warning), plan correct body=" + Places.Name(targetBody) + " and read 'passes' in its reply, execute it; then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture."
+                        : "execute_node, then warp to=soi, then plan circularize at periapsis around " + Places.Name(targetBody) + " and execute it to capture.");
+            string hint = inTheWay != null || EnteredFirst(node, targetBody) != null || pass.Inside   // FORK: R4-224 (r4) -- or a sphere passed through
                 ? "Another body is in the way at every departure tried, about 16 orbits ahead: wait an orbit or more and plan again, or change the node by hand (ksp_node edit) and watch target_approach."
                 : "Check that your orbit is roughly circular and in the same plane as the target (match_planes), then plan again.";
             // FORK: R4-187 (r4)
@@ -488,6 +584,13 @@ namespace AIBridge.Api
         // FORK: R4-165 (r4) -- in a search's cost: an arrival that does not reach its periapsis, above every arrival that does
         // and below every path that does not arrive at all (those cost 1e10 or more)
         const double NotReached = 5e9;
+
+        /// <summary>FORK: R4-224 (r4) -- in the correction's cost: an arrival after another moon's sphere (entered first, or passed through), below a
+        /// close pass and above an arrival that does not reach its periapsis; with one that does not, still below no arrival at all.</summary>
+        const double OtherFirst = 3e9;
+
+        /// <summary>FORK: R4-224 (r4) -- a cost whose only fault is a close pass by another moon (NearMiss plus an arrival's miss).</summary>
+        static bool CloseOnly(double cost) => cost >= NearMiss && cost < NotReached;
 
         /// <summary>
         /// (Since 2026-10-20.) A rendezvous with a craft on nearly the same orbit: a phasing burn, a little prograde or retrograde,
@@ -749,6 +852,7 @@ namespace AIBridge.Api
             if (tries.Count > 1) o.Add("tried", TriesList(tries, now)).Add("when", WhenText(tries, node.UT));   // FORK: R4-187 (r4)
             // FORK: R4-165 (r4) -- the path check; upstream and r4 before: no arrival was a warning, and the node stayed
             List<string> problems = CheckArrival(node, body, desired, null, out Orbit result);
+            AddPass(o, problems, node, body, now);   // FORK: R4-224 (r4)
             if (result != null) o.Add("arrival", new JObj().Add("body", Places.Name(body)).Add("periapsis_m", Math.Round(result.PeA)).Add("wanted_periapsis_m", Math.Round(desired - body.Radius)).Add("inclination_deg", Math.Round(result.inclination, 1)));
             AddLanding(o, v, result, now, c.Args);   // FORK: R4-188 (r4); R4-190 (r4) -- stage= taken
             Verdict(c, solver, node, o, problems, now, "The miss may be too large for a small correction: try an earlier burn (in_seconds), or a larger change by hand (ksp_node) while watching target_approach.");
@@ -909,7 +1013,15 @@ namespace AIBridge.Api
                 Orbit arrival = PatchAround(node, body);
                 // Prefer the smallest burn among those that hit the periapsis.
                 // FORK: R4-165 (r4) -- one that leaves (or meets a moon) before the periapsis counts less
-                if (arrival != null) return (ReachesPeriapsis(arrival) ? 0 : NotReached) + Math.Abs(arrival.PeR - desired) + 0.5 * (Math.Abs(x[0]) + Math.Abs(x[1]) + Math.Abs(x[2]));
+                if (arrival != null)
+                {
+                    double arrives = (ReachesPeriapsis(arrival) ? 0 : NotReached) + Math.Abs(arrival.PeR - desired) + 0.5 * (Math.Abs(x[0]) + Math.Abs(x[1]) + Math.Abs(x[2]));
+                    // FORK: R4-224 (r4) -- another moon met first (the game's patches) or passed through (sampled), then a close pass, below every
+                    // clear arrival (r4 before: an arrival after a Mun flyby counted as a clear one, and the try then failed the path check)
+                    if (EnteredFirst(node, body) != null) return OtherFirst + arrives;
+                    Pass pass = Closest(node, body);
+                    return pass.Inside ? OtherFirst + arrives : pass.Near ? NearMiss + arrives : arrives;
+                }
                 Orbit cruise = node.nextPatch;
                 if (cruise == null || targetOrbit == null || cruise.referenceBody != targetOrbit.referenceBody) return 1e16;
                 double span = cruise.eccentricity < 1.0 ? cruise.period : 1e7;
@@ -930,7 +1042,8 @@ namespace AIBridge.Api
             {
                 node.UT = t;
                 yield return CorrectionSearch(solver, node, body, desired, maxEvals);
-                tries.Add(new CorrectionTry { UT = node.UT, Dv = node.DeltaV, Ok = CheckArrival(node, body, desired, null, out Orbit _).Count == 0 });
+                // FORK: R4-224 (r4) -- and not through another moon's sphere the game's path does not show yet
+                tries.Add(new CorrectionTry { UT = node.UT, Dv = node.DeltaV, Ok = CheckArrival(node, body, desired, null, out Orbit _).Count == 0 && !Closest(node, body).Inside });
             }
             // (the best of every try in the list, those of an earlier call too)
             CorrectionTry best = null;

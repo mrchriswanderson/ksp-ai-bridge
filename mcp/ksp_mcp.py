@@ -1194,8 +1194,12 @@ def t_vessel(a):
       """Parts of the vessel in flight (or of the craft open in the editor) with their state: engine running
       or flamed out, parachute stowed or deployed, panels extended, a fairing's panels on or gone, fuel in
       each tank, and the id used by ksp_part_action. In flight stage_fired marks a part whose stage has
-      fired: the game numbers the stages again after each staging, so a fired part's stage number changes.""",
-      # FORK: R4-148 (r4) -- a fairing's panels and stage_fired, above
+      fired: the game numbers the stages again after each staging, so a fired part's stage number changes.
+      where: the part's place from the root part (usually the pod): height along the root's axis in m (minus is
+      below it), off_axis from that axis in m, and angle round it in degrees (0 to 360, counted as ksp_build's
+      radial "angle" on a part lined up with the root), so copies in a symmetry ring tell apart and one lost
+      shows as the angle missing among those left.""",
+      # FORK: R4-148 (r4) -- a fairing's panels and stage_fired, above; R4-225 (r4) -- where
       {"search": STR, "kind": desc(STR, "engine, tank, decoupler, parachute, solar_panel, antenna, experiment, docking_port, landing_leg, wheel, rcs, light, command, fairing...")},
       read_only=True, title="Vessel parts")
 def t_vessel_parts(a):
@@ -1519,7 +1523,11 @@ def t_ascent(a):
       periapsis is within 2 km or 5 % of the one wanted. 'path' lists each patch: body, how it ends and
       when, periapsis (reached or not, when), apoapsis (beyond the sphere or not). A plan that fails is
       refused and its node removed, the reason and the best path found in the error (a flight plan's
-      plan step fails); keep=true keeps such a node instead, with ok false and 'problems'.""",
+      plan step fails); keep=true keeps such a node instead, with ok false and 'problems'. Transfer and
+      correct also measure how close the path comes to every other moon on the way ('passes': closest_km
+      against sphere_km, when): through a sphere the game's path does not show yet is refused; a pass
+      within 30 % outside one is avoided where a later window or another burn is clear, else said in
+      'pass_warning' (a burn flown a little off can take the path in: plan correct before the pass).""",
       {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity"),
        "at": desc(STR, "apoapsis or periapsis (circularize, set_*), or 'highest' for match_planes."),
        "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target."),
@@ -1538,6 +1546,7 @@ def t_ascent(a):
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
+    # FORK: R4-224 (r4) -- passes and pass_warning, in the description above
     # FORK: R4-183, R4-184 (r4) -- return: ut, max_dv
     # FORK: R4-187 (r4) -- transfer: correction; transfer and correct may search a correction at several times: 90 s
     slow = a.get("max_dv") is not None or a.get("maneuver") in ("transfer", "hohmann", "transfer_to_target", "correct", "correction", "course_correction")
