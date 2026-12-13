@@ -147,6 +147,7 @@ namespace AIBridge.Pilot
     public sealed class TakeoffProgram : Program
     {
         public override string Name => "take-off";
+        public override bool Powered => true;   // FORK: cs72 (r4) -- settles first (SettleGate)
 
         public double TargetAltitude;
         public double? HeadingAfter, CruiseSpeed, RotateSpeed;

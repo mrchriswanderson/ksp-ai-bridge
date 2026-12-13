@@ -846,6 +846,9 @@ namespace AIBridge.Api
             {
                 Vessel v = FlightGlobals.ActiveVessel;
                 o.Add("vessel", new JObj().Add("name", v.GetDisplayName()).Add("situation", v.situation.ToString()).Add("body", Places.Name(v.mainBody)).Add("altitude_m", Math.Round(v.altitude)));
+                // FORK: cs72 (r4) -- how settled the craft is, and what a powered start would wait for
+                string settle = Pilot.SettleGate.StatusLine(v);
+                if (settle != null) o.Add("settle", settle);
             }
             else if (HighLogic.LoadedScene == GameScenes.EDITOR && EditorLogic.fetch != null && EditorLogic.fetch.ship != null)
                 o.Add("editor_craft", new JObj().Add("name", EditorLogic.fetch.ship.shipName).Add("parts", EditorLogic.fetch.ship.parts.Count));

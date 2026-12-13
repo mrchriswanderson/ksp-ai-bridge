@@ -14,6 +14,7 @@ namespace AIBridge.Pilot
     public sealed class LandProgram : Program
     {
         public override string Name => HasTarget ? "landing at " + TargetLabel : "powered landing";
+        public override bool Powered => true;   // FORK: cs72 (r4) -- settles first (SettleGate)
 
         public double TouchdownSpeed = 1.5;
         public double SafetyFactor = 1.2;

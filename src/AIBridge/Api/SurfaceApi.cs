@@ -178,6 +178,7 @@ namespace AIBridge.Api
                     if (a.Has("speed")) p.CruiseSpeed = Math.Max(20, a.Num("speed"));
                     if (a.Has("rotate_speed")) p.RotateSpeed = Math.Max(10, a.Num("rotate_speed"));
                     p.RotatePitch = OrbitMath.Clamp(a.Num("pitch", 10), 4, 25);
+                    p.SkipSettle = !a.Bool("settle", true);   // FORK: cs72 (r4)
                     ap.Start(p);
                     JObj status = ap.Status();
                     double lift = Aero.LiftSpeed(v, 10);

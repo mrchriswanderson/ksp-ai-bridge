@@ -24,7 +24,12 @@ namespace AIBridge.Pilot
 
         // Static entry points used by the host object.
         public static bool Engaged => I.IsEngaged;
-        public static void FixedTick() => I.Tick();
+        public static void FixedTick()
+        {
+            try { SettleGate.Watch(); }   // FORK: cs72 (r4) -- what last shook the craft, for the settle gate
+            catch (Exception ex) { BridgeHost.LogWarn("settle watch failed: " + ex.Message); }
+            I.Tick();
+        }
         public static string Describe() => I.DescribeState();
         /// <summary>Hand the vessel back to the player exactly as it is, throttle included.</summary>
         public static void Disengage(string reason) => I.Release(reason, false);
@@ -223,13 +228,16 @@ namespace AIBridge.Pilot
                 }
             }
 
+            Program?.Gate?.Touch();   // FORK: cs72 (r4) -- on rails the gate cannot step, but its program is still there
             if (Vessel.packed) return;
 
             if (Program != null)
             {
                 try
                 {
-                    Program.Tick(this, Vessel);
+                    // FORK: cs72 (r4) -- a powered start waits to settle before its first step
+                    if (Program.Gate != null && !Program.Gate.Done) StepGate(Program);
+                    else Program.Tick(this, Vessel);
                 }
                 catch (Exception ex)
                 {
@@ -250,6 +258,21 @@ namespace AIBridge.Pilot
 
             if (Throttle.HasValue && FlightInputHandler.state != null)
                 FlightInputHandler.state.mainThrottle = (float)Throttle.Value;
+        }
+
+        // FORK: cs72 (r4) -- the settle gate's step: the throttle held shut; passed, the program starts; failed, it fails
+        void StepGate(Program p)
+        {
+            SettleGate g = p.Gate;
+            if (g.Tick(Vessel))
+            {
+                p.WaitingFor = null;
+                p.Phase = "starting";
+                Log.Add(p.Name + ": " + g.Summary);
+                return;
+            }
+            if (g.Failed != null) { SetThrottle(0); p.Fail(g.Failed); return; }
+            p.WaitingFor = g.WaitingFor;
         }
 
         // FORK: R4-167 (r4) -- pattern A: the whole program's time limit, and a flight event once a wait has lasted 5 s
@@ -346,6 +369,15 @@ namespace AIBridge.Pilot
             TrimInAir = false;  // FORK: cs32 -- F37: the attitude command's trim is not carried into a program
             program.StartedUT = Planetarium.GetUniversalTime();
             Log.Add("program started: " + program.Name);
+            // FORK: cs72 (r4) -- a powered start from rest, a stable orbit or the pad settles first (SettleGate), the throttle shut meanwhile
+            if (program.Powered && !program.SkipSettle && (program.Gate = SettleGate.For(Vessel)) != null)
+            {
+                program.Gate.Begin();
+                program.Phase = "settling";
+                SetThrottle(0);
+                Log.Add(program.Name + ": settling first (" + program.Gate.Where + ": " + Math.Round(program.Gate.NeedS) + " s since a scene load, switch, unpack or clock jump"
+                    + (program.Gate.Quiet ? ", two quiet reads" : "") + (Api.Multiplayer.Connected ? ", in step" : "") + "; now " + Math.Round(SettleGate.SettledS) + " s since " + SettleGate.LastShake + ")");
+            }
             Narrator.OnProgramStart(program);
             BridgeHost.Instance?.Note("autopilot: " + program.Name);
             Announce("AI autopilot: " + program.Name);
@@ -365,6 +397,7 @@ namespace AIBridge.Pilot
             Program = null;
             if (p == null) return;
             sasHandBack = null;  // FORK: R4-69 (r4)
+            p.Gate?.End();       // FORK: cs72 (r4)
             try { p.OnEnd(this); } catch (Exception ex) { BridgeHost.LogWarn("program cleanup failed: " + ex.Message); }
             // Being replaced by the next program is not a failure of this one, and should not read like one.
             bool replaced = p.Failed && p.Result.StartsWith("aborted (replaced by ", StringComparison.Ordinal);
@@ -639,7 +672,8 @@ namespace AIBridge.Pilot
                 o.Add("phase", Program.Phase);
                 o.Add("running_s", Math.Round(Planetarium.GetUniversalTime() - Program.StartedUT, 1));
                 // FORK: R4-167 (r4) -- what holds it up, and its limits
-                if (Program.WaitingFor != null) { o.Add("waiting_for", Program.WaitingFor); o.Add("wait_limit_s", Math.Round(Program.WaitLimit)); }
+                if (Program.WaitingFor != null) { o.Add("waiting_for", Program.WaitingFor); o.Add("wait_limit_s", Math.Round(Program.Gate != null && !Program.Gate.Done ? SettleGate.LimitS : Program.WaitLimit)); }
+                if (Program.Gate != null && Program.Gate.Passed) o.Add("settle", Program.Gate.Summary);   // FORK: cs72 (r4)
                 if (Program.TimeLimitS > 0) o.Add("time_limit_s", Math.Round(Program.TimeLimitS));
                 JObj detail = Program.Detail();
                 if (detail != null && detail.Count > 0) o.Add("detail", detail);
@@ -713,11 +747,18 @@ namespace AIBridge.Pilot
         public virtual double DefaultWaitLimitS => 60;
         public double WaitLimit => double.IsNaN(WaitLimitS) ? DefaultWaitLimitS : WaitLimitS;
 
+        // FORK: cs72 (r4) -- a program that opens the throttle from rest, a stable orbit or the pad settles first (SettleGate);
+        // settle=false on its command skips that
+        public virtual bool Powered => false;
+        public bool SkipSettle;
+        public SettleGate Gate;
+
         /// <summary>Read wait_limit_s and time_limit_s from a command's arguments.</summary>
         public void ReadLimits(Args a)
         {
             if (a.Has("wait_limit_s")) WaitLimitS = OrbitMath.Clamp(a.Num("wait_limit_s"), 5, 3600);
             if (a.Has("time_limit_s")) TimeLimitS = Math.Max(0, a.Num("time_limit_s"));
+            SkipSettle = !a.Bool("settle", true);   // FORK: cs72 (r4)
         }
 
         public abstract void Tick(Autopilot ap, Vessel v);

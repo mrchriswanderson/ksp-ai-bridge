@@ -342,6 +342,36 @@ namespace AIBridge.Api
             Autopilot ap = Autopilot.I;
             var done = new List<string>();
 
+            // FORK: cs72 (r4) -- the throttle opened from rest, a stable orbit or the pad (a hop's first step) waits to settle first: in a
+            // flight plan as long as it takes (SettleGate.LimitS); asked directly, only for the two quiet reads, else refused with what is left
+            if (a.Has("throttle") && a.Num("throttle") > 0.0001 && ap.Program == null && a.Bool("settle", true)
+                && FlightInputHandler.state != null && FlightInputHandler.state.mainThrottle < 0.001f)
+            {
+                SettleGate gate = SettleGate.For(v);
+                if (gate != null)
+                {
+                    bool inPlan = SequenceApi.Running;
+                    string notYet = inPlan ? null : gate.NotYet();
+                    if (notYet != null)
+                        throw new ApiException("Throttle not opened: the craft has not settled (" + notYet + "). Wait (ksp_wait timeout_s) and send it again, or give settle=false to open it anyway. A flight plan's control step waits for this by itself.");
+                    gate.Begin();
+                    float giveUp = Time.realtimeSinceStartup + (inPlan ? (float)SettleGate.LimitS + 5f : 6f);
+                    try
+                    {
+                        while (!gate.Tick(v))
+                        {
+                            if (gate.Failed != null) throw new ApiException("Throttle not opened: " + gate.Failed);
+                            if (c.Abandoned) yield break;
+                            if (Time.realtimeSinceStartup > giveUp) throw new ApiException("Throttle not opened: " + gate.WaitingFor + ". Wait and send it again, or give settle=false to open it anyway.");
+                            yield return null;
+                            v = Active();
+                        }
+                    }
+                    finally { gate.End(); }
+                    done.Add(gate.Summary);
+                }
+            }
+
             if (a.Has("throttle"))
             {
                 double t = a.Num("throttle");

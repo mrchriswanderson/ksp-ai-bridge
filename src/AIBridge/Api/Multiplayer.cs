@@ -418,6 +418,23 @@ namespace AIBridge.Api
             return list;
         }
 
+        /// <summary>FORK: cs72 (r4) -- how far this game is behind the player furthest ahead (0 in step, NaN when not connected or not known).</summary>
+        public static double BehindByS()
+        {
+            if (!Connected) return double.NaN;
+            try
+            {
+                object warp = Warp();
+                if (warp == null) return double.NaN;
+                List<Place> places = Places(warp, out int mine);
+                if (mine == int.MinValue) return double.NaN;
+                double most = 0;
+                foreach (Place p in places) if (!double.IsNaN(p.AheadS) && p.AheadS > InStep && p.AheadS > most) most = p.AheadS;
+                return most;
+            }
+            catch (Exception) { return double.NaN; }
+        }
+
         /// <summary>Each player's place in time, for status and the multiplayer command.</summary>
         static JObj TimeStatus()
         {
@@ -609,6 +626,8 @@ namespace AIBridge.Api
                 : time["joining"] != null ? "joining (being placed in time)"
                 : time["behind_by_s"] is double behind ? "BEHIND by " + behind + " s (sync before touching a craft another player changed)"
                 : time["sync"] != null ? "another player is behind you" : "in step";
+            // FORK: cs72 (r4) -- a forced sync ordered and waiting, and why
+            if (ForcedSyncPending(out string syncBecause)) when += "; SYNC PENDING" + (syncBecause != null ? " (waits: " + syncBecause + ")" : "") + ", applied at the next safe moment (a powered start lets it in first)";
             int jumpCount = time?["clock_jumps"] is JObj cj && cj["count"] is int n ? n : 0;
             string line = "LunaMultiplayer server " + (server?["name"] ?? "?") + ": "
                 + (others.Count == 0 ? "no other player online" : others.Count + " other" + (others.Count == 1 ? "" : "s") + " online: " + string.Join(", ", others.ToArray()))

@@ -16,6 +16,7 @@ namespace AIBridge.Pilot
         int relightStep;
 
         public override string Name => "execute maneuver node";
+        public override bool Powered => true;   // FORK: cs72 (r4) -- settles first (SettleGate); not as a landing's prelude, which is never started alone
 
         public bool UseWarp = true;
         public bool AutoStage = true;

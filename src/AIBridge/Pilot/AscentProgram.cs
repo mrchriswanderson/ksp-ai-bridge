@@ -14,6 +14,7 @@ namespace AIBridge.Pilot
     public sealed class AscentProgram : Program
     {
         public override string Name => "ascent to " + Math.Round(TargetAltitude / 1000.0) + " km orbit";
+        public override bool Powered => true;   // FORK: cs72 (r4) -- settles first (SettleGate)
 
         public double TargetAltitude = 80000;
         public double Inclination;

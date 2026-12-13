@@ -111,8 +111,25 @@ namespace AIBridge.Api
         {
             try
             {
-                if (SequenceApi.Running) return "a flight plan is running (AI Bridge)";
-                if (Autopilot.I != null && Autopilot.I.Program != null) return "an autopilot program is running: " + Autopilot.I.Program.Name + " (AI Bridge)";
+                // FORK: cs72 (r4) -- while a powered start waits to settle (throttle shut, nothing flown yet) the jump is let in: it is
+                // the moment for it, before the burn rather than during it
+                if (!SettleGate.LetsSyncIn)
+                {
+                    if (SequenceApi.Running) return "a flight plan is running (AI Bridge)";
+                    if (Autopilot.I != null && Autopilot.I.Program != null) return "an autopilot program is running: " + Autopilot.I.Program.Name + " (AI Bridge)";
+                }
+                return VetoNotProgram(jumpS);
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        /// <summary>FORK: cs72 (r4) -- the bridge's reasons against a jump other than a program or plan running (the throttle, a wait, a
+        /// node or a closest approach inside it), or null.</summary>
+        static string VetoNotProgram(double jumpS)
+        {
+            try
+            {
                 if (HighLogic.LoadedScene != GameScenes.FLIGHT) return null;
                 double now = Planetarium.GetUniversalTime(), until = now + Math.Max(0, jumpS);
                 if (FlightInputHandler.state != null && FlightInputHandler.state.mainThrottle > 0.001f) return "the throttle is open (AI Bridge)";
@@ -204,6 +221,26 @@ namespace AIBridge.Api
         }
 
         static string Distance(double m) => double.IsNaN(m) ? "?" : m >= 1000 ? Math.Round(m / 1000.0, 1) + " km" : Math.Round(m) + " m";
+
+        /// <summary>FORK: cs72 (r4) -- a forced sync ordered and waiting to apply, and why LunaMultiplayer waits (null if it gave none).</summary>
+        public static bool ForcedSyncPending(out string because)
+        {
+            because = null;
+            if (!Connected || ForcedSyncType() == null) return false;
+            bool pending = ForcedSyncValue("HasPending") is bool p && p;
+            if (pending) because = ForcedSyncValue("DeferredBecause") as string;
+            if (because != null && because.Length == 0) because = null;
+            return pending;
+        }
+
+        /// <summary>FORK: cs72 (r4) -- what holds a pending forced sync back while a powered start settles, other than the start itself:
+        /// the throttle, a wait, a node or a closest approach inside the jump (its size taken as how far this game is behind).</summary>
+        public static string SettleSyncBlocked()
+        {
+            double behind = BehindByS();
+            string why = VetoNotProgram(double.IsNaN(behind) ? 0 : behind);
+            return why?.Replace(" (AI Bridge)", "");
+        }
 
         /// <summary>A forced sync applied in the last few seconds (WatchClock leaves that jump to Told).</summary>
         static bool ForcedSyncJustApplied()

@@ -569,7 +569,9 @@ def desc(schema, description):
       shows the same value). utc_now: the real time in UTC (also when the game is not running); game_started:
       when this game was started, in UTC. clock: game_time_rate (game s per real s over the last 10 s; below
       0.95 the frame rate is too low for game time to keep up, see the flight event), fps, frame_cap,
-      physics_frame_dt_limit. multiplayer: a summary line and what needs acting on. all=true also gives,
+      physics_frame_dt_limit. settle (in flight): seconds since the last scene load, switch, unpack or clock jump,
+      and what a powered start would still wait for. multiplayer: a summary line (time: in step, BEHIND by N s,
+      SYNC PENDING and why) and what needs acting on. all=true also gives,
       in the same reply, the whole multiplayer block, the flown vessel's telemetry (as ksp_vessel) and the
       whole weather report (as ksp_weather): everything at once. mcp_release, mcp_hash, mcp_loaded, mcp_from:
       the MCP tool script this session runs (in the first reply, and with all=true). simulation: true while
@@ -1367,11 +1369,15 @@ def t_events(a):
       the fairing's base part stays on the craft; a shroud jettisoned; a parachute armed; a decoupler that
       fired with nothing coming off) and ignited (engines lit), and "warning" when nothing separated,
       deployed or ignited, with what the stage held and why a part of it may have done nothing. The same
-      line is a flight event (for a flight plan's control step).""",
+      line is a flight event (for a flight plan's control step). A throttle opened from 0 with no program
+      running, from rest, a stable orbit or the pad, waits to settle first (as ksp_land's settle gate: 30 s
+      since a scene load, switch, unpack or clock jump at rest, two quiet reads): in a flight plan's control
+      step as long as it takes; sent directly it is refused with what is left to wait (then ksp_wait
+      timeout_s and send it again). settle=false opens it at once. stage, abort and the rest never wait.""",
       # FORK: R4-148 (r4) -- the staging report, above
       {"throttle": NUM, "stage": BOOL, "sas": BOOL, "sas_mode": STR, "rcs": BOOL, "gear": BOOL, "lights": BOOL, "brakes": BOOL,
        "abort": BOOL, "action_group": NUM, "pitch": NUM, "yaw": NUM, "roll": NUM, "x": NUM, "y": NUM, "z": NUM,
-       "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM},
+       "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM, **SETTLE_PARAM},
       title="Flight controls")
 def t_control(a):
     return text(rpc("control", a))
@@ -1421,6 +1427,15 @@ LIMIT_PARAMS = {
                               "execute_node and the ascent then fail with the reason, a landing goes on another way)."),
     "time_limit_s": desc(NUM, "Stop the program (throttle 0, failed) after this many game seconds from its start (default: none)."),
 }
+# FORK: cs72 (r4) -- the settle gate before a powered start
+SETTLE_PARAM = {"settle": desc(BOOL, "Default true: from rest, a stable orbit or the pad, wait for the craft to settle before the first throttle (see the description). false starts at once.")}
+SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits until the craft has settled: 30 s of
+      physics since the last scene load, craft switch, coming off rails or clock jump (10 s offline) and two quiet
+      reads a second apart (under 0.1 m/s, not turning; afloat no reads); in a stable orbit or on the pad 5 s. On a server a pending
+      forced sync of the clock is let in first while the craft is parked (the count then starts again); one held by
+      a node or a wait inside the jump is said and comes after. In the air it never waits. Meanwhile the phase is
+      "settling" with 'waiting_for'; the status's 'settle' then says what it waited for. After 120 s it fails only
+      if the craft never came to rest. settle=false skips it; ksp_status's 'settle' says how settled the craft is."""
 ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a braking burn pushes with the share
       that goes the right way); a craft that does not turn back by itself gets a small throttle so its engine's
       gimbal can turn it (from the burn's planned start, not from the call). Status and ksp_wait show 'waiting_for'
@@ -1442,7 +1457,7 @@ ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a bra
       the craft cannot hold that (more than 25° off for 3 s) a "coast:" event says so with the apoapsis,
       warp stays off, and the apoapsis is topped up once it points again (another event).
       The circularisation burn opens within 12° of its direction. """ + ALIGN_GATE_TEXT + """
-      Past the limit the ascent fails, saying why and where the orbit is.""",
+      Past the limit the ascent fails, saying why and where the orbit is. """ + SETTLE_TEXT,
       {"altitude_km": desc(NUM, "Orbit altitude; default is just above the atmosphere (80 km for Kerbin)."),
        "inclination": desc(NUM, "Orbit inclination in degrees; 0 is equatorial eastward, negative launches southward."),
        "turn_start_speed": desc(NUM, "Speed in m/s at which to start pitching over (default 60). Raise for low-TWR rockets."),
@@ -1456,11 +1471,11 @@ ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a bra
        "max_aoa": desc(NUM, "Largest angle from the airflow the turn may hold in the air, degrees (default 5, 1 to 30)."),
        # FORK: R4-103 (r4)
        "fairing": desc(BOOL, "Jettison a payload fairing staged next (a stage of fairings only) once above 85% of the air's depth with the air pushing under 0.5 kPa (59.5 km at Kerbin; at once without air). Default true; false keeps it on."),
-       **LIMIT_PARAMS},
+       **LIMIT_PARAMS, **SETTLE_PARAM},
       title="Ascent to orbit")
 def t_ascent(a):
     return text(rpc("ascent", clean(a, "altitude_km", "inclination", "turn_start_speed", "turn_end_altitude_km", "turn_shape", "max_q_kpa", "warp", "anyway",
-                               "max_aoa", "wait_limit_s", "time_limit_s", "fairing")))
+                               "max_aoa", "wait_limit_s", "time_limit_s", "fairing", "settle")))
 
 
 @tool("ksp_plan",
@@ -1558,14 +1573,14 @@ def t_node(a):
       Past the limit the burn fails and the node stays. The result gives the peak pointing error under
       thrust and how late the throttle opened; the m/s given and the error while the gimbal steered are told apart. Electric engines: it says before the burn when the charge
       will not last (EC needed, stored, made now), names an empty battery when the engine stops, and
-      lights such an engine again at the next execute_node.""",
+      lights such an engine again at the next execute_node. """ + SETTLE_TEXT,
       {"warp": BOOL, "autostage": BOOL,
        # FORK: R4-168, R4-173 (r4)
        "late_limit_s": desc(NUM, "Refuse a node more than this many seconds in the past (default 30)."),
        "tolerance": desc(NUM, "m/s of the burn left at which it ends (default 0.02, 0.005 to 5)."),
-       **LIMIT_PARAMS}, title="Execute node")
+       **LIMIT_PARAMS, **SETTLE_PARAM}, title="Execute node")
 def t_execute(a):
-    return text(rpc("execute_node", clean(a, "warp", "autostage", "late_limit_s", "tolerance", "wait_limit_s", "time_limit_s")))
+    return text(rpc("execute_node", clean(a, "warp", "autostage", "late_limit_s", "tolerance", "wait_limit_s", "time_limit_s", "settle")))
 
 
 @tool("ksp_land",
@@ -1623,7 +1638,7 @@ def t_execute(a):
        # FORK: R4-188 (r4) -- read only
        "predict": desc(BOOL, "Atmosphere: only predict where the craft comes down on its path (maneuver nodes included) and start nothing."),
        "warp": desc(BOOL, "Default true: on-rails warp through the coast, to a few minutes before the arrival and then to just before the braking; in the fall, a 3x physics warp only where the game is in its physics-warp mode already (in air). Airless worlds: the fall after the braking is not warped. false: no warp."),   # FORK: R4-108 (r4)
-       **LIMIT_PARAMS,
+       **LIMIT_PARAMS, **SETTLE_PARAM,
        # FORK: R4-152 (r4) -- ground the craft can stand on
        "flat_within_m": desc(NUM, "Airless, aimed: when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
                                   "the aim moves to the nearest flat enough ground within this many metres before the de-orbit burn is planned "
@@ -1640,7 +1655,7 @@ def t_execute(a):
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
                               "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s",
-                              "science_on_touch", "flat_within_m", "max_slope_deg", "predict")))   # FORK: R4-188 (r4) -- predict
+                              "science_on_touch", "flat_within_m", "max_slope_deg", "predict", "settle")))   # FORK: R4-188 (r4) -- predict
 
 
 @tool("ksp_terrain",
@@ -1715,17 +1730,18 @@ def t_drive(a):
       off - hand the controls back. No mode: report what is being held.
       Programs return at once; ksp_wait until={"program_done": true}. Speeds are airspeeds (in a weather
       mod's wind they differ from the speed over the ground; the nose crabs into a crosswind), picked from
-      the wing area when you give none. Start take-offs from the runway (ksp_launch site Runway).""",
+      the wing area when you give none. Start take-offs from the runway (ksp_launch site Runway).
+      takeoff: """ + SETTLE_TEXT,
       {"mode": enum("takeoff", "cruise", "goto", "land", "off", "status"),
        "heading": NUM, "altitude_m": NUM, "speed": NUM, "throttle": NUM,
        "lat": NUM, "lon": NUM, "target": STR, "place": STR, "distance_m": NUM, "radius_m": NUM,
        "runway": {"description": "For land: a name (ksc, ksc_09, ksc_27, island, island_09, island_27) or {lat, lon, heading, altitude_m, length_m, width_m}."},
        "approach_speed": NUM, "glideslope": NUM, "final_km": NUM, "rotate_speed": NUM, "pitch": NUM, "bank_limit": NUM,
-       "terrain_clearance_m": NUM},
+       "terrain_clearance_m": NUM, **SETTLE_PARAM},
       title="Fly aircraft")
 def t_fly(a):
     params = clean(a, "mode", "heading", "altitude_m", "speed", "throttle", "lat", "lon", "target", "place", "distance_m", "radius_m",
-                   "runway", "approach_speed", "glideslope", "final_km", "rotate_speed", "pitch", "bank_limit", "terrain_clearance_m")
+                   "runway", "approach_speed", "glideslope", "final_km", "rotate_speed", "pitch", "bank_limit", "terrain_clearance_m", "settle")
     return text(rpc("fly", params))
 
 
@@ -3094,6 +3110,9 @@ Example to reach Mun orbit:
 [{"do":"launch","craft":"Mun Lander I"},{"do":"ascent","altitude_km":80},{"do":"set_target","name":"Mun"},
  {"do":"plan","maneuver":"transfer"},{"do":"execute_node"},{"do":"warp","to":"soi"},
  {"do":"plan","maneuver":"circularize","at":"periapsis"},{"do":"execute_node"},{"do":"quicksave","name":"mun_orbit"}]
+A step that opens the throttle from rest, a stable orbit or the pad (control with throttle, ascent, execute_node,
+land, fly takeoff) first waits for the craft to settle (the settle gate: ksp_land's description); a pending clock
+sync is let in meanwhile. Add "settle": false to such a step to skip it.
 Then ksp_wait until={"sequence_done": true}. action=status shows each step's result; abort stops it."""
 
 
