@@ -261,6 +261,10 @@ namespace AIBridge.Api
             catch (Exception) { return false; }
         }
 
+        // FORK: R4-200, R4-203 (r4) -- for the vessel summary and the leave paths
+        /// <summary>Connected and watching a craft another player flies (spectating): the flown craft is not this game's.</summary>
+        public static bool WatchingOther => Connected && Spectating();
+
         /// <summary>Why a pause, slow motion or AI Freeze cannot be had in multiplayer.</summary>
         public const string NoHold = "Other players share the universe's clock, so LunaMultiplayer refuses the game's pause, and its clock sync sets the game's speed back to normal. The game runs in real time while you think, as with Realtime AI on. For anything of more than a step or two, use ksp_flight_plan: the game runs its steps without waiting for you.";
 

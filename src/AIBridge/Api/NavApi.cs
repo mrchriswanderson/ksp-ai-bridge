@@ -1846,7 +1846,7 @@ namespace AIBridge.Api
             // FORK: R4-155 (b) (r4) -- a switch the game will refuse lets nothing go: the save check comes first (was: the autopilot
             // released and the throttle cut, then the refusal; a settle watch on a lander still being lowered ended). Under acceleration
             // passes here: letting go cuts the throttle, and WaitClearToSave waits that out as before.
-            if (HighLogic.LoadedScene == GameScenes.FLIGHT && !target.loaded)
+            if (HighLogic.LoadedScene == GameScenes.FLIGHT && !target.loaded && !Multiplayer.WatchingOther)   // FORK: R4-203 (r4) -- not while watching
             {
                 ClearToSaveStatus pre = FlightGlobals.ClearToSave(false);
                 if (pre != ClearToSaveStatus.CLEAR && pre != ClearToSaveStatus.NOT_UNDER_ACCELERATION)

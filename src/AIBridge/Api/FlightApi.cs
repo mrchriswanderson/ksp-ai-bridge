@@ -101,10 +101,14 @@ namespace AIBridge.Api
             o.Add("body", Places.Name(body));
             o.Add("ut", R(Planetarium.GetUniversalTime(), 1));
             o.Add("met_s", R(v.missionTime, 1));
-            o.Add("controllable", v.IsControllable);
+            // FORK: R4-200 (r4) -- watching a craft another player flies (LunaMultiplayer's spectating): not this game's to control (its
+            // control commands are refused); the craft's own control was reported, "full", and read as flyable
+            bool watching = Multiplayer.WatchingOther;
+            o.Add("controllable", v.IsControllable && !watching);
             // FORK: cs22 -- how much control, and the signal where the save needs one, in every reply; upstream: the signal with full only
             Vessel.ControlLevel level = v.CurrentControlLevel;
-            o.Add("control_level", level == Vessel.ControlLevel.FULL ? "full" : level == Vessel.ControlLevel.NONE ? "none" : "partial");
+            o.Add("control_level", watching ? "none" : level == Vessel.ControlLevel.FULL ? "full" : level == Vessel.ControlLevel.NONE ? "none" : "partial");
+            if (watching) o.Add("watching", "another player flies this craft (spectating): only its pilot flies it; switch to a craft of your own to fly");
             bool radio = v.connection != null && CommNet.CommNetScenario.CommNetEnabled;
             if (radio)
             {

@@ -1113,6 +1113,10 @@ namespace AIBridge.Api
             if (!HighLogic.LoadedSceneIsGame || HighLogic.CurrentGame == null) return;
             if (HighLogic.LoadedScene == GameScenes.FLIGHT)
             {
+                // FORK: R4-203 (r4) -- watching a craft another player flies (spectating): its moving does not hold the leave (a spectator
+                // could not leave a rover's flight, even with the rover stopped: the copy's 0.2 m/s read as moving), and nothing is saved
+                // from this flight (the save would write the other player's craft mid-move; the server keeps it)
+                if (Multiplayer.WatchingOther) { BridgeHost.Log("leaving a watched flight (spectating): no save from it"); return; }
                 ClearToSaveStatus clear = FlightGlobals.ClearToSave();
                 if (clear != ClearToSaveStatus.CLEAR)
                     throw new ApiException("KSP will not save and leave this flight right now (" + clear + "). Stabilise the vessel (landed or in a steady orbit, engines off), or revert/recover it.");
