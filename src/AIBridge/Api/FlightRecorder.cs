@@ -801,8 +801,12 @@ namespace AIBridge.Api
             // FORK: R4-129 (r4) -- the part heat_pct is read from, its two shares, and whether the game has it out of the airstream
             "hottest_part", "hottest_skin_pct", "hottest_inside_pct", "hottest_shielded",
             // FORK: R4-129 v2 (r4) -- the hottest part's skin share in the air flow (a heat shield's wake) and its convective heating
-            "hottest_exposed_pct", "hottest_convection_kw"
+            "hottest_exposed_pct", "hottest_convection_kw",
+            // FORK: R4-246 (r4) -- how far behind the centre of mass the air pushes: by the game's forces, and by ksp_build's estimate for the same airflow
+            "air_margin_game_m", "air_margin_estimate_m"
         };
+
+        static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
 
@@ -864,6 +868,20 @@ namespace AIBridge.Api
                 c.Add(Num(hottest.skinExposedAreaFrac * 100.0, 1)); c.Add(Num(hottest.thermalConvectionFlux, 1));
             }
             else { c.Add(""); c.Add(""); c.Add(""); c.Add(""); c.Add(""); c.Add(""); }
+            // FORK: R4-246 (r4) -- the air's push point by the game and by the build estimate; the first time in a mission the game has
+            // the craft unstable where the estimate says stable, an event names the parts the two reckon most differently
+            double mg = double.NaN, me = double.NaN;
+            try { AirApi.Margins(v, false, out mg, out me, out string _); } catch (Exception) { }
+            c.Add(double.IsNaN(mg) ? "" : Num(mg, 2)); c.Add(double.IsNaN(me) ? "" : Num(me, 2));
+            if (aeroTold != cur && mg < -0.05 && me - mg > 0.2 && v.dynamicPressurekPa >= 5.0)
+            {
+                aeroTold = cur;
+                string differs = null;
+                try { AirApi.Margins(v, true, out mg, out me, out differs); } catch (Exception) { }
+                Event("aero_check", "the air pushes " + Num(-mg, 2) + " m AHEAD of the centre of mass at Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1)
+                    + " kPa (the game's forces: the craft is unstable here); ksp_build's estimate for the same airflow has it " + Num(Math.Abs(me), 2) + " m " + (me >= 0 ? "behind" : "ahead")
+                    + "; parts reckoned most differently: " + (differs ?? "?"), null);
+            }
             var line = new StringBuilder();
             for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
             rowsBuf.Append(line).Append('\n');
@@ -1294,4 +1312,7 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.10.0: cs67 Release 2 (r4): MarkSimulated takes a craft that is not loaded
 //                     (its mission from its stored root part) or a mission id (a craft just
 //                     spawned or copied by Simulation mode).
+// 2026-12-13 - R4-246 (r4): air_margin_game_m and air_margin_estimate_m in samples.csv (AirApi.Margins),
+//                     and one aero_check event per mission when the game has the craft unstable
+//                     where ksp_build's estimate says stable.
 //-------------------------------------------------------------------------------------/

@@ -238,35 +238,41 @@ namespace AIBridge.Api
         static void Turning(HashSet<Part> parts, Vector3 centre, Vector3 way, float mach, out Vector3 force, out Vector3 turning)
         {
             force = Vector3.zero; turning = Vector3.zero;
+            foreach (Part p in parts) PartTurning(p, centre, way, mach, ref force, ref turning);
+        }
+
+        /// <summary>One part's share of <see cref="Turning"/>, added to force and turning. FORK: R4-246 (r4) -- also used in flight
+        /// (AirApi.Margins) to set the estimate beside the game's own forces for the same parts, airflow and Mach number.</summary>
+        internal static void PartTurning(Part p, Vector3 centre, Vector3 way, float mach, ref Vector3 force, ref Vector3 turning)
+        {
+            if (p == null || p.partTransform == null) return;
             float dragScale = (float)Q * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
             float liftScale = (float)Q * PhysicsGlobals.BodyLiftMultiplier * PhysicsGlobals.BodyLiftCurve.liftMachCurve.Evaluate(mach);
-            foreach (Part p in parts)
+            if (p.DragCubes != null && !p.DragCubes.None && !p.ShieldedFromAirstream)
             {
-                if (p == null || p.partTransform == null) continue;
-                if (p.DragCubes != null && !p.DragCubes.None && !p.ShieldedFromAirstream)
+                p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(-way), mach);
+                Vector3 drag = -way * p.DragCubes.AreaDrag * dragScale;
+                Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), drag);
+                if (p.bodyLiftMultiplier > 0f)
                 {
-                    p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(-way), mach);
-                    Vector3 drag = -way * p.DragCubes.AreaDrag * dragScale;
-                    Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), drag);
-                    if (p.bodyLiftMultiplier > 0f)
-                    {
-                        Vector3 lift = p.partTransform.TransformDirection(p.DragCubes.LiftForce) * liftScale * p.bodyLiftMultiplier;
-                        Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), lift);
-                    }
+                    Vector3 lift = p.partTransform.TransformDirection(p.DragCubes.LiftForce) * liftScale * p.bodyLiftMultiplier;
+                    Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), lift);
                 }
-                if (p.ShieldedFromAirstream) continue;
-                foreach (PartModule m in p.Modules)
+            }
+            if (p.ShieldedFromAirstream) return;
+            foreach (PartModule m in p.Modules)
+            {
+                if (!(m is ModuleLiftingSurface wing)) continue;
+                Vector3 keptLift = wing.liftForce, keptDrag = wing.dragForce;   // FORK: R4-246 (r4) -- (in flight: the forces the game applied stay as they were)
+                try
                 {
-                    if (!(m is ModuleLiftingSurface wing)) continue;
-                    try
-                    {
-                        wing.SetupCoefficients(way * 100f, out Vector3 nVel, out Vector3 liftVector, out float liftDot, out float absDot);
-                        Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), wing.GetLiftVector(liftVector, liftDot, absDot, Q, mach));
-                        if (wing.useInternalDragModel)
-                            Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), wing.GetDragVector(nVel, absDot, Q, mach));
-                    }
-                    catch (Exception) { }
+                    wing.SetupCoefficients(way * 100f, out Vector3 nVel, out Vector3 liftVector, out float liftDot, out float absDot);
+                    Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), wing.GetLiftVector(liftVector, liftDot, absDot, Q, mach));
+                    if (wing.useInternalDragModel)
+                        Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), wing.GetDragVector(nVel, absDot, Q, mach));
                 }
+                catch (Exception) { }
+                finally { wing.liftForce = keptLift; wing.dragForce = keptDrag; }
             }
         }
 
@@ -328,6 +334,8 @@ namespace AIBridge.Api
 //-------------------------------------------------------------------------------------/
 // 2026-12-09 - R4-90 (r4): new file. Aerodynamic stability estimate for the reply to a build: where the air's push
 //   acts against the centre of mass, stage by stage, Mach 0.5 to 2, from the game's drag cubes, body lift and wing curves.
+// 2026-12-13 - R4-246 (r4): PartTurning, one part's share, so that a flight can set the estimate beside the game's
+//   own forces (AirApi.Margins; samples.csv air_margin_game_m / air_margin_estimate_m).
 // 2026-12-10 - R4-147 (r4): top_warning, when the part at the top is blunt and bare to the air (a scanner, a dish or an
 //   antenna, or a part nothing stacks on without a nose cone's shape) and no fairing or bay is round it: a stack topped by
 //   a bare M700 scanner was "stable" here and turned over at Mach 0.8 in a test. A fairing is the remedy given.

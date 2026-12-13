@@ -1288,7 +1288,8 @@ def t_structure(a):
       "steadying" (the air pushes the nose back towards the way of flight) or "upsetting" (it pushes it
       further off, and only the steering is holding it), with what the craft has to steer with. worst_so_far
       keeps the greatest air pressure of the flight and how far off the nose got while the air pressed.
-      Read it when an ascent wobbles or tumbles, before turning hard low down, and on the way back into
+      push_behind_centre_of_mass_m sets the game's push point beside ksp_build's estimate for this airflow
+      (negative: ahead, unstable); a note says when the estimate is wrong for this craft. Read it when an ascent wobbles or tumbles, before turning hard low down, and on the way back into
       the air. IN THE EDITOR it says where the lift of wings or fins acts against the centre of mass, with
       full tanks and with empty ones (for an aeroplane ksp_craft info has more).""",
       {"reset": desc(BOOL, "Forget the worst of the flight so far and start again from now.")},
@@ -2258,7 +2259,9 @@ def t_science(a):
       missions recorded since 2026-12-04; hottest_part, hottest_skin_pct, hottest_inside_pct,
       hottest_shielded (1: inside a closed fairing or cargo bay), hottest_exposed_pct (the share of its skin
       in the air flow; low in a heat shield's wake) and hottest_convection_kw, the part heat_pct is read
-      from, since 2026-12-10, ...), at most 'rows'
+      from, since 2026-12-10; air_margin_game_m and air_margin_estimate_m, how far behind the centre of mass
+      the air pushes by the game's forces and by ksp_build's estimate (negative: ahead, unstable), since
+      2026-12-13, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
       events: its events (staging, holds, warp, programs, funds, contracts, the game's errors; in multiplayer a
       funds/science/reputation change the server set is marked "from the server", and none after the mission

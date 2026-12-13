@@ -89,6 +89,7 @@ Six more after them, in missions recorded since 2026-12-10, name the hottest par
 | `hottest_shielded` | 1 when the game has it out of the airstream (inside a closed fairing or cargo bay) | <!-- r4 -->
 | `hottest_exposed_pct` | The share of its skin in the air flow: low in a heat shield's wake | <!-- r4 -->
 | `hottest_convection_kw` | The heat the air flow puts into it, in kW | <!-- r4 -->
+| `air_margin_game_m`, `air_margin_estimate_m` | How far behind the centre of mass the air pushes on the craft, in metres, by the game's own forces and by the reckoning `ksp_build`'s aero estimate uses, for the same airflow and Mach number; negative is ahead of it: the air turns the nose further off and the craft tumbles unless its steering holds it. Empty under 2 kPa or with the nose within 0.3° of the airflow. The first time in a mission the game has the craft unstable where the estimate says stable, an `aero_check` event names the three parts the two reckon most differently | <!-- r4 -->
 
 A mission flown on through the build that added them keeps its file: its header gets the new names once, and its rows from before read as empty in them. Read the columns by their names in the header, not by place.
 
@@ -101,7 +102,7 @@ A mission flown on through the build that added them keeps its file: its header 
 
 ## Using it
 
-- **After a flight:** `list`, then `summary` of the mission. To find a moment, `events` with `kinds` (such as `staging`, `parachute`, `part_lost`, `situation`, `soi`, `autopilot`, `plan_step`, `warp`, `quickload`, `revert`, `recovered`, `funds`, `contract`, `realtime_ai`, `take_controls`, `pause_ai`, `game_error`); then `samples` with `from_ut` and `to_ut` around it, and `columns` for the numbers that matter.
+- **After a flight:** `list`, then `summary` of the mission. To find a moment, `events` with `kinds` (such as `staging`, `parachute`, `part_lost`, `situation`, `soi`, `autopilot`, `plan_step`, `warp`, `quickload`, `revert`, `recovered`, `funds`, `contract`, `realtime_ai`, `take_controls`, `pause_ai`, `game_error`, `aero_check`); then `samples` with `from_ut` and `to_ut` around it, and `columns` for the numbers that matter.
 - **During a flight:** `mission: "current"` shows what happened while the AI was waiting, the rows of the last minutes included.
 - **Comparing flights:** AI Freeze % in `list`; the higher, the better. The `flying_by_min` and `ai_min` in `summary` show who flew the ship and what the AI was doing meanwhile.
 - **A copy for the player:** `export`, with `to_dir` for a folder of their choosing, and only when they ask for one. `samples.csv` opens in a spreadsheet.
