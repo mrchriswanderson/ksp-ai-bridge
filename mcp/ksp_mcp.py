@@ -2485,7 +2485,8 @@ def sim_copy_params(a, params):
       and says how far it is off what you asked (off_by). where=landed: body, lat, lon, heading (the way
       the craft faces; default 0, north), pitch (default 90). It is set upright over the spot (height_m: its centre of mass
       above the ground; by default just over the craft's own size) and lowered gently onto it at a tenth
-      of gravity or less, as the game's own Set Position does; not on water. The reply gives the ground's
+      of gravity or less, as the game's own Set Position does; not on water. Its legs and gear are lowered
+      first (gear=false leaves them as they are; "gear" in the reply). The reply gives the ground's
       slope there. Then the craft is watched by the program "simulation settle" (it flies nothing):
       settle_s (default 30; 0 for none) game seconds after touchdown, and once the craft has stopped
       (under 0.1 m/s; at most 60 s more, else it says STILL MOVING), it ends with a settle report as a
@@ -2618,7 +2619,9 @@ def sim_copy_params(a, params):
        "rel_speed": desc(NUM, "place near: m/s relative to that craft (default 0: keeps the distance)."),
        "rel_direction": desc(STR, "place near: toward (default), away, ahead, behind, above, below, left or right."),
        "drop_stages_to": desc(NUM, "stages, place: the stage the craft is taken to, as once it has fired (the parts dropped before it taken off, nothing fired)."),
-       "activate_engines": desc(BOOL, "stages, place: light the engines of the stages that have fired, at throttle 0 (not solid motors)."),
+       "activate_engines": desc(BOOL, "stages, place: light the engines of the stages that have fired, at throttle 0 (not solid motors). A placement without it that leaves no engine lit says so in engines_not_lit, with the stage that holds the next engines and both ways to light them."),
+       # FORK: R4-209 (r4)
+       "gear": desc(BOOL, "place landed (and near a landed craft): lower the legs and gear before the craft is set down (default true; false leaves them as they are)."),
        "resource": {"type": "array", "items": STR, "description": "resources: the resource or resources to set (none or \"all\": every one there)."},
        "amount": desc(STR, "resources: units (a number, the total over the tanks), a percentage such as \"50%\", \"full\" or \"empty\"."),
        "preset": desc(enum("full", "empty", "as_flown"), "resources: instead of amount; as_flown: back to what the tanks held before Simulation first changed them."),
@@ -2648,7 +2651,7 @@ def t_sim(a):
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "pitch", "height_m", "altitude_m",
                    "speed", "vertical_speed", "settle_s", "ut", "seconds",
                    "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
-                   "drop_stages_to", "activate_engines", "resource", "amount", "preset", "part", "stage", "include_locked",
+                   "drop_stages_to", "activate_engines", "gear", "resource", "amount", "preset", "part", "stage", "include_locked",
                    "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints", "all",
                    "craft", "crew", "name", "switch", "vessel_node", "file")
     if a.get("action") == "spawn":

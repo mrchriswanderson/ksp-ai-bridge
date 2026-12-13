@@ -236,6 +236,49 @@ namespace AIBridge.Api
                 + "or ksp_part_action do=\"Activate Engine\"; until then execute_node finds no engine running.";
         }
 
+        /// <summary>
+        /// FORK: R4-210 (r4) -- a placed craft with no engine lit whose next engines are in a stage not fired yet: that stage, what else
+        /// it fires, and how to light them; null when an engine is lit, or none is left. A lander placed whole (its engines in the next
+        /// stage, as built) answered "no engine is lit" at its hop until the AI staged.
+        /// </summary>
+        static string NoEngineLit(Vessel v)
+        {
+            if (v == null) return null;
+            int next = -1;
+            foreach (Part p in v.parts)
+            {
+                if (p == null) continue;
+                foreach (PartModule m in p.Modules)
+                    if (m is ModuleEngines e && e.isEnabled)
+                    {
+                        if (e.EngineIgnited) return null;
+                        if (p.inverseStage < v.currentStage && p.inverseStage > next) next = p.inverseStage;
+                    }
+            }
+            if (next < 0) return null;
+            var engines = new Dictionary<string, int>();
+            var others = new Dictionary<string, int>();
+            foreach (Part p in v.parts)
+            {
+                if (p == null || p.inverseStage != next) continue;
+                bool engine = false, other = false;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (m is ModuleEngines) engine = true;
+                    else if (m is ModuleDecouple || m is ModuleAnchoredDecoupler || m is LaunchClamp || m is ModuleParachute || m is ModuleProceduralFairing) other = true;
+                }
+                Dictionary<string, int> into = engine ? engines : other ? others : null;
+                if (into == null) continue;
+                string t = p.partInfo.title;
+                into[t] = into.TryGetValue(t, out int n) ? n + 1 : 1;
+            }
+            string Count(Dictionary<string, int> d) { var l = new List<string>(); foreach (KeyValuePair<string, int> kv in d) l.Add(kv.Value + " x " + kv.Key); return string.Join(", ", l.ToArray()); }
+            return "No engine is lit: the next engines are in stage " + next + " (" + Count(engines) + "), not fired yet"
+                + (others.Count > 0 ? "; that stage also fires " + Count(others) : "") + ". ksp_control stage=true fires stage " + next + " as a launch would"
+                + (others.Count > 0 ? " (all of it)" : "") + "; or place again with drop_stages_to=" + next + " and activate_engines=true to light them at throttle 0"
+                + (others.Count > 0 ? " (what that stage would drop is taken off, nothing is set off)" : "") + ". Until then a hop or a braking burn has no thrust (ksp_land stages by itself).";
+        }
+
         static JObj ActivateEngines(Vessel v)
         {
             var lit = new List<object>();

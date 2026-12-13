@@ -399,6 +399,9 @@ namespace AIBridge.Api
                 if (staging != null) o.Add("stages_dropped", staging);
                 if (light) o.Add("engines_lit", ActivateEngines(FlightApi.Active()));
                 else if (staging != null) { string unlit = UnlitFiredEngines(FlightApi.Active()); if (unlit != null) o.Add("engines_not_lit", unlit); }   // FORK: R4-176 (r4)
+                // FORK: R4-210 (r4) -- no engine lit at all, the next engines in a stage not fired yet: said, with both ways to light them
+                // (a placed lander answered "no engine is lit" at its hop until the AI staged; a hop's brake had 0 kN)
+                if (!light && flown && o["engines_not_lit"] == null) { string none = NoEngineLit(FlightApi.Active()); if (none != null) o.Add("engines_not_lit", none); }
                 if (staging != null || light) { o.Remove("last_event_id"); o.Add("last_event_id", Autopilot.I.Log.LastId); }
             }
         }
@@ -571,6 +574,9 @@ namespace AIBridge.Api
             string released = LetGo();
             yield return StopWarp();
             v = FlightApi.Active();
+            // FORK: R4-209 (r4) -- the legs and gear lowered before the craft is set down (gear=false keeps them as they are): a lander
+            // placed with its legs stowed, as ksp_build leaves them for launch, fell over until the AI lowered them first
+            int legs = a.Bool("gear", true) ? Pilot.Gear.Set(v, true) : 0;
             // (the game's "inclination" is the control part's nose above the horizon: 90 stands it up; R2.1)
             FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, pitch, heading, body.ocean, true, share);
             // (the craft's axis that points straight up as the game sets it down, in its root part's own terms: its tilt is measured from it)
@@ -579,7 +585,8 @@ namespace AIBridge.Api
             Vector3 axis = refPart.transform.InverseTransformDirection((Vector3)upThere);
             string words = "placed '" + v.GetDisplayName() + "' landed on " + Places.Spoken(body) + " at " + F(lat, 4) + ", " + F(lon, 4) + ", facing " + F(heading, 0)
                 + (pitch >= 90.0 ? ", upright" : ", nose " + F(pitch, 0) + " deg above the horizon")
-                + ": lowered from " + F(height, 1) + " m at " + F(share, 3) + " of gravity (ground slope " + F(slope, 1) + " deg)";
+                + ": lowered from " + F(height, 1) + " m at " + F(share, 3) + " of gravity (ground slope " + F(slope, 1) + " deg)"
+                + (legs > 0 ? ", " + legs + " legs/wheels lowered first" : "");
             Mark(v, words);
             yield return OffRails(v, 3f);
             v = FlightApi.Active();
@@ -597,6 +604,8 @@ namespace AIBridge.Api
                     ? "A settle report follows as a flight event, " + F(settle, 0) + " game seconds after touchdown and once the craft has stopped (slower than " + SettleWatch.StillMps + " m/s; at most " + F(SettleWatch.StillCapS, 0) + " s more) (the program 'simulation settle', which flies nothing): the tilt from vertical at the end and at most, the ground's slope under it and at the spot aimed for, the horizontal speed, on the ground or not, upright (tilt " + FellOverDeg + " deg or less) or fallen over, parts destroyed. Wait for it with ksp_wait until {\"program_done\": true}."
                     : "No settle report (settle_s 0). It is on the ground in about " + F(lowerS, 0) + " s: ksp_wait until {\"situation\": \"LANDED\"}.")
                 .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
+                .Add("gear", legs > 0 ? legs + " legs/wheels lowered before it was set down (gear=false keeps them as they were)"
+                    : a.Bool("gear", true) ? "no deployable legs or wheels" : "left as they were (gear=false)")
                 .Add("last_event_id", Autopilot.I.Log.LastId);
         }
 
