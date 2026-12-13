@@ -564,6 +564,7 @@ namespace AIBridge.Api
             if (real < progAlarmNext) return;
             progAlarmNext = real + 1f;
             double now = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            AlarmSoon(now);   // FORK: cs70 (r4) phase 2 (design sec. 89)
             double want = double.NaN;
             string name = null;
             try
@@ -593,6 +594,27 @@ namespace AIBridge.Api
             BridgeHost.Log("multiplayer: program alarm '" + name + "' at UT " + Math.Round(want) + (progAlarm != null ? " (moved from UT " + Math.Round(progAlarmUT) + ")" : ""));
             progAlarm = name;
             progAlarmUT = want;
+        }
+
+        // FORK: cs70 (r4) phase 2 (design sec. 89) -- a shared alarm within 5 minutes of game time, once each, in the flight log (ksp_events,
+        // the next reply's events) and the panel, so an AI hears of it without asking (this game's own burn alarm excepted)
+        static readonly HashSet<string> alarmSoonTold = new HashSet<string>();
+
+        static void AlarmSoon(double now)
+        {
+            if (double.IsNaN(now) || gateAlarms.Count == 0) return;
+            string me = MyName();
+            foreach (object al in gateAlarms)
+            {
+                if (!(al is JObj j) || !(j["ut"] is double ut) || ut <= now || ut - now > 300) continue;
+                string name = j["name"] as string ?? "", owner = j["owner"] as string ?? "";
+                if (owner == me && string.Equals(name, progAlarm, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!alarmSoonTold.Add(owner + "|" + name + "|" + Math.Round(ut))) continue;
+                string line = "shared alarm in " + Math.Round(ut - now) + " s: '" + name + "' by " + owner + " at UT " + Math.Round(ut) + " (every warp stops " + AlarmLeadS + " s before it)";
+                Pilot.Autopilot.I?.Log.Add(line);
+                BridgeHost.Instance?.Note("multiplayer: " + line, false);
+            }
+            if (alarmSoonTold.Count > 200) alarmSoonTold.Clear();
         }
 
         static void ProgramAlarmOff(string name)
@@ -806,5 +828,6 @@ namespace AIBridge.Api
 //                     action=alarm lists, sets (ut or in_s, name) and removes (off, name) them
 //                     with LMP's /alarm, and gives the server's answer (server_said); AlarmCut
 //                     for WarpWatch.WarpTo; a program's burn alarm (review H2: "<craft> burn",
-//                     set, moved, removed; lines through an outbox, one per 2 s).
+//                     set, moved, removed; lines through an outbox, one per 2 s); an alarm
+//                     within 5 minutes told once in the flight log and the panel.
 //-------------------------------------------------------------------------------------/
