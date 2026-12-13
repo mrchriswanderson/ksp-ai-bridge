@@ -69,12 +69,69 @@ namespace AIBridge.Pilot
             return solver != null && solver.maneuverNodes.Count > 0 ? solver.maneuverNodes[0] : null;
         }
 
+        // FORK: R4-228 (r4) -- the node this program started with (it flies that one only), and nodes stacked on it. A test bot's two
+        // nodes stacked by mistake: one execute_node ended with 5 m/s of 5 left, the next gave about 10 m/s for 5 planned, and nothing on
+        // record listed the nodes (how it came about is not known)
+        ManeuverNode startNode;
+        double startNodeUT;
+        Vector3d startNodeDv;
+        public const double StackedS = 10;
+
+        /// <summary>The craft's nodes, for the flight log at the program's start.</summary>
+        internal static string NodeListText(Vessel v, double now)
+        {
+            var nodes = v.patchedConicSolver?.maneuverNodes;
+            if (nodes == null || nodes.Count == 0) return "no maneuver node";
+            var parts = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                Vector3d d = nodes[i].DeltaV;
+                parts.Add("node " + i + " in " + Math.Round(nodes[i].UT - now) + " s (UT " + Math.Round(nodes[i].UT, 1) + "), " + Math.Round(d.magnitude, 1) + " m/s (prograde "
+                          + Math.Round(d.z, 1) + ", normal " + Math.Round(d.y, 1) + ", radial " + Math.Round(d.x, 1) + ")");
+            }
+            return (nodes.Count == 1 ? "the node: " : nodes.Count + " nodes: ") + string.Join("; ", parts.ToArray());
+        }
+
+        /// <summary>Another node within StackedS of the first, said before the burn; null when there is none.</summary>
+        internal static string StackedText(Vessel v)
+        {
+            var nodes = v.patchedConicSolver?.maneuverNodes;
+            if (nodes == null || nodes.Count < 2) return null;
+            var near = new System.Collections.Generic.List<string>();
+            int last = -1;
+            for (int i = 1; i < nodes.Count; i++)
+                if (Math.Abs(nodes[i].UT - nodes[0].UT) < StackedS)
+                {
+                    near.Add("node " + i + " (" + Math.Round(nodes[i].DeltaV.magnitude, 1) + " m/s, " + Math.Round(nodes[i].UT - nodes[0].UT, 1) + " s after it)");
+                    last = i;
+                }
+            if (near.Count == 0) return null;
+            return "another node lies within " + StackedS + " s of node 0 (" + Math.Round(nodes[0].DeltaV.magnitude, 1) + " m/s): " + string.Join(", ", near.ToArray())
+                + ". execute_node burns node 0 only; the node after it was planned on the orbit node 0 leaves and is burned by the next execute_node. "
+                + "Two nodes at one time are two burns, their sum: if one was added by mistake, remove it (ksp_node action=remove index=" + last + ") and check the other";
+        }
+
         public override void Tick(Autopilot ap, Vessel v)
         {
             double ut = Planetarium.GetUniversalTime();
             ManeuverNode node = Node(v);
             if (node == null) { Fail("the maneuver node disappeared"); return; }
             if (!v.IsControllable) { Fail("lost control of the vessel"); return; }
+            // FORK: R4-228 (r4) -- only the node it started with: another node first now (added before it, or this one removed) stops
+            // the program; the same node made again (a vessel reload: same time, same dv) is kept
+            if (startNode != null && !ReferenceEquals(node, startNode))
+            {
+                bool still = v.patchedConicSolver.maneuverNodes.Contains(startNode);
+                if (!still && Math.Abs(node.UT - startNodeUT) < 0.5 && (node.DeltaV - startNodeDv).magnitude < 0.05) startNode = node;
+                else
+                {
+                    ap.SetThrottle(0);
+                    Fail((still ? "another node now comes before the one this program flies" : "the node this program flies was removed") + " (now first: in "
+                        + Math.Round(node.UT - ut) + " s, " + Math.Round(node.DeltaV.magnitude, 1) + " m/s). " + (burnedDv < 0.5 ? "Nothing was burned" : "About " + Math.Round(burnedDv, 1) + " m/s of "
+                        + Math.Round(totalDv, 1) + " were given") + ": check the nodes (ksp_node list) and run execute_node again for the one to fly. " + Describe(v.orbit));
+                    return;
+                }
+            }
 
             Vector3d burn = node.GetBurnVector(v.orbit);
             double remaining = burn.magnitude;
@@ -83,6 +140,11 @@ namespace AIBridge.Pilot
                 // FORK: R4-52 (r4) -- the planned dv is measured on the node's own patch; on the craft's current patch it was wrong
                 // whenever the node lies beyond a change of patch (3,257 m/s reported for an 860 m/s node past a Mun encounter)
                 totalDv = node.patch != null && node.nextPatch != null ? node.GetBurnVector(node.patch).magnitude : remaining;
+                // FORK: R4-228 (r4) -- the nodes on record, a node stacked on this one said, and this node kept as the one flown
+                startNode = node; startNodeUT = node.UT; startNodeDv = node.DeltaV;
+                ap.Log.Add("execute node: " + NodeListText(v, ut));
+                string stacked = StackedText(v);
+                if (stacked != null) ap.Log.Add("execute node: warning: " + stacked);
                 alignSince = ut;
                 startBody = v.mainBody;
                 startedInAir = v.mainBody.atmosphere && v.altitude < v.mainBody.atmosphereDepth;
@@ -314,6 +376,15 @@ namespace AIBridge.Pilot
                         ap.SetThrottle(0);
                         Orbit o = v.orbit;
                         RemoveNode(node);
+                        // FORK: R4-228 (r4) -- a burn far off its plan said as a warning, not as a plain "burn complete": more than 1.5 times the
+                        // plan given, or a good part of it left when the burn vector swung past
+                        string off = "";
+                        if (burnedDv > totalDv * 1.5 && burnedDv - totalDv >= 1.0)
+                            off += "; WARNING: about " + Math.Round(burnedDv, 1) + " m/s given is more than 1.5 times the " + Math.Round(totalDv, 1) + " m/s planned (a node stacked on this one, a node that moved"
+                                + (steerDv >= 0.5 ? ", or the steering's " + Math.Round(steerDv, 1) + " m/s" : "") + "): check the orbit below against the plan";
+                        if (remaining > Tolerance && remaining >= Math.Max(1.0, totalDv * 0.2))
+                            off += "; WARNING: " + Math.Round(remaining, 1) + " m/s of the " + Math.Round(totalDv, 1) + " planned were left when the burn vector swung past it (the node moved under the burn): check the orbit and plan the rest";
+                        if (off.Length > 0) ap.Log.Add("execute node" + off);
                         // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
                         Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given"
                             + (steerDv >= 0.5 ? ", " + Math.Round(steerDv, 0) + " of them while the gimbal steered the craft onto the burn" : "")   // FORK: R4-181 (r4)
@@ -321,6 +392,7 @@ namespace AIBridge.Pilot
                             + (turnAways > 0 ? "; the thrust turned the craft off the burn " + turnAways + (turnAways == 1 ? " time" : " times") + ", the throttle was held at most " + Math.Round(throttleCap * 100) + "%" : "")   // FORK: R4-133 (r4)
                             + (shortCap < 1.0 && turnAways == 0 ? "; a short burn on a strong engine, flown at most " + Math.Round(shortCap * 100) + "% throttle to last about " + MinBurnS + " s" : "")   // FORK: R4-133 v2 (r4)
                             + BurnQuality(ut)   // FORK: R4-168 (r4)
+                            + off   // FORK: R4-228 (r4)
                             + ". " + Describe(o));
                         return;
                     }

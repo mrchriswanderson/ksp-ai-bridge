@@ -93,8 +93,11 @@ namespace AIBridge.Api
             if (a.Has("late_limit_s")) p.LateLimitS = OrbitMath.Clamp(a.Num("late_limit_s"), 0, 3600);
             string late = NodeProgram.LateProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime(), p.LateLimitS);
             if (late != null) throw new ApiException(late);
+            // FORK: R4-228 (r4) -- a node stacked on the one to fly, said in the reply (the program's flight log says it too)
+            string stacked = NodeProgram.StackedText(v);
             Autopilot.I.Start(p);
             JObj status = Autopilot.I.Status();
+            if (stacked != null) status.Add("nodes_warning", stacked);
             // FORK: R4-153, R4-107 (r4) test note -- the charge for the warp to the burn, said before it (a 26,000 s warp ran a probe flat)
             if (p.UseWarp)
             {
@@ -593,6 +596,9 @@ namespace AIBridge.Api
             o.Add("radial", R(node.DeltaV.x, 2));
             if (index == 0)
             {
+                // FORK: R4-228 (r4) -- another node within a few seconds of the first, said wherever the nodes are listed (add, edit, list)
+                string stacked = NodeProgram.StackedText(v);
+                if (stacked != null) o.Add("stacked_warning", stacked);
                 double need = node.GetBurnVector(v.orbit).magnitude;
                 double burn = Guidance.BurnTime(v, need);
                 if (!double.IsNaN(burn)) o.Add("burn_s", R(burn, 1));
