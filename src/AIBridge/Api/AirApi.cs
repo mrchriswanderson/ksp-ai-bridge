@@ -114,8 +114,14 @@ namespace AIBridge.Api
         /// under a degree off the airflow). False when the air presses under 2 kPa or the nose is within 0.3 degrees of the airflow.
         /// With name: the three parts whose share the two reckon most differently ("differs").
         /// </summary>
-        internal static bool Margins(Vessel v, bool name, out double game, out double estimate, out string differs)
+        internal static bool Margins(Vessel v, bool name, out double game, out double estimate, out string differs) => Margins(v, name ? 3 : 0, out game, out estimate, out differs);
+
+        /// <summary>FORK: R4-246 (r4) -- <see cref="Margins(Vessel, bool, out double, out double, out string)"/> naming up to "top" parts
+        /// (0: none); a control surface is marked, since the game's figure includes its deflection (a trimmed aeroplane's elevons
+        /// hold the turning near nought) and the estimate takes it straight.</summary>
+        internal static bool Margins(Vessel v, int top, out double game, out double estimate, out string differs)
         {
+            bool name = top > 0;
             game = double.NaN; estimate = double.NaN; differs = null;
             if (v == null || !v.loaded || v.packed || v.isEVA || v.ReferenceTransform == null) return false;
             if (v.dynamicPressurekPa < 2.0 || v.srfSpeed < 5.0) return false;
@@ -142,10 +148,11 @@ namespace AIBridge.Api
                 // (each part's share in metres of the margin: its turning over the whole push square to the nose, in each reckoning)
                 shares.Sort((x, y) => Math.Abs(y.Value.x / gn - y.Value.y / en).CompareTo(Math.Abs(x.Value.x / gn - x.Value.y / en)));
                 var said = new List<string>();
-                for (int n = 0; n < shares.Count && n < 3; n++)
+                for (int n = 0; n < shares.Count && n < top; n++)
                 {
                     Part p = shares[n].Key;
-                    said.Add((p.partInfo != null ? p.partInfo.title : p.name) + ": game " + R(shares[n].Value.x / gn, 2) + " m, estimate " + R(shares[n].Value.y / en, 2) + " m");
+                    said.Add((p.partInfo != null ? p.partInfo.title : p.name) + (p.FindModuleImplementing<ModuleControlSurface>() != null ? " (control surface)" : "")
+                        + ": game " + R(shares[n].Value.x / gn, 2) + " m, estimate " + R(shares[n].Value.y / en, 2) + " m");
                 }
                 differs = string.Join("; ", said.ToArray());
             }

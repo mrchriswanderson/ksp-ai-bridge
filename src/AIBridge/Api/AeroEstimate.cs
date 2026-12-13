@@ -61,7 +61,18 @@ namespace AIBridge.Api
             Vector3 box = ShipConstruction.CalculateCraftSize(ship);
             double length = Mathf.Max(box.x, Mathf.Max(box.y, box.z));
 
-            foreach (Part p in ship.parts) Refresh(p);
+            // FORK: R4-246 (r4) -- every part's figures worked out by the game's rules as a flight's start does (weights for all, then what
+            // each part's neighbours hide), not only the weights: the editor's own state gave a squat stack "stable, 0.3-0.66 m" that
+            // turned over at Mach 0.97, while in flight, with the figures the game had set, this same reckoning matched the game's forces
+            // within 0.04 m (both 0.7-1.0 m ahead at Mach 0.86-0.95); a loaded craft gave no reading at all. What changed goes to KSP.log.
+            Inputs(ship, out double areaBefore, out double exposedBefore, out List<string> noneBefore);
+            foreach (Part p in ship.parts) Weigh(p);
+            Inputs(ship, out double areaWeighed, out double exposedWeighed, out List<string> noneWeighed);
+            double weighedOnly = double.NaN;
+            try { if (phases.Count > 0) weighedOnly = Judge(phases[0], false, info, axis, side, front).Margin; } catch (Exception) { }
+            int failed = 0;
+            foreach (Part p in ship.parts) if (!Hide(p)) failed++;
+            Inputs(ship, out double area, out double exposed, out List<string> none);
             var looks = new List<Look>();
             try
             {
@@ -81,6 +92,9 @@ namespace AIBridge.Api
 
             Look worst = looks[0];
             foreach (Look l in looks) if (l.Margin < worst.Margin) worst = l;
+            BridgeHost.Log("aero estimate inputs (" + ship.shipName + ", " + ship.parts.Count + " parts, " + HighLogic.LoadedScene + "): drag area m2 as found " + R(areaBefore, 3) + " (bare to the air " + R(exposedBefore, 3) + ", parts with none: " + Names(noneBefore)
+                + "); weights worked out " + R(areaWeighed, 3) + " (bare " + R(exposedWeighed, 3) + ", none: " + Names(noneWeighed) + ", first stage full: " + R(weighedOnly, 2) + " m behind)"
+                + "; with what neighbours hide " + R(area, 3) + " (bare " + R(exposed, 3) + ", none: " + Names(none) + (failed > 0 ? ", " + failed + " parts refused it" : "") + "); verdict from these: " + R(worst.Margin, 2) + " m behind");
             var o = new JObj();
             // FORK: R4-246 (r4) -- no stage gave a reading (no push square to the nose was found): say so; it was "stable" with a null margin,
             // and a squat stack read that way turned over at Mach 0.97
@@ -88,6 +102,7 @@ namespace AIBridge.Api
             {
                 o.Add("verdict", "unknown");
                 o.Add("note", "The estimate could not work out the air's push on this craft (no stage gave a reading), so it says nothing about whether the craft flies straight. Fins at the bottom, a nose cone or a fairing on a blunt top keep the push behind the centre of mass; in flight ksp_air measures it (push_behind_centre_of_mass_m).");
+                if (none.Count > 0) o.Add("parts_without_drag_figures", none);
                 string blunt = BluntTop(ship, axis);
                 if (blunt != null) o.Add("top_warning", blunt);
                 return o;
@@ -96,6 +111,8 @@ namespace AIBridge.Api
             o.Add("verdict", verdict);
             o.Add("push_behind_centre_of_mass_m", R(worst.Margin, 2)).Add("worst_at", Where(worst, phases.Count) + ", Mach " + R(worst.MarginMach, 2));
             o.Add("length_m", R(length, 1));
+            // FORK: R4-246 (r4) -- parts the game has no drag figures for in the editor are left out of the estimate: say which
+            if (none.Count > 0) o.Add("parts_without_drag_figures", none);
             if (phases.Count > 1 || info != null)
             {
                 var rows = new List<object>();
@@ -318,12 +335,46 @@ namespace AIBridge.Api
             return touched;
         }
 
+        /// <summary>The part's drag figures worked out again by the game's rules: its cubes' weights, then the faces its neighbours hide.</summary>
         static void Refresh(Part p)
+        {
+            Weigh(p);
+            Hide(p);
+        }
+
+        /// <summary>FORK: R4-246 (r4) -- the part's combined drag cube from its cubes' weights (the first half of a flight start's setup).</summary>
+        static void Weigh(Part p)
         {
             if (p == null || p.DragCubes == null || p.DragCubes.None) return;
             p.DragCubes.ForceUpdate(true, true);
             p.DragCubes.SetDragWeights();
         }
+
+        /// <summary>FORK: R4-246 (r4) -- the faces the part's neighbours hide, as a flight start works them out after the weights of all
+        /// parts (EntryPredictor does the same in flight; checked there against a real separation). False if the game refused it.</summary>
+        static bool Hide(Part p)
+        {
+            if (p == null || p.DragCubes == null || p.DragCubes.None) return true;
+            try { p.DragCubes.RequestOcclusionUpdate(); p.DragCubes.SetPartOcclusion(); return true; }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>FORK: R4-246 (r4) -- the craft's drag figures as they stand: all faces' area (m2), the part of it bare to the air, and
+        /// the parts with no area at all (a part the game has no figures for is left out of the estimate).</summary>
+        static void Inputs(ShipConstruct ship, out double area, out double exposed, out List<string> none)
+        {
+            area = 0; exposed = 0; none = new List<string>();
+            foreach (Part p in ship.parts)
+            {
+                if (p == null || p.DragCubes == null || p.DragCubes.None || p.partInfo == null) continue;
+                double a = 0, e = 0;
+                for (int n = 0; n < 6; n++) { a += p.DragCubes.WeightedArea[n]; e += p.DragCubes.AreaOccluded[n]; }
+                area += a; exposed += e;
+                if (a < 1e-4) none.Add(p.partInfo.title + (p == ship.parts[0] ? " (root)" : ""));
+            }
+        }
+
+        static string Names(List<string> names) => names.Count == 0 ? "-" : names.Count > 6 ? string.Join(", ", names.GetRange(0, 6).ToArray()) + " and " + (names.Count - 6) + " more" : string.Join(", ", names.ToArray());
 
         static int FaceToward(Vector3 direction)
         {
@@ -345,7 +396,9 @@ namespace AIBridge.Api
 // 2026-12-09 - R4-90 (r4): new file. Aerodynamic stability estimate for the reply to a build: where the air's push
 //   acts against the centre of mass, stage by stage, Mach 0.5 to 2, from the game's drag cubes, body lift and wing curves.
 // 2026-12-13 - R4-246 (r4): PartTurning, one part's share, so that a flight can set the estimate beside the game's
-//   own forces (AirApi.Margins; samples.csv air_margin_game_m / air_margin_estimate_m).
+//   own forces (AirApi.Margins; samples.csv air_margin_game_m / air_margin_estimate_m). No reading: "unknown".
+//   The parts' figures worked out as a flight start does (weights of all, then what neighbours hide: Weigh, Hide),
+//   not only the weights; KSP.log gets the drag area as found, weighed and hidden, and the reply names parts with none.
 // 2026-12-10 - R4-147 (r4): top_warning, when the part at the top is blunt and bare to the air (a scanner, a dish or an
 //   antenna, or a part nothing stacks on without a nose cone's shape) and no fairing or bay is round it: a stack topped by
 //   a bare M700 scanner was "stable" here and turned over at Mach 0.8 in a test. A fairing is the remedy given.

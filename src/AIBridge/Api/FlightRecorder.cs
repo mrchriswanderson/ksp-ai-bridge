@@ -807,6 +807,7 @@ namespace AIBridge.Api
         };
 
         static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
+        static Mission aeroLogged; // FORK: R4-246 (r4) -- the mission whose parts' shares went to KSP.log (one per mission)
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
 
@@ -873,6 +874,15 @@ namespace AIBridge.Api
             double mg = double.NaN, me = double.NaN;
             try { AirApi.Margins(v, false, out mg, out me, out string _); } catch (Exception) { }
             c.Add(double.IsNaN(mg) ? "" : Num(mg, 2)); c.Add(double.IsNaN(me) ? "" : Num(me, 2));
+            // FORK: R4-246 (r4) -- the first time in a mission the two differ by over 0.3 m in pressing air, every part's share goes to
+            // KSP.log (aeroplanes read 0.6 m apart with no event: elevons' trim, or the wings' own figures)
+            if (aeroLogged != cur && Math.Abs(me - mg) > 0.3 && v.dynamicPressurekPa >= 5.0)
+            {
+                aeroLogged = cur;
+                string all = null;
+                try { AirApi.Margins(v, 60, out double g2, out double e2, out all); } catch (Exception) { }
+                BridgeHost.Log("aero check (" + v.vesselName + ", Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1) + " kPa): push behind the centre of mass, game " + Num(mg, 2) + " m, estimate " + Num(me, 2) + " m; parts, most different first: " + (all ?? "?"));
+            }
             if (aeroTold != cur && mg < -0.05 && me - mg > 0.2 && v.dynamicPressurekPa >= 5.0)
             {
                 aeroTold = cur;
@@ -1314,5 +1324,6 @@ namespace AIBridge.Api
 //                     spawned or copied by Simulation mode).
 // 2026-12-13 - R4-246 (r4): air_margin_game_m and air_margin_estimate_m in samples.csv (AirApi.Margins),
 //                     and one aero_check event per mission when the game has the craft unstable
-//                     where ksp_build's estimate says stable.
+//                     where ksp_build's estimate says stable. Once per mission, when the two differ by
+//                     over 0.3 m, every part's share goes to KSP.log (control surfaces marked).
 //-------------------------------------------------------------------------------------/
