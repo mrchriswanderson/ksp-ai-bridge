@@ -106,6 +106,10 @@ namespace AIBridge.Pilot
         // alarm passed and nothing said why); and whether it waits for an alarm (its "has passed" line) or for the gate
         static string resumeWaitSaid;
         static bool resumeAfterAlarm;
+        // FORK: R4-231 (r4) -- the latest game time seen while a resume waits (a clock pulled back below it is told apart), and how far
+        // ahead an alarm must be, at 1x after such a jump, for the warp to go on to its cut again (a cut stops 60 s before it)
+        static double alarmMaxUT = double.NaN;
+        const double AlarmBackS = 90;
         // FORK: R4-229 (r4) -- the reason compared without its numbers: a pause's "N s left at most" and a turn's "(N min left)" changed
         // every try, so the say-once check said the same wait again every 5 s (about 60 lines in one 5-minute pause, test-14 P3)
         static string WaitKey(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\d[\d,.]*", "#");
@@ -125,7 +129,18 @@ namespace AIBridge.Pilot
                 alarmResumeTo = double.NaN; alarmResumeFor = null; resumeWaitSaid = null;
                 return;
             }
-            if (now < alarmPassUT + 1 || real - alarmResumeTry < 5f) return;
+            if (real - alarmResumeTry < 5f) return;
+            // FORK: R4-231 (r4) -- only a resume after an alarm waits for a time (the alarm passing). A resume waiting for the gate (a pause,
+            // a turn, a hold) did too, for the time of its stop: a checkpoint's hold pulled a program's clock 6,502 s back (test-14, slack
+            // 0) and it sat at 1x, to go on only once the clock passed the stop again. And an alarm that a clock pulled back (a hold, a
+            // sync) puts far ahead again is warped to again, to its cut, rather than waited for at 1x
+            if (double.IsNaN(alarmMaxUT) || now > alarmMaxUT) alarmMaxUT = now;
+            bool clockBack = false;
+            if (resumeAfterAlarm && now < alarmPassUT + 1)
+            {
+                if (alarmMaxUT - now <= 30 || TimeWarp.CurrentRateIndex != 0 || alarmPassUT - now <= AlarmBackS || real - autoSetAt < 3f) return;
+                clockBack = true;
+            }
             alarmResumeTry = real;
             // (the game warps already: whoever started it, the watch follows it; FORK: cs70 (r4) test-14 R1 follow-up -- said once, as the
             // gate's reasons are: a resume that waits here said nothing)
@@ -139,7 +154,8 @@ namespace AIBridge.Pilot
                 return;
             }
             double to = alarmResumeTo;
-            Autopilot.I?.Log.Add((resumeAfterAlarm ? "the alarm has passed" : "this game may warp again") + ": the warp goes on to UT " + Math.Round(to));
+            Autopilot.I?.Log.Add((clockBack ? "the clock went back " + Math.Round(alarmMaxUT - now) + " s (a hold or a sync), the alarm is " + Math.Round(alarmPassUT - now) + " s ahead again"
+                                  : resumeAfterAlarm ? "the alarm has passed" : "this game may warp again") + ": the warp goes on to UT " + Math.Round(to));
             resumeWaitSaid = null;
             WarpTo(to);   // (cut again at a next alarm; a start the gate refuses is armed again in Tick)
         }
@@ -209,7 +225,7 @@ namespace AIBridge.Pilot
             if (!double.IsNaN(alarmUT))
             {
                 alarmResumeFor = Autopilot.I?.Program;
-                if (alarmResumeFor != null) { alarmResumeTo = ut; alarmPassUT = alarmUT; resumeAfterAlarm = true; }
+                if (alarmResumeFor != null) { alarmResumeTo = ut; alarmPassUT = alarmUT; resumeAfterAlarm = true; alarmMaxUT = now; }   // FORK: R4-231 (r4) -- alarmMaxUT
                 Autopilot.I?.Log.Add((cut > now + 1 ? "warp cut to UT " + Math.Round(cut) : "no warp for now") + ": " + who + " (every warp stops 60 s before a shared alarm)"
                     + (alarmResumeFor != null ? "; it goes on to UT " + Math.Round(ut) + " once the alarm has passed" : ""));
                 if (cut <= now + 1)
@@ -498,7 +514,7 @@ namespace AIBridge.Pilot
                     if (shut != null && autoTarget > nowUT + 30)
                     {
                         // (the program's own end where the alarm's resume knew it, else this warp's)
-                        alarmResumeTo = armedForAlarmAhead ? alarmResumeTo : autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = WaitKey(shut);
+                        alarmResumeTo = armedForAlarmAhead ? alarmResumeTo : autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = WaitKey(shut); alarmMaxUT = nowUT;
                         Autopilot.I.Log.Add((paused != null ? "warp stopped: " + paused + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once the pause is over"
                                                            : "warp stopped or not started: " + shut + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once this game may warp"));
                     }
