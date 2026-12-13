@@ -29,15 +29,19 @@ namespace AIBridge.Api
     {
         public static void Register(BridgeHost host)
         {
-            Rpc.Sync("flight_data", "The flight recorder's missions for the loaded game (kept in KSP/saves/<save>/AIBridge/): each mission's AI Freeze % (flight time over real time, time warp counting as normal speed, the game frozen for the AI not, the player's own pauses left out), its time in each state, a row of data points a second, every event and the game's log lines. params: {action: list (default) | summary | samples | events | export | settings, mission: a mission from list (\"12\" the latest try of launch 12, \"12-2\" its second try, after a revert to launch) or \"current\" (the mission flown now or the latest), from_ut, to_ut, columns: [names] (samples), rows: most rows, thinned evenly, event rows kept (samples, 200), kinds: [event kinds] (events), last: most events (events, 50), parts: [samples, events, summary, game_log] (export, all), every_s: 1 to 60 (settings)}. export writes the files into the save's AIBridge/exports/ folder and gives their paths; nothing in the game changes", Handle).AlwaysAllowed = true;
+            Rpc.Sync("flight_data", "The flight recorder's missions for the loaded game (kept in KSP/saves/<save>/AIBridge/): each mission's AI Freeze % (flight time over real time, time warp counting as normal speed, the game frozen for the AI not, the player's own pauses left out), its time in each state, a row of data points a second, every event and the game's log lines. params: {action: list (default) | summary | samples | events | export | settings | peak, mission: a mission from list (\"12\" the latest try of launch 12, \"12-2\" its second try, after a revert to launch) or \"current\" (the mission flown now or the latest), from_ut, to_ut, columns: [names] (samples), rows: most rows, thinned evenly, event rows kept (samples, 200), kinds: [event kinds] (events), last: most events (events, 50), parts: [samples, events, summary, game_log] (export, all), every_s: 1 to 60 (settings), mark: true (peak: the highest g and q since the last mark, then a new mark)}. export writes the files into the save's AIBridge/exports/ folder and gives their paths; nothing in the game changes", Handle).AlwaysAllowed = true;
         }
 
         static object Handle(Args a)
         {
             if (FlightRecorder.Game == null) throw new ApiException("No game is loaded: the flight recorder keeps each game's missions in its save's folder.");
-            string action = (a.Str("action") ?? "list").ToLowerInvariant();
+            // FORK: R4-216 (r4) -- mark=true: the peaks since the last mark, and a new mark from now; action=peak reads without a new mark
+            bool newMark = a.Bool("mark", false);
+            string action = (a.Str("action") ?? (newMark ? "peak" : "list")).ToLowerInvariant();
+            if (newMark && action != "peak") throw new ApiException("mark=true goes with action=peak (or no action): it gives the peaks since the last mark and starts a new one.");
             switch (action)
             {
+                case "peak": return Peak(newMark);
                 case "list": return List();
                 case "summary": return FlightRecorder.Describe(Resolve(a), true);
                 case "samples": return Samples(Resolve(a), a);
@@ -46,8 +50,42 @@ namespace AIBridge.Api
                 case "settings":
                     if (a.Has("every_s")) FlightRecorder.SetEvery((float)a.Num("every_s", FlightRecorder.EveryS));
                     return new JObj().Add("game", FlightRecorder.Game).Add("every_s", FlightRecorder.EveryS);
-                default: throw new ApiException("Give action: list, summary, samples, events, export or settings.");
+                default: throw new ApiException("Give action: list, summary, samples, events, export, settings or peak.");
             }
+        }
+
+        // FORK: R4-216 (r4) -- the highest g and q since a mark, and the mission's own maxima
+        static JObj Peak(bool newMark)
+        {
+            double now = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
+            FlightRecorder.PeakMark m = FlightRecorder.Mark;
+            var o = new JObj();
+            if (m == null) o.Add("since_mark", newMark ? "no mark before this one" : "no mark set yet: ksp_flight_data mark=true starts one (before an abort, a burn, an entry)");
+            else
+            {
+                var s = new JObj().Add("mark_ut", Math.Round(m.Ut, 1)).Add("seconds", Math.Round(now - m.Ut, 1));
+                if (m.Frames == 0) s.Add("peak_g", null).Add("note", "no physics frame off rails was read since the mark (on rails, in warp or outside the flight the whole time)");
+                else
+                {
+                    s.Add("peak_g", Math.Round(m.PeakG, 2)).Add("peak_g_ut", Math.Round(m.PeakGUt, 1)).Add("peak_g_s_after_mark", Math.Round(m.PeakGUt - m.Ut, 1));
+                    s.Add("max_q_kpa", Math.Round(m.PeakQ, 2));
+                    if (!double.IsNaN(m.PeakQUt)) s.Add("max_q_ut", Math.Round(m.PeakQUt, 1));
+                    s.Add("physics_frames", m.Frames);
+                    if (m.PackedFrames > 0) s.Add("on_rails_frames", m.PackedFrames).Add("rails_note", "part of the time was on rails (time warp): no g is read there");
+                }
+                s.Add("craft", m.Ships);
+                o.Add("since_mark", s);
+            }
+            FlightRecorder.Mission cur = FlightRecorder.Current;
+            if (cur != null) o.Add("mission_max", new JObj().Add("mission", cur.Ship).Add("g", Math.Round(cur.MaxG, 2)).Add("q_kpa", Math.Round(cur.MaxQKpa, 2)));
+            if (newMark)
+            {
+                Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+                if (v == null) throw new ApiException("mark=true needs a flight: the mark is read on the craft being flown.");
+                FlightRecorder.SetMark(v);
+                o.Add("new_mark", new JObj().Add("ut", Math.Round(Planetarium.GetUniversalTime(), 1)).Add("craft", v.vesselName));
+            }
+            return o;
         }
 
         static JObj List()

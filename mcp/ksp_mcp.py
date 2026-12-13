@@ -2205,8 +2205,16 @@ def t_science(a):
       folder and gives their paths; with to_dir also copies them there (never overwriting unless
       overwrite=true). settings: every_s, the seconds between rows (1 to 60). 'mission' is a mission from
       the list ("12" the latest try of launch 12, "12-2" its second try after a revert to launch) or "current"
-      (the mission flown now, or the latest). AI Freeze % counts from lift-off; the time on the pad is apart. Changes nothing in the game.""",
-      {"action": enum("list", "summary", "samples", "events", "export", "settings"),
+      (the mission flown now, or the latest). AI Freeze % counts from lift-off; the time on the pad is apart.
+      Peaks: mark=true (before an abort, a burn, an entry; also a flight plan step {"do": "flight_data", "mark": true})
+      gives the highest g and dynamic pressure since the last mark, then starts a new mark from now; action=peak
+      reads them without a new mark. g is read every physics frame of the craft flown while off rails (not in a
+      rails warp; the first half second after coming off rails is left out), so the peak is the real one, not a
+      single reading; mission_max is the whole mission's. Changes nothing in the game (a mark is an event in the
+      recording).""",
+      # FORK: R4-216 (r4) -- peak g and q since a mark
+      {"action": enum("list", "summary", "samples", "events", "export", "settings", "peak"),
+       "mark": desc(BOOL, "peak: give the peaks since the last mark, then start a new mark from now."),
        "mission": desc(STR, 'A mission from action=list ("12", "12-2"), or "current".'),
        "from_ut": NUM, "to_ut": NUM,
        "columns": {"type": "array", "items": STR, "description": "samples: the columns wanted (all by default)."},
@@ -2219,7 +2227,7 @@ def t_science(a):
        "every_s": desc(NUM, "settings: seconds between rows, 1 to 60.")},
       title="Flight data")
 def t_flight_data(a):
-    params = clean(a, "action", "from_ut", "to_ut", "columns", "rows", "kinds", "last", "parts", "every_s")
+    params = clean(a, "action", "from_ut", "to_ut", "columns", "rows", "kinds", "last", "parts", "every_s", "mark")
     if a.get("mission") is not None:
         params["mission"] = str(a["mission"])
     result = rpc("flight_data", params)

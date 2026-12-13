@@ -193,6 +193,54 @@ namespace AIBridge.Api
             catch (Exception ex) { if (errors++ < 5) BridgeHost.LogWarn("flight recorder: " + ex); }
         }
 
+        // ------------------------------------------------------------------ peaks since a mark
+
+        /// <summary>FORK: R4-216 (r4) -- the highest g and dynamic pressure since a mark (ksp_flight_data mark=true), read every physics
+        /// frame of the craft flown while it is off rails. The mission's max g is one figure for the whole flight, and a reading is one
+        /// moment (5.38 g read during a launch escape burn, the peak unknown); a mark set before an abort or a burn gives its peak.
+        /// The first half second after the craft comes off rails (a load, the end of a warp, a switch) is left out: the game's g
+        /// jumps there for a frame or two.</summary>
+        public sealed class PeakMark
+        {
+            public double Ut, PeakG, PeakGUt = double.NaN, PeakQ, PeakQUt = double.NaN;
+            public string Ship;
+            public int Frames, PackedFrames, Settling;
+            public readonly List<string> Ships = new List<string>();
+        }
+
+        static PeakMark mark;
+        public static PeakMark Mark => mark;
+        const int SettleFrames = 25;
+
+        /// <summary>Start a new mark on the craft flown now; the old one is handed back (null if there was none).</summary>
+        public static PeakMark SetMark(Vessel v)
+        {
+            PeakMark old = mark;
+            mark = new PeakMark { Ut = Planetarium.GetUniversalTime(), Ship = v != null ? v.vesselName : null, Settling = SettleFrames };
+            if (v != null) mark.Ships.Add(v.vesselName);
+            if (Instance != null && inFlight) Instance.Event("mark", "mark set: peak g and q counted from here (ksp_flight_data mark=true)", null);
+            return old;
+        }
+
+        void FixedUpdate()
+        {
+            PeakMark m = mark;
+            if (m == null || HighLogic.LoadedScene != GameScenes.FLIGHT || !FlightGlobals.ready || SceneWatch.Loading) return;
+            try
+            {
+                Vessel v = FlightGlobals.ActiveVessel;
+                if (v == null) return;
+                if (v.packed) { m.PackedFrames++; m.Settling = SettleFrames; return; }
+                if (m.Settling > 0) { m.Settling--; return; }
+                if (!m.Ships.Contains(v.vesselName)) m.Ships.Add(v.vesselName);
+                double ut = Planetarium.GetUniversalTime();
+                m.Frames++;
+                if (v.geeForce > m.PeakG) { m.PeakG = v.geeForce; m.PeakGUt = ut; }
+                if (v.dynamicPressurekPa > m.PeakQ) { m.PeakQ = v.dynamicPressurekPa; m.PeakQUt = ut; }
+            }
+            catch (Exception ex) { if (errors++ < 5) BridgeHost.LogWarn("flight recorder (mark): " + ex); }
+        }
+
         // ------------------------------------------------------------------ each frame
 
         void Tick()
