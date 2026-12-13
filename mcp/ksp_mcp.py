@@ -1873,8 +1873,16 @@ that came in up to chat_since_s real seconds before the wait counts too, default
 to you in an earlier reply is not missed), warp_gate_open (true: LunaMultiplayer's warp gate lets this game warp:
 no hold, no no-warp window, no other player warping), biome_changed (true: the craft is over another biome, or
 world, than when the wait or step began), biome (a name or a list, e.g. "Farside Crater" or ["Canyons", "East
-Crater"]: the craft is over one of them; ksp_science status gives the biome under it)."""
+Crater"]: the craft is over one of them; ksp_science status gives the biome under it), part_lost (true: the craft
+flown lost a part since the wait, step or plan began: destroyed, or come off by force; decouplers and staging do
+not count)."""
 # FORK: R4-182 (r4) -- biome_changed, biome
+# FORK: R4-252 (r4) -- part_lost; aoa, sideslip, turn_rate below
+WAIT_CONDITIONS += """ aoa_above / aoa_below: the whole angle between the nose and the airflow in degrees (sideslip_above: its
+sideways part; neither is known below 12 m/s through the air, so neither holds on the pad); turn_rate_above: how fast
+the craft turns, degrees a second. A crewed ascent's automatic abort, as a second plan beside ksp_ascent: a wait
+step until {"part_lost": true, "all": {"aoa_above": 10, "altitude_below": 30000}} (either holds), then control
+abort=true."""
 # FORK: cs18 -- A: any watched value as a condition, "all" groups; F07: "any of" said
 # FORK: R4-54 (r4) -- body beside conditions on the flight qualifies them
 WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.

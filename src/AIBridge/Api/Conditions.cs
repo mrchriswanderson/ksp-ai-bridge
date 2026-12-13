@@ -61,6 +61,7 @@ namespace AIBridge.Api
         public static bool Accepts(string key, Args until)
         {
             if (key == "biome_changed" || key == "biome") return BiomeCondition(key, until);   // R4-182 (r4)
+            if (key == "part_lost") return PartLostCondition(until);   // FORK: R4-252 (r4)
             if (key == "all")
             {
                 Args group = until.Obj("all");
@@ -69,6 +70,7 @@ namespace AIBridge.Api
                 {
                     if (inner == "all") throw new ApiException("\"all\" cannot hold another \"all\": put every condition in the one group.");
                     if (inner == "biome_changed" || inner == "biome") { BiomeCondition(inner, group); continue; }   // R4-182 (r4)
+                    if (inner == "part_lost") { PartLostCondition(group); continue; }   // FORK: R4-252 (r4)
                     if (!NavApi.UpstreamCondition(inner) && !ValueCondition(inner, group))
                         throw new ApiException("Unknown condition '" + inner + "' inside \"all\". " + Available());
                 }
@@ -118,7 +120,9 @@ namespace AIBridge.Api
         public static string Available() =>
             "Also <value>_above or <value>_below for any of: " + string.Join(", ", NavApi.WatchedNames) +
             "; and \"all\": {...}, which holds only when every condition inside it does. \"body\" beside conditions on the flight qualifies them (\"altitude_below\": 60000, \"body\": \"Kerbin\" = below 60 km at Kerbin)." +
-            " \"biome_changed\": true (the biome or world differs from the one at the start of the wait or step) and \"biome\": a name or a list (the craft is over one of them).";   // R4-182 (r4)
+            " \"biome_changed\": true (the biome or world differs from the one at the start of the wait or step) and \"biome\": a name or a list (the craft is over one of them)."   // R4-182 (r4)
+            + " \"part_lost\": true (the craft flown lost a part since the wait, step or plan began: destroyed, or come off by force; decouplers and staging do not count)."   // FORK: R4-252 (r4)
+            + " aoa is the whole angle between the nose and the airflow (degrees), sideslip its sideways part, turn_rate how fast the craft turns (degrees a second); aoa and sideslip are not known below 12 m/s through the air.";
 
         static bool ValueCondition(string key, Args where)
         {
@@ -197,6 +201,7 @@ namespace AIBridge.Api
         {
             if (v == null) return null;
             if (key == "biome_changed" || key == "biome") return BiomeHolds(key, value, v, owner);   // R4-182 (r4)
+            if (key == "part_lost") return PartLostHolds(value, owner);   // FORK: R4-252 (r4)
             string name = ValueName(key, out bool above);
             if (name == null || !IsNumber(value)) return null;
             double limit = ToNumber(value);
@@ -231,6 +236,7 @@ namespace AIBridge.Api
             if (key == "situation") return "the situation is " + v.situation;
             if (key == "body") return "the craft is at " + Places.Name(v.mainBody);
             if (key == "biome" || key == "biome_changed") return "the craft is over " + BiomeSurvey.Where(v);   // R4-182 (r4)
+            if (key == "part_lost") return Pilot.FlightLog.PartsLostTotal == 0 ? "the craft flown has lost no part" : "parts lost so far: " + Pilot.FlightLog.PartsLostTotal + " (the last: " + Pilot.FlightLog.LastPartLost + ")";   // FORK: R4-252 (r4)
             if (key == "fuel_below")
             {
                 Guidance.EngineStats(v, out double _, out double _, out double _, out int burning, out int flamedOut);
@@ -246,6 +252,27 @@ namespace AIBridge.Api
             if (Array.IndexOf(NavApi.WatchedNames, name) < 0) return "";
             double read = NavApi.WatchedValue(v, name);
             return name + " is " + (double.IsNaN(read) || double.IsInfinity(read) ? "not known now" : Number(read));
+        }
+
+        // ------------------------------------------------------------------ FORK: R4-252 (r4): a part lost
+
+        sealed class LostAt { public int Count; }
+        static readonly ConditionalWeakTable<object, LostAt> lostStart = new ConditionalWeakTable<object, LostAt>();
+
+        static bool PartLostCondition(Args where)
+        {
+            if (!(where.Raw("part_lost") is bool b) || !b) throw new ApiException("\"part_lost\" takes true: it holds once the craft flown has lost a part (destroyed, or come off by force) since the wait, step or plan began.");
+            return true;
+        }
+
+        /// <summary>Whether the craft flown lost a part since this condition was first read (per conditions object, as biome_changed).</summary>
+        static string PartLostHolds(object value, object owner)
+        {
+            if (!(value is bool b) || !b || owner == null) return null;
+            int now = Pilot.FlightLog.PartsLostTotal;
+            if (!lostStart.TryGetValue(owner, out LostAt start)) { lostStart.Add(owner, new LostAt { Count = now }); return null; }
+            if (now <= start.Count) return null;
+            return "part lost: " + (now - start.Count) + " since the start (the last: " + Pilot.FlightLog.LastPartLost + ")";
         }
 
         // ------------------------------------------------------------------ R4-182 (r4): the biome
@@ -301,6 +328,20 @@ namespace AIBridge.Api
             if (name == "stage_dv_left") return Math.Round(StageDvLeft(v), 0);
             // FORK: R4-79 (r4) -- the hottest part's temperature as a percentage of what destroys it (inside or skin, the nearer)
             if (name == "heat") return v != null ? Math.Round(StructureApi.Hottest(v, out Part _) * 100.0, 1) : double.NaN;
+            // FORK: R4-252 (r4) -- aoa: the whole angle between the nose and the airflow (pitch and yaw together, as ksp_air measures it;
+            // the flight record's aoa_deg and sideslip_deg are its two parts); sideslip: the airflow from the right of the nose positive;
+            // both not known below 12 m/s through the air (on the pad they mean nothing), as the flight record. turn_rate: how fast the
+            // craft turns, degrees a second, every axis together (a tumble)
+            if (name == "aoa" || name == "sideslip")
+            {
+                if (v == null || v.ReferenceTransform == null) return double.NaN;
+                Vector3d air = Aero.AirVelocity(v);
+                if (air.magnitude < 12) return double.NaN;
+                Transform t = v.ReferenceTransform;
+                if (name == "aoa") return Math.Round(Vector3d.Angle(air, (Vector3d)t.up), 1);
+                return Math.Round(Math.Atan2(Vector3d.Dot(air, (Vector3d)t.right), Vector3d.Dot(air, (Vector3d)t.up)) * 180.0 / Math.PI, 1);
+            }
+            if (name == "turn_rate") return v != null ? Math.Round(v.angularVelocity.magnitude * 180.0 / Math.PI, 1) : double.NaN;
             return double.NaN;
         }
 

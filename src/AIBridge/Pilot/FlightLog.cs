@@ -184,6 +184,10 @@ namespace AIBridge.Pilot
 
         // FORK: R4-178 (r4) -- parts the craft flown lost lately (game time of the first and the last, how many, a few titles)
         public double LostSinceUT = -1e9, LostLastUT = -1e9;
+        // FORK: R4-252 (r4) -- every part the craft flown lost (destroyed, or come off by force: not decouplers, staging or wheels), counted
+        // up for the part_lost condition, which compares with its own first reading; and the last one said
+        public static int PartsLostTotal;
+        public static string LastPartLost;
         public int LostCount;
         public readonly List<string> LostTitles = new List<string>();
 
@@ -209,6 +213,7 @@ namespace AIBridge.Pilot
                 }
                 dying.Remove(p.flightID);
                 Add(text);
+                PartsLostTotal++; LastPartLost = text;   // FORK: R4-252 (r4)
                 // FORK: R4-178 (r4) -- the craft flown's own losses, kept for a refusal that they explain ("No stages left" after the
                 // decoupler burnt off)
                 double now = Planetarium.GetUniversalTime();
@@ -443,7 +448,10 @@ namespace AIBridge.Pilot
             string craft = " on '" + joint.Host.vessel.GetDisplayName() + "'";
             bool comesOff = joint == joint.Host.attachJoint || (joint.Target != null && joint == joint.Target.attachJoint);
             if (comesOff)
+            {
+                PartsLostTotal++; LastPartLost = "structural failure at " + joint.Host.partInfo.title;   // FORK: R4-252 (r4)
                 Add("structural failure at " + joint.Host.partInfo.title + craft + (joint.Target != null ? " (it came off " + joint.Target.partInfo.title + ")" : ""));
+            }
             else if (!(joint.Host is CompoundPart) && ut - lastOffRailsUT < 3.0)
                 return; // an autostrut snapping in the first physics frames after a warp: the game makes it again (seen at every warp-out)
             else
