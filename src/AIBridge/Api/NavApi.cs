@@ -1861,9 +1861,25 @@ namespace AIBridge.Api
             {
                 yield return GameApi.WaitClearToSave();
                 GameApi.SaveBeforeLeaving();
-                int index = FlightGlobals.Vessels.IndexOf(target);
+                // FORK: R4-238 (r4) -- the craft's place in the save just written, which the game loads the flight on (as SimulationSpawn):
+                // FlightGlobals.Vessels' order is not the save's (from the editor, on a LunaMultiplayer server, a switch by name went to
+                // another player's debris); a craft not in the save is refused, not guessed
+                Guid targetId = target.id;
+                string targetName = target.GetDisplayName();
+                int index = HighLogic.CurrentGame.flightState.protoVessels.FindIndex(p => p != null && p.vesselID == targetId);
+                if (index < 0)
+                    throw new ApiException("'" + targetName + "' is not in the game's save from here (" + HighLogic.LoadedScene + "), so KSP cannot open the flight on it. "
+                        + "Go to the Space Center or the Tracking Station (ksp_goto) and switch from there. Nothing was changed (the game was saved).");
                 FlightDriver.StartAndFocusVessel("persistent", index);
                 yield return SceneWatch.WaitFor(GameScenes.FLIGHT, 180f);
+                yield return FlightApi.Settle();
+                // FORK: R4-238 (r4) -- said plainly if the flight opened on another craft
+                Vessel opened = FlightGlobals.ActiveVessel;
+                if (opened == null || opened.id != targetId)
+                    throw new ApiException("KSP opened the flight on '" + (opened != null ? opened.GetDisplayName() : "no craft") + "' instead of '" + targetName
+                        + "'. Switch again by its id (ksp_vessels lists it), from the flight scene.");
+                c.Result = FlightApi.VesselSummary(opened);
+                yield break;
             }
             yield return FlightApi.Settle();
             c.Result = FlightApi.VesselSummary(FlightGlobals.ActiveVessel);
