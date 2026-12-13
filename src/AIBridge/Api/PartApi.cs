@@ -22,6 +22,32 @@ namespace AIBridge.Api
             // FORK: R4-149 (r4) -- Async: in flight a press is checked after a few frames; upstream: Rpc.Sync
             Rpc.Async("part_do", "Press a part's button or run its action. params: {part, do (or 'action', for flight plans where 'do' names the command), module, type}", PartDo);
             Rpc.Sync("part_set", "Set a tweakable value on a part. params: {part, field, value}", PartSet);
+            // FORK: R4-217 (r4) -- the part's own menu opened on the screen, so that its buttons can be pressed as a player's click does
+            // (ksp_ui buttons / click): a press by part_do from an EVA kerbal changed nothing on a Goo canister's Collect Data, silently
+            Rpc.Sync("part_menu_open", "Open a part's menu on the screen (in flight; from EVA also a part of a craft near the kerbal), so ksp_ui buttons/click can press its buttons as a player does. params: {part, close: true closes the open menus}", PartMenuOpen);
+        }
+
+        /// <summary>FORK: R4-217 (r4) -- see part_menu_open.</summary>
+        static object PartMenuOpen(Args a)
+        {
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || UIPartActionController.Instance == null) throw new ApiException("part_menu_open works in flight.");
+            if (a.Bool("close", false))
+            {
+                UIPartActionController.Instance.Deselect(true);
+                return new JObj().Add("closed", true);
+            }
+            Vessel kerbal = FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA ? FlightGlobals.ActiveVessel : null;
+            List<Part> parts = null;
+            try { parts = Select(Scope(out string _), a.Require("part")); }
+            catch (ApiException) when (kerbal != null) { }
+            bool outside = parts == null;
+            if (outside) parts = NearParts(kerbal, a.Require("part"));
+            Part p = parts[0];
+            UIPartActionController.Instance.SpawnPartActionWindow(p);
+            var o = new JObj().Add("opened", p.partInfo.title).Add("craft", p.vessel != null ? p.vessel.vesselName : "");
+            if (kerbal != null) o.Add("from_kerbal_m", Math.Round(Vector3d.Distance(kerbal.GetWorldPos3D(), p.transform.position), 2));
+            BridgeHost.Log("part menu opened: " + p.partInfo.title + " on " + (p.vessel != null ? p.vessel.vesselName : "?") + (kerbal != null ? ", from " + kerbal.vesselName + (outside ? " (outside)" : "") : ""));
+            return o.Add("next", "ksp_ui action=buttons lists the menu's buttons; ksp_ui action=click label=<text> presses one as a player's click; part_menu_open close=true closes it");
         }
 
         static string Loc(string s) => string.IsNullOrEmpty(s) ? "" : Localizer.Format(s);
