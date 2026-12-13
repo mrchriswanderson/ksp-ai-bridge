@@ -507,7 +507,8 @@ namespace AIBridge.Api
             // FORK: cs70 (r4) test fix (test-14 F1) -- open read true while this game was queued behind an idle turn owner
             if (mine != null && gateWhy == null && string.IsNullOrEmpty(gateWarping))
                 o.Add("open_note", "open is for the server as a whole (no hold, no window, nobody warping); this game may not warp now: this_game_may_warp is the answer for this game");
-            if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText()).Add("mine", OwnTurn())
+            if (!string.IsNullOrEmpty(gateTurnOwner)) o.Add("turn", new JObj().Add("owner", gateTurnOwner).Add("left", TurnLeftText())
+                .AddIf(!double.IsNaN(gateTurnLeft), "left_s", double.IsNaN(gateTurnLeft) ? 0 : Math.Round(Math.Max(0, gateTurnLeft))).Add("mine", OwnTurn())   // FORK: cs70 (r4) -- seconds: a paused clock can be seen standing still (test-14)
                 .AddIf(gateTurnPaused, "paused", "its clock stands still while a flight hold stands"));
             // FORK: cs70 (r4) phase 3 -- the flight holds: a craft in the air, coming down or under power holds every other game's warp
             if (gateAlarms.Count > 0)
