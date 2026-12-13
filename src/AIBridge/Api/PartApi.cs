@@ -25,7 +25,139 @@ namespace AIBridge.Api
             // FORK: R4-217 (r4) -- the part's own menu opened on the screen, so that its buttons can be pressed as a player's click does
             // (ksp_ui buttons / click): a press by part_do from an EVA kerbal changed nothing on a Goo canister's Collect Data, silently
             Rpc.Sync("part_menu_open", "Open a part's menu on the screen (in flight; from EVA also a part of a craft near the kerbal), so ksp_ui buttons/click can press its buttons as a player does. params: {part, close: true closes the open menus}", PartMenuOpen);
+            // FORK: R4-217 (r4) -- ksp_ui did not see the menu's buttons (an engineer's "Collect Data" showed on the screen, not in its list)
+            Rpc.Async("part_menu_press", "Press a button in a part's menu as a player's click does (in flight; from EVA also a part of a craft near the kerbal): opens the menu on the screen, finds the label among its texts and clicks it. The reply lists the menu's texts, what took the click, what the game said and what changed. params: {part, label}", PartMenuPress);
         }
+
+        /// <summary>
+        /// FORK: R4-217 (r4) -- part_menu_press: a button in a part's menu pressed as a player's click does. The menu is opened on the
+        /// screen, the label looked for among the window's texts, and the user interface's own click given to the nearest thing above
+        /// it that takes clicks. An engineer's "Collect Data" on a Goo canister pressed through part_do (the button's event run
+        /// directly) changed nothing, and ksp_ui's button list did not show the menu's buttons although the game drew them.
+        /// </summary>
+        static System.Collections.IEnumerator PartMenuPress(Call c)
+        {
+            Args a = c.Args;
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || UIPartActionController.Instance == null) throw new ApiException("part_menu_press works in flight.");
+            string want = Plain(a.Require("label"));
+            Vessel kerbal = FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA ? FlightGlobals.ActiveVessel : null;
+            List<Part> parts = null;
+            try { parts = Select(Scope(out string _), a.Require("part")); }
+            catch (ApiException) when (kerbal != null) { }
+            bool outside = parts == null;
+            if (outside) parts = NearParts(kerbal, a.Require("part"));
+            Part p = parts[0];
+            string title = p.partInfo != null ? p.partInfo.title : p.name;
+            var before = new Dictionary<PartModule, Seen>();
+            foreach (PartModule m in p.Modules) before[m] = See(m);
+            var shown = ShownMessages();
+            var buttonsBefore = new HashSet<string>();
+            foreach (KeyValuePair<string, UnityEngine.UI.Button> kv in DialogApi.VisibleButtons()) buttonsBefore.Add(kv.Key);
+
+            UIPartActionController.Instance.SpawnPartActionWindow(p);
+            // (the window fills over a frame or two: 3 drawn frames, then each frame for up to 2 s of real time until the label shows)
+            float start = Time.realtimeSinceStartup;
+            int startFrame = Time.frameCount;
+            UIPartActionWindow w = null;
+            TMPro.TMP_Text hit = null;
+            while (true)
+            {
+                if (Time.frameCount - startFrame >= 3)
+                {
+                    w = WindowOf(p);
+                    if (w != null) hit = LabelIn(w, want);
+                    if (hit != null) break;
+                }
+                if (Time.realtimeSinceStartup - start >= 2f) break;
+                yield return null;
+            }
+            if (w == null) throw new ApiException("The menu of " + title + " did not open on the screen within 2 s (the interface hidden with F2?). Nothing was pressed.");
+            List<string> texts = MenuTexts(w);
+            if (hit == null) throw new ApiException("The menu of " + title + " shows no '" + want + "'. Its texts: " + string.Join(" | ", texts.ToArray()) + ". Nothing was pressed.");
+            string label = Plain(hit.text);
+            GameObject taker = UnityEngine.EventSystems.ExecuteEvents.GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(hit.gameObject);
+            if (taker == null) throw new ApiException("'" + label + "' in the menu of " + title + " is a text with nothing above it that takes a click. Its texts: " + string.Join(" | ", texts.ToArray()) + ". Nothing was pressed.");
+            var takers = new List<string>();
+            foreach (UnityEngine.EventSystems.IPointerClickHandler h in taker.GetComponents<UnityEngine.EventSystems.IPointerClickHandler>()) takers.Add(h.GetType().Name);
+            UnityEngine.UI.Selectable selectable = taker.GetComponent<UnityEngine.UI.Selectable>();
+            var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
+            {
+                button = UnityEngine.EventSystems.PointerEventData.InputButton.Left,
+                clickCount = 1,
+                eligibleForClick = true,
+                pointerPress = taker,
+                rawPointerPress = hit.gameObject,
+            };
+            bool taken = UnityEngine.EventSystems.ExecuteEvents.Execute(taker, click, UnityEngine.EventSystems.ExecuteEvents.pointerClickHandler);
+            BridgeHost.Log("part menu press: '" + label + "' on " + title + " (" + (p.vessel != null ? p.vessel.vesselName : "?") + ")" + (kerbal != null ? ", by " + kerbal.vesselName + (outside ? " (outside)" : "") : "")
+                + ", click to " + taker.name + " (" + string.Join(", ", takers.ToArray()) + (selectable != null ? ", interactable " + selectable.IsInteractable() : "") + "), taken " + taken);
+
+            // (2 physics frames and 3 drawn ones for the press to act, at most 1 s of real time)
+            float startReal = Time.realtimeSinceStartup, startFixed = Time.fixedTime;
+            int pressFrame = Time.frameCount;
+            while (Time.fixedTime - startFixed < 2 * Time.fixedDeltaTime * 0.999f || Time.frameCount - pressFrame < 3)
+            {
+                if (Time.realtimeSinceStartup - startReal >= 1f) break;
+                yield return null;
+            }
+            var o = new JObj().Add("pressed", label).Add("part", title).Add("craft", p.vessel != null ? p.vessel.vesselName : "");
+            if (kerbal != null) o.Add("from_kerbal_m", Math.Round(Vector3d.Distance(kerbal.GetWorldPos3D(), p.transform.position), 2));
+            o.Add("click_taken_by", taker.name + " (" + string.Join(", ", takers.ToArray()) + ")");
+            if (selectable != null && !selectable.IsInteractable()) o.Add("warning", "the button was greyed out (not interactable): the game ignores a click on it");
+            List<string> said = NewMessages(shown);
+            if (said.Count > 0) o.Add("game_said", new List<object>(said.ToArray()));
+            var changed = new List<object>();
+            foreach (KeyValuePair<PartModule, Seen> kv in before)
+            {
+                var x = new Press { Part = p, Module = kv.Key, Before = kv.Value, Text = title };
+                string outcome = Outcome(x, out int kind);
+                if (kind > 0) changed.Add(kv.Key.moduleName + ": " + outcome);
+            }
+            o.Add("changed", changed.Count > 0 ? (object)changed : "nothing the part's modules show (a dialog or a screen message may still say what happened)");
+            var opened = new List<object>();
+            foreach (KeyValuePair<string, UnityEngine.UI.Button> kv in DialogApi.VisibleButtons()) if (!buttonsBefore.Contains(kv.Key) && !opened.Contains(kv.Key)) opened.Add(kv.Key);
+            if (opened.Count > 0) o.Add("new_buttons_on_screen", opened);   // (a dialog the press opened, such as the science results' Keep / Transmit)
+            o.Add("menu_texts", new List<object>(texts.ToArray()));
+            host.Note("menu press '" + label + "' on " + title);
+            c.Result = o.Add("next", "ksp_ui action=buttons lists a dialog the press opened; part_menu_open close=true closes the menu");
+        }
+
+        /// <summary>FORK: R4-217 (r4) -- the part's menu window on the screen, or null.</summary>
+        static UIPartActionWindow WindowOf(Part p)
+        {
+            foreach (UIPartActionWindow w in UnityEngine.Object.FindObjectsOfType<UIPartActionWindow>())
+                if (w != null && w.isActiveAndEnabled && w.part == p) return w;
+            return null;
+        }
+
+        /// <summary>FORK: R4-217 (r4) -- the shown text in the window reading "want" (case aside), else the first containing it.</summary>
+        static TMPro.TMP_Text LabelIn(UIPartActionWindow w, string want)
+        {
+            TMPro.TMP_Text[] all = w.GetComponentsInChildren<TMPro.TMP_Text>(false);
+            foreach (TMPro.TMP_Text t in all) if (t != null && Plain(t.text).Equals(want, StringComparison.OrdinalIgnoreCase)) return t;
+            foreach (TMPro.TMP_Text t in all) if (t != null && Plain(t.text).IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0) return t;
+            return null;
+        }
+
+        /// <summary>FORK: R4-217 (r4) -- the window's texts, each marked when hidden or when nothing above it takes a click.</summary>
+        static List<string> MenuTexts(UIPartActionWindow w)
+        {
+            var list = new List<string>();
+            foreach (TMPro.TMP_Text t in w.GetComponentsInChildren<TMPro.TMP_Text>(true))
+            {
+                if (t == null) continue;
+                string s = Plain(t.text);
+                if (s.Length == 0) continue;
+                if (s.Length > 60) s = s.Substring(0, 57) + "...";
+                if (!t.gameObject.activeInHierarchy) s += " [hidden]";
+                else if (UnityEngine.EventSystems.ExecuteEvents.GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(t.gameObject) == null) s += " [text]";
+                if (!list.Contains(s)) list.Add(s);
+                if (list.Count >= 40) break;
+            }
+            return list;
+        }
+
+        static string Plain(string s) => string.IsNullOrEmpty(s) ? "" : System.Text.RegularExpressions.Regex.Replace(s, "<[^>]*>", "").Replace("\n", " ").Trim();
 
         /// <summary>FORK: R4-217 (r4) -- see part_menu_open.</summary>
         static object PartMenuOpen(Args a)

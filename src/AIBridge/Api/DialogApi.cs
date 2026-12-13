@@ -250,7 +250,7 @@ namespace AIBridge.Api
             return "";
         }
 
-        static List<KeyValuePair<string, Button>> VisibleButtons()
+        internal static List<KeyValuePair<string, Button>> VisibleButtons()   // FORK: R4-217 (r4) -- internal: part_menu_press lists a dialog a press opened
         {
             var list = new List<KeyValuePair<string, Button>>();
             foreach (Button b in UnityEngine.Object.FindObjectsOfType<Button>())
