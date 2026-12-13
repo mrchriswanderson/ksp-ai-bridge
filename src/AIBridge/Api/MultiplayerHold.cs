@@ -424,6 +424,17 @@ namespace AIBridge.Api
         /// LMP's WarpGate.WarpTurnBusy (lmp-cs41): the server does not end this game's warp turn for 3 minutes without a warp while it
         /// says busy: an autopilot program, a flight plan or a wait runs (they warp again later on their own).
         /// </summary>
+        /// <summary>FORK: cs70 (r4) phase 3 (test-14 H3) -- "landing under way on X" while the landing program (ksp_land, a plan's land step,
+        /// a hop's landing) runs on the craft flown over a world without air, from its de-orbit burn to touchdown and its settling: the
+        /// de-orbit coast passes ~2.5 km above the ground, an orbit the path rule does not hold. Null otherwise (a craft parked in orbit).</summary>
+        static string LandingHold()
+        {
+            Pilot.Program p = Pilot.Autopilot.I?.Program;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (!(p is Pilot.LandProgram) || p.Done || v == null || v.mainBody == null || v.mainBody.atmosphere) return null;
+            return "landing under way on " + AIBridge.Api.Places.Name(v.mainBody);
+        }
+
         static void HookBusy()
         {
             busyHooked = true;
@@ -431,6 +442,9 @@ namespace AIBridge.Api
             {
                 FieldInfo f = lmpGate?.GetField("WarpTurnBusy", BindingFlags.Public | BindingFlags.Static);
                 if (f != null && f.FieldType == typeof(Func<string>)) f.SetValue(null, (Func<string>)BusyNow);
+                // FORK: cs70 (r4) phase 3 -- a landing under way over a world without air holds every other game's warp (lmp-cs41 (31))
+                FieldInfo extra = lmpGate?.GetField("FlightHoldExtra", BindingFlags.Public | BindingFlags.Static);
+                if (extra != null && extra.FieldType == typeof(Func<string>)) extra.SetValue(null, (Func<string>)LandingHold);
             }
             catch (Exception ex) { BridgeHost.LogWarn("warp turn busy: " + ex.Message); }
         }
