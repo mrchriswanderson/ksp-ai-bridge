@@ -52,6 +52,20 @@ namespace AIBridge.Api
         /// <summary>The ksp_wait running with until {ut}, or NaN (set by NavApi.Wait).</summary>
         public static double WaitingUntilUT = double.NaN;
 
+        /// <summary>FORK: R4-240 (r4) -- LunaMultiplayer's reason (ForcedSync.OtherCraftReason, LMP R4-235) a jump of this many seconds would
+        /// carry a craft other than the flown one into the air or the ground, or null (an LMP without it, or none).</summary>
+        static string OtherCraftWhy(double jumpS)
+        {
+            try
+            {
+                MethodInfo m = ForcedSyncType()?.GetMethod("OtherCraftReason", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(double), typeof(Guid) }, null);
+                if (m == null) return null;
+                Guid skip = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.id : Guid.Empty;
+                return m.Invoke(null, new object[] { jumpS, skip }) as string;
+            }
+            catch (Exception) { return null; }
+        }
+
         static Type ForcedSyncType()
         {
             if (!forcedSyncLooked && lmp != null)

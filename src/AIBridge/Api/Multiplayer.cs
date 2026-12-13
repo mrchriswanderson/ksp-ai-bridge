@@ -611,7 +611,14 @@ namespace AIBridge.Api
             double before = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
             sync.Invoke(warp, new object[] { target.Subspace });
             if (!(Prop(warp, "CurrentSubspace") is int now) || now != target.Subspace)
-                throw new ApiException("LunaMultiplayer refused the sync (its own check: not while spectating, nor on a path too low or leaving the world).");
+            {
+                // FORK: R4-240 (r4) -- LunaMultiplayer's own reason when it is another craft's path (R4-235: a crewed craft the jump would
+                // carry into the air or the ground); the test-14 J4 refusal read only the old general words
+                string other = OtherCraftWhy(target.AheadS);
+                throw new ApiException(other != null
+                    ? "LunaMultiplayer refused the sync (" + Math.Round(target.AheadS) + " s forward): " + other + "."
+                    : "LunaMultiplayer refused the sync (its own check: not while spectating, nor on a path too low or leaving the world).");
+            }
             lastUT = double.NaN;   // (this jump is the AI's own, not counted as LunaMultiplayer's)
             string line = "synced with " + target.Player + ": the clock jumps " + Math.Round(target.AheadS) + " s ahead (LunaMultiplayer subspace " + target.Subspace + ")";
             Autopilot.I?.Log.Add(line);   // (shown in the panel from the flight log)
