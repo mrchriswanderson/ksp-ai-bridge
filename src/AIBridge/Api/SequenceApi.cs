@@ -298,7 +298,8 @@ namespace AIBridge.Api
                         if (Interrupted(plan, deadline, out string why)) { call.Error = why; Autopilot.I.Release("flight plan: " + why, true); break; }
                         yield return null;
                     }
-                    if (call.Error == null && Autopilot.I.ProgramsFinished != programsBefore && Autopilot.I.LastProgramFailed)
+                    // FORK: R4-222 test fix -- a program that ran before this step and that this step ended (an abort) is not the step's failure
+                    if (call.Error == null && Autopilot.I.ProgramsFinished != programsBefore && Autopilot.I.LastProgramFailed && (runningBefore == null || Autopilot.I.LastProgram != runningBefore))
                         call.Error = Autopilot.I.LastProgramSummary;
                     if (call.Error == null) step.Note = Autopilot.I.ProgramsFinished != programsBefore ? Autopilot.I.LastProgramSummary : Brief(call.Result);
                 }

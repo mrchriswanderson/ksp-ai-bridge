@@ -413,9 +413,16 @@ namespace AIBridge.Api
                 // FORK: R4-222 (r4) -- an abort stops the program it aborts and lets go of every hold (the throttle cut), so nothing flies
                 // against it: the abort group itself does the rest (the tower, the decoupler, engines shut down)
                 string stopped = ap.Program != null ? ap.Program.Name : null;
-                if (ap.IsEngaged) ap.Release("ABORT fired", true);
+                // FORK: R4-222 test fix -- the craft keeps pointing as it did: its pitch and heading are held (the pod and its tower after
+                // the separation). With every hold let go, a pod swung across the airflow in the tower's burn and peaked 6.7 g, against
+                // 5.1 g while the ascent still steered it (an offline crewed abort test); any later ksp_attitude or ksp_control sas changes it
+                double pitch = Aero.Pitch(v), heading = Aero.NoseHeading(v);
+                if (ap.Program != null) ap.AbortProgram("ABORT fired");
+                ap.SetThrottle(0);
+                ap.SetPitchHeading(pitch, heading);
                 v.ActionGroups.ToggleGroup(KSPActionGroup.Abort);
-                done.Add("ABORT group fired" + (stopped != null ? "; " + stopped + " stopped" : "") + "; the autopilot's holds let go, throttle 0");
+                done.Add("ABORT group fired" + (stopped != null ? "; " + stopped + " stopped" : "") + "; throttle 0; the attitude held as it was (pitch " + Math.Round(pitch)
+                    + ", heading " + Math.Round(heading) + ") so the pod does not swing across the airflow in the tower's burn: ksp_attitude changes it (retrograde or surface retrograde for the descent), ksp_control sas=true hands it to SAS");
             }
             if (a.Has("action_group"))
             {

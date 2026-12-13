@@ -119,6 +119,7 @@ namespace AIBridge.Pilot
         /// launch kept showing an earlier craft's "boarding ... finished").</summary>
         public Guid LastProgramVessel;
         public bool LastProgramFailed { get; private set; }
+        public Program LastProgram { get; private set; }
         public int ProgramsFinished { get; private set; }
 
         /// <summary>Flight recorder: a few samples a second of attitude and the controls being applied, for tuning and post-mortems.</summary>
@@ -407,6 +408,7 @@ namespace AIBridge.Pilot
             string touch = Api.ScienceApi.TouchSummary(p);   // FORK: R4-154 (r4) -- ksp_land's science_on_touch
             if (touch != null) LastProgramSummary += "; " + touch;
             LastProgramFailed = p.Failed;
+            LastProgram = p;   // FORK: R4-222 test fix -- which program it was (a plan step stopping one it did not start is not its failure)
             LastProgramVessel = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.id : Guid.Empty; // FORK: N35
             ProgramsFinished++;
             Log.Add("program " + LastProgramSummary);
