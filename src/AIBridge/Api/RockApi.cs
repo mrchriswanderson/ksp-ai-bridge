@@ -42,7 +42,7 @@ namespace AIBridge.Api
             List<ScienceSubject> subjects = career ? ResearchAndDevelopment.GetSubjects() : null;
 
             var found = new List<KeyValuePair<double, JObj>>();
-            int placed = 0;
+            int placed = 0, taken = 0;
             Transform pqs = body.pqsController.transform;
             for (int i = 0; i < pqs.childCount; i++)
             {
@@ -57,6 +57,8 @@ namespace AIBridge.Api
                     foreach (ROC roc in cache.GetComponentsInChildren<ROC>(false))
                     {
                         if (roc == null || roc.transform == null) continue;
+                        // FORK: R4-250 (r4) -- a rock a kerbal has taken stays in the scene a while: the game's own record says it is gone
+                        if (ROCManager.Instance.ROCRemoved(roc.rocID)) { taken++; continue; }
                         placed++;
                         string name = string.IsNullOrEmpty(roc.displayName) ? id : Localizer.Format(roc.displayName);
                         if (!string.IsNullOrEmpty(want) && name.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0 && id.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -89,12 +91,13 @@ namespace AIBridge.Api
             var list = new List<object>();
             for (int n = 0; n < found.Count && n < limit; n++) list.Add(found[n].Value);
             o.Add("rocks", list).Add("within_m", radius).Add("placed_near_craft", placed);
+            if (taken > 0) o.Add("taken_not_listed", taken);
             if (found.Count > limit) o.Add("more", found.Count - limit);
             if (list.Count == 0)
                 o.Add("note", placed == 0
                     ? "The game has placed no surface features near " + v.vesselName + " (they appear only on some biomes of some bodies, and only within a few kilometres of the craft flown)."
                     : "None within " + radius + " m" + (string.IsNullOrEmpty(want) ? "" : " named '" + want + "'") + "; " + placed + " placed farther off: try a larger radius_m.");
-            else o.Add("next", "ksp_eva walk lat=<lat> lon=<lon> takes the kerbal there");
+            else o.Add("next", "ksp_eva walk lat=<lat> lon=<lon> takes the kerbal there. A small one within about 1 m of the kerbal: the KERBAL's menu shows 'Pickup <name>' (ksp_part_action action=menu part=<kerbal>), and ksp_raw part_menu_press {\"part\": <kerbal>, \"label\": \"Pickup\"} takes it as science data on the kerbal (full value only when recovered)");
             return o;
         }
     }
@@ -102,6 +105,8 @@ namespace AIBridge.Api
 
 // Fork Change Notes
 //-------------------------------------------------------------------------------------/
+// 2026-12-13 - R4-250 (r4): a rock the game records as taken (ROCManager.ROCRemoved) is left out and counted (taken_not_listed);
+//   "next" says how a kerbal takes a small one (the kerbal's own "Pickup <name>" row through part_menu_press).
 // 2026-12-13 - R4-250 (r4): new file. "rocks" (through ksp_raw): the surface features placed near the craft flown, nearest
 //   first, small (can be taken) or large, distance, bearing, lat/lon for ksp_eva walk, studied in a career; found as SCANsat does.
 //-------------------------------------------------------------------------------------/

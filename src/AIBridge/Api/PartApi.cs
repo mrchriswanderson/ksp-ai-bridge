@@ -85,6 +85,10 @@ namespace AIBridge.Api
             foreach (Component h in taker.GetComponents<Component>())
                 if (h is UnityEngine.EventSystems.IPointerClickHandler || h is UnityEngine.EventSystems.IPointerDownHandler || h is UnityEngine.UI.Selectable) takers.Add(h.GetType().Name);
             UnityEngine.UI.Selectable selectable = taker.GetComponent<UnityEngine.UI.Selectable>();
+            // FORK: R4-250 (r4) -- read before the press: a press that takes the row away (the kerbal's "Pickup <rock>") rebuilds the menu,
+            // the clicked button is destroyed with it, and its name read afterwards threw NullReferenceException after a good press
+            string takerName = taker.name;
+            bool greyed = selectable != null && !selectable.IsInteractable();
             var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
             {
                 button = UnityEngine.EventSystems.PointerEventData.InputButton.Left,
@@ -116,9 +120,12 @@ namespace AIBridge.Api
             }
             var o = new JObj().Add("pressed", label).Add("part", title).Add("craft", p.vessel != null ? p.vessel.vesselName : "");
             if (kerbal != null) o.Add("from_kerbal_m", Math.Round(Vector3d.Distance(kerbal.GetWorldPos3D(), p.transform.position), 2));
-            o.Add("click_taken_by", taker.name + " (" + string.Join(", ", takers.ToArray()) + ")");
+            o.Add("click_taken_by", takerName + " (" + string.Join(", ", takers.ToArray()) + ")");
             o.Add("menu_row", row);   // FORK: R4-217 (r4) RS3e -- what in the label's row takes a click or a press
-            if (selectable != null && !selectable.IsInteractable()) o.Add("warning", "the button was greyed out (not interactable): the game ignores a click on it");
+            if (greyed) o.Add("warning", "the button was greyed out (not interactable): the game ignores a click on it");
+            // FORK: R4-250 (r4) -- whether the pressed row is still in the menu (a one-time action such as "Pickup <rock>" leaves it)
+            UIPartActionWindow after = WindowOf(p);
+            if (after != null && LabelIn(after, label) == null) o.Add("row_gone", "'" + label + "' is no longer in the menu: the game took the action");
             List<string> said = NewMessages(shown);
             if (said.Count > 0) o.Add("game_said", new List<object>(said.ToArray()));
             var changed = new List<object>();

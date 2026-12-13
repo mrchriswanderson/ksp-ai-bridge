@@ -5,6 +5,14 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- `rocks` leaves out a rock a kerbal has taken (`taken_not_listed` counts them); it was still listed, 0.7 m away, after
+  the pick-up. Its `next` says how a kerbal takes a small one: the kerbal's own menu shows "Pickup <name>" within about
+  1 m, and `part_menu_press` on the kerbal with label "Pickup" takes it as science data on the kerbal.
+- `part_menu_press` no longer fails after a press that removes its own row from the menu (a kerbal's "Pickup <rock>"):
+  the rock was taken but the reply was a NullReferenceException. The reply says `row_gone` when the pressed row has left
+  the menu.
+- `ksp_control` says which way RCS translation `z` moves the craft: -1 forward, toward the nose of the part the craft is
+  controlled from, +1 back.
 - `ksp_dock` `undock` releases a docked pair from its child port, where the craft's part tree joins the two, whichever
   port of the pair is named, and fails with the ports' states when nothing came apart. An undock with no port named, of a
   pair the other craft had docked with, left both ports "Disengage" and the craft whole, and the reply still said

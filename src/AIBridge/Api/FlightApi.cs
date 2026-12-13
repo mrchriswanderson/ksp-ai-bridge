@@ -25,7 +25,7 @@ namespace AIBridge.Api
             }).AlwaysAllowed = true;
             Rpc.Sync("vessel", "Telemetry for the active vessel. params: {full}", a => VesselSummary(Active(), a.Bool("full", false))).AlwaysAllowed = true;
             // FORK: R4-148 (r4) -- Async: a staging is answered once it has taken effect (StageReport); upstream: Rpc.Sync
-            Rpc.Async("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z, wheel_steer, wheel_throttle, seconds}", Control);
+            Rpc.Async("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z (RCS translation on the control part's axes: z -1 forward toward its nose, +1 back), wheel_steer, wheel_throttle, seconds}", Control);
             Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, aoa, max_turn_rate}", Attitude);  // FORK: cs32 -- aoa
             Rpc.Sync("autostage", "Automatic staging when engines burn out. params: {on, stop_at_stage}", AutoStage);
             Rpc.Sync("events", "Flight events since an id (staging, explosions, SOI changes...). params: {since}", Events).AlwaysAllowed = true;
