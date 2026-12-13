@@ -574,6 +574,9 @@ namespace AIBridge.Api
             string released = LetGo();
             yield return StopWarp();
             v = FlightApi.Active();
+            string parked = null;   // FORK: R4-220 (r4)
+            yield return ParkFirst(v, body, s => parked = s);
+            v = FlightApi.Active();
             // FORK: R4-209 (r4) -- the legs and gear lowered before the craft is set down (gear=false keeps them as they are): a lander
             // placed with its legs stowed, as ksp_build leaves them for launch, fell over until the AI lowered them first
             int legs = a.Bool("gear", true) ? Pilot.Gear.Set(v, true) : 0;
@@ -607,7 +610,29 @@ namespace AIBridge.Api
                 .Add("gear", legs > 0 ? legs + " legs/wheels lowered before it was set down (gear=false keeps them as they were)"
                     : a.Bool("gear", true) ? "no deployable legs or wheels" : "left as they were (gear=false)")
                 .Add("last_event_id", Autopilot.I.Log.LastId);
+            if (parked != null) ((JObj)c.Result).Add("parked_first", parked);   // FORK: R4-220 (r4)
+            if (FlightDriver.Pause) ((JObj)c.Result).Add("paused", PausedAfter);
         }
+
+        // FORK: R4-220 (r4) -- a craft flown in a world's air, or over another world than the spot, is first put in a parking orbit of the
+        // spot's world, as a spawned craft is, then set down: Set Position from a craft falling through Kerbin's air (80 m/s) to Minmus's
+        // ground left it "being lowered" for 150 s, situation FLYING, mass 0, with the game paused; a fresh spawn (parked first) worked
+        static IEnumerator ParkFirst(Vessel v, CelestialBody body, Action<string> said)
+        {
+            if (v == null || body == null) yield break;
+            bool inAir = v.mainBody.atmosphere && !v.LandedOrSplashed && v.altitude < v.mainBody.atmosphereDepth;
+            if (v.mainBody == body && !inAir) yield break;
+            string from = inAir ? "in " + Places.Spoken(v.mainBody) + "'s air" : "at " + Places.Spoken(v.mainBody);
+            Orbit park = Parking(body, v, Planetarium.GetUniversalTime());
+            ApplyOrbit(v, true, body, 0.0, park.semiMajorAxis, 0.0, 0.0, 0.0, 0.0);
+            yield return OffRails(v, 3f);
+            yield return new WaitSec(1.0f);
+            string words = "put in " + OrbitWords(body, park.semiMajorAxis, 0.0) + " first (the craft was " + from + "), then set down";
+            BridgeHost.Log("simulation: " + words);
+            said(words);
+        }
+
+        const string PausedAfter = "the game is paused after the placement: the craft may be stuck being lowered. ksp_time pause=false; if it stays, ksp_sim spawn the craft anew where=landed";
 
         /// <summary>FORK: cs67 (r4) R2 review -- where=flight's spot, height and speed, worked out and checked with nothing changed (as LandedAsked).</summary>
         sealed class FlightSpot { public CelestialBody Body; public double Lat, Lon, Heading, Pitch, Height, Speed, Vs; }
@@ -642,6 +667,8 @@ namespace AIBridge.Api
             string released = LetGo();
             yield return StopWarp();
             v = FlightApi.Active();
+            string parked = null;   // FORK: R4-220 (r4)
+            if (v.mainBody != body) { yield return ParkFirst(v, body, s => parked = s); v = FlightApi.Active(); }
             // (the game's "inclination" is the control part's nose above the horizon: 90 stands it up; R2.1)
             FlightGlobals.fetch.SetVesselPosition(index, lat, lon, height, pitch, heading, body.ocean, false);
             // (The game has set the craft at rest over the ground and leaves the rails next frame. Its orbit set again now from the same
@@ -675,7 +702,8 @@ namespace AIBridge.Api
             c.Result = Reply(words, released).Add("now", now).Add("asked", asked)
                 .Add("note", "The game runs on from here: the craft falls (and flies) at once, " + (pitch >= 90.0 ? "set upright (nose up)" : "its nose " + F(pitch, 0) + " deg above the horizon") + " and facing the heading. Have your next command ready (ksp_land, ksp_attitude).")
                 .AddIf(StagesLeft(v) != null, "stages_warning", StagesLeft(v))
-                .Add("last_event_id", Autopilot.I.Log.LastId);
+                .Add("last_event_id", Autopilot.I.Log.LastId)
+                .AddIf(parked != null, "parked_first", parked);   // FORK: R4-220 (r4)
         }
 
         // ------------------------------------------------------------------ near (R2)
