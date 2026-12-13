@@ -265,9 +265,12 @@ namespace AIBridge.Pilot
             double cycle = v.LandedOrSplashed ? v.mainBody.rotationPeriod : (v.orbit != null ? v.orbit.period : double.NaN);
             double span = double.IsNaN(cycle) || double.IsInfinity(cycle) || cycle <= 0 ? 60 : Math.Max(5, Math.Min(600, 0.1 * cycle));
             int last = ecUTs.Count - 1;
-            if (last < 0 || now < ecUTs[last] || v.id != ecVessel)
+            // FORK: R4-226 (r4) -- and when the capacity changes (a staging, a docking, a part lost): a staging that dropped a service
+            // module's batteries (250 to 50 EC) was taken for a fall of 200 EC, and the next warp stopped at 50 of 50 EC "falling 6.4
+            // EC/s" with nothing drawing (three times in one crewed flight)
+            if (last < 0 || now < ecUTs[last] || v.id != ecVessel || Math.Abs(max - ecMaxSeen) > 1e-3 * Math.Max(1.0, max))
             {
-                ecVessel = v.id; belowTold = false;
+                ecVessel = v.id; belowTold = false; ecMaxSeen = max;
                 ecUTs.Clear(); ecVals.Clear();
                 ecUTs.Add(now); ecVals.Add(ec);
                 return double.NaN;
@@ -339,6 +342,7 @@ namespace AIBridge.Pilot
         static bool belowTold;
         static Guid belowVessel = Guid.Empty;   // (the craft it was told of)
         static Guid ecVessel = Guid.Empty;   // (the craft the samples are of)
+        static double ecMaxSeen = double.NaN;   // FORK: R4-226 (r4) -- (and its capacity then)
 
         /// <summary>
         /// R4-153 (review): solar panels out and none of them making charge, in a shadow or at night: the sun comes back.
