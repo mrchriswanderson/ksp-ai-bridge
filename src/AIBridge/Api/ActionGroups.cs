@@ -54,15 +54,17 @@ namespace AIBridge.Api
             KSPActionGroup.Custom06, KSPActionGroup.Custom07, KSPActionGroup.Custom08, KSPActionGroup.Custom09, KSPActionGroup.Custom10,
         };
 
-        /// <summary>Every action on the part (its modules' and its own) that the editor lets a player put in a group.</summary>
+        /// <summary>Every named action on the part, its modules' first, then its own. Not filtered by active or activeEditor: in the
+        /// editor an engine's Activate Engine and a decoupler's Decouple read inactive there (a test: only the part's own actions were
+        /// offered, Toggle Same Vessel Interactions and the like), yet the editor's Action Groups screen puts them in groups.</summary>
         static List<BaseAction> Assignable(Part part)
         {
             var all = new List<BaseAction>();
-            if (part.Actions != null) foreach (BaseAction a in part.Actions) if (a != null) all.Add(a);
             foreach (PartModule m in part.Modules)
                 if (m != null && m.Actions != null)
                     foreach (BaseAction a in m.Actions) if (a != null) all.Add(a);
-            all.RemoveAll(a => !a.active || !a.activeEditor || string.IsNullOrEmpty(a.guiName));
+            if (part.Actions != null) foreach (BaseAction a in part.Actions) if (a != null) all.Add(a);
+            all.RemoveAll(a => string.IsNullOrEmpty(a.guiName));
             return all;
         }
 
