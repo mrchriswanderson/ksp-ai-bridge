@@ -58,6 +58,7 @@ namespace AIBridge.Api
             if (p.TargetAltitude < floor + 1000) throw new ApiException("Target altitude must be above " + Math.Round((floor + 1000) / 1000.0) + " km for " + Places.Name(body) + ".");
             if (p.TargetAltitude > body.sphereOfInfluence - body.Radius) throw new ApiException("Target altitude is outside " + Places.Name(body) + "'s sphere of influence.");
             p.Inclination = a.Num("inclination", 0);
+            p.InclinationAsked = a.Has("inclination");   // FORK: R4-199 (r4)
             if (a.Has("turn_start_speed")) p.TurnStartSpeed = Math.Max(5, a.Num("turn_start_speed"));
             if (a.Has("turn_end_altitude_km")) p.TurnEndAltitude = a.Num("turn_end_altitude_km") * 1000.0;
             if (a.Has("turn_shape")) p.TurnShape = OrbitMath.Clamp(a.Num("turn_shape"), 0.2, 1.0);

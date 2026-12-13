@@ -18,6 +18,7 @@ namespace AIBridge.Pilot
 
         public double TargetAltitude = 80000;
         public double Inclination;
+        public bool InclinationAsked;   // FORK: R4-199 (r4) -- given (the circularisation then steers to its plane)
         public double TurnStartSpeed = 60;
         public double TurnEndAltitude = double.NaN;
         public double TurnShape = 0.45;
@@ -195,7 +196,7 @@ namespace AIBridge.Pilot
                 {
                     double burn = CircularizeBurnTime(v, orbit, out double dv);
                     Phase = "coasting to apoapsis, " + Math.Round(orbit.timeToAp) + " s (burn " + Math.Round(dv) + " m/s)";
-                    ap.FixedDirection = HorizontalPrograde(v);
+                    ap.FixedDirection = CircDirection(v, out _, out _);   // FORK: R4-199 (r4) -- as the burn will point
                     ap.SetAttitude(AttitudeMode.Fixed);
                     ap.SetThrottle(0);
                     if (double.IsNaN(burn))
@@ -231,6 +232,9 @@ namespace AIBridge.Pilot
                     Vector3d horizontal = HorizontalPrograde(v);
                     double horizontalSpeed = Vector3d.Dot(v.obt_velocity, horizontal);
                     double remaining = OrbitMath.CircularSpeed(body, r) - horizontalSpeed;
+                    // FORK: R4-199 (r4) -- with an inclination asked, toward that plane (remaining: the speed still to add along it)
+                    Vector3d burnDir = CircDirection(v, out double planeRemaining, out bool toPlane);
+                    if (toPlane) remaining = planeRemaining;
                     // FORK: R4-169 (r4) -- the periapsis still in the air (or under the ground) when the circularisation ended: burn the whole
                     // difference to a round orbit at this height, the sinking included
                     double floorAlt = body.atmosphere ? body.atmosphereDepth : WarpWatch.MaxTerrain(body);
@@ -250,7 +254,7 @@ namespace AIBridge.Pilot
                         if (need.magnitude < 0.5 || orbit.PeA > floorAlt + 2000)
                         {
                             ap.SetThrottle(0);
-                            Finish("in orbit around " + Places.Name(body) + ": apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km, inclination " + Math.Round(orbit.inclination, 2) + "°; the circularisation left the periapsis under " + Math.Round(floorAlt / 1000, 1) + " km, and the burn went on to raise it");
+                            Finish("in orbit around " + Places.Name(body) + ": apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km, inclination " + Math.Round(orbit.inclination, 2) + "°; the circularisation left the periapsis under " + Math.Round(floorAlt / 1000, 1) + " km, and the burn went on to raise it" + PlaneSaid());
                             break;
                         }
                         ap.SetThrottle(OrbitMath.Clamp(need.magnitude / Math.Max(0.1, rAccel * 1.2), 0.03, 1.0) * rShare);
@@ -260,7 +264,7 @@ namespace AIBridge.Pilot
                     Phase = "circularising, " + Math.Round(Math.Max(0, remaining)) + " m/s to go";
                     // Lean against any climb or sink so the orbit ends up round rather than tilted.
                     double lean = OrbitMath.Clamp(-v.verticalSpeed / 60.0, -0.3, 0.3);
-                    ap.FixedDirection = (horizontal + up * lean).normalized;
+                    ap.FixedDirection = (burnDir + up * lean).normalized;
                     ap.SetAttitude(AttitudeMode.Fixed);
 
                     Guidance.EngineStats(v, out double maxThrust, out double _, out double _, out int burning, out int _);
@@ -292,7 +296,7 @@ namespace AIBridge.Pilot
                             break;
                         }
                         ap.SetThrottle(0);
-                        Finish("in orbit around " + Places.Name(body) + ": apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km, inclination " + Math.Round(orbit.inclination, 2) + "°");
+                        Finish("in orbit around " + Places.Name(body) + ": apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km, inclination " + Math.Round(orbit.inclination, 2) + "°" + PlaneSaid());
                         break;
                     }
                     CheckPropulsion(ap, v, ut, "during circularisation (periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)");
@@ -506,6 +510,41 @@ namespace AIBridge.Pilot
             return h.sqrMagnitude > 1e-6 ? h.normalized : Guidance.East(v);
         }
 
+        // FORK: R4-199 (r4) -- the circularisation toward the plane asked. The launch heading allows for the world's spin only if the
+        // whole orbital speed is built along it; the turn ends when the apoapsis reaches the target, often at a few hundred m/s over
+        // the ground, and the circularisation along the horizontal prograde kept the plane of that moment, where the spin's share is
+        // large: from KSC, inclination 90 asked gave 76.97 and 100 gave 85.75 (both fit about 560 m/s at the turn's end). Now the
+        // burn points along the horizontal speed still needed to be on a round orbit in the plane asked (the speed's direction for
+        // that inclination at this latitude, going north or south as the craft goes), so the plane is set while the speed is low and
+        // the change is cheap. Not more than 20 degrees from the craft's own plane (a bigger change is left out and said in the result);
+        // without an inclination asked, the burn is as before.
+        Vector3d CircDirection(Vessel v, out double remaining, out bool toPlane)
+        {
+            CelestialBody body = v.mainBody;
+            Vector3d up = Guidance.Up(v);
+            Vector3d horizontal = HorizontalPrograde(v);
+            double vc = OrbitMath.CircularSpeed(body, (v.CoMD - body.position).magnitude);
+            remaining = vc - Vector3d.Dot(v.obt_velocity, horizontal);
+            toPlane = false;
+            if (!InclinationAsked) return horizontal;
+            Vector3d north = Guidance.North(v), east = Vector3d.Cross(up, north).normalized;
+            if (Vector3d.Dot(east, Guidance.East(v)) < 0) east = -east;
+            double lat = v.latitude * Math.PI / 180.0;
+            double sinB = OrbitMath.Clamp(Math.Cos(Math.Abs(Inclination) * Math.PI / 180.0) / Math.Max(1e-6, Math.Cos(lat)), -1.0, 1.0);
+            double cosB = Math.Sqrt(Math.Max(0.0, 1.0 - sinB * sinB));
+            if (Vector3d.Dot(horizontal, north) < 0) cosB = -cosB;   // (going south: the descending side of the same plane)
+            Vector3d plane = (north * cosB + east * sinB).normalized;
+            planeTooFar = Vector3d.Angle(plane, horizontal) > 20.0;   // (as of the latest look: the result says it)
+            if (planeTooFar) return horizontal;
+            Vector3d need = plane * vc - Vector3d.Exclude(up, v.obt_velocity);
+            remaining = Vector3d.Dot(need, plane);
+            toPlane = true;
+            return need.sqrMagnitude > 1e-6 && remaining > 0 ? need.normalized : plane;
+        }
+        bool planeTooFar;
+        // FORK: R4-199 (r4) -- the inclination asked beside the one reached
+        string PlaneSaid() => !InclinationAsked ? "" : " (asked " + Math.Round(Inclination, 2) + "°" + (planeTooFar ? "; the craft's plane was more than 20° from it at the circularisation, so the burn kept the craft's own plane: change it with a manoeuvre (ksp_plan)" : "") + ")";
+
         double CircularizeBurnTime(Vessel v, Orbit orbit, out double dv)
         {
             CelestialBody body = v.mainBody;
@@ -593,7 +632,7 @@ namespace AIBridge.Pilot
             if (v == null) return null;
             return new JObj()
                 .Add("target_altitude_m", TargetAltitude)
-                .Add("heading", Math.Round(heading, 1))
+                .Add("heading", Math.Round(startedAt < 0 ? LaunchHeading(v, Inclination, TargetAltitude) : heading, 1))   // FORK: R4-199 (r4) -- not the default 90 before the first frame
                 .Add("apoapsis_m", Math.Round(v.orbit.ApA))
                 .Add("periapsis_m", Math.Round(v.orbit.PeA))
                 .Add("altitude_m", Math.Round(v.altitude));
