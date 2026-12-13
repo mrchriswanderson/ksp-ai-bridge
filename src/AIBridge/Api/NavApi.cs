@@ -1019,7 +1019,9 @@ namespace AIBridge.Api
                 // FORK: R4-182 (r4) -- where over the world: latitude_above ... longitude_below are conditions too
                 "latitude", "longitude",
                 // FORK: R4-252 (r4) -- the air's angles and the craft's turning rate, for a crewed ascent's automatic abort
-                "aoa", "sideslip", "turn_rate" };
+                "aoa", "sideslip", "turn_rate",
+                // FORK: R4-252 v2 (r4) -- the whole angle between the nose and the airflow (aoa is its pitch part, as the flight record)
+                "nose_off_airflow" };
             readonly string[] names;
             readonly List<double>[] series;
             readonly List<double> times = new List<double>();
@@ -1096,7 +1098,7 @@ namespace AIBridge.Api
                     // FORK: cs14 -- F12: as DvAvailable
                     case "dv_left": return R(FlightFixes.DvLeft(v), 0);
                     // FORK: cs18 -- A: the two new values, read in Conditions.cs
-                    case "stage_dv_left": case "warp_rate": case "heat": case "aoa": case "sideslip": case "turn_rate": return Conditions.Extra(v, name);   // FORK: R4-252 (r4) -- aoa, sideslip, turn_rate
+                    case "stage_dv_left": case "warp_rate": case "heat": case "aoa": case "sideslip": case "turn_rate": case "nose_off_airflow": return Conditions.Extra(v, name);   // FORK: R4-252 (r4) -- aoa, sideslip, turn_rate; v2: nose_off_airflow
                     // FORK: R4-182 (r4) -- latitude, longitude -180 to 180 (the game's can run past 180)
                     case "latitude": return R(v.latitude, 3);
                     case "longitude": { double lon = v.longitude % 360.0; if (lon > 180.0) lon -= 360.0; else if (lon < -180.0) lon += 360.0; return R(lon, 3); }

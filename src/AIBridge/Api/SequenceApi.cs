@@ -30,6 +30,11 @@ namespace AIBridge.Api
             public Hold UntilHold = new Hold(0), AbortHold = new Hold(0);
             public volatile bool Awaiting;
             public string UntilMet;
+            // FORK: R4-253 (r4) -- a wait step's expire_if: when it holds, the plan ends done and nothing is stopped (latched in
+            // the physics step as the until is, ExpireMet)
+            public Args ExpireIf;
+            public Hold ExpireHold = new Hold(0);
+            public string ExpireMet;
         }
 
         sealed class Plan
@@ -49,13 +54,16 @@ namespace AIBridge.Api
             public string Tripped, EndedBy;
             // FORK: cs18 -- F25: the craft the plan flies
             public PlanCraft Craft;
+            // FORK: R4-253 (r4) -- where and why an expire_if ended the plan; an abort with keep_program leaves the program running
+            public string Expired;
+            public bool KeepProgram;
         }
 
         static BridgeHost host;
         static Plan current;
         static int nextId = 1;
         // FORK: cs18 -- C: require and abort_if are the plan's, not the command's
-        static readonly HashSet<string> reserved = new HashSet<string> { "do", "until", "timeout_s", "optional", "require", "abort_if" };
+        static readonly HashSet<string> reserved = new HashSet<string> { "do", "until", "timeout_s", "optional", "require", "abort_if", "expire_if" };   // FORK: R4-253 (r4) -- expire_if
         static readonly HashSet<string> forbidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "sequence_start", "sequence_abort", "quit" };
 
         public static bool Running => current != null && current.State == "running";
@@ -64,12 +72,13 @@ namespace AIBridge.Api
         {
             host = h;
             // FORK: cs18 -- C: require and abort_if in the description; F06: the load watch on the host; sec. 3.10: the flight watch, "no thrust" and flameouts
-            Rpc.Sync("sequence_start", "Run a flight plan: a list of steps carried out in order inside the game. params: {name, abort_if, steps:[{do, ...params, require, until, abort_if, timeout_s, optional}]}", Start);
+            // FORK: R4-253 (r4) -- expire_if on a wait step; keep_program on an abort
+            Rpc.Sync("sequence_start", "Run a flight plan: a list of steps carried out in order inside the game. params: {name, abort_if, steps:[{do, ...params, require, until, abort_if, expire_if (wait steps), timeout_s, optional}]}", Start);
             if (h.GetComponent<PlanLoadWatch>() == null) h.gameObject.AddComponent<PlanLoadWatch>();
             if (h.GetComponent<FlightWatch>() == null) h.gameObject.AddComponent<FlightWatch>();
             // FORK: cs61 -- all: every step; otherwise a window once a plan is long
             Rpc.Sync("sequence_status", "Progress of the current or last flight plan. params: {all: bool (every step; by default a plan of more than " + StatusWindowAbove + " steps shows the counts, the last finished steps, the current one and the next ones)}", a => Status(a.Bool("all", false))).AlwaysAllowed = true;
-            Rpc.Sync("sequence_abort", "Stop the running flight plan and its autopilot program.", Abort);
+            Rpc.Sync("sequence_abort", "Stop the running flight plan and the running autopilot program (the throttle to 0, the holds let go), whoever started it. params: {keep_program: bool (end the plan only: the program, throttle and holds stay as they are)}", Abort);
         }
 
         // FORK: cs61 -- 2026-12-07: 600 steps, for building and refining long programs
@@ -123,6 +132,12 @@ namespace AIBridge.Api
                 step.Require = PlanGuards.Read(s, "require", "steps[" + n + "]");
                 step.AbortIf = PlanGuards.Read(s, "abort_if", "steps[" + n + "]", out double stepHoldS);
                 step.AbortHold = new Hold(stepHoldS);   // FORK: R4-99 (r4)
+                // FORK: R4-253 (r4) -- a watcher's wait beside a running program (an ascent) had no quiet end: a require that failed
+                // after the guarded part of the climb was the safe stop, and it stopped the ascent (cut at 53 km). expire_if, on a wait step
+                step.ExpireIf = PlanGuards.Read(s, "expire_if", "steps[" + n + "]", out double expireHoldS);
+                if (step.ExpireIf != null && what != "wait")
+                    throw new ApiException("steps[" + n + "]: expire_if is read on a wait step only: when it holds, the plan ends as done, the steps after it are skipped and nothing is stopped. Put the command after a wait that has the expire_if, or use abort_if (the safe stop).");
+                step.ExpireHold = new Hold(expireHoldS);
                 // FORK: cs27 -- a step LunaMultiplayer does not support refuses the plan before it starts
                 string notInMultiplayer = what == "wait" ? null : Multiplayer.Refusal(what, step.Params);
                 if (notInMultiplayer != null) throw new ApiException("steps[" + n + "]: " + notInMultiplayer);
@@ -146,6 +161,10 @@ namespace AIBridge.Api
             if (anyOf.Count > 0)
                 reply.Add("until_note", "An until of several conditions ends on the FIRST that holds: step " + string.Join("; ", anyOf.GetRange(0, Math.Min(anyOf.Count, 5)).ToArray()) +
                     (anyOf.Count > 5 ? "; and " + (anyOf.Count - 5) + " more steps" : "") + ". Conditions that must hold together go in \"all\": {...}.");
+            // FORK: R4-253 (r4) -- a first step's expire_if that already holds ends the plan at once, said here (nothing is done)
+            string expiresNow = plan.Steps[0].ExpireIf != null ? NavApi.Met(plan.Steps[0].ExpireIf, PlanGuards.Flown()) : null;
+            if (expiresNow != null)
+                reply.Add("expire_note", "Step 1's expire_if holds already (" + expiresNow + "): the plan ends at once as done and its later steps are skipped" + (plan.Steps[0].ExpireHold.ForS > 0 ? " once it has held " + plan.Steps[0].ExpireHold.ForS + " s" : "") + ".");
             return reply;
         }
 
@@ -164,9 +183,14 @@ namespace AIBridge.Api
         static object Abort(Args a)
         {
             if (!Running) throw new ApiException("No flight plan is running.");
+            // FORK: R4-253 (r4) -- keep_program: the plan ends, the program (an ascent beside a watcher) flies on; upstream: always released
+            current.KeepProgram = a.Bool("keep_program", false);
             current.AbortRequested = true;
-            Autopilot.I.Release("flight plan aborted", true);
-            return Status();
+            if (!current.KeepProgram) Autopilot.I.Release("flight plan aborted", true);
+            JObj o = Status();
+            if (current.KeepProgram)
+                o.Add("program_note", Autopilot.I.Program != null ? Autopilot.I.Program.Name + " (" + Autopilot.I.Program.Phase + ") flies on; ksp_autopilot action=abort stops it." : "No autopilot program was running; the throttle and holds are as they were.");
+            return o;
         }
 
         public static JObj Status() { return Status(false); }
@@ -179,6 +203,7 @@ namespace AIBridge.Api
             o.Add("id", current.Id).Add("name", current.Name).Add("state", current.State);
             o.Add("step", Math.Min(current.Index + 1, current.Steps.Count) + " of " + current.Steps.Count);
             if (current.Error != null) o.Add("error", current.Error);
+            if (current.Expired != null) o.Add("expired", current.Expired);   // FORK: R4-253 (r4)
             if (Running && Autopilot.I.Program != null) o.Add("autopilot", Autopilot.I.Program.Name + ": " + Autopilot.I.Program.Phase);
             o.Add("running_real_s", Math.Round(Time.realtimeSinceStartup - current.StartedReal));
             var steps = new List<object>();
@@ -208,14 +233,14 @@ namespace AIBridge.Api
         {
             if (current == null) return null;
             if (current.State == "running") return "flight plan '" + current.Name + "' step " + (current.Index + 1) + " of " + current.Steps.Count + " (" + current.Steps[current.Index].Do + ")";
-            return "flight plan '" + current.Name + "' " + current.State + (current.Error != null ? ": " + current.Error : "");
+            return "flight plan '" + current.Name + "' " + current.State + (current.Error != null ? ": " + current.Error : current.Expired != null ? ": " + current.Expired : "");   // FORK: R4-253 (r4) -- expired
         }
 
         static void Finish(Plan plan, string state, string error)
         {
             plan.State = state;
             plan.Error = error;
-            string text = "flight plan '" + plan.Name + "' " + state + (error != null ? ": " + error : "");
+            string text = "flight plan '" + plan.Name + "' " + state + (error != null ? ": " + error : plan.Expired != null ? ": " + plan.Expired : "");   // FORK: R4-253 (r4) -- expired
             Autopilot.I.Log.Add(text);
             host.Note(text);
             try { ScreenMessages.PostScreenMessage("AI " + text, 6f, ScreenMessageStyle.UPPER_CENTER); } catch { }
@@ -304,7 +329,8 @@ namespace AIBridge.Api
                     {
                         // FORK: cs18 -- C: the abort_if's each frame of the program; the safe stop keeps the attitude hold
                         if ((call.Error = Guard(plan, step)) != null) break;
-                        if (Interrupted(plan, deadline, out string why)) { call.Error = why; Autopilot.I.Release("flight plan: " + why, true); break; }
+                        // FORK: R4-253 (r4) -- an abort with keep_program leaves the step's program flying
+                        if (Interrupted(plan, deadline, out string why)) { call.Error = why; if (!(plan.AbortRequested && plan.KeepProgram)) Autopilot.I.Release("flight plan: " + why, true); break; }
                         yield return null;
                     }
                     // FORK: R4-222 test fix -- a program that ran before this step and that this step ended (an abort) is not the step's failure
@@ -313,19 +339,24 @@ namespace AIBridge.Api
                     if (call.Error == null) step.Note = Autopilot.I.ProgramsFinished != programsBefore ? Autopilot.I.LastProgramSummary : Brief(call.Result);
                 }
 
+                string expired = null;   // FORK: R4-253 (r4) -- what the wait step's expire_if found
                 if (call.Error == null && step.Until != null)
                 {
                     string met = null;
                     // FORK: R4-171 (r4) -- the until is checked in the physics step too (PhysicsTick latches it), with its for_s; and a burn
                     // whose engines stop with the throttle up fails, since its until cannot come (it ran to the 1800 s step timeout)
                     step.UntilMet = null;
+                    step.ExpireMet = null;
                     step.Awaiting = true;
                     bool hadThrust = false;
                     double noThrustSince = -1;
-                    while (met == null)
+                    while (met == null && expired == null)
                     {
                         Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
-                        met = step.UntilMet ?? step.UntilHold.Check(NavApi.Met(step.Until, v), Planetarium.GetUniversalTime());
+                        // FORK: R4-253 (r4) -- the until first (in the same frame it wins over the expire_if), unless the expire_if was latched first
+                        met = step.UntilMet ?? (step.ExpireMet == null ? step.UntilHold.Check(NavApi.Met(step.Until, v), Planetarium.GetUniversalTime()) : null);
+                        if (met == null) expired = Expires(step, v);
+                        if (expired != null) break;
                         if (met == null && v != null)
                         {
                             string stopped = EnginesStopped(v, ref hadThrust, ref noThrustSince);
@@ -341,14 +372,32 @@ namespace AIBridge.Api
                 }
                 else if (call.Error == null && step.Do == "wait")
                 {
-                    // FORK: cs18 -- C: the abort_if's each frame of a pause
-                    while (Time.realtimeSinceStartup < deadline && !plan.AbortRequested && host.AiEnabled && (call.Error = Guard(plan, step)) == null) yield return null;
+                    // FORK: cs18 -- C: the abort_if's each frame of a pause; R4-253 (r4): and its expire_if
+                    step.ExpireMet = null;
+                    step.Awaiting = true;
+                    while (Time.realtimeSinceStartup < deadline && !plan.AbortRequested && host.AiEnabled && (call.Error = Guard(plan, step)) == null
+                        && (expired = Expires(step, PlanGuards.Flown())) == null) yield return null;
+                    step.Awaiting = false;
                     // FORK: cs18 -- F26: a short pause as given, 1.46 s not "1 s"; upstream: Math.Round(step.TimeoutS)
                     step.Note = "paused " + Math.Round(step.TimeoutS, step.TimeoutS < 10f ? 2 : 0) + " s";
                 }
 
+                // FORK: R4-253 (r4) -- an abort_if that fired in the same physics step is the plan's end, not the expiry
+                if (expired != null && plan.Tripped != null) { expired = null; call.Error = plan.Tripped; }
                 // FORK: cs18 -- F06: why, when a load ended it
                 if (plan.AbortRequested) { step.State = "aborted"; Finish(plan, "aborted", (plan.EndedBy != null ? plan.EndedBy + "; " : "") + "stopped at " + label); yield break; }
+                // FORK: R4-253 (r4) -- the expire_if held: the plan is done, the later steps skipped, nothing stopped (no program, throttle,
+                // warp or hold touched)
+                if (expired != null)
+                {
+                    step.State = "expired";
+                    step.Note = "expire_if " + expired;
+                    int skipped = 0;
+                    for (int k = plan.Index + 1; k < plan.Steps.Count; k++) { plan.Steps[k].State = "skipped"; skipped++; }
+                    plan.Expired = "expired at " + label + ", expire_if " + expired + "; " + (skipped == 0 ? "no step after it" : skipped == 1 ? "the step after it skipped" : "the " + skipped + " steps after it skipped") + ", nothing stopped";
+                    Finish(plan, "done", null);
+                    yield break;
+                }
                 if (call.Error != null)
                 {
                     step.Note = call.Error;
@@ -406,8 +455,18 @@ namespace AIBridge.Api
             Step step = plan.Steps[plan.Index];
             if (step.State != "running" || plan.Tripped != null || plan.AbortRequested) return;
             Guard(plan, step);
-            if (step.Awaiting && step.UntilMet == null && step.Until != null)
+            // FORK: R4-253 (r4) -- the until and the expire_if latched, whichever holds first (the until in the same step)
+            if (step.Awaiting && step.UntilMet == null && step.ExpireMet == null && step.Until != null)
                 step.UntilMet = step.UntilHold.Check(NavApi.Met(step.Until, PlanGuards.Flown()), Planetarium.GetUniversalTime());
+            if (step.Awaiting && step.UntilMet == null && step.ExpireMet == null && step.ExpireIf != null)
+                step.ExpireMet = step.ExpireHold.Check(NavApi.Met(step.ExpireIf, PlanGuards.Flown()), Planetarium.GetUniversalTime());
+        }
+
+        /// <summary>FORK: R4-253 (r4) -- a wait step's expire_if: what held (latched in the physics step, or now, with its for_s), or null.</summary>
+        static string Expires(Step step, Vessel v)
+        {
+            if (step.ExpireIf == null) return null;
+            return step.ExpireMet ?? step.ExpireHold.Check(NavApi.Met(step.ExpireIf, v), Planetarium.GetUniversalTime());
         }
 
         static string Guard(Plan plan, Step step)

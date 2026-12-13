@@ -90,6 +90,7 @@ Six more after them, in missions recorded since 2026-12-10, name the hottest par
 | `hottest_exposed_pct` | The share of its skin in the air flow: low in a heat shield's wake | <!-- r4 -->
 | `hottest_convection_kw` | The heat the air flow puts into it, in kW | <!-- r4 -->
 | `air_margin_game_m`, `air_margin_estimate_m` | How far behind the centre of mass the air pushes on the craft, in metres, by the game's own forces and by the reckoning `ksp_build`'s aero estimate uses, for the same airflow and Mach number; negative is ahead of it: the air turns the nose further off and the craft tumbles unless its steering holds it. Empty under 2 kPa or with the nose within 0.3° of the airflow. The first time in a mission the game has the craft unstable where the estimate says stable, an `aero_check` event names the three parts the two reckon most differently | <!-- r4 -->
+| `nose_off_airflow_deg` | The whole angle between the nose and the airflow, both parts together (`aoa_deg` and `sideslip_deg` are its parts), never negative: the value the `nose_off_airflow_above` condition reads. Empty below 12 m/s | <!-- r4 -->
 
 A mission flown on through the build that added them keeps its file: its header gets the new names once, and its rows from before read as empty in them. Read the columns by their names in the header, not by place.
 

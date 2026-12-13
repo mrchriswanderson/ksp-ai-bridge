@@ -328,17 +328,20 @@ namespace AIBridge.Api
             if (name == "stage_dv_left") return Math.Round(StageDvLeft(v), 0);
             // FORK: R4-79 (r4) -- the hottest part's temperature as a percentage of what destroys it (inside or skin, the nearer)
             if (name == "heat") return v != null ? Math.Round(StructureApi.Hottest(v, out Part _) * 100.0, 1) : double.NaN;
-            // FORK: R4-252 (r4) -- aoa: the whole angle between the nose and the airflow (pitch and yaw together, as ksp_air measures it;
-            // the flight record's aoa_deg and sideslip_deg are its two parts); sideslip: the airflow from the right of the nose positive;
-            // both not known below 12 m/s through the air (on the pad they mean nothing), as the flight record. turn_rate: how fast the
-            // craft turns, degrees a second, every axis together (a tumble)
-            if (name == "aoa" || name == "sideslip")
+            // FORK: R4-252 (r4) -- the air's angles, as the flight record and ksp_air give them: aoa the pitch-plane part (the nose above the
+            // airflow positive; aoa_deg, angle_of_attack_deg), sideslip the sideways part (the airflow from the right of the nose
+            // positive), nose_off_airflow the whole angle, both parts together (nose_off_the_way_it_flies_deg); none known below 12 m/s
+            // through the air (on the pad they mean nothing). turn_rate: how fast the craft turns, degrees a second, every axis together.
+            // v2: aoa was the whole angle; an abort watcher's aoa_above 10 fired (10.1) where the record's aoa_deg read -5.0 (sideslip_deg
+            // 8.7) and was taken for a false trigger: one name had two meanings
+            if (name == "aoa" || name == "sideslip" || name == "nose_off_airflow")
             {
                 if (v == null || v.ReferenceTransform == null) return double.NaN;
                 Vector3d air = Aero.AirVelocity(v);
                 if (air.magnitude < 12) return double.NaN;
                 Transform t = v.ReferenceTransform;
-                if (name == "aoa") return Math.Round(Vector3d.Angle(air, (Vector3d)t.up), 1);
+                if (name == "nose_off_airflow") return Math.Round(Vector3d.Angle(air, (Vector3d)t.up), 1);
+                if (name == "aoa") return Math.Round(Math.Atan2(Vector3d.Dot(air, (Vector3d)t.forward), Vector3d.Dot(air, (Vector3d)t.up)) * 180.0 / Math.PI, 1);
                 return Math.Round(Math.Atan2(Vector3d.Dot(air, (Vector3d)t.right), Vector3d.Dot(air, (Vector3d)t.up)) * 180.0 / Math.PI, 1);
             }
             if (name == "turn_rate") return v != null ? Math.Round(v.angularVelocity.magnitude * 180.0 / Math.PI, 1) : double.NaN;

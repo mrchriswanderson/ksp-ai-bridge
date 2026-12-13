@@ -5,6 +5,17 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- A flight plan can watch beside a running program and end quietly: a wait step's `expire_if` ends the plan as done when
+  it holds, the steps after it are skipped, and nothing is stopped (no program, throttle, warp or hold is touched). An abort
+  watcher beside `ksp_ascent` had no quiet way out: it ended on a failed `require` once the guarded part of the climb was
+  over, and the safe stop that follows stopped the ascent too, at 53 km. `ksp_flight_plan` `abort` now says that it stops
+  the running autopilot program, whoever started it; with `keep_program: true` it ends the plan only.
+- Conditions for an automatic abort: `nose_off_airflow` (the whole angle between the nose and the airflow), `aoa` and
+  `sideslip` (its two parts, as the flight record's `aoa_deg` and `sideslip_deg`) and `turn_rate` (degrees a second), each
+  with `_above` and `_below`, none of the angles known below 12 m/s through the air; and `part_lost: true`, once the craft
+  flown has lost a part since the wait began (destroyed or come off by force; staging does not count). The flight record
+  has the whole angle too (`nose_off_airflow_deg`): an abort watcher's 10° bar fired on a craft whose whole angle swung
+  to 10° in a good climb while `aoa_deg`, the pitch part alone, read -5.
 - Outside a career, `preflight` says which building levels a career would need for the craft (`career_levels`: the launch
   pad or runway level for its size and mass, the VAB or SPH level for its parts). A sandbox has no building limits, and a
   craft rehearsed there, 41.3 m tall, was refused by a career's level 2 pad (36 m).

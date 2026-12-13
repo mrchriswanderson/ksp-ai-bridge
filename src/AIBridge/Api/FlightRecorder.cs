@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.10.0
-// Changed: 2026-12-10 05:09:36 PM PST
+// Version: 1.11.0
+// Changed: 2026-12-13 10:26:09 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
@@ -803,7 +803,10 @@ namespace AIBridge.Api
             // FORK: R4-129 v2 (r4) -- the hottest part's skin share in the air flow (a heat shield's wake) and its convective heating
             "hottest_exposed_pct", "hottest_convection_kw",
             // FORK: R4-246 (r4) -- how far behind the centre of mass the air pushes: by the game's forces, and by ksp_build's estimate for the same airflow
-            "air_margin_game_m", "air_margin_estimate_m"
+            "air_margin_game_m", "air_margin_estimate_m",
+            // FORK: R4-252 v2 (r4) -- the whole angle between the nose and the airflow, the one nose_off_airflow_above reads (aoa_deg and
+            // sideslip_deg are its two parts)
+            "nose_off_airflow_deg"
         };
 
         static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
@@ -855,7 +858,7 @@ namespace AIBridge.Api
             bool commNet = HighLogic.CurrentGame != null && HighLogic.CurrentGame.Parameters.Difficulty.EnableCommNet;
             c.Add(commNet && v.connection != null ? Num(v.connection.SignalStrength * 100.0, 0) : "");
             c.Add(evt);
-            AirAngles(v, out string aoa, out string slip);
+            AirAngles(v, out string aoa, out string slip, out string offAir);
             c.Add(aoa); c.Add(slip);
             // (the angle the attitude hold is set to: the angle of attack for angle_of_attack, the pitch for pitch_heading)
             AttitudeMode hold = Autopilot.I.Mode;
@@ -875,6 +878,7 @@ namespace AIBridge.Api
             double mg = double.NaN, me = double.NaN;
             try { AirApi.Margins(v, false, out mg, out me, out string _); } catch (Exception) { }
             c.Add(double.IsNaN(mg) ? "" : Num(mg, 2)); c.Add(double.IsNaN(me) ? "" : Num(me, 2));
+            c.Add(offAir);   // FORK: R4-252 v2 (r4)
             // FORK: R4-246 (r4) -- the first time in a mission the two differ by over 0.3 m in pressing air, every part's share goes to
             // KSP.log (aeroplanes read 0.6 m apart with no event: elevons' trim, or the wings' own figures)
             if (aeroLogged != cur && Math.Abs(me - mg) > 0.3 && v.dynamicPressurekPa >= 5.0)
@@ -915,9 +919,9 @@ namespace AIBridge.Api
         /// positive with the nose above the airflow, the sideslip positive with the airflow coming from the right of the
         /// nose (ksp_air's signs). Both empty below 12 m/s through the air, where the hold reads 0.
         /// </summary>
-        static void AirAngles(Vessel v, out string aoa, out string slip)
+        static void AirAngles(Vessel v, out string aoa, out string slip, out string offAir)
         {
-            aoa = ""; slip = "";
+            aoa = ""; slip = ""; offAir = "";   // FORK: R4-252 v2 (r4) -- and the whole angle
             Transform t = v.ReferenceTransform;
             if (t == null) return;
             Vector3d air = Aero.AirVelocity(v);
@@ -925,6 +929,7 @@ namespace AIBridge.Api
             double along = Vector3d.Dot(air, t.up);
             aoa = Num(Aero.AngleOfAttack(v), 1);
             slip = Num(Math.Atan2(Vector3d.Dot(air, t.right), along) * Aero.Rad2Deg, 1);
+            offAir = Num(Vector3d.Angle(air, (Vector3d)t.up), 1);
         }
 
         static double Heat(Vessel v)
@@ -1336,4 +1341,6 @@ namespace AIBridge.Api
 //                     and one aero_check event per mission when the game has the craft unstable
 //                     where ksp_build's estimate says stable. Once per mission, when the two differ by
 //                     over 0.3 m, every part's share goes to KSP.log (control surfaces marked).
+// 2026-12-13 - 1.11.0: R4-252 v2 (r4): nose_off_airflow_deg in samples.csv, the whole angle between
+//                     the nose and the airflow (aoa_deg and sideslip_deg are its parts).
 //-------------------------------------------------------------------------------------/

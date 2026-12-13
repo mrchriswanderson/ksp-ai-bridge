@@ -1859,9 +1859,12 @@ apoapsis, periapsis, time_to_apoapsis, time_to_periapsis, mach, dynamic_pressure
 mass (t), pitch, heading, roll, g_force, distance_to_target, relative_speed (to the target), dv_left,
 stage_dv_left (the stage now firing), warp_rate (1 normal, 2 to 4 physics warp, 5 and up on rails),
 heat (the hottest part's temperature, percent of what destroys it: inside or skin, the nearer),
-latitude, longitude (degrees, longitude -180 to 180)"""
+latitude, longitude (degrees, longitude -180 to 180), aoa (degrees of the nose above the airflow, its pitch part, as
+the flight record's aoa_deg), sideslip (its sideways part), nose_off_airflow (the whole angle between the nose and the
+airflow, both parts together), turn_rate (degrees a second, every axis)"""
 # FORK: R4-79 (r4) -- heat, watchable and a condition (heat_above in an entry's abort_if)
 # FORK: R4-182 (r4) -- latitude, longitude
+# FORK: R4-252 v2 (r4) -- aoa, sideslip, nose_off_airflow, turn_rate in the list
 
 WAIT_CONDITIONS = """program_done (true), ut, altitude_above, altitude_below, apoapsis_above, apoapsis_below,
 periapsis_above, periapsis_below, time_to_apoapsis_below, time_to_periapsis_below, vertical_speed_above,
@@ -1878,11 +1881,15 @@ flown lost a part since the wait, step or plan began: destroyed, or come off by 
 not count)."""
 # FORK: R4-182 (r4) -- biome_changed, biome
 # FORK: R4-252 (r4) -- part_lost; aoa, sideslip, turn_rate below
-WAIT_CONDITIONS += """ aoa_above / aoa_below: the whole angle between the nose and the airflow in degrees (sideslip_above: its
-sideways part; neither is known below 12 m/s through the air, so neither holds on the pad); turn_rate_above: how fast
-the craft turns, degrees a second. A crewed ascent's automatic abort, as a second plan beside ksp_ascent: a wait
-step until {"part_lost": true, "all": {"aoa_above": 10, "altitude_below": 30000}} (either holds), then control
-abort=true."""
+# FORK: R4-252 v2 (r4) -- aoa is the pitch part (as the record's aoa_deg), nose_off_airflow the whole angle; the example's bar
+WAIT_CONDITIONS += """ The air's angles, in degrees, as the flight record and ksp_air give them: aoa_above / aoa_below
+the nose above the airflow (its pitch part, signed: below the airflow is negative), sideslip_above / _below its sideways
+part, nose_off_airflow_above the whole angle (both parts together, never negative: the one to guard a crewed ascent on);
+none is known below 12 m/s through the air, so none holds on the pad. turn_rate_above: how fast the craft turns, degrees
+a second. A crewed ascent's automatic abort, as a second plan beside ksp_ascent: a wait step until {"for_s": 0.5,
+"part_lost": true, "turn_rate_above": 25, "all": {"nose_off_airflow_above": 15, "dynamic_pressure_above": 3,
+"altitude_below": 30000}} (any one holding for 0.5 s), then control abort=true. Read the craft's own wobble in a
+rehearsal's record first (aoa_deg and sideslip_deg, nose_off_airflow_deg): a bar inside it aborts a good flight."""
 # FORK: cs18 -- A: any watched value as a condition, "all" groups; F07: "any of" said
 # FORK: R4-54 (r4) -- body beside conditions on the flight qualifies them
 WAIT_CONDITIONS += """ Also <value>_above and <value>_below for any value watch knows (below), e.g.
@@ -2269,6 +2276,7 @@ def t_science(a):
       in the air flow; low in a heat shield's wake) and hottest_convection_kw, the part heat_pct is read
       from, since 2026-12-10; air_margin_game_m and air_margin_estimate_m, how far behind the centre of mass
       the air pushes by the game's forces and by ksp_build's estimate (negative: ahead, unstable), since
+      2026-12-13; nose_off_airflow_deg, the whole angle aoa_deg and sideslip_deg are the parts of, since
       2026-12-13, ...), at most 'rows'
       spread evenly with the event rows kept, 'columns' to pick some, from_ut/to_ut for a stretch.
       events: its events (staging, holds, warp, programs, funds, contracts, the game's errors; in multiplayer a
@@ -3183,6 +3191,7 @@ def t_debug(a):
 
 
 # FORK: cs18 -- C: require and abort_if, checked by the game each frame at any warp; F05, F06, F07, F24, F25, F26: what a plan does
+# FORK: R4-253 (r4) -- expire_if, a watcher's quiet end
 # FORK: R4-105 (r4) -- a require on a wait step is read before the wait
 FLIGHT_PLAN_GUARDS = """Checks, done by the game in the frame a value crosses its mark, at any warp, while you
 think (conditions as in ksp_wait, the watched values included): "require": {...} on a step is checked once
@@ -3208,7 +3217,14 @@ warp step runs until it arrives (events and chat don't end it), or as ksp_warp s
 warp to=soi fails if the craft is still in the same sphere of influence. A quickload or a revert ends a running plan and its autopilot
 program; start a new one for the loaded flight. A plan flies the craft it started with (through staging, a
 dock, and steps that switch, such as eva or switch_vessel): if another craft is taken some other way (a
-click in the game, a kerbal's EVA), the plan ends before its next step; only the warp is stopped."""
+click in the game, a kerbal's EVA), the plan ends before its next step; only the warp is stopped.
+"expire_if": {...} on a wait step (conditions as in until, for_s too) is the quiet end of a watcher that runs
+beside a program it did not start (an ascent): when it holds, the plan ends as done (status "expired"), the steps
+after it are skipped, and nothing is stopped: no program, throttle, warp or hold is touched. If the until and the
+expire_if hold in the same moment, the until wins. Example, an abort watcher beside ksp_ascent:
+[{"do":"wait","until":{"nose_off_airflow_above":15,"part_lost":true},"expire_if":{"altitude_above":30000,"program_done":true},
+ "timeout_s":900},{"do":"control","abort":true},...]. The wait's timeout_s still fails the plan (the safe stop
+stops the ascent): give a watcher a timeout_s longer than the part it guards."""
 
 # FORK: cs18 -- C: FLIGHT_PLAN_GUARDS joined in after the steps' keys; F07
 # FORK: R4-198 (r4) -- an until is "any of", said with the trap a hop fell into
@@ -3234,7 +3250,9 @@ while a program started before it runs goes at once and the program runs on.
 A step that opens the throttle from rest, a stable orbit or the pad (control with throttle, ascent, execute_node,
 land, fly takeoff) first waits for the craft to settle (the settle gate: ksp_land's description); a pending clock
 sync is let in meanwhile. Add "settle": false to such a step to skip it.
-Then ksp_wait until={"sequence_done": true}. action=status shows each step's result; abort stops it."""
+Then ksp_wait until={"sequence_done": true}. action=status shows each step's result; abort stops the plan AND the
+running autopilot program, whoever started it (throttle to 0, holds let go); abort with keep_program=true ends the
+plan only (a watcher beside an ascent: the ascent flies on)."""
 
 
 @tool("ksp_flight_plan", FLIGHT_PLAN_DESCRIPTION,
@@ -3243,6 +3261,8 @@ Then ksp_wait until={"sequence_done": true}. action=status shows each step's res
        "steps": {"type": "array", "items": {"type": "object"}, "description": "Steps for action=start."},
        # FORK: cs18 -- C: the plan's own abort_if
        "abort_if": {"type": "object", "description": "Conditions checked every frame all through the plan: any one met is the safe stop and the plan ends as failed (\"body\" beside others qualifies them: {\"altitude_below\": 60000, \"body\": \"Kerbin\"}). One that already holds refuses the plan."},
+       # FORK: R4-253 (r4) -- end the plan only
+       "keep_program": desc(BOOL, "action=abort: end the plan only; a running autopilot program, the throttle and the holds stay as they are."),
        # FORK: cs61
        "all": desc(BOOL, "action=status: list every step (by default a plan of more than 40 steps shows the counts, the last finished steps, the current one and the next ten).")},
       ["action"], title="Flight plan")
@@ -3252,7 +3272,8 @@ def t_flight_plan(a):
         # FORK: cs61 -- all: every step; by default a window once a plan is long
         return text(rpc("sequence_status", {"all": bool(a.get("all"))}))
     if action == "abort":
-        return text(rpc("sequence_abort"))
+        # FORK: R4-253 (r4) -- keep_program passed on
+        return text(rpc("sequence_abort", {"keep_program": bool(a.get("keep_program"))}))
     if not a.get("steps"):
         raise BridgeError("Give 'steps'.")
     # FORK: cs18 -- C: the plan's own abort_if passed on
