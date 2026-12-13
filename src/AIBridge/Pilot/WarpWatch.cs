@@ -358,9 +358,38 @@ namespace AIBridge.Pilot
             if (last < 0 || now < ecUTs[last] || v.id != ecVessel || Math.Abs(max - ecMaxSeen) > 1e-3 * Math.Max(1.0, max))
             {
                 ecVessel = v.id; belowTold = false; ecMaxSeen = max; ecShade = shade;
+                steepestFall = 0; longestFrame = 0; coarseCut = false;
                 ecUTs.Clear(); ecVals.Clear();
                 ecUTs.Add(now); ecVals.Add(ec);
                 return double.NaN;
+            }
+            // FORK: R4-242 v2 (r4) -- check C1 (2026-12-13, an awake probe with panels out, 104 x 655 km Kerbin orbit, 3,240 s,
+            // ksp_warp seconds=64800 at 100,000x) still had six "would run out" stops at 208 of 210 EC: one frame there spans most of
+            // an orbit, so each reading lands at a random point of day and night and any rate from them is noise. With panels out
+            // and a frame (or a physics step) longer than 2 % of the orbit (of a day on the ground), no rate is projected: the warp
+            // ends only when the charge is within one frame's worst fall of the floor (the steepest fall seen, per game second, times
+            // the longest frame seen), which a craft whose panels cannot keep up still reaches, a few frames before it is flat.
+            double frame = Math.Max(TimeWarp.fixedDeltaTime, now - ecUTs[last]);
+            if (panels && !double.IsNaN(cycle) && !double.IsInfinity(cycle) && cycle > 0 && frame > 0.02 * cycle)
+            {
+                if (now > ecUTs[last])
+                {
+                    double fall = (ecVals[last] - ec) / (now - ecUTs[last]);
+                    if (fall > steepestFall) steepestFall = fall;
+                }
+                if (frame > longestFrame) longestFrame = frame;
+                ecShade = shade;
+                ecUTs.Clear(); ecVals.Clear();
+                ecUTs.Add(now); ecVals.Add(ec);
+                if (steepestFall <= 1e-6 || ec - floor > steepestFall * longestFrame) return double.NaN;
+                // (in the dark with panels out, as at the floor: the sun will charge it again; a long night on the ground is warped through)
+                if (PanelsDark(v)) return double.NaN;
+                coarseCut = true;
+                string awakeCoarse = AwakeCores(v);
+                why = "the electric charge could run out before the next reading: " + Math.Round(ec, 1) + " of " + Math.Round(max, 1) + " EC, falling up to "
+                    + Math.Round(steepestFall, 4) + " EC/s at times, and one frame at this warp is about " + Span(longestFrame) + " of game time; the warp ends here so the craft stays controllable"
+                    + (awakeCoarse != null ? ". Set " + awakeCoarse + " to hibernate in warp (ksp_part_action action=set field=hibernateOnWarp value=true), or warp less at a time" : ". Turn things off, warp at a lower rate, or warp less at a time");
+                return now;
             }
             // FORK: R4-242 (r4) -- with panels out, the samples also start again when the craft passes into or out of a world's shadow
             // (the floor's "told" is kept): a rate taken across a sunrise still held the night's fall, so an awake probe's long warp
@@ -424,8 +453,13 @@ namespace AIBridge.Pilot
             if (!double.IsNaN(chargeAt) || v == null) { liftSinceUT = double.NaN; return false; }
             v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
             if (max <= 0 || ec <= 0.1 * max) { liftSinceUT = double.NaN; return false; }
+            // FORK: R4-242 v2 (r4) -- a stop from the coarse-warp rule holds until the charge is a frame's worst fall above the floor
+            // again (else the warp went on at once and the next frame stopped it, over and over)
+            if (coarseCut && v.id == ecVessel && ec - 0.05 * max <= steepestFall * longestFrame) { liftSinceUT = double.NaN; return false; }
             if (double.IsNaN(liftSinceUT) || now < liftSinceUT) { liftSinceUT = now; liftSinceReal = real; return false; }
-            return now - liftSinceUT >= 10 && real - liftSinceReal >= 1f;
+            bool lift = now - liftSinceUT >= 10 && real - liftSinceReal >= 1f;
+            if (lift) coarseCut = false;
+            return lift;
         }
 
         /// <summary>R4-153: any solar panel extended (its charge comes and goes with the sun).</summary>
@@ -442,6 +476,8 @@ namespace AIBridge.Pilot
         static Guid ecVessel = Guid.Empty;   // (the craft the samples are of)
         static double ecMaxSeen = double.NaN;   // FORK: R4-226 (r4) -- (and its capacity then)
         static bool ecShade;   // FORK: R4-242 (r4) -- (and, with panels out, whether it was in a world's shadow then)
+        static double steepestFall, longestFrame;   // FORK: R4-242 v2 (r4) -- (coarse warp, panels out: the worst fall per game second and the longest frame seen)
+        static bool coarseCut;   // (and whether the stop standing came from that rule)
 
         /// <summary>
         /// R4-153 (review): solar panels out and none of them making charge, in a shadow or at night: the sun comes back.
