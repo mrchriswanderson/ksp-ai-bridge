@@ -62,6 +62,12 @@ namespace AIBridge.Api
         // FORK: cs70 (r4) phase 2 -- the shared alarms (lmp-cs41 phase 2: UT, owner, name), earliest first
         static List<object> gateAlarms = new List<object>();
         static bool gateHasAlarms;
+        // FORK: cs70 (r4) R12 -- the pause of the warp under way (lmp-cs41 (33)): its words, who, whose warp, seconds left (null/-1: none)
+        static string gatePause, gatePauseBy, gatePauseWarper;
+        static double gatePauseLeft = -1;
+
+        /// <summary>The pause of the warp under way in words, or null (for WarpWatch: a program's warp goes on after it).</summary>
+        public static string PausedNow() { if (!Connected) return null; ReadLocalGate(false); return gateLocal ? gatePause : null; }
         static double gateTurnLeft = double.NaN;
         static string[] gateQueue = new string[0];
         static int gateQueuePlace;
@@ -289,7 +295,17 @@ namespace AIBridge.Api
                             first = "no-warp window by " + owner + (string.IsNullOrEmpty(reason) ? "" : " (" + reason + ")")
                                 + (open ? ", open until ended" : ", until " + until.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC (" + Left(until) + " left)");
                     }
+                // FORK: cs70 (r4) R12 -- a pause of the warp under way (lmp-cs41 (33)): for everyone, the warper too
+                string pauseBy = StaticValue(lmpGate, "PauseBy") as string;
+                double pauseLeft = StaticValue(lmpGate, "PauseSecondsLeft") is double pl ? pl : -1;
+                gatePause = string.IsNullOrEmpty(pauseBy) || pauseLeft <= 0 ? null
+                    : "the warp is paused by " + pauseBy + (StaticValue(lmpGate, "PauseReason") is string pr && pr.Length > 0 ? " (" + pr + ")" : "")
+                      + ", " + Math.Ceiling(pauseLeft) + " s left at most";
+                gatePauseBy = gatePause == null ? null : pauseBy;
+                gatePauseWarper = gatePause == null ? null : StaticValue(lmpGate, "PauseWarper") as string;
+                gatePauseLeft = gatePause == null ? -1 : pauseLeft;
                 string why = hold ? "the incident hold is on" + (string.IsNullOrEmpty(holdReason) ? "" : " (" + holdReason + ")")
+                    : gatePause != null ? gatePause
                     : first == null ? null : first + (windows.Count > 1 ? " (and " + (windows.Count - 1) + " more)" : "");
                 // FORK: cs70 (r4) phase 3 test fix (test-14 H4) -- a flight hold closes the gate for the server as a whole too (open read
                 // true while another game's flight held every other warp)
@@ -387,6 +403,7 @@ namespace AIBridge.Api
             if (gateLocal)
             {
                 if (gateHoldOn) return "the incident hold is on" + (string.IsNullOrEmpty(gateHoldReason) ? "" : " (" + gateHoldReason + ")");
+                if (gatePause != null) return gatePause;   // FORK: cs70 (r4) R12 -- the warper's own warp too
                 foreach (object w in gateWindows)
                 {
                     string owner = WindowOwner(w);
@@ -704,6 +721,32 @@ namespace AIBridge.Api
                 : "The server gives the turn at once when nobody holds it (5 minutes of real time: warp, stop and warp again as often as needed; it ends after 3 minutes without a warp, but not while a program, flight plan or wait runs here), or queues this game and says its place. status's warp_gate shows the turn and the queue within a second; ksp_wait until {\"warp_gate_open\": true} waits for this game's turn.");
         }
 
+        // FORK: cs70 (r4) R12 -- action=pause_warp / resume_warp: LMP's /warp pause [reason] and /warp go (lmp-cs41 (33))
+        static JObj PauseWarp(Args a, bool go)
+        {
+            if (!Connected) throw new ApiException("Not connected to a LunaMultiplayer server.");
+            if (Role() == "spectator") throw new ApiException("Refused: a spectator pauses no warp (the server refuses it too).");
+            ReadLocalGate(true);
+            if (!gateSeen || !gateLocal || !gateKeepsTurns) throw new ApiException("This server or this game's LunaMultiplayer keeps no warp turns, so no pause (it needs the LMP fork's lmp-cs41 on both).");
+            string text;
+            if (go)
+            {
+                if (gatePause == null) throw new ApiException("No warp is paused (status warp_gate shows a pause as \"paused\").");
+                text = "/warp go";
+            }
+            else
+            {
+                if (gatePause != null) throw new ApiException("The warp is paused already: " + gatePause + ".");
+                if (string.IsNullOrEmpty(gateWarping)) throw new ApiException("No warp is under way: nothing to pause. To keep warps from starting, ask a no-warp window (action=stay).");
+                string reason = (a.Str("reason", "") ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                text = "/warp pause" + (reason.Length > 0 ? " " + reason : "");
+            }
+            JObj sent = Say(new Args(new Dictionary<string, object> { { "text", text }, { "to", "all" } }));
+            return new JObj().Add("asked", text).Add("sent", sent).Add("note", go
+                ? "Ends this game's pause (the server console and the time keeper may end anyone's): the warper may warp on, and a program's warp goes on by itself."
+                : "The server stops the warp under way for everyone, the warper too, keeps the warper's turn and tells every game; it ends at action=resume_warp from this game (or the console, or the time keeper), or by itself within 5 minutes. One pause per player per minute. status warp_gate.paused shows it within a second.");
+        }
+
         static string NoTimeLeft(string why) => why == null ? null : System.Text.RegularExpressions.Regex.Replace(why, @"\s*\([^()]*\bleft\)", "");
 
         /// <summary>The refusal for a warp while the server's warp gate is shut, or null.</summary>
@@ -727,6 +770,9 @@ namespace AIBridge.Api
             if (why.StartsWith("the incident hold", StringComparison.Ordinal) || why.StartsWith("no-warp window", StringComparison.Ordinal))
                 return "No warp: " + why + ". Nobody warps while the hold is on or another player's no-warp window is open (LunaMultiplayer refuses it in the game too)" + (gateKeepsTurns ? "; a window's owner may warp inside its own window." : ".")
                     + (gateKeepsTurns ? "" : " This game's own window ends with ksp_multiplayer action=stay off=true;") + " Another player's window ends when they end it or its time is up.";
+            // FORK: cs70 (r4) R12 -- a pause: its own words
+            if (why.StartsWith("the warp is paused by ", StringComparison.Ordinal))
+                return "No warp: " + why + ". Nobody warps during a pause, the warper neither; it ends when its player says /warp go (ksp_multiplayer action=resume_warp) or within 5 minutes. ksp_wait until {\"warp_gate_open\": true} waits for it; a program's own warp goes on by itself after it.";
             // FORK: cs70 (r4) phase 3 test fix (test-14 H4) -- a flight hold is no warp running: its own words
             if (why.StartsWith("held by ", StringComparison.Ordinal))
                 return "No warp: " + why + ". Wait for that flight's hold to end (the chat says \"hold ended\"; ksp_wait until {\"warp_gate_open\": true} waits for it); this game's own flights never hold its own warps.";
@@ -770,6 +816,9 @@ namespace AIBridge.Api
                 o.Add("flight_holds", list);
             }
             if (gateQueue.Length > 0) o.Add("queue", new List<object>(gateQueue)).Add("queue_place", gateQueuePlace);
+            if (gatePause != null)   // FORK: cs70 (r4) R12
+                o.Add("paused", new JObj().Add("by", gatePauseBy).Add("warper", gatePauseWarper ?? "").Add("left_s", Math.Round(Math.Max(0, gatePauseLeft)))
+                    .Add("note", "nobody warps, the warper neither, until its player says /warp go (ksp_multiplayer action=resume_warp), or for 5 minutes at most; the warper keeps its turn"));
             JObj watch = SafetyStatus();   // FORK: cs70 (r4) phase 2 (design R13)
             if (watch != null) o.Add("safety_alarms", watch);
             return o;

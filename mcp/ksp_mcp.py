@@ -2959,7 +2959,10 @@ def t_milestones(a):
       remove it when the burn starts or the program ends; a program's warp cut short by another's alarm goes
       on after it has passed. The time keeper's game (the Master) sets "safety: <craft> [id]" 5 min before
       the path of a crewed craft nobody is flying enters the air or meets the ground, and removes it once the
-      path is safe or a player takes the craft: the craft's player should act on it. ksp_warp
+      path is safe or a player takes the craft: the craft's player should act on it.
+      action=pause_warp (reason) stops the warp under way for everyone, the warper too, for up to 5 minutes
+      (status warp_gate.paused; one pause per player per minute): for a moment another player's warp would
+      spoil. action=resume_warp ends your pause; a program's warp goes on by itself afterwards. ksp_warp
       is refused while the gate is shut for this game (the hold, another's window, another's turn: it then
       asks for a turn by itself): wait (ksp_wait until {"warp_gate_open": true}), or ask the window's owner.
       status also gives the server (its name, LunaMultiplayer's version, game mode, difficulty,
@@ -2996,14 +2999,14 @@ def t_milestones(a):
       # FORK: R4-39 (r4) -- "offered" servers (the host's list) in the text
       # FORK: cs50 -- stay: a no-warp window; warp_gate in status
       # FORK: cs70 (r4) phase 2 -- alarm: the shared alarms (LMP lmp-cs41 phase 2a), with the server's answer
-      {"action": enum("status", "sync", "chat", "say", "stay", "turn", "done", "alarm", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
+      {"action": enum("status", "sync", "chat", "say", "stay", "turn", "done", "alarm", "pause_warp", "resume_warp", "parts", "servers", "connect", "disconnect", "rejoin", "locks"),
        "server": desc(STR, "connect: the server's name as servers lists it (may be left out only when one server is saved)."),
        "player": desc(STR, "sync: the player whose time to come to (their name as status shows it). locks: only this player's locks."),
        "text": desc(STR, "say: the line to write in the server's chat."),
        "to": desc(enum("all", "server"), "say: all (every player, the default) or server (the server's console only)."),
        "last": desc(NUM, "chat: how many of the last lines (default 20)."),
        "minutes": desc(STR, "stay: how long nobody may warp, in minutes (any length), or \"open\" for until ended."),
-       "reason": desc(STR, "stay: why, for the other players (docking, landing, a burn)."),
+       "reason": desc(STR, "stay, pause_warp: why, for the other players (docking, landing, a burn)."),
        "off": desc(BOOL, "stay: true ends this game's no-warp window. alarm: true removes this game's alarm named by name (\"all\": all of them)."),
        "ut": desc(NUM, "alarm: when, in game time (UT); more than 60 s ahead."),
        "in_s": desc(NUM, "alarm: when, in seconds from this game's time (instead of ut); more than 60."),

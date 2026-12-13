@@ -382,6 +382,18 @@ namespace AIBridge.Pilot
             if (!double.IsNaN(alarmResumeTo)) AlarmResume(real);   // FORK: cs70 (r4) phase 2
             if (TimeWarp.CurrentRateIndex == 0)
             {
+                // FORK: cs70 (r4) R12 -- a program's warp-to stopped by a pause of the warp (LMP's /warp pause) goes on to its end once
+                // the pause is over (AlarmResume waits for the gate to open for this game)
+                if (!rateArmed && !double.IsNaN(autoTarget) && double.IsNaN(alarmResumeTo) && Autopilot.I?.Program != null)
+                {
+                    string paused = Multiplayer.PausedNow();
+                    double nowUT = Planetarium.GetUniversalTime();
+                    if (paused != null && autoTarget > nowUT + 30)
+                    {
+                        alarmResumeTo = autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program;
+                        Autopilot.I.Log.Add("warp stopped: " + paused + "; it goes on to UT " + Math.Round(autoTarget) + " once the pause is over");
+                    }
+                }
                 // (a warp just asked for can take a moment to start)
                 if (real - rateSetAt > 1.5f && real - autoSetAt > 3f) Reset();
                 return;
