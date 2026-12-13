@@ -631,7 +631,6 @@ namespace AIBridge.Api
             return w;
         }
 
-        static string Across(int size) => size <= 0 ? "0.625 m" : size == 1 ? "1.25 m" : size == 2 ? "2.5 m" : size == 3 ? "3.75 m" : size == 4 ? "5 m" : (1.25f * size).ToString("0.##") + " m";
 
         /// <summary>
         /// What will make a craft look wrong, said the way a weak or unflyable one is: a step in width where one part
@@ -687,11 +686,13 @@ namespace AIBridge.Api
                     if (hidden.Contains(p) && (hidden.Contains(q) || shells.Contains(q)) || hidden.Contains(q) && shells.Contains(p)) continue;
                     AttachNode mine = p.FindAttachNodeByPart(q), its = q.FindAttachNodeByPart(p);
                     if (mine == null || its == null || mine.nodeType != AttachNode.NodeType.Stack || its.nodeType != AttachNode.NodeType.Stack) continue;
-                    if (Math.Abs(mine.size - its.size) < 1) continue;
+                    // FORK: R4-100 (r4) -- widths measured from the shapes where they give a usual width (an FL-A151 is size 2 at both ends)
+                    float wm = PartGeometry.NodeWidth(p.partInfo, mine), wi = PartGeometry.NodeWidth(q.partInfo, its);
+                    if (Math.Abs(wm - wi) <= 0.1f) continue;
                     // (an engine under a wider tank is how rockets are; it is the other way round, and tank on tank, that looks wrong)
-                    bool engineUnder = PartCatalog.IsEngine(p) && mine.size < its.size;
+                    bool engineUnder = PartCatalog.IsEngine(p) && wm < wi;
                     if (engineUnder) continue;
-                    steps.Add(p.partInfo.title + " (" + Across(mine.size) + " where it joins) on " + q.partInfo.title + " (" + Across(its.size) + ")");
+                    steps.Add(p.partInfo.title + " (" + PartGeometry.Across(wm) + " where it joins) on " + q.partInfo.title + " (" + PartGeometry.Across(wi) + ")");
                 }
                 if (steps.Count > 0)
                     w.Add("Looks: a step in width where " + string.Join("; ", steps.GetRange(0, Math.Min(3, steps.Count)).ToArray()) + (steps.Count > 3 ? "; and " + (steps.Count - 3) + " more" : "")

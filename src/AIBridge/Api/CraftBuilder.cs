@@ -347,8 +347,10 @@ namespace AIBridge.Api
 
             // (what stands on a fairing base, or hangs on the interstage nodes up its inside, is inside the shell, whatever its width)
             bool shelled = PartCatalog.IsFairing(cp) && (cn.id == "top" || Inner(cn)) || PartCatalog.IsFairing(pp) && (pn.id == "top" || Inner(pn));
-            if (pn.size != cn.size && !shelled)
-                Warnings.Add("'" + id + "' (" + info.title + ", node size " + cn.size + ") is stacked on '" + parent.Id + "' node '" + pn.id + "' (size " + pn.size + "): diameters differ.");
+            // FORK: R4-100 (r4) -- widths measured from the shapes where they give a usual width (node sizes: the FL-A151s say 2 at both ends)
+            float pw = PartGeometry.NodeWidth(parent.Info, pn), cw = PartGeometry.NodeWidth(info, cn);
+            if (Mathf.Abs(pw - cw) > 0.1f && !shelled)
+                Warnings.Add("'" + id + "' (" + info.title + ", " + PartGeometry.Across(cw) + " across at its node '" + cn.id + "') is stacked on '" + parent.Id + "' node '" + pn.id + "' (" + PartGeometry.Across(pw) + " across): diameters differ.");
             Link(parent, c);
             parent.Nodes[pn.id] = c;
             c.Nodes[cn.id] = parent;
