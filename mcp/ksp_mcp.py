@@ -1800,8 +1800,11 @@ def t_fly(a):
       it brakes to rest against the target on RCS, still facing it, then ends ("aborted as asked: at rest
       N m from the port"); ksp_wait until={"program_done": true}. Do not stop a closing craft by turning RCS
       off: nothing brakes it then.
-      Speeds follow the push the thrusters really give, measured as they fire (ksp_status program detail
-      "push": push_m_s2, push_rated_m_s2, mono_left, mono_per_s). An event says when the push is under half
+      Once lined up and at rest it fires short test pulses, each axis one way and back (at most 9 s and a few
+      units of monopropellant; an event gives the push per axis and any axis that pushes the other way round),
+      so it knows which way and how hard the thrusters push before it moves. Speeds follow that push, measured
+      again as they fire (ksp_vessel autopilot.detail.push: push_m_s2, push_rated_m_s2, mono_left, mono_per_s,
+      test_pulses). An event says when the push is under half
       the rated one (thrusters off the centre of mass hold the attitude against each other: spread RCS blocks
       ahead of and behind the centre of mass), and one when monopropellant lasts under 2 minutes at the rate
       used. With only enough left to stop, the program stops short of the port and fails, at rest.

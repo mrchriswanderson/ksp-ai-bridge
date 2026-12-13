@@ -19,7 +19,7 @@ namespace AIBridge.Pilot
         /// <summary>Degrees to turn this port's "up" mark from the target port's; null leaves roll alone unless the target is turning.</summary>
         public double? Roll;
 
-        enum State { Align, Clear, Standoff, Approach, Capture }
+        enum State { Align, Pulse, Clear, Standoff, Approach, Capture }
         State state = State.Align;
         bool started, rcsWasOn, sasWasOn, docked;
         string targetName = "the target";
@@ -117,16 +117,22 @@ namespace AIBridge.Pilot
             lateral = side.magnitude;
             double range = offset.magnitude;
             // A target that is turning carries its port round with it. Close in, fly in the target's own
-            // turning frame (speed measured against a point fixed to the target where this port is);
+            // turning frame (speed measured against a point fixed to the target where this craft is);
             // far out that point sweeps round too fast to chase, so use plain relative speed there.
+            // FORK: R4-268 (r4) -- this craft's centre of mass, not its port: turning to face the port swings the port round at up to
+            // 1-2 m/s, and that was read as speed, chased with the thrusters and taken for thrusters pushing the wrong way.
             Vector3d relative = v.obt_velocity - targetVessel.obt_velocity;
             turnRate = ((Vector3d)targetVessel.angularVelocity).magnitude * 180.0 / Math.PI;
             Rigidbody theirBody = Theirs.part.Rigidbody, myBody = Mine.part.Rigidbody;
+            bool steady = true;
             if (theirBody != null && myBody != null)
             {
-                Vector3d inFrame = (Vector3d)myBody.GetPointVelocity(mine.position) - (Vector3d)theirBody.GetPointVelocity(mine.position);
+                Vector3 com = (Vector3)v.CoMD;
+                Vector3d inFrame = (Vector3d)myBody.GetPointVelocity(com) - (Vector3d)theirBody.GetPointVelocity(com);
                 double blend = OrbitMath.Clamp((90.0 - range) / 45.0, 0, 1);
                 relative = relative * (1.0 - blend) + inFrame * blend;
+                // Turning against the target (a roll about the port's axis aside): no sign check or measuring meanwhile.
+                steady = Vector3d.Exclude((Vector3d)mine.forward, (Vector3d)(myBody.angularVelocity - theirBody.angularVelocity)).magnitude * 180.0 / Math.PI < 1.5;
             }
             relSpeed = relative.magnitude;
             alignError = Vector3d.Angle(mine.forward, -axis);
@@ -183,7 +189,7 @@ namespace AIBridge.Pilot
                 Phase = "aborted: braking to rest, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from the port";
                 if (relSpeed < 0.05) { Finish("aborted as asked: at rest " + Math.Round(range, 1) + " m from the port (" + Describe() + ")" + UsedNote(v)); return; }
                 if (ut - abortSince > 180) { Fail("aborted, but not at rest after 3 minutes of braking: " + Describe()); return; }
-                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v);
+                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v, steady);
                 return;
             }
             switch (state)
@@ -191,8 +197,30 @@ namespace AIBridge.Pilot
                 case State.Align:
                     Phase = "turning to face the port, " + Math.Round(alignError) + "° off, " + Math.Round(range, 1) + " m away";
                     wantedVelocity = Vector3d.zero;
-                    if (alignedSince >= 0 && ut - alignedSince > 1.5) state = axial > 3 && lateral < Math.Max(1.5, 0.25 * axial) ? State.Approach : State.Clear;
+                    if (alignedSince >= 0 && ut - alignedSince > 1.5)
+                    {
+                        // FORK: R4-268 (r4) -- lined up: brake to rest, then the test pulses, before any speed builds (left out when moving
+                        // faster than 0.5 m/s, or not at rest 15 s after lining up). Slower near the port: the pulses take up to 9 s.
+                        if (push.Pulsed) state = AfterAlign();
+                        else if (relSpeed < Math.Min(0.3, 0.03 * range + 0.02)) state = State.Pulse;
+                        else if (relSpeed > 0.5 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); }
+                        else Phase = "lined up, braking to rest before the test pulses, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from the port";
+                    }
                     break;
+
+                case State.Pulse:
+                {
+                    Vector3d? pulse = push.Pulse(ap, ut, relative, v);
+                    if (pulse.HasValue)
+                    {
+                        Phase = "test pulses at rest (" + push.PulsePhase + "): which way and how hard the thrusters push, " + Math.Round(range, 1) + " m from the port";
+                        ap.Translation = pulse.Value;
+                        return;
+                    }
+                    state = AfterAlign();
+                    wantedVelocity = Vector3d.zero;
+                    break;
+                }
 
                 case State.Clear:
                 {
@@ -249,8 +277,11 @@ namespace AIBridge.Pilot
 
             // Thruster effort: proportional to the speed error, full effort when the error is what a second and a half of the measured
             // push would fix; the commands reversed where the thrusters push the other way.
-            ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v);
+            ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v, steady);
         }
+
+        /// <summary>Lined up: straight in when already in front of the port, else round to the front first.</summary>
+        State AfterAlign() => axial > 3 && lateral < Math.Max(1.5, 0.25 * axial) ? State.Approach : State.Clear;
 
         void Retreat(Autopilot ap, string why)
         {

@@ -30,6 +30,107 @@ namespace AIBridge.Pilot
         Vector3d checkVelocity, checkCommand;
         bool weakLogged, monoLogged;
 
+        // FORK: R4-268 (r4) -- the test pulses at rest. Each of the three axes of the controlling part's frame (KSP's RCS keys: left-right,
+        // fore-aft, up-down) is pushed one way until the craft has gained 6 cm/s (at most 1.5 s), then as long the other way, back to rest;
+        // what each gained says which way that axis pushes and how hard, before any speed builds. Until then the sign was found on the
+        // way, from 2 s of firm input, and every reversal it made in the recorded docks was a wrong one, taken while the craft was still
+        // turning to face the port (the port swinging round with the turn read as speed) and reversed back 4-6 s later; 1.5-1.6 m/s
+        // was read near the target at speed=0.5 three times on 2026-12-13.
+        static readonly string[] AxisNames = { "left-right", "fore-aft", "up-down" };
+        readonly double[] axisPush = { -1, -1, -1 };
+        readonly double[] axisSign = { 1, 1, 1 };
+        /// <summary>The test pulses are over (done, or left out because the craft was already moving).</summary>
+        public bool Pulsed;
+        int pulseAxis = -1, pulseHalf;
+        double pulseStart = -1, pulseLength, pulseFirst, pulseBeganUT, pulseMono;
+        Vector3d pulseVelocity;
+        string pulseNote;
+
+        /// <summary>The world direction of one axis of the controlling part's frame, as the translation input maps it (Autopilot.OnFlyByWire).</summary>
+        static Vector3d Axis(Transform t, int i) => i == 0 ? (Vector3d)t.right : i == 1 ? (Vector3d)t.up : (Vector3d)t.forward;
+
+        /// <summary>A wanted push (world) turned into the input for it: the overall sign, then each axis's own.</summary>
+        Vector3d Signed(Vector3d command, Vessel v)
+        {
+            command *= Sign;
+            Transform t = v.ReferenceTransform;
+            if (t == null || (axisSign[0] > 0 && axisSign[1] > 0 && axisSign[2] > 0)) return command;
+            Vector3d input = Vector3d.zero;
+            for (int i = 0; i < 3; i++) { Vector3d a = Axis(t, i); input += a * (Vector3d.Dot(command, a) * axisSign[i]); }
+            return input;
+        }
+
+        /// <summary>What the test pulses are doing, for the phase line.</summary>
+        public string PulsePhase => pulseAxis < 0 || pulseAxis > 2 ? "starting" : AxisNames[pulseAxis] + (pulseHalf == 0 ? " out" : " back");
+
+        /// <summary>
+        /// One tick of the test pulses: the input to give (full, raw: the pulse itself finds the sign), or null when they are over.
+        /// <paramref name="relative"/> is this craft's centre of mass against the target, as the programs measure it.
+        /// </summary>
+        public Vector3d? Pulse(Autopilot ap, double ut, Vector3d relative, Vessel v)
+        {
+            Transform t = v.ReferenceTransform;
+            if (Pulsed || t == null) { Pulsed = true; return null; }
+            UpdateMono(ap, ut, v);
+            if (pulseAxis < 0)
+            {
+                pulseAxis = 0; pulseHalf = 0; pulseBeganUT = ut; pulseMono = MonoLeft;
+                pulseStart = ut; pulseVelocity = relative;
+                return Axis(t, 0);
+            }
+            if (relative.magnitude > 0.5 || ut - pulseBeganUT > 20) return EndPulses(ap, ut, "stopped early: " + Math.Round(relative.magnitude, 2) + " m/s, " + Math.Round(ut - pulseBeganUT, 1) + " s");
+            Vector3d dir = Axis(t, pulseAxis) * (pulseHalf == 0 ? 1.0 : -1.0);
+            double elapsed = ut - pulseStart, gained = Vector3d.Dot(relative - pulseVelocity, dir);
+            bool over = pulseHalf == 0 ? elapsed >= 1.5 || (elapsed >= 0.4 && Math.Abs(gained) >= 0.06) : elapsed >= pulseLength;
+            if (!over) return dir;
+            double reading = gained / Math.Max(0.02, elapsed);
+            pulseStart = ut; pulseVelocity = relative;
+            if (pulseHalf == 0) { pulseFirst = reading; pulseLength = elapsed; pulseHalf = 1; return -dir; }
+
+            // Both halves read: positive pushes as asked. Two readings that disagree in sign (or near nothing) leave that axis's sign as it was.
+            double push = (pulseFirst + reading) / 2;
+            axisPush[pulseAxis] = Math.Abs(push);
+            if (push < -0.004 && pulseFirst < 0 && reading < 0) axisSign[pulseAxis] = -1;
+            pulseAxis++; pulseHalf = 0;
+            if (pulseAxis > 2) return EndPulses(ap, ut, null);
+            return Axis(t, pulseAxis);
+        }
+
+        Vector3d? EndPulses(Autopilot ap, double ut, string early)
+        {
+            Pulsed = true;
+            checkUT = -1;
+            double weakest = double.MaxValue;
+            var reads = new System.Collections.Generic.List<string>();
+            var reversed = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < 3; i++)
+            {
+                if (axisPush[i] < 0) continue;
+                weakest = Math.Min(weakest, Math.Max(axisPush[i], 0.004));
+                reads.Add(AxisNames[i] + " " + Math.Round(axisPush[i], 3));
+                if (axisSign[i] < 0) reversed.Add(AxisNames[i]);
+            }
+            if (weakest < double.MaxValue && early == null) Measured = weakest;
+            if (reads.Count > 0) Sign = 1;   // the pulses read the raw input: each axis's sign replaces any overall reversal made before them
+            double used = Math.Max(0, pulseMono - MonoLeft);
+            pulseNote = (early != null ? early + "; " : "") + (reads.Count > 0 ? string.Join(", ", reads.ToArray()) + " m/s²" : "nothing read");
+            ap.Log.Add("test pulses at rest (" + Math.Round(ut - pulseBeganUT, 1) + " s, " + Math.Round(used, 1) + " units of monopropellant): the thrusters move this craft "
+                + (reads.Count > 0 ? string.Join(", ", reads.ToArray()) + " m/s²" : "by nothing measurable") + " where their rated thrust gives " + Math.Round(Rated, 3)
+                + (reversed.Count > 0 ? "; the " + string.Join(" and ", reversed.ToArray()) + " push is the other way round from the usual: reversed on that axis" : "")
+                + (early != null ? " (" + early + "; the rest is measured on the way)" : ""));
+            if (early == null) WeakNote(ap);
+            return null;
+        }
+
+        /// <summary>No test pulses (the craft was already moving when lined up): the sign and push are found on the way, as before.</summary>
+        public void NoPulses(Autopilot ap, double speed)
+        {
+            if (Pulsed) return;
+            Pulsed = true;
+            pulseNote = "left out: moving at " + Math.Round(speed, 2) + " m/s when lined up";
+            ap.Log.Add("no test pulses: moving at " + Math.Round(speed, 2) + " m/s when lined up; which way and how hard the thrusters push is measured on the way");
+        }
+
         public void Begin(Vessel v)
         {
             double thrust = 0;
@@ -58,24 +159,26 @@ namespace AIBridge.Pilot
         /// The thruster input for a wanted relative velocity (full input when the error is what a second and a half of the measured
         /// push would fix; a firm minimum, as thrusters ignore a feather-light touch), with the sign self-check and the measuring.
         /// </summary>
-        public Vector3d Command(Autopilot ap, double ut, Vector3d wanted, Vector3d relative, Vessel v)
+        /// <remarks>FORK: R4-268 (r4) -- <paramref name="steady"/>: this craft is not turning against the target (the sign check and the
+        /// measuring wait for that: thrusters firing to turn the craft also move it, and read wrong).</remarks>
+        public Vector3d Command(Autopilot ap, double ut, Vector3d wanted, Vector3d relative, Vessel v, bool steady)
         {
             Vector3d error = wanted - relative;
             Vector3d command = error / (Accel * 1.5);
             if (error.magnitude < 0.015) command = Vector3d.zero;
             else if (command.magnitude < 0.2) command = command.normalized * 0.2;
             if (command.magnitude > 1) command = command.normalized;
-            Observe(ap, ut, relative, command, v);
-            return command * Sign;
+            Observe(ap, ut, relative, command, v, steady);
+            return Signed(command, v);
         }
 
-        void Observe(Autopilot ap, double ut, Vector3d relative, Vector3d command, Vessel v)
+        void Observe(Autopilot ap, double ut, Vector3d relative, Vector3d command, Vessel v, bool steady)
         {
             double dt = lastUT < 0 ? 0 : Math.Max(0, ut - lastUT);
             lastUT = ut;
 
             // A spell of firm input in one direction: what it gained along that direction tells which way the thrusters push, and how hard.
-            if (command.magnitude > 0.5 && (checkUT < 0 || Vector3d.Dot(command.normalized, checkCommand) > 0.7))
+            if (steady && command.magnitude > 0.5 && (checkUT < 0 || Vector3d.Dot(command.normalized, checkCommand) > 0.7))
             {
                 if (checkUT < 0) { checkUT = ut; checkVelocity = relative; checkCommand = command.normalized; effort = 0; }
                 else
@@ -92,7 +195,11 @@ namespace AIBridge.Pilot
                 }
             }
             else checkUT = -1;
+            UpdateMono(ap, ut, v);
+        }
 
+        void UpdateMono(Autopilot ap, double ut, Vessel v)
+        {
             MonoLeft = Monoprop(v);
             if (monoUT < 0) { monoUT = ut; monoAt = MonoLeft; }
             else if (ut - monoUT >= 5.0)
@@ -113,7 +220,12 @@ namespace AIBridge.Pilot
             // Down at once (a weak push is the danger), up slowly.
             if (Measured < 0) Measured = reading;
             else Measured = reading < Measured ? reading * 0.6 + Measured * 0.4 : Measured * 0.7 + reading * 0.3;
-            if (!weakLogged && Measured < 0.5 * Rated)
+            WeakNote(ap);
+        }
+
+        void WeakNote(Autopilot ap)
+        {
+            if (!weakLogged && Measured >= 0 && Measured < 0.5 * Rated)
             {
                 weakLogged = true;
                 ap.Log.Add("the thrusters move this craft at " + Math.Round(Math.Max(0, Measured), 3) + " m/s² where their rated thrust gives " + Math.Round(Rated, 3)
@@ -132,6 +244,7 @@ namespace AIBridge.Pilot
         }
 
         public JObj Detail(JObj o) => o.Add("push_m_s2", Math.Round(Accel, 3)).Add("push_rated_m_s2", Math.Round(Rated, 3)).Add("push_measured", Measured >= 0)
-            .Add("mono_left", Math.Round(MonoLeft, 1)).Add("mono_per_s", MonoRate < 0 ? (object)null : Math.Round(MonoRate, 3));
+            .Add("mono_left", Math.Round(MonoLeft, 1)).Add("mono_per_s", MonoRate < 0 ? (object)null : Math.Round(MonoRate, 3))
+            .Add("test_pulses", Pulsed ? (pulseNote ?? "done") : pulseAxis >= 0 ? "running: " + PulsePhase : "not yet");   // FORK: R4-268 (r4)
     }
 }

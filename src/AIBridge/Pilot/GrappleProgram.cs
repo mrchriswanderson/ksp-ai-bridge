@@ -47,7 +47,7 @@ namespace AIBridge.Pilot
         // FORK: R4-260 (r4) -- speed given: the top speed at every range (was the lowest far out, up to 8 m/s); not given: up to 5 m/s far out
         public bool SpeedGiven;
 
-        enum State { Arm, Find, Align, Clear, Standoff, Approach }
+        enum State { Arm, Find, Align, Pulse, Clear, Standoff, Approach }
         State state = State.Arm;
         bool started, rcsWasOn, armAsked;
         string targetName = "the target", grabbedName = "";
@@ -219,14 +219,18 @@ namespace AIBridge.Pilot
             double range = offset.magnitude;
 
             // Speed against the target: close in, in the target's own turning frame (as DockProgram).
+            // FORK: R4-268 (r4) -- this craft's centre of mass, not the Klaw's tip, and steady only when not turning against the target (as DockProgram)
             Vector3d relative = v.obt_velocity - Target.obt_velocity;
             turnRate = ((Vector3d)Target.angularVelocity).magnitude * 180.0 / Math.PI;
             Rigidbody theirBody = anchor.Rigidbody, myBody = Klaw.part.Rigidbody;
+            bool steady = true;
             if (theirBody != null && myBody != null)
             {
-                Vector3d inFrame = (Vector3d)myBody.GetPointVelocity(mine.position) - (Vector3d)theirBody.GetPointVelocity(mine.position);
+                Vector3 com = (Vector3)v.CoMD;
+                Vector3d inFrame = (Vector3d)myBody.GetPointVelocity(com) - (Vector3d)theirBody.GetPointVelocity(com);
                 double blend = OrbitMath.Clamp((90.0 - range) / 45.0, 0, 1);
                 relative = relative * (1.0 - blend) + inFrame * blend;
+                steady = Vector3d.Exclude((Vector3d)mine.forward, (Vector3d)(myBody.angularVelocity - theirBody.angularVelocity)).magnitude * 180.0 / Math.PI < 1.5;
             }
             relSpeed = relative.magnitude;
             alignError = Vector3d.Angle(mine.forward, -axis);
@@ -255,7 +259,7 @@ namespace AIBridge.Pilot
                 Phase = "aborted: braking to rest, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from " + targetName;
                 if (relSpeed < 0.05) { Finish("aborted as asked: at rest " + Math.Round(range, 1) + " m from " + targetName + " (" + Describe() + ")"); return; }
                 if (ut - abortSince > 180) { Fail("aborted, but not at rest after 3 minutes of braking: " + Describe()); return; }
-                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v);
+                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v, steady);
                 return;
             }
             switch (state)
@@ -263,8 +267,28 @@ namespace AIBridge.Pilot
                 case State.Align:
                     Phase = "turning the Klaw to face " + targetName + ", " + Math.Round(alignError) + "° off, " + Math.Round(range, 1) + " m away";
                     wantedVelocity = Vector3d.zero;
-                    if (alignedSince >= 0 && ut - alignedSince > 1.5) state = axial > 3 && lateral < Math.Max(1.5, 0.25 * axial) ? State.Approach : State.Clear;
+                    if (alignedSince >= 0 && ut - alignedSince > 1.5)
+                    {
+                        // FORK: R4-268 (r4) -- lined up: brake to rest, then the test pulses (as DockProgram)
+                        if (push.Pulsed) state = AfterAlign();
+                        else if (relSpeed < Math.Min(0.3, 0.03 * range + 0.02)) state = State.Pulse;
+                        else if (relSpeed > 0.5 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); }
+                        else Phase = "lined up, braking to rest before the test pulses, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from " + targetName;
+                    }
                     break;
+                case State.Pulse:
+                {
+                    Vector3d? pulse = push.Pulse(ap, ut, relative, v);
+                    if (pulse.HasValue)
+                    {
+                        Phase = "test pulses at rest (" + push.PulsePhase + "): which way and how hard the thrusters push, " + Math.Round(range, 1) + " m from " + targetName;
+                        ap.Translation = pulse.Value;
+                        return;
+                    }
+                    state = AfterAlign();
+                    wantedVelocity = Vector3d.zero;
+                    break;
+                }
                 case State.Clear:
                 {
                     Vector3d goal;
@@ -313,8 +337,10 @@ namespace AIBridge.Pilot
                 wantedVelocity = Vector3d.zero;
                 if (relSpeed < 0.05) { Fail("stopped " + Math.Round(range, 1) + " m from the target with " + Math.Round(push.MonoLeft, 1) + " units of monopropellant: too little to finish at this craft's rate (" + Math.Round(push.MonoPeak, 2) + " a second at full push); " + Describe()); return; }
             }
-            ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v);
+            ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v, steady);
         }
+
+        State AfterAlign() => axial > 3 && lateral < Math.Max(1.5, 0.25 * axial) ? State.Approach : State.Clear;
 
         void Retreat(Autopilot ap, string why)
         {
