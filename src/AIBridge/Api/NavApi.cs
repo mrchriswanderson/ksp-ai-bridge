@@ -1160,7 +1160,7 @@ namespace AIBridge.Api
         /// After a physics warp the game stays in that mode, where "warp to" only ever reaches 4x. Switch
         /// back to on-rails warp wherever the game allows it: on the ground, or above the air.
         /// </summary>
-        static void PreferRails()
+        internal static void PreferRails()   // FORK: R4-230 (r4) -- internal: WarpWatch sets a paused rate warp again
         {
             Vessel v = FlightGlobals.ActiveVessel;
             if (v == null || TimeWarp.fetch == null || TimeWarp.WarpMode != TimeWarp.Modes.LOW) return;
@@ -1305,6 +1305,7 @@ namespace AIBridge.Api
             if (a.Has("rate"))
             {
                 int index = (int)OrbitMath.Clamp(a.Int("rate"), 0, 7);
+                if (index == 0) WarpWatch.ForgetPlainResume();   // FORK: R4-230 (r4) -- rate 0: a warp waiting for a pause to end does not go on
                 // FORK: cs14 -- F17: a "warp to" still running ended first; F14: burning read before the warp, then physics warp from the start, else the physics mode an earlier physics warp left put back to rails where allowed; upstream: CancelAutoWarp, and the mode as found
                 yield return FlightFixes.StopAutoWarp();
                 // (read before the warp: once the game has put the craft on rails nothing burns, and it may do so before the thrust counts against it: T1, 2026-12-03)
@@ -1318,7 +1319,7 @@ namespace AIBridge.Api
                 // FORK: R4-170 (r4) test fix (R4-182 test S2) -- the end is watched from the first frame: armed after the half second
                 // below, a 3,071 s warp at 100,000x ran 48,000 s past its end
                 double rateEnd = a.Has("ut") ? a.Num("ut") : a.Has("seconds") ? now + a.Num("seconds") : double.NaN;
-                if (index > 0 && v != null) WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v, WarpWatch.AirLeadOf(a));
+                if (index > 0 && v != null) WarpWatch.ArmRate(rateEnd, a.Bool("into_atmosphere", false), v, WarpWatch.AirLeadOf(a), index);   // FORK: R4-230 (r4) -- the index
                 yield return new WaitSec(0.5f);
                 // FORK: cs14 -- F14: burning, or held at 1x on rails, physics warp instead, and why whenever it is physics warp; the mode "none" at 1x; the rate set, not the game's rate still easing to it; upstream: left at 1x and called "on_rails", and the rate of the moment
                 bool inPhysics = burningNow || FlightFixes.RateInPhysics(v, index);
@@ -1326,6 +1327,11 @@ namespace AIBridge.Api
                 // FORK: R4-170 (r4) test note (check i) -- the index asked for beside the multiplier it gives ("rate" read 100 for rate 4)
                 var rated = new JObj().Add("rate", TimeWarp.CurrentRateIndex).Add("rate_x", FlightFixes.RateSet()).Add("mode", FlightFixes.ModeName());
                 if (TimeWarp.CurrentRateIndex != index) rated.Add("rate_asked", index);
+                // FORK: R4-230 (r4) -- asked for during a pause of the warp: with an end, it starts by itself once the pause is over
+                string pausedAtStart = index > 0 && TimeWarp.CurrentRateIndex == 0 ? Multiplayer.PausedNow() : null;
+                if (pausedAtStart != null)
+                    rated.Add("paused", pausedAtStart + (double.IsNaN(rateEnd) ? ": no warp now; a rate warp without an end (ut or seconds) does not start by itself after it, so ask again then"
+                                                                                : ": this warp starts at rate " + index + " to UT " + R(rateEnd, 0) + " by itself once the pause is over"));
                 if (FlightFixes.InPhysicsWarp) rated.Add("note", FlightFixes.WhyRate(v));
                 // FORK: R4-170 (r4) -- a rate warp is watched: its end (seconds or ut with rate), the air, the sphere, the ground on rails
                 if (index > 0 && v != null)
@@ -1555,7 +1561,8 @@ namespace AIBridge.Api
                         }
                     }
                     // KSP refuses on-rails warp in atmosphere or under thrust; fall back to 4x physics warp.
-                    if (!physicsFallback && ut - lastUT < 6.0 && TimeWarp.CurrentRateIndex == 0)
+                    // FORK: R4-230 (r4) -- not while a pause of the warp holds it at 1x: the watch sets it going again after the pause
+                    if (!physicsFallback && ut - lastUT < 6.0 && TimeWarp.CurrentRateIndex == 0 && !WarpWatch.PlainResumeWaiting && Multiplayer.PausedNow() == null)
                     {
                         Vessel craft = FlightGlobals.ActiveVessel;
                         if (craft != null && craft.LandedOrSplashed && settleTries++ < 5)
@@ -1591,6 +1598,9 @@ namespace AIBridge.Api
                 }
             }
             WarpWatch.ReleaseWarpCmd();   // FORK: R4-159 (r4) -- a warp left running is the watch's from here
+            // FORK: R4-230 (r4) -- a warp waiting for a pause goes on by itself only when this call left it so (its slice ran out, or an
+            // event came): ended for a reason of its own (the air, the ground, cancelled) it does not
+            if (stopped != "still warping" && stopped != "flight event") WarpWatch.ForgetPlainResume();
             // On-rails auto-warp stops itself at the target, so a slow warp may simply be left running.
             bool leaveRunning = stopped == "still warping" && !physicsFallback;
             if (!leaveRunning && (stopped != "arrived" || physicsFallback || TimeWarp.CurrentRateIndex != 0))
@@ -1626,8 +1636,10 @@ namespace AIBridge.Api
             if (stopped == "still warping")
                 // FORK: R4-196 (r4) -- the end as a UT, and the next call to it by ut: seconds count from each call (a warp re-sent with the
                 // same seconds every 30 s ran 8.7 million s past its end)
-                o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("target_ut", R(target, 1)).Add("next", (leaveRunning ? "The warp is still running and will stop by itself; to keep waiting, call warp again with ut=" : "To continue, call warp again with ut=")
+                o.Add("remaining_s", R(target - Planetarium.GetUniversalTime(), 0)).Add("target_ut", R(target, 1)).Add("next", (leaveRunning ? (WarpWatch.PlainResumeWaiting ? "The warp is paused and goes on by itself after the pause; to keep waiting, call warp again with ut="   // FORK: R4-230 (r4)
+                                                                     : "The warp is still running and will stop by itself; to keep waiting, call warp again with ut=") : "To continue, call warp again with ut=")
                     + R(target, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + (a.Has("seconds") ? " (not the same seconds: they count from each call, and the end would move on)." : " (or the same arguments)."));
+            if (WarpWatch.PlainResumeWaiting) o.Add("paused", WarpWatch.PlainResumeText());   // FORK: R4-230 (r4)
             // FORK: cs14 -- F11: what the game refused rails for, as measured; upstream: "on-rails warp was not allowed here (atmosphere or thrust), used 4x physics warp"
             if (physicsFallback) o.Add("note", FlightFixes.WhyPhysics(FlightGlobals.ActiveVessel, railsAgain, Planetarium.GetUniversalTime() - startedUT, Time.realtimeSinceStartup - started));
             else if (railsAgain > 0) o.Add("note", FlightFixes.RailsAfterAll);

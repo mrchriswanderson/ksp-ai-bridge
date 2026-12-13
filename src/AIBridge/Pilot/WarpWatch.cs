@@ -144,9 +144,62 @@ namespace AIBridge.Pilot
             WarpTo(to);   // (cut again at a next alarm; a start the gate refuses is armed again in Tick)
         }
 
+        // FORK: R4-230 (r4) -- a plain ksp_warp with an end of its own (a warp-to, or a rate warp with ut or seconds) stopped by a pause
+        // of the warp (the server's checkpoint, a player's /warp pause) goes on by itself once the pause is over, as a program's does
+        // (R12): a test bot called its warp again six times across checkpoints. Its end, rate (-1: a warp-to), the rate warp's air
+        // settings, the craft, how long it may wait (a pause lasts 5 min at most), the last try and the reason said
+        const float PlainWaitS = 360f;
+        static double plainTo = double.NaN, plainAirLead = AirLead;
+        static int plainRate = -1;
+        static bool plainIntoAir;
+        static Guid plainVessel;
+        static float plainUntil, plainTry;
+        static string plainSaid;
+
+        /// <summary>A plain warp waits for a pause to end (ksp_warp's own loop waits for it instead of trying physics warp).</summary>
+        public static bool PlainResumeWaiting => !double.IsNaN(plainTo);
+        public static string PlainResumeText() => double.IsNaN(plainTo) ? null
+            : "the warp is paused; it goes on to UT " + Math.Round(plainTo) + (plainRate > 0 ? " at rate " + plainRate : "") + " by itself once the pause is over (watch for \"the pause is over\" in the events)";
+        public static void ForgetPlainResume() { plainTo = double.NaN; plainSaid = null; }
+
+        static void PlainResume(float real)
+        {
+            double now = Planetarium.GetUniversalTime();
+            Vessel v = FlightGlobals.ActiveVessel;
+            string drop = Autopilot.I?.Program != null ? "a program started" : v == null || v.id != plainVessel ? "another craft is flown"
+                        : plainTo <= now + 1 ? "its end, UT " + Math.Round(plainTo) + ", has come" : real > plainUntil ? "no end of the pause within " + PlainWaitS + " s"
+                        : !Multiplayer.Connected ? "the game left the server" : TimeWarp.CurrentRateIndex != 0 ? "the game warps again (another warp, or the game's own)" : null;
+            if (drop != null) { BridgeHost.Log("plain warp resume dropped: " + drop); ForgetPlainResume(); return; }
+            if (real - plainTry < 1f) return;
+            plainTry = real;
+            string wait = Multiplayer.WhyNoWarpHere(true);
+            if (wait != null)
+            {
+                string key = WaitKey(wait);
+                if (key != plainSaid) Autopilot.I?.Log.Add("the warp waits to go on to UT " + Math.Round(plainTo) + ": " + wait, true);
+                plainSaid = key;
+                return;
+            }
+            double to = plainTo;
+            int rate = plainRate;
+            bool intoAir = plainIntoAir;
+            double airLead = plainAirLead;
+            ForgetPlainResume();
+            // (quiet: ksp_warp's own loop, waiting through the pause, would end at a loud line and stop the warp it just got back)
+            Autopilot.I?.Log.Add("the pause is over: the warp goes on to UT " + Math.Round(to) + (rate > 0 ? " at rate " + rate : ""), true);
+            if (rate < 0) WarpTo(to);   // (cut again at a next alarm; refused by the gate, it is armed again in Tick)
+            else
+            {
+                NavApi.PreferRails();
+                TimeWarp.SetRate(rate, false, true);
+                ArmRate(to, intoAir, v, airLead, rate);
+            }
+        }
+
         /// <summary>A "warp to" by the bridge (a program, ksp_warp): its end is known, so the watch acts only if the ground comes first.</summary>
         public static void WarpTo(double ut)
         {
+            ForgetPlainResume();   // FORK: R4-230 (r4) -- a new warp replaces one waiting for a pause
             // FORK: cs70 (r4) phase 2 -- the end cut at the next shared alarm (LMP stops every warp 60 s before one): the bridge ends there
             // itself instead of LMP pulling the rate down under KSP's warp-to; a program's warp goes on to its own end once the alarm has
             // passed (AlarmResume: it asked for one warp and would wait at 1x for the rest)
@@ -180,12 +233,15 @@ namespace AIBridge.Pilot
         static bool rateIntoAir;
         static CelestialBody rateBody;
         static float rateSetAt = -100f;
+        static int rateIndex;   // FORK: R4-230 (r4) -- the rate asked for, to set again after a pause
 
         public static bool RateArmed => rateArmed;
 
         /// <summary>A rate warp started by ksp_warp: watched for its end, the air and the sphere, besides the ground.</summary>
-        public static void ArmRate(double until, bool intoAir, Vessel v, double airLead = AirLead)
+        public static void ArmRate(double until, bool intoAir, Vessel v, double airLead = AirLead, int index = 0)
         {
+            ForgetPlainResume();   // FORK: R4-230 (r4)
+            rateIndex = index;
             rateAirLead = airLead;   // FORK: R4-178 (r4)
             rateArmed = true;
             rateUntil = until;
@@ -222,6 +278,7 @@ namespace AIBridge.Pilot
             autoTarget = double.NaN;
             stopUT = double.NaN; stopWhy = null; stopIsCharge = false; chargeCutAuto = double.NaN;
             alarmResumeTo = double.NaN; alarmResumeFor = null;   // FORK: cs70 (r4) phase 2 -- a stop with a reason is not resumed after an alarm
+            ForgetPlainResume();   // FORK: R4-230 (r4) -- nor after a pause
         }
 
         static void Reset()
@@ -414,10 +471,12 @@ namespace AIBridge.Pilot
                     BridgeHost.Log("warp resume dropped: the flight scene was left");
                     alarmResumeTo = double.NaN; alarmResumeFor = null; resumeWaitSaid = null;
                 }
+                if (!double.IsNaN(plainTo) && HighLogic.LoadedScene != GameScenes.FLIGHT) { BridgeHost.Log("plain warp resume dropped: the flight scene was left"); ForgetPlainResume(); }   // FORK: R4-230 (r4)
                 return;
             }
             float real = UnityEngine.Time.realtimeSinceStartup;
             if (!double.IsNaN(alarmResumeTo)) AlarmResume(real);   // FORK: cs70 (r4) phase 2
+            if (!double.IsNaN(plainTo)) PlainResume(real);   // FORK: R4-230 (r4)
             if (TimeWarp.CurrentRateIndex == 0)
             {
                 // FORK: cs70 (r4) R12 -- a program's warp-to stopped by a pause of the warp (LMP's /warp pause) goes on to its end once
@@ -442,6 +501,27 @@ namespace AIBridge.Pilot
                         alarmResumeTo = armedForAlarmAhead ? alarmResumeTo : autoTarget; alarmPassUT = nowUT - 2; alarmResumeFor = Autopilot.I.Program; resumeAfterAlarm = false; resumeWaitSaid = WaitKey(shut);
                         Autopilot.I.Log.Add((paused != null ? "warp stopped: " + paused + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once the pause is over"
                                                            : "warp stopped or not started: " + shut + "; it goes on to UT " + Math.Round(alarmResumeTo) + " once this game may warp"));
+                    }
+                }
+                // FORK: R4-230 (r4) -- a plain ksp_warp with an end of its own, stopped by a pause: remembered here before the Reset below
+                // forgets it, and gone on with by PlainResume once the pause is over (only a pause: a warp refused or stopped for another
+                // reason, a turn or a hold, is said by ksp_warp as before)
+                if (double.IsNaN(plainTo) && Autopilot.I?.Program == null && Multiplayer.Connected)
+                {
+                    bool auto = !rateArmed && !double.IsNaN(autoTarget) && real - autoSetAt > 1.5f;
+                    bool byRate = rateArmed && !double.IsNaN(rateUntil) && rateIndex > 0 && real - rateSetAt > 1.5f;
+                    Vessel pv = FlightGlobals.ActiveVessel;
+                    if ((auto || byRate) && pv != null)
+                    {
+                        Multiplayer.WhyNoWarpHere(true);   // (fresh: at the stop the cached copy can still read open)
+                        string paused = Multiplayer.PausedNow();
+                        double end = auto ? autoTarget : rateUntil;
+                        if (paused != null && end > nowUT0 + 1)
+                        {
+                            plainTo = end; plainRate = auto ? -1 : rateIndex; plainIntoAir = rateIntoAir; plainAirLead = rateAirLead;
+                            plainVessel = pv.id; plainUntil = real + PlainWaitS; plainTry = real; plainSaid = WaitKey(paused);
+                            Autopilot.I?.Log.Add("warp stopped: " + paused + "; it goes on to UT " + Math.Round(end) + (plainRate > 0 ? " at rate " + plainRate : "") + " once the pause is over", true);
+                        }
                     }
                 }
                 // (a warp just asked for can take a moment to start)
