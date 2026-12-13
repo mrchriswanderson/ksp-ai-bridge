@@ -280,7 +280,9 @@ namespace AIBridge.Api
                 p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(-way), mach);
                 Vector3 drag = -way * p.DragCubes.AreaDrag * dragScale;
                 Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), drag);
-                if (p.bodyLiftMultiplier > 0f)
+                // FORK: R4-246 (r4) -- body lift only for a part without wings or fins of its own, as the game gives it (theirs is their
+                // lifting surface's); was: every part with a body lift figure
+                if (p.bodyLiftMultiplier > 0f && !p.hasLiftModule)
                 {
                     Vector3 lift = p.partTransform.TransformDirection(p.DragCubes.LiftForce) * liftScale * p.bodyLiftMultiplier;
                     Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), lift);
@@ -291,16 +293,66 @@ namespace AIBridge.Api
             {
                 if (!(m is ModuleLiftingSurface wing)) continue;
                 Vector3 keptLift = wing.liftForce, keptDrag = wing.dragForce;   // FORK: R4-246 (r4) -- (in flight: the forces the game applied stay as they were)
+                double keptMach = p.machNumber;
                 try
                 {
+                    // FORK: R4-246 (r4) -- a wing's lift and drag take the air's pressure in Pa (the drag cubes and body lift above take kPa;
+                    // the KSP Trajectories mod's stock model passes kPa x 1000 here too). Was Q in kPa: every wing and fin had 1/1000 of its
+                    // lift, so a finned rocket read unstable in the editor (Minmus Orbiter 1 -6.93 m) and its fins' share in flight was only
+                    // their drag (game 0.7-1.46 m each, estimate 0.04-0.19 m). The part's Mach number set as the flight's for the call
+                    p.machNumber = mach;
                     wing.SetupCoefficients(way * 100f, out Vector3 nVel, out Vector3 liftVector, out float liftDot, out float absDot);
-                    Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), wing.GetLiftVector(liftVector, liftDot, absDot, Q, mach));
+                    Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), wing.GetLiftVector(liftVector, liftDot, absDot, Q * 1000.0, mach));
                     if (wing.useInternalDragModel)
-                        Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), wing.GetDragVector(nVel, absDot, Q, mach));
+                        Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), wing.GetDragVector(nVel, absDot, Q * 1000.0, mach));
                 }
-                catch (Exception) { }
-                finally { wing.liftForce = keptLift; wing.dragForce = keptDrag; }
+                catch (Exception ex)
+                {
+                    // FORK: R4-246 (r4) -- said once in KSP.log (was swallowed: a wing left out without a word)
+                    if (!wingFailTold) { wingFailTold = true; BridgeHost.LogWarn("aero estimate: the lift of " + (p.partInfo != null ? p.partInfo.title : p.name) + " could not be worked out, left out: " + ex); }
+                }
+                finally { wing.liftForce = keptLift; wing.dragForce = keptDrag; p.machNumber = keptMach; }
             }
+        }
+
+        static bool wingFailTold;   // FORK: R4-246 (r4)
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- for up to "top" wings and fins of a craft in flight, the lift the game applied in its last physics step beside
+        /// the lift the estimate works out for the same airflow at the real pressure (kN), and the sine of the angle the estimate sees (the
+        /// game's own includes the craft's turning rate at the fin). For KSP.log with the once-per-mission aero check, to show the size of
+        /// the estimate's wing lift is the game's.
+        /// </summary>
+        internal static string WingCheck(Vessel v, int top)
+        {
+            if (v == null || v.parts == null) return "?";
+            Vector3 way = ((Vector3)v.srf_velocity).normalized;
+            float mach = (float)v.mach;
+            double q = v.dynamicPressurekPa * 1000.0;
+            var said = new List<string>();
+            foreach (Part p in v.parts)
+            {
+                if (said.Count >= top) break;
+                if (p == null || p.partTransform == null || p.ShieldedFromAirstream) continue;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleLiftingSurface wing)) continue;
+                    string title = p.partInfo != null ? p.partInfo.title : p.name;
+                    Vector3 keptLift = wing.liftForce, keptDrag = wing.dragForce;
+                    double keptMach = p.machNumber;
+                    try
+                    {
+                        p.machNumber = mach;
+                        wing.SetupCoefficients(way * 100f, out Vector3 _, out Vector3 liftVector, out float liftDot, out float absDot);
+                        Vector3 lift = wing.GetLiftVector(liftVector, liftDot, absDot, q, mach);
+                        said.Add(title + ": game " + R(keptLift.magnitude, 3) + " kN, estimate " + R(lift.magnitude, 3) + " kN (sine " + R(absDot, 3) + ")");
+                    }
+                    catch (Exception ex) { said.Add(title + ": " + ex.GetType().Name); }
+                    finally { wing.liftForce = keptLift; wing.dragForce = keptDrag; p.machNumber = keptMach; }
+                    break;
+                }
+            }
+            return said.Count == 0 ? "no wings or fins in the air" : string.Join("; ", said.ToArray());
         }
 
         static void Add(ref Vector3 force, ref Vector3 turning, Vector3 centre, Vector3 at, Vector3 f)
@@ -399,6 +451,9 @@ namespace AIBridge.Api
 //   own forces (AirApi.Margins; samples.csv air_margin_game_m / air_margin_estimate_m). No reading: "unknown".
 //   The parts' figures worked out as a flight start does (weights of all, then what neighbours hide: Weigh, Hide),
 //   not only the weights; KSP.log gets the drag area as found, weighed and hidden, and the reply names parts with none.
+//   Wings' and fins' lift and drag given the air's pressure in Pa, as the game's method takes it (was kPa: 1/1000 of
+//   their lift, so finned rockets read unstable); body lift only for parts without a lifting surface; a wing whose lift
+//   fails is said once in KSP.log; WingCheck (game's and estimate's lift per wing, KSP.log once per mission).
 // 2026-12-10 - R4-147 (r4): top_warning, when the part at the top is blunt and bare to the air (a scanner, a dish or an
 //   antenna, or a part nothing stacks on without a nose cone's shape) and no fairing or bay is round it: a stack topped by
 //   a bare M700 scanner was "stable" here and turned over at Mach 0.8 in a test. A fairing is the remedy given.
