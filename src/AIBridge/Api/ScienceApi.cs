@@ -472,14 +472,32 @@ namespace AIBridge.Api
         {
             Vessel v = FlightApi.Active();
             int count = 0;
+            var kept = new List<object>();
             foreach (ModuleScienceExperiment exp in Experiments(v, a.Str("experiment"), a.Str("part")))  // FORK: R4-60 (r4) -- part
             {
                 if (!exp.Deployed && exp.GetScienceCount() == 0) continue;
                 if (!exp.resettable || exp.Inoperable) continue;
+                // FORK: R4-218 (r4) -- a kerbal's own results are never reset. On EVA the flown craft is the kerbal, so a reset meant
+                // for the craft's experiments reset his EVA report and surface sample and threw their data away (lost at two biomes
+                // of a crewed Minmus rehearsal). Boarding moves his results into the craft and frees his experiments.
+                if (exp.GetScienceCount() > 0 && exp.part != null && exp.part.FindModuleImplementing<KerbalEVA>() != null)
+                {
+                    var k = new JObj().Add("kerbal", exp.part.vessel != null ? exp.part.vessel.vesselName : exp.part.partInfo.title)
+                        .Add("experiment", Localizer.Format(exp.experiment.experimentTitle));
+                    ScienceData[] held = exp.GetData();
+                    if (held != null && held.Length > 0) k.Add("subject", held[0].title);
+                    kept.Add(k);
+                    continue;
+                }
                 exp.ResetExperiment();
                 count++;
             }
-            return new JObj().Add("reset", count);
+            var o = new JObj().Add("reset", count);
+            if (kept.Count > 0)
+                o.Add("kept", kept).Add("kept_note", "a kerbal's results are never reset here (that would throw them away): board the craft with them " +
+                    "(they go into its storage and his experiments are free again), or transmit them first (ksp_science transmit); " +
+                    "to reset the craft's own experiments, fly the craft (not the kerbal)");
+            return o;
         }
     }
 }
