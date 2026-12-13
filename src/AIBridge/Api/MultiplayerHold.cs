@@ -596,7 +596,7 @@ namespace AIBridge.Api
             if (real < progAlarmNext) return;
             progAlarmNext = real + 1f;
             double now = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : double.NaN;
-            AlarmSoon(now);   // FORK: cs70 (r4) phase 2 (design sec. 89)
+            AlarmSoon(now);   // FORK: cs70 (r4) phase 2 (design sec. 4, Events)
             double want = double.NaN;
             string name = null;
             try
@@ -628,7 +628,7 @@ namespace AIBridge.Api
             progAlarmUT = want;
         }
 
-        // FORK: cs70 (r4) phase 2 (design sec. 89) -- a shared alarm within 5 minutes of game time, once each, in the flight log (ksp_events,
+        // FORK: cs70 (r4) phase 2 (design sec. 4, Events) -- a shared alarm within 5 minutes of game time, once each, in the flight log (ksp_events,
         // the next reply's events) and the panel, so an AI hears of it without asking (this game's own burn alarm excepted)
         static readonly HashSet<string> alarmSoonTold = new HashSet<string>();
 

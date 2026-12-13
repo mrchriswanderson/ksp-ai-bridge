@@ -124,8 +124,10 @@ namespace AIBridge.Pilot
             }
             if (now < alarmPassUT + 1 || real - alarmResumeTry < 5f) return;
             alarmResumeTry = real;
-            if (TimeWarp.CurrentRateIndex != 0) return;   // (the game warps already: whoever started it, the watch follows it)
-            string wait = Multiplayer.Connected ? Multiplayer.WhyNoWarpHere(true) : null;
+            // (the game warps already: whoever started it, the watch follows it; FORK: cs70 (r4) test-14 R1 follow-up -- said once, as the
+            // gate's reasons are: a resume that waits here said nothing)
+            string wait = TimeWarp.CurrentRateIndex != 0 ? "the game is warping already: it goes on once that warp ends"
+                        : Multiplayer.Connected ? Multiplayer.WhyNoWarpHere(true) : null;
             if (wait != null)
             {
                 if (wait != resumeWaitSaid) Autopilot.I?.Log.Add("the warp waits to go on to UT " + Math.Round(alarmResumeTo) + ": " + wait);
@@ -393,7 +395,19 @@ namespace AIBridge.Pilot
         /// <summary>Every frame, from the host.</summary>
         public static void Tick()
         {
-            if (HighLogic.LoadedScene != GameScenes.FLIGHT || TimeWarp.fetch == null || !FlightGlobals.ready) { Reset(); alarmResumeTo = double.NaN; alarmResumeFor = null; return; }
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || TimeWarp.fetch == null || !FlightGlobals.ready)
+            {
+                Reset();
+                // FORK: cs70 (r4) test-14 R1 follow-up -- a resume armed is dropped when the flight scene is left, said in KSP.log (it went
+                // silently, and R1's resume never came, cause not found); a flight scene not ready for a moment (a vessel reload) keeps it:
+                // AlarmResume drops it there if the program changed or ended meanwhile
+                if (!double.IsNaN(alarmResumeTo) && HighLogic.LoadedScene != GameScenes.FLIGHT)
+                {
+                    BridgeHost.Log("warp resume dropped: the flight scene was left");
+                    alarmResumeTo = double.NaN; alarmResumeFor = null; resumeWaitSaid = null;
+                }
+                return;
+            }
             float real = UnityEngine.Time.realtimeSinceStartup;
             if (!double.IsNaN(alarmResumeTo)) AlarmResume(real);   // FORK: cs70 (r4) phase 2
             if (TimeWarp.CurrentRateIndex == 0)
