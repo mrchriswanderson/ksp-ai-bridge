@@ -719,7 +719,11 @@ namespace AIBridge.Api
 
         internal static object Deployed(Args a)
         {
-            string bodyName = a.Str("body");
+            // FORK: R4-308 (r4) -- the world by its shown name too ("The Mun" read "Nothing deployed": only "Mun" matched)
+            string bodyArg = a.Str("body");
+            CelestialBody wanted = Places.Body(bodyArg);
+            if (!string.IsNullOrEmpty(bodyArg) && wanted == null) throw new ApiException("No world named '" + bodyArg + "'. The worlds: " + Places.AllNames() + ".");
+            string bodyName = wanted != null ? wanted.bodyName : null;
             var o = new JObj();
             DeployedScience ds = DeployedScience.Instance;
             var stations = new List<object>();
