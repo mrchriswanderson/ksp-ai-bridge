@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using AIBridge.Pilot;
 using Expansions.Serenity.DeployedScience.Runtime;
 using UnityEngine;
@@ -507,9 +508,12 @@ namespace AIBridge.Api
                     throw new ApiException("'" + other.GetDisplayName() + "' (id " + other.persistentId + ") stands " + Math.Round(d, 1) + " m away, but the game has not loaded it, so it cannot be picked up: "
                         + (NotLoadedWhy(other) ?? "not loaded") + ". Recover it from the space centre instead (ksp_vessels action=recover name=" + other.persistentId + ").");
                 }
-                throw new ApiException("No deployed ground part within 30 m.");
             }
-            List<Part> found = PartApi.Select(pool, selector);
+            // FORK: R4-304 (r4) -- the part's craft by its id or name too (ksp_science deployed and ksp_vessels give the craft's id); nothing
+            // in reach matching says where the named part is, not the editor's "No part matches ... vessel_parts" (a kerbal beside its own
+            // new station, 180 m from the one asked for, got only that)
+            List<Part> found = MatchDeployed(pool, selector);
+            if (found.Count == 0) throw new ApiException(NotInReach(v, eva, selector, pool));
             if (found.Count != 1) throw new ApiException(found.Count + " deployed parts match '" + selector + "': give its id.");
             Part part = found[0];
             ModuleGroundPart g = part.FindModuleImplementing<ModuleGroundPart>();
@@ -525,6 +529,92 @@ namespace AIBridge.Api
             if (said.Count > 0) r.Add("game_said", said);
             if (mine != null) r.Add("inventory", Slots(mine));
             c.Result = r;
+        }
+
+        /// <summary>FORK: R4-304 (r4) -- a part id (flight or persistent), its craft's id or name, else the part's name or title; empty when none.</summary>
+        static List<Part> MatchDeployed(List<Part> pool, string selector)
+        {
+            string s = selector.Trim();
+            var r = new List<Part>();
+            bool isId = uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id);
+            foreach (Part p in pool)
+                if ((isId && (p.flightID == id || p.persistentId == id || (p.vessel != null && p.vessel.persistentId == id)))
+                    || (p.vessel != null && p.vessel.GetDisplayName().Equals(s, StringComparison.OrdinalIgnoreCase))) r.Add(p);
+            if (r.Count > 0 || pool.Count == 0) return r;
+            try { return PartApi.Select(pool, s); }
+            catch (ApiException) { return r; }
+        }
+
+        /// <summary>FORK: R4-304 (r4) -- a deployed craft matches by its id or name, a part's id, or a part's name or title (loaded or not).</summary>
+        static bool CraftMatches(Vessel x, string s, bool isId, uint id)
+        {
+            if (isId && x.persistentId == id) return true;
+            if (x.GetDisplayName().Equals(s, StringComparison.OrdinalIgnoreCase)) return true;
+            if (x.loaded)
+            {
+                foreach (Part p in x.parts)
+                    if (isId ? (p.flightID == id || p.persistentId == id)
+                             : (p.partInfo.title.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0 || p.partInfo.name.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0)) return true;
+            }
+            else if (x.protoVessel != null)
+            {
+                foreach (ProtoPartSnapshot pp in x.protoVessel.protoPartSnapshots)
+                {
+                    if (isId) { if (pp.flightID == id || pp.persistentId == id) return true; continue; }
+                    string title = pp.partInfo != null ? pp.partInfo.title : "", name = pp.partInfo != null ? pp.partInfo.name : pp.partName ?? "";
+                    if (title.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>FORK: R4-304 (r4) -- why nothing within reach matched: where the named deployed craft is (nearest of those that match), loaded or not
+        /// and why, and what to do; or what is in reach.</summary>
+        static string NotInReach(Vessel kerbal, KerbalEVA eva, string selector, List<Part> pool)
+        {
+            string s = selector.Trim();
+            bool isId = uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id);
+            var inPool = new HashSet<Vessel>();
+            foreach (Part p in pool) if (p.vessel != null) inPool.Add(p.vessel);
+            Vector3d at = eva.transform.position;
+            Vessel best = null; double bestD = double.MaxValue; int matches = 0;
+            foreach (Vessel x in FlightGlobals.Vessels)
+            {
+                if (x == null || x == kerbal || x.isEVA || inPool.Contains(x) || x.mainBody != kerbal.mainBody) continue;
+                if (!IsDeployed(x) || !CraftMatches(x, s, isId, id)) continue;
+                matches++;
+                double d = (x.mainBody.GetWorldSurfacePosition(x.latitude, x.longitude, x.altitude) - at).magnitude;
+                if (d < bestD) { bestD = d; best = x; }
+            }
+            string inReach = "";
+            if (pool.Count > 0)
+            {
+                var names = new List<string>();
+                foreach (Part p in pool)
+                {
+                    if (names.Count == 6) { names.Add("..."); break; }
+                    names.Add(p.partInfo.title + " [" + p.flightID + "] on '" + (p.vessel != null ? p.vessel.GetDisplayName() + "' (id " + p.vessel.persistentId + ")" : "?'"));
+                }
+                inReach = "Within 30 m: " + string.Join("; ", names.ToArray()) + ". ";
+            }
+            if (best == null)
+                return (pool.Count > 0 ? "None of the deployed parts within 30 m matches '" + s + "'. " + inReach : "No deployed ground part within 30 m. ")
+                    + "No other deployed craft on " + kerbal.mainBody.bodyName + " matches '" + s + "' either (ksp_science action=deployed lists them with their ids).";
+            double bearing = SurfaceApi.Bearing(kerbal.latitude, kerbal.longitude, best.latitude, best.longitude);
+            string where = "'" + best.GetDisplayName() + "' (id " + best.persistentId + ")" + (matches > 1 ? ", the nearest of " + matches + " deployed craft that match '" + s + "'," : "")
+                + " stands " + Math.Round(bestD) + " m away on bearing " + Math.Round(bearing) + "; a deployed part is picked up from within 30 m. ";
+            string what;
+            if (best.loaded)
+                what = "Walk there first (about " + Math.Ceiling(Math.Max(1.0, bestD - 20.0)) + " m on bearing " + Math.Round(bearing) + "), then retrieve again.";
+            else
+            {
+                string why = NotLoadedWhy(best);
+                what = why != null
+                    ? "The game has not loaded it: " + why + ". Recover it from the space centre instead (ksp_vessels action=recover name=" + best.persistentId + ")."
+                    : "The game has not loaded it (it loads craft near the one flown, about 2.5 km on the ground); walk to within 30 m (about "
+                      + Math.Ceiling(Math.Max(1.0, bestD - 20.0)) + " m on bearing " + Math.Round(bearing) + "), then retrieve again, or recover it from the space centre (ksp_vessels action=recover name=" + best.persistentId + ").";
+            }
+            return where + what + (inReach.Length > 0 ? " " + inReach.TrimEnd() : "");
         }
 
         // ------------------------------------------------------------------------------------------- deployed science
