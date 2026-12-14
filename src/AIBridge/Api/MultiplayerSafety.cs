@@ -150,6 +150,9 @@ namespace AIBridge.Api
             return hi <= to ? hi : double.NaN;
         }
 
+        /// <summary>FORK: R4-314 (r4) -- DownTo for the pre-jump check (WarpCheck).</summary>
+        internal static double DownToUT(Orbit o, double r, double from, double to) => DownTo(o, r, from, to);
+
         static bool Listed(string name) => !double.IsNaN(ListedUT(name));
 
         /// <summary>The UT of this game's alarm by that name in LMP's copy of the gate (NaN: none).</summary>

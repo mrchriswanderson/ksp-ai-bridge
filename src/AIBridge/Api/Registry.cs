@@ -29,6 +29,7 @@ namespace AIBridge.Api
             TrackingApi.Register(host);
             // FORK: cs48
             VesselRemoveApi.Register(host);
+            WarpCheck.Register(host);   // FORK: R4-314 (r4)
             // FORK: cs13
             ScienceArchiveApi.Register(host);
             // FORK: cs15 -- Realtime AI and AI Freeze
