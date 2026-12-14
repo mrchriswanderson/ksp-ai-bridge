@@ -83,7 +83,9 @@ namespace AIBridge.Pilot
             if (changed > 0.3 || ut - pulseBeganUT > 20) return EndPulses(ap, ut, "stopped early: speed changed by " + Math.Round(changed, 2) + " m/s in " + Math.Round(ut - pulseBeganUT, 1) + " s");
             Vector3d dir = Axis(t, pulseAxis) * (pulseHalf == 0 ? 1.0 : -1.0);
             double elapsed = ut - pulseStart, gained = Vector3d.Dot(relative - pulseVelocity, dir);
-            bool over = pulseHalf == 0 ? elapsed >= 1.5 || (elapsed >= 0.4 && Math.Abs(gained) >= 0.06) : elapsed >= pulseLength;
+            // FORK: R4-268 (r4) follow-up -- 0.2 s at least (was 0.4: on a strong craft, hub C pushing 0.45-0.51 m/s², each half gained
+            // about 0.2 m/s and the pulses stopped early on the 0.3 m/s change; ten physics frames still read the push to about 10 %)
+            bool over = pulseHalf == 0 ? elapsed >= 1.5 || (elapsed >= 0.2 && Math.Abs(gained) >= 0.06) : elapsed >= pulseLength;
             if (!over) return dir;
             double reading = gained / Math.Max(0.02, elapsed);
             pulseStart = ut; pulseVelocity = relative;
