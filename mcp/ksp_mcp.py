@@ -312,6 +312,52 @@ def rpc(method, params=None, timeout=30.0):
     return reply.get("result")
 
 
+# FORK: R4-280 (r4) -- a parameter the game's bridge does not know is ignored there, and for_s ignored leaves a throttle OPEN
+# (a hop's 3 s burn ran 9 s). What the game's bridge names in each command's help, read once per game start (the bridge
+# writes bridge.json anew then), so for_s is refused before it reaches a bridge that would ignore it.
+_BRIDGE_HELP = {"key": None, "help": {}}
+
+FOR_S_OLD = ("for_s refused, nothing sent: this game's AI Bridge is an older build that does not know for_s and would "
+             "ignore it, leaving the throttle OPEN. Shut the throttle yourself instead: one ksp_flight_plan with the "
+             "throttle, a wait step, then control throttle=0 (or the landing), or update the game's AI Bridge.")
+
+
+def bridge_knows(method, word):
+    """True when the game's bridge names this word in that command's help (read once per game start)."""
+    info = bridge_info()
+    try:
+        stamp = os.path.getmtime(os.path.join(ksp_dir(), "GameData", "AIBridge", "PluginData", "bridge.json"))
+    except OSError:
+        stamp = None
+    key = (info.get("token"), info.get("port"), stamp)
+    if _BRIDGE_HELP["key"] != key:
+        rows = rpc("help")
+        _BRIDGE_HELP["help"] = {r.get("method"): str(r.get("help") or "") for r in (rows or []) if isinstance(r, dict)}
+        _BRIDGE_HELP["key"] = key
+    return word in _BRIDGE_HELP["help"].get(method, "")
+
+
+def guard_for_s(method, params):
+    """Refuse for_s (direct, or in a flight plan's control step) when the game's bridge would ignore it."""
+    params = params if isinstance(params, dict) else {}
+    if method == "control" and params.get("for_s") is not None:
+        if not bridge_knows("control", "for_s"):
+            raise BridgeError(FOR_S_OLD)
+    elif method == "sequence_start":
+        steps = params.get("steps")
+        if isinstance(steps, str):
+            try:
+                steps = json.loads(steps)
+            except ValueError:
+                steps = []
+        for n, step in enumerate(steps if isinstance(steps, list) else []):
+            if not isinstance(step, dict) or step.get("do") != "control":
+                continue
+            inner = step.get("params") if isinstance(step.get("params"), dict) else {}
+            if (step.get("for_s") is not None or inner.get("for_s") is not None) and not bridge_knows("control", "for_s"):
+                raise BridgeError("steps[%d]: %s" % (n, FOR_S_OLD))
+
+
 def game_running():
     try:
         info = bridge_info()
@@ -1412,6 +1458,7 @@ SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits unt
        "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM, "for_s": NUM, **SETTLE_PARAM},
       title="Flight controls")
 def t_control(a):
+    guard_for_s("control", a)   # FORK: R4-280 (r4)
     return text(rpc("control", a))
 
 
@@ -1733,7 +1780,10 @@ def t_land(a):
       {"lat": NUM, "lon": NUM, "body": STR, "target": STR, "place": STR, "heading": NUM, "distance_m": NUM, "in_s": NUM},
       read_only=True, title="Terrain at a spot")
 def t_terrain(a):   # FORK: R4-277 (r4) -- the sun, in_s
-    return text(rpc("terrain", clean(a, "lat", "lon", "body", "target", "place", "heading", "distance_m", "in_s")))
+    result = rpc("terrain", clean(a, "lat", "lon", "body", "target", "place", "heading", "distance_m", "in_s"))
+    if isinstance(result, dict) and "sun" not in result and "body" in result and result.get("body") != "Sun":
+        result["sun_NOT_READ"] = "This game's AI Bridge is an older build with no sun read at a spot (in_s ignored)."
+    return text(result)
 
 
 # FORK: R4-111 (r4) -- the charge stop and how to stop a drive
@@ -3354,7 +3404,9 @@ def t_flight_plan(a):
     if not a.get("steps"):
         raise BridgeError("Give 'steps'.")
     # FORK: cs18 -- C: the plan's own abort_if passed on
-    return text(rpc("sequence_start", clean(a, "name", "steps", "abort_if")))
+    params = clean(a, "name", "steps", "abort_if")
+    guard_for_s("sequence_start", params)   # FORK: R4-280 (r4)
+    return text(rpc("sequence_start", params))
 
 
 @tool("ksp_call_limit",
@@ -3435,6 +3487,7 @@ def t_voice(a):
       parameters. Use the dedicated tools when one fits.""",
       {"method": STR, "params": {"type": "object"}, "timeout_s": NUM}, ["method"], title="Raw bridge call")
 def t_raw(a):
+    guard_for_s(a["method"], a.get("params") or {})   # FORK: R4-280 (r4)
     return text(rpc(a["method"], a.get("params") or {}, timeout=float(a.get("timeout_s") or 60)))
 
 
