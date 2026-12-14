@@ -25,6 +25,10 @@ namespace AIBridge.Pilot
         public bool NullDrift = true;
         const double FinalBand = 15.0, DriftOk = 0.3, TiltOk = 4.0, HoverMaxS = 20.0;
         bool straightDown, hoverGaveUp;
+        // FORK: R4-311 (r4) -- the final band's drift time from how fast the craft leans, the hover's time, the first contact, lift-off heights
+        double bandTau = DriftTau, bandTauUt = -1, bandTurnAccel = double.NaN, hoverMaxUsed = double.NaN, liftMaxH, giveUpDrift, giveUpTilt;
+        bool bandTauSaid;
+        string firstContact;
         // FORK: R4-151 (r4) -- with NullDrift on an airless body, from the end of the braking down: the drop takes its drift out in short
         // burns (DropDrift) and the final descent tilts the thrust against it all the way (fromDrop), both toward the spot at a walk
         // (WalkVelocity); and the final descent is flown at a thrust-to-weight of FinalTwr at most, the engines' thrust limiters lowered
@@ -212,7 +216,7 @@ namespace AIBridge.Pilot
             if (v.LandedOrSplashed && state != State.Settled)
             {
                 // FORK: R4-58 (r4) -- the touchdown as it was: speeds and tilt, for the result
-                if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle(Guidance.ThrustAxis(v), up); }
+                if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle(Guidance.ThrustAxis(v), up); firstContact = Contact(v, up); }
                 ap.SetThrottle(0);
                 state = State.Settled;
                 if (settledSince < 0) settledSince = ut;   // FORK: R4-138 (r4) -- kept through the legs' bounce (see Settled)
@@ -421,8 +425,13 @@ namespace AIBridge.Pilot
                     // FORK: R4-130 (r4) -- on a small body the hover may last longer (it costs little: gravity's worth of delta-v a
                     // second) and leans harder: a lean's push sideways is gravity times the lean, so the same lean nulled a drift
                     // three times slower on Minmus than on the Mun (2.6 m/s took longer than the 20 s allowed)
-                    double hoverMax = HoverMaxFor(gravity);
-                    if (hold) { if (hoverSince < 0) hoverSince = ut; if (ut - hoverSince > hoverMax) { hoverGaveUp = true; hold = false; } }
+                    // FORK: R4-311 (r4) -- in the band the drift is taken out over bandTau (2 s, longer for a craft that leans slowly), and the
+                    // hover may last 4 of those
+                    if (band && fromDrop && (bandTauUt < 0 || ut - bandTauUt > 1.0)) { bandTauUt = ut; BandTau(ap, v); }
+                    double hoverMax = Math.Min(60.0, Math.Max(HoverMaxFor(gravity), 4.0 * bandTau));
+                    if (hold) hoverMaxUsed = hoverMax;
+                    if (hold) { if (hoverSince < 0) hoverSince = ut; if (ut - hoverSince > hoverMax) { hoverGaveUp = true; hold = false; giveUpDrift = horizontalSpeed; giveUpTilt = tilt; } }
+                    if (liftOffs > 0 && !v.LandedOrSplashed && height > liftMaxH) liftMaxH = height;
                     if (!fromDrop)   // FORK: R4-151 (r4) -- after the drop the thrust is tilted against the drift instead (below)
                     {
                         // With a target, keep drifting toward it until the last few metres.
@@ -459,7 +468,7 @@ namespace AIBridge.Pilot
                         // 30), it drifted toward the spot at up to 8 m/s until 15 m up, reached the band at 5-8.5 m/s sideways, and on
                         // Minmus the lander, turning fast on its engine's gimbal at full thrust, could not stop the turn at the hover's 3 %
                         // throttle: 78 degrees off upright, and down at 3.7 m/s sideways
-                        Vector3d push = ((band ? Vector3d.zero : WalkVelocity()) - horizontalVelocity) / DriftTau;
+                        Vector3d push = ((band ? Vector3d.zero : WalkVelocity()) - horizontalVelocity) / (band ? bandTau : DriftTau);
                         double upward = Math.Max(accel, gravity), most = upward * Math.Tan(FinalLean * Math.PI / 180.0);
                         if (push.magnitude > most) push = push.normalized * most;
                         ap.FixedDirection = (up * upward + push).normalized;
@@ -530,8 +539,12 @@ namespace AIBridge.Pilot
                         // FORK: R4-58 (r4) -- the touchdown's speeds and tilt, the tilt now, and a hover that ran out
                         string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
                             + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle(Guidance.ThrustAxis(v), up), 1) + " deg)"
-                            + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "")
-                            + (liftOffs > 0 ? "; it lifted off again " + liftOffs + " time" + (liftOffs == 1 ? "" : "s") + " after touching down" : "")   // FORK: R4-195 (r4)
+                            + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(double.IsNaN(hoverMaxUsed) ? HoverMaxFor(gravity) : hoverMaxUsed) + " s with the drift not nulled ("   // FORK: R4-311 (r4) -- which limit
+                               + Math.Round(giveUpDrift, 2) + " m/s sideways, " + DriftOk + " allowed; " + Math.Round(giveUpTilt, 1) + " deg from upright, " + TiltOk + " allowed"
+                               + (double.IsNaN(bandTurnAccel) ? "" : "; the craft turns at " + Math.Round(bandTurnAccel * 180.0 / Math.PI, 1) + " deg/s² at the hover's thrust: more reaction wheel torque helps") + ")" : "")
+                            + (bandTau > DriftTau + 0.05 ? "; the craft leans slowly (" + Math.Round(bandTurnAccel * 180.0 / Math.PI, 1) + " deg/s² at the hover's thrust): the drift was taken out over " + Math.Round(bandTau, 1) + " s, not " + DriftTau : "")   // FORK: R4-311 (r4)
+                            + (firstContact != null ? "; first ground contact: " + firstContact : "")   // FORK: R4-311 (r4)
+                            + (liftOffs > 0 ? "; it lifted off again " + liftOffs + " time" + (liftOffs == 1 ? "" : "s") + " after touching down" + (liftMaxH >= 0.5 ? ", at most " + Math.Round(liftMaxH, 1) + " m up" : " (under half a metre up: a slide or a bounce on the legs)") : "")   // FORK: R4-195 (r4), R4-311 (r4)
                             + (!v.LandedOrSplashed && height >= 1.0 ? "; resting " + Math.Round(height, 1) + " m above the ground below (on parts or a rock): " + (CraftNear(body, v.GetWorldPos3D(), v, 100, out double _) ?? "no other craft within 100 m") : "");
                         string landed = Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
                                ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch
@@ -577,6 +590,8 @@ namespace AIBridge.Pilot
             VesselDeltaV dv = v.VesselDeltaV;
             if (double.IsNaN(startDv) || dv == null || !dv.IsReady) return "";
             double used = startDv - dv.TotalDeltaVActual;
+            // FORK: R4-311 (r4) -- a craft placed in flight a moment before (Simulation) read 0 at the start: "used about -2683 m/s"
+            if (used < 0) return "";
             return "; the descent used about " + Math.Round(used) + " m/s of stock delta-v"
                 + (double.IsNaN(EstimateDv) ? "" : " (estimate " + Math.Round(EstimateDv) + ")")
                 + (startStage >= 0 && v.currentStage != startStage ? ", a stage dropped on the way included" : "");
@@ -937,6 +952,65 @@ namespace AIBridge.Pilot
         // delta-v, 20 to 60 s)
         static double BandLeanGain(double gravity) => OrbitMath.Clamp(1.0 / (4.0 * Math.Max(0.05, gravity)), 0.2, 1.0);
         static double HoverMaxFor(double gravity) => OrbitMath.Clamp(25.0 / Math.Max(0.05, gravity), HoverMaxS, 60.0);
+
+        /// <summary>FORK: R4-311 (r4) -- the band's drift time: the thrust leans against the drift to take it out in bandTau s. A craft that
+        /// turns slowly (a wide 10 t lander on one Terrier at a quarter throttle, its lean lagging ~2.5 s) swung about a 5 s cycle
+        /// at the fixed 2 s, 3 to 16 deg and 0.1 to 0.9 m/s and growing, on flat ground and slopes alike: the hover never saw the
+        /// drift and the tilt small together and gave up after 20 s, and it came down 13-16 deg off upright at 0.9 m/s sideways.
+        /// Now 2.5 times the time it takes to lean 8 deg (and back) with the torque it has at the present thrust, at least DriftTau,
+        /// at most 8 s; read once a second.</summary>
+#if DEV
+        static bool devFixedTau;
+        /// <summary>Dev (R4-311): "on" keeps the band's drift time at the fixed DriftTau (the old way), for a before/after on one craft.</summary>
+        public static string DevFixedTau(string arg) { devFixedTau = arg == "on"; return "fixed drift time " + (devFixedTau ? "on (old)" : "off (new)"); }
+#endif
+        void BandTau(Autopilot ap, Vessel v)
+        {
+#if DEV
+            if (devFixedTau) { bandTau = DriftTau; return; }
+#endif
+            try
+            {
+                Vector3 torque = Autopilot.AvailableTorque(v);
+                Vector3 moi = v.MOI;
+                double a = Math.Min(torque.x / Math.Max(moi.x, 1e-3f), torque.z / Math.Max(moi.z, 1e-3f));   // rad/s², pitch and yaw
+                if (!(a > 1e-4)) return;
+                bandTurnAccel = a;
+                double turn = 2.0 * Math.Sqrt(8.0 * Math.PI / 180.0 / a);
+                bandTau = OrbitMath.Clamp(2.5 * turn, DriftTau, 8.0);
+                if (!bandTauSaid && bandTau > DriftTau + 0.05)
+                {
+                    bandTauSaid = true;
+                    ap.Log.Add("landing: the craft leans slowly (" + Math.Round(a * 180.0 / Math.PI, 1) + " deg/s² at this thrust): the final band takes the drift out over "
+                        + Math.Round(bandTau, 1) + " s, not " + DriftTau + ", so the lean keeps up (the hover may last " + Math.Round(Math.Min(60.0, Math.Max(HoverMaxFor(Guidance.LocalGravity(v)), 4.0 * bandTau))) + " s)");
+                }
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>FORK: R4-311 (r4) -- the parts touching the ground at the first touchdown, each with its bearing from the craft's
+        /// centre (where the craft first met the ground: on a slope the uphill leg comes first).</summary>
+        static string Contact(Vessel v, Vector3d up)
+        {
+            try
+            {
+                var touching = new List<string>();
+                Vector3d com = v.CoMD;
+                Vector3d north = Vector3d.Exclude(up, v.mainBody.transform.up).normalized;
+                Vector3d east = Vector3d.Cross(up, north);
+                foreach (Part p in v.parts)
+                {
+                    ModuleWheelBase w = p.FindModuleImplementing<ModuleWheelBase>();
+                    if (!p.GroundContact && !(w != null && w.isGrounded)) continue;
+                    Vector3d off = Vector3d.Exclude(up, (Vector3d)p.transform.position - com);
+                    double bearing = (Math.Atan2(Vector3d.Dot(off, east), Vector3d.Dot(off, north)) * 180.0 / Math.PI + 360.0) % 360.0;
+                    touching.Add(p.partInfo.title + " (bearing " + Math.Round(bearing) + " from the centre, " + Math.Round(off.magnitude, 1) + " m out)");
+                    if (touching.Count >= 4) break;
+                }
+                return touching.Count > 0 ? string.Join(", ", touching.ToArray()) : null;
+            }
+            catch (Exception) { return null; }
+        }
 
         // FORK: R4-151 (r4) -- the drift held from the end of the braking down, and the thrust limited for the final descent
 
