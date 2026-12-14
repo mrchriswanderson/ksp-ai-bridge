@@ -44,6 +44,7 @@ namespace AIBridge.Pilot
         int pulseAxis = -1, pulseHalf;
         double pulseStart = -1, pulseLength, pulseFirst, pulseBeganUT, pulseMono;
         Vector3d pulseVelocity, pulseBeganVelocity;
+        Vector3d pulseNoseFirst, pulseNoseLast;   // FORK: R4-279 (r4) -- how far the craft turned during the pulses
         string pulseNote;
 
         /// <summary>The world direction of one axis of the controlling part's frame, as the translation input maps it (Autopilot.OnFlyByWire).</summary>
@@ -72,8 +73,10 @@ namespace AIBridge.Pilot
             Transform t = v.ReferenceTransform;
             if (Pulsed || t == null) { Pulsed = true; return null; }
             UpdateMono(ap, ut, v);
+            pulseNoseLast = t.up;
             if (pulseAxis < 0)
             {
+                pulseNoseFirst = t.up;
                 pulseAxis = 0; pulseHalf = 0; pulseBeganUT = ut; pulseMono = MonoLeft;
                 pulseStart = ut; pulseVelocity = pulseBeganVelocity = relative;
                 return Axis(t, 0);
@@ -117,13 +120,29 @@ namespace AIBridge.Pilot
             if (weakest < double.MaxValue && early == null) Measured = weakest;
             if (reads.Count > 0) Sign = 1;   // the pulses read the raw input: each axis's sign replaces any overall reversal made before them
             double used = Math.Max(0, pulseMono - MonoLeft);
+            // FORK: R4-279 (r4) -- the turn during the pulses (recorded pulses ran 0.8-1 deg/s into a turn: whether that lowers the readings is open)
+            double turned = Vector3d.Angle(pulseNoseFirst, pulseNoseLast), turnRate = turned / Math.Max(0.1, ut - pulseBeganUT);
             pulseNote = (early != null ? early + "; " : "") + (reads.Count > 0 ? string.Join(", ", reads.ToArray()) + " m/s²" : "nothing read");
             ap.Log.Add("test pulses at rest (" + Math.Round(ut - pulseBeganUT, 1) + " s, " + Math.Round(used, 1) + " units of monopropellant): the thrusters move this craft "
                 + (reads.Count > 0 ? string.Join(", ", reads.ToArray()) + " m/s²" : "by nothing measurable") + " where their rated thrust gives " + Math.Round(Rated, 3)
                 + (reversed.Count > 0 ? "; the " + string.Join(" and ", reversed.ToArray()) + " push is the other way round from the usual: reversed on that axis" : "")
-                + (early != null ? " (" + early + "; the rest is measured on the way)" : ""));
+                + (early != null ? " (" + early + "; the rest is measured on the way)" : "")
+                + "; the craft turned " + Math.Round(turnRate, 2) + " deg/s meanwhile" + (turnRate > 0.3 ? " (still turning toward the port: the readings may be low)" : ""));
             if (early == null) WeakNote(ap);
             return null;
+        }
+
+        /// <summary>
+        /// FORK: R4-279 (r4) -- the nozzles a thruster part shows: its model carries every variant's nozzles, and the hidden ones were
+        /// counted too. The RV-105 on its usual Angled look shows 4 of its 9 (the Orthogonal look's 5 are hidden): every recorded craft
+        /// with four of them was rated 9.0 kN, 2.25 times what they push, and the push it measured read as a third of that.
+        /// </summary>
+        static int ShownNozzles(ModuleRCS r)
+        {
+            if (r.thrusterTransforms == null) return 0;
+            int shown = 0;
+            foreach (Transform t in r.thrusterTransforms) if (t != null && t.gameObject.activeInHierarchy) shown++;
+            return shown > 0 ? shown : r.thrusterTransforms.Count;
         }
 
         /// <summary>No test pulses (the craft was moving too fast for the room it had when lined up): the sign and push are found on the way, as before.</summary>
@@ -140,7 +159,7 @@ namespace AIBridge.Pilot
             double thrust = 0;
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
-                    if (m is ModuleRCS r && r.rcsEnabled && r.isEnabled) thrust += r.thrusterPower * Math.Max(1, r.thrusterTransforms.Count) / 4.0;
+                    if (m is ModuleRCS r && r.rcsEnabled && r.isEnabled) thrust += r.thrusterPower * Math.Max(1, ShownNozzles(r)) / 4.0;
             Rated = OrbitMath.Clamp(thrust / Math.Max(0.01, v.totalMass), 0.02, 3.0);
             MonoLeft = Monoprop(v);
         }
