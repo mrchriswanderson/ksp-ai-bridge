@@ -842,6 +842,7 @@ namespace AIBridge.Api
         static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
         static Mission aeroLogged; // FORK: R4-246 (r4) -- the mission whose parts' shares went to KSP.log (one per mission)
         static Mission wingsLogged; // FORK: R4-246 (r4) -- the mission whose wing check went to KSP.log (one per mission)
+        static Mission wingsLoggedFast; // FORK: R4-246 (r4) -- the mission whose wing check from Mach 0.85 went to KSP.log
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
 
@@ -920,9 +921,13 @@ namespace AIBridge.Api
             }
             // FORK: R4-246 (r4) -- once per mission, in pressing air with the nose off the airflow, up to 8 wings' and fins' lift, the
             // game's beside the estimate's at the real pressure (the estimate had given them 1/1000 of it)
-            if (wingsLogged != cur && !double.IsNaN(mg) && v.dynamicPressurekPa >= 5.0)
+            // FORK: R4-246 (r4) -- and once more from Mach 0.85 (a finned rocket's estimate and game margin parted by 1.6-1.7 m at
+            // Mach 0.85-1.56; with control surfaces the line now gives each flap's angle and pieces)
+            bool fastWings = v.mach >= 0.85 && wingsLoggedFast != cur;
+            if ((wingsLogged != cur || fastWings) && !double.IsNaN(mg) && v.dynamicPressurekPa >= 5.0)
             {
                 wingsLogged = cur;
+                if (v.mach >= 0.85) wingsLoggedFast = cur;
                 string wings = null;
                 try { wings = AeroEstimate.WingCheck(v, 8); } catch (Exception ex) { wings = ex.GetType().Name; }
                 BridgeHost.Log("wing check (" + v.vesselName + ", Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1) + " kPa, push behind the centre of mass game " + Num(mg, 2) + " m, estimate " + Num(me, 2) + " m): " + wings);

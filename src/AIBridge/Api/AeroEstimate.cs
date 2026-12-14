@@ -345,7 +345,8 @@ namespace AIBridge.Api
                         p.machNumber = mach;
                         wing.SetupCoefficients(way * 100f, out Vector3 _, out Vector3 liftVector, out float liftDot, out float absDot);
                         Vector3 lift = wing.GetLiftVector(liftVector, liftDot, absDot, q, mach);
-                        said.Add(title + ": game " + R(keptLift.magnitude, 3) + " kN, estimate " + R(lift.magnitude, 3) + " kN (sine " + R(absDot, 3) + ")");
+                        string flap = wing is ModuleControlSurface cs ? FlapCheck(p, cs, keptLift, way, q, mach) : "";   // FORK: R4-246 (r4)
+                        said.Add(title + ": game " + R(keptLift.magnitude, 3) + " kN, estimate " + R(lift.magnitude, 3) + " kN (sine " + R(absDot, 3) + ")" + flap);
                     }
                     catch (Exception ex) { said.Add(title + ": " + ex.GetType().Name); }
                     finally { wing.liftForce = keptLift; wing.dragForce = keptDrag; p.machNumber = keptMach; }
@@ -353,6 +354,42 @@ namespace AIBridge.Api
                 }
             }
             return said.Count == 0 ? "no wings or fins in the air" : string.Join("; ", said.ToArray());
+        }
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- for the wing check, a control surface as two pieces, the way the open-source Kerbal Wind Tunnel mod
+        /// models the stock part: a fixed piece with (1 - ctrlSurfaceArea) of its lift rating at the part's own angle, and a flap with
+        /// ctrlSurfaceArea of it, turned by the flap's deflection (straight, the two add up to what the estimate gives the part). Which
+        /// of them the game's liftForce holds is not known: FAT-455 tail fins read 0.39-0.45 of the straight estimate on rockets under
+        /// an attitude hold and 1.04-1.65 on aeroplanes, which fits "the flap only" and "both pieces" alike for some flap angle. So:
+        /// the flap's angle from its model (against the part's unmoved prefab), both pieces at the part's own airflow, and which of
+        /// "flap only" and "both" the game's figure is nearer. Must run inside the caller's try (the game's figures are put back there).
+        /// </summary>
+        static string FlapCheck(Part p, ModuleControlSurface cs, Vector3 game, Vector3 way, double q, float mach)
+        {
+            Part prefab = p.partInfo != null ? p.partInfo.partPrefab : null;
+            Transform live = string.IsNullOrEmpty(cs.transformName) ? null : p.FindModelTransform(cs.transformName);
+            Transform still = prefab != null && live != null ? prefab.FindModelTransform(cs.transformName) : null;
+            if (live == null || still == null) return "; flap: its model was not found";
+            // (the flap's turn in the part's frame, live = turn x unmoved, each measured from its own part; then in the world)
+            Quaternion turn = (Quaternion.Inverse(p.transform.rotation) * live.rotation) * Quaternion.Inverse(Quaternion.Inverse(prefab.transform.rotation) * still.rotation);
+            turn.ToAngleAxis(out float angle, out Vector3 _);
+            if (angle > 180f) angle = 360f - angle;
+            Quaternion turnWorld = p.transform.rotation * turn * Quaternion.Inverse(p.transform.rotation);
+            Vector3 air = p.dragVectorDir.sqrMagnitude > 0.5f ? p.dragVectorDir : way;
+            float area = Mathf.Clamp01(cs.ctrlSurfaceArea);
+            cs.SetupCoefficients(air * 100f, out Vector3 _, out Vector3 lv, out float dot, out float abs);
+            Vector3 straight = cs.GetLiftVector(lv, dot, abs, q, mach);
+            // (the flap: the airflow turned back by the flap's turn is the same as the surface turned by it; its lift then turned forward)
+            cs.SetupCoefficients(Quaternion.Inverse(turnWorld) * (air * 100f), out Vector3 _, out Vector3 lvFlap, out float dotFlap, out float absFlap);
+            Vector3 flap = turnWorld * cs.GetLiftVector(lvFlap, dotFlap, absFlap, q, mach) * area;
+            Vector3 both = straight * (1f - area) + flap;
+            float offFlap = (game - flap).magnitude, offBoth = (game - both).magnitude;
+            Vector3 along = straight.sqrMagnitude > 1e-10f ? straight.normalized : Vector3.zero;
+            return "; flap " + R(area, 2) + " of it, turned " + R(angle, 2) + " deg: at the part's own airflow straight " + R(straight.magnitude, 3)
+                + " kN; along that: fixed piece " + R(Vector3.Dot(straight * (1f - area), along), 3) + ", flap " + R(Vector3.Dot(flap, along), 3)
+                + ", both " + R(Vector3.Dot(both, along), 3) + ", game " + R(Vector3.Dot(game, along), 3) + "; game nearest "
+                + (offFlap < offBoth ? "the flap only" : "both pieces") + " (off " + R(Math.Min(offFlap, offBoth), 3) + " kN, the other " + R(Math.Max(offFlap, offBoth), 3) + ")";
         }
 
         static void Add(ref Vector3 force, ref Vector3 turning, Vector3 centre, Vector3 at, Vector3 f)
