@@ -1571,13 +1571,44 @@ namespace AIBridge.Api
             double miss = OrbitMath.ClosestApproach(o1, o2, now + 5, span, out double ut);
             if (c.Args.Has("in_seconds")) ut = now + c.Args.Num("in_seconds");
             else if (c.Args.Has("ut")) ut = c.Args.Num("ut");   // FORK: R4-272 (r4) -- was ignored
-            Vector3d dv = (o2.getOrbitalVelocityAtUT(ut) - o1.getOrbitalVelocityAtUT(ut)).xzy;
+            // FORK: R4-271 (r4) follow-up -- the target's velocity matched at a point beside it is not the target's orbit: a craft 86 m
+            // below or above it is on a period 3 x 86 / r longer or shorter and drifts about 6 pi x 86 m along the track per orbit (a
+            // test: a match at 105 m left 108 m, 274 m 13 min later, the two apoapses 0.6 km apart). Close in (2 km, or same_period=true)
+            // the burn gives the target's period instead: the target's direction at the speed the target's semi-major axis gives at
+            // the craft's height (vis-viva), so the craft then circles the target (about the height gap across, twice that along the
+            // track) and stays near it. same_period=false: the plain match.
+            Vector3d rc = o1.getRelativePositionAtUT(ut), rt = o2.getRelativePositionAtUT(ut);
+            Vector3d vc = o1.getOrbitalVelocityAtUT(ut), vt = o2.getOrbitalVelocityAtUT(ut);
+            double mu = o1.referenceBody.gravParameter;
+            double gap = (rc - rt).magnitude;
+            double heightGap = rc.magnitude - rt.magnitude;
+            Vector3d want = vt;
+            double speedNeeded2 = o2.eccentricity < 1.0 ? mu * (2.0 / rc.magnitude - 1.0 / o2.semiMajorAxis) : double.NaN;
+            bool samePeriod = c.Args.Bool("same_period", gap < 2000) && speedNeeded2 > 0;
+            if (samePeriod) want = vt.normalized * Math.Sqrt(speedNeeded2);
+            Vector3d dv = (want - vc).xzy;
             ClearNodes(solver);
             ManeuverNode node = solver.AddManeuverNode(ut);
             node.DeltaV = OrbitMath.ToNode(o1, ut, dv);
             solver.UpdateFlightPlan();
             host.Note("planned velocity match: " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
-            c.Result = new JObj().Add("closest_approach_m", Math.Round(miss)).Add("nodes", NavApi.Nodes(v));
+            var result = new JObj().Add("closest_approach_m", Math.Round(miss)).Add("nodes", NavApi.Nodes(v));
+            // (the drift a plain match leaves: the period that the target's speed gives at the craft's height, against the target's)
+            if (o2.eccentricity < 1.0)
+            {
+                double aPlain = 1.0 / (2.0 / rc.magnitude - vt.sqrMagnitude / mu);
+                double driftPerOrbit = aPlain > 0 ? vt.magnitude * Math.Abs(2.0 * Math.PI * Math.Sqrt(aPlain * aPlain * aPlain / mu) - o2.period) : double.NaN;
+                var drift = new JObj().Add("distance_at_burn_m", Math.Round(gap)).Add("height_gap_m", Math.Round(heightGap))
+                    .Add("same_period", samePeriod)
+                    .Add("plain_match_drift_m_per_orbit", double.IsNaN(driftPerOrbit) ? (object)null : Math.Round(driftPerOrbit));
+                if (samePeriod)
+                    drift.Add("relative_speed_after_m_s", OrbitMath.DvRound((want - vt).magnitude))
+                        .Add("note", "matched to the target's period, not its exact velocity: over an orbit the craft circles a point beside the target, up to about "
+                            + Math.Round(Math.Abs(heightGap)) + " m above and below its height and " + Math.Round(2 * Math.Abs(heightGap)) + " m along the track, instead of drifting about "
+                            + (double.IsNaN(driftPerOrbit) ? "away" : Math.Round(driftPerOrbit) + " m per orbit") + "; same_period=false for the plain match");
+                result.Add("drift", drift);
+            }
+            c.Result = result;
         }
     }
 }

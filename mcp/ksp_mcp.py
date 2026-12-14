@@ -1529,7 +1529,8 @@ def t_ascent(a):
       then; max_dv: the earliest return within it, searched ahead over half the moon's orbit, since from
       a polar orbit the plane lines up with the moon's motion only twice in each of its orbits: the reply's
       'window' says when, and the cheapest found); match_planes (with the target,
-      at the next crossing); match_velocity (with the target at closest approach). return and correct
+      at the next crossing); match_velocity (with the target at closest approach; within 2 km to the target's
+      period, so the craft circles near it rather than drifting off: 'drift'). return and correct
       whose path comes down into air give 'landing': where the craft as it will be at entry comes down
       (lat, lon, biome, water, when, peak g, where the parachutes open and the touchdown speed, drag area;
       water_ahead_km / water_back_km along the track). A transfer to a moon
@@ -1571,7 +1572,9 @@ def t_ascent(a):
        "inclination_within_deg": desc(NUM, "correct with inclination_deg: how far the inclination may be from it (default 2)."),
        # FORK: R4-258 (r4) -- the rendezvous's earliest burn
        # FORK: R4-272 (r4) -- transfer and match_planes too; the latest of ut, in_seconds and min_lead_s counts
-       "min_lead_s": desc(NUM, "transfer, rendezvous, match_planes: the earliest burn, in seconds from now (default 90, 60, 30; time to turn the craft). With ut or in_seconds the latest counts.")},
+       "min_lead_s": desc(NUM, "transfer, rendezvous, match_planes: the earliest burn, in seconds from now (default 90, 60, 30; time to turn the craft). With ut or in_seconds the latest counts."),
+       # FORK: R4-271 (r4) follow-up -- match_velocity to the target's period
+       "same_period": desc(BOOL, "match_velocity: true = the target's period (the craft then stays within about twice the height gap of it), false = its exact velocity at the burn (drifts about 19 x the height gap per orbit); default true within 2 km.")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1582,7 +1585,7 @@ def t_plan(a):
     # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
                                   "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
-                                  "inclination_deg", "inclination_within_deg", "min_lead_s"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s
+                                  "inclination_deg", "inclination_within_deg", "min_lead_s", "same_period"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s
 
 
 @tool("ksp_node",
@@ -1757,7 +1760,10 @@ def t_drive(a):
         ground ahead and climbs above the set altitude to stay terrain_clearance_m (default 300) over
         high ground, coming back down afterwards; 0 switches that off.
       goto - fly to lat/lon, a place (island_runway, runway...), a landed vessel, or heading + distance_m;
-        finishes when it gets there (radius_m, default 1500) and keeps flying straight on.
+        finishes when it gets there (radius_m, default 1500) and keeps flying straight on. Its reply gives
+        turn_radius_m (speed squared / (g tan bank_limit): about 50 km at 700 m/s and bank 45) and a
+        turn_warning when the place is inside the turn circle (turning toward it circles it): slow down,
+        raise bank_limit or fly past and come back; keep a route's legs longer than about two turn radii.
       land - a full approach and landing: runway "ksc" (default; picks the end to approach from), ksc_09,
         ksc_27, island, island_09, island_27, or your own strip {"lat","lon","heading","altitude_m","length_m"}
         on any flat ground. It flies to a point on the extended centreline, follows the glide slope,

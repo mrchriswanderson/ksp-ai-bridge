@@ -229,6 +229,18 @@ namespace AIBridge.Api
                     status.Add("bearing", Math.Round(Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon)));
                     if (v.srfSpeed > 20) status.Add("eta_s", Math.Round(distance / v.srfSpeed));
                     status.Add("bank_limit", Math.Round(hold.BankLimit));   // FORK: R4-270 (r4) -- the bank it turns at (5-60)
+                    // FORK: R4-273 (r4) -- the turn radius at this speed and bank, and a place inside either turn circle said: a chain of
+                    // 100-130 km legs at about 700 m/s spiralled at bank 45-60 (radius 46-62 km): such a place is never reached by turning
+                    double g = v.mainBody.gravParameter / Math.Pow(v.mainBody.Radius + v.altitude, 2);
+                    double speed = Math.Max(v.srfSpeed, 1.0);
+                    double turnRadius = speed * speed / (g * Math.Tan(hold.BankLimit * Math.PI / 180.0));
+                    status.Add("turn_radius_m", Math.Round(turnRadius));
+                    double off = (Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon) - Aero.Track(v)) * Math.PI / 180.0;
+                    double ahead = distance * Math.Cos(off), side = Math.Abs(distance * Math.Sin(off));
+                    if (v.srfSpeed > 20 && ahead * ahead + (side - turnRadius) * (side - turnRadius) < turnRadius * turnRadius)
+                        status.Add("turn_warning", "the place is inside the turn circle at " + Math.Round(speed) + " m/s and bank " + Math.Round(hold.BankLimit)
+                            + " (radius " + Math.Round(turnRadius / 1000.0, 1) + " km): turning toward it circles round it. Slow down (the radius goes with speed squared), "
+                            + "raise bank_limit (to 60), or fly on past it and come back; on a route, keep each leg longer than about two turn radii.");
                     return status;
                 }
 
