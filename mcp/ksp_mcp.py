@@ -358,6 +358,47 @@ def guard_for_s(method, params):
                 raise BridgeError("steps[%d]: %s" % (n, FOR_S_OLD))
 
 
+# FORK: R4-284 (r4) -- cargo and deployed science: refused on a game whose bridge is older than R4-284 (it would refuse the EVA
+# action, and build a craft WITHOUT its "inventory" without a word). The game's help names science_deployed from that build on.
+CARGO_OLD = ("refused, nothing sent: this game's AI Bridge is an older build without cargo and deployed science (R4-284: ksp_build "
+             "\"inventory\", ksp_eva inventory/take/store/place/retrieve, ksp_science deployed). Update the game's AI Bridge first.")
+CARGO_EVA = ("inventory", "cargo", "take", "store", "put_away", "place", "deploy", "set_down", "retrieve", "pick_up", "pickup")
+
+
+def guard_cargo(method, params):
+    """Refuse the R4-284 cargo features when the game's bridge does not have them."""
+    params = params if isinstance(params, dict) else {}
+    wants = False
+    if method == "eva":
+        wants = str(params.get("action") or "").lower() in CARGO_EVA or any(params.get(k) is not None for k in ("from", "into", "make_room"))
+    elif method == "build_craft":
+        parts = params.get("parts")
+        if isinstance(parts, str):
+            try:
+                parts = json.loads(parts)
+            except ValueError:
+                parts = []
+        wants = any(isinstance(p, dict) and (p.get("inventory") is not None or (isinstance(p.get("radial"), dict) and p["radial"].get("inventory") is not None))
+                    for p in (parts if isinstance(parts, list) else []))
+    elif method == "sequence_start":
+        steps = params.get("steps")
+        if isinstance(steps, str):
+            try:
+                steps = json.loads(steps)
+            except ValueError:
+                steps = []
+        for n, step in enumerate(steps if isinstance(steps, list) else []):
+            if isinstance(step, dict) and step.get("do") in ("eva", "build_craft"):
+                inner = step.get("params") if isinstance(step.get("params"), dict) else step
+                try:
+                    guard_cargo(step["do"], inner)
+                except BridgeError as e:
+                    raise BridgeError("steps[%d]: %s" % (n, e))
+        return
+    if wants and not bridge_knows("science_deployed", "Deployed"):
+        raise BridgeError(CARGO_OLD)
+
+
 def game_running():
     try:
         info = bridge_info()
@@ -1154,6 +1195,7 @@ ballast; a decoupler's part test counts only when it is staged). ksp_part_info g
        "show_s": desc(NUM, "How many seconds the putting together is shown for (default about 0.4 a step, 14 at most).")},
       ["name", "parts"], title="Build craft")
 def t_build(a):
+    guard_cargo("build_craft", a)   # FORK: R4-284 (r4)
     return text(slow_rpc("build_craft", clean(a, "name", "parts", "stages", "unstaged", "description", "facility", "theme", "show", "show_s")))
 
 
@@ -1998,6 +2040,7 @@ def t_eva(a):
     # FORK: R4-262 (r4) -- the walk text gives the stop radius (radius_m default 1.5 m for a point, 4 m for a vessel, at least 0.5)
     params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway", "chute",
                    "from", "into", "make_room")  # FORK: R4-284 (r4)
+    guard_cargo("eva", params)   # FORK: R4-284 (r4)
     result = note_events(rpc("eva", params, timeout=40))
     # FORK: R4-259 (r4) -- a game on an older bridge lets go and ignores chute: say so, or the kerbal falls unarmed
     if params.get("chute") and params.get("action") in ("let_go", "letgo", "release_ladder") and isinstance(result, dict) and "chute_pressed" not in result:
@@ -3445,6 +3488,7 @@ def t_flight_plan(a):
     # FORK: cs18 -- C: the plan's own abort_if passed on
     params = clean(a, "name", "steps", "abort_if")
     guard_for_s("sequence_start", params)   # FORK: R4-280 (r4)
+    guard_cargo("sequence_start", params)   # FORK: R4-284 (r4)
     return text(rpc("sequence_start", params))
 
 
@@ -3527,6 +3571,7 @@ def t_voice(a):
       {"method": STR, "params": {"type": "object"}, "timeout_s": NUM}, ["method"], title="Raw bridge call")
 def t_raw(a):
     guard_for_s(a["method"], a.get("params") or {})   # FORK: R4-280 (r4)
+    guard_cargo(a["method"], a.get("params") or {})   # FORK: R4-284 (r4)
     return text(rpc(a["method"], a.get("params") or {}, timeout=float(a.get("timeout_s") or 60)))
 
 
