@@ -656,6 +656,10 @@ namespace AIBridge.Api
             double now = Planetarium.GetUniversalTime();
             double lead0 = EarliestLead(c, now, 60.0, out bool _);   // FORK: R4-272 (r4) -- also ut and in_seconds (were ignored)
             double floor = body.Radius + (body.atmosphere ? body.atmosphereDepth : 0) + 5000;
+            // FORK: R4-278 (r4) -- a craft already orbiting under that floor in the air's world (an ascent's 75 km orbit, 73.5 x 74.6
+            // km: every phasing orbit and the two-burn plan were refused, as each starts at the craft's own height) may phase down to
+            // its own low point, never within a kilometre of the air; on an airless world the floor stays (it keeps clear of hills)
+            if (body.atmosphere) floor = Math.Max(body.Radius + body.atmosphereDepth + 1000, Math.Min(floor, o1.PeR - 100));
             // (the burn a minute from now, or at the orbit's next low or high point: from the low point a slightly faster orbit stays
             // clear of the air where one from the high point would not; 2026-10-20, the docking test's halves 26 km apart at 87 km
             // up: from where the craft was, only a high orbit four times round was clear, 145 m/s each way)
@@ -695,7 +699,10 @@ namespace AIBridge.Api
                 two.Score = dv1.magnitude + Math.Abs(two.Dv) + 0.3 * two.K + (at2 - now) / 600.0 + two.Gap / 100.0 + 1.0;
                 if (best == null || two.Score < best.Score) best = two;
             }
-            if (best == null) throw new ApiException("No phasing orbit of one to eight turns keeps clear of the air and the ground here; raise the orbit first.");
+            // FORK: R4-278 (r4) -- the floor and this orbit's low point said, and the other way named
+            if (best == null) throw new ApiException("No phasing orbit of one to eight turns keeps its low point above " + Math.Round((floor - body.Radius) / 1000.0, 1) + " km here"
+                + (body.atmosphere ? " (clear of the air)" : " (5 km over the ground's datum, clear of hills)") + "; this orbit's low point is " + Math.Round(o1.PeA / 1000.0, 1)
+                + " km. Raise the orbit first, or use ksp_plan transfer to the vessel: a Hohmann transfer, which waits for the phase between the two to come round (hours when the orbits are close in height).");
             ClearNodes(solver);
             if (best.FirstOrbit != null)
             {
