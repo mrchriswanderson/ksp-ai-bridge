@@ -153,6 +153,9 @@ namespace AIBridge.Api
             return FlightFixes.DvLeft(v);
         }
 
+        /// <summary>FORK: R4-289 (r4) -- a landing aimed this close (m) to a resting craft is refused unless allow_near names it.</summary>
+        const double RefuseNearM = 50;
+
         static object LandOnAirless(Args a, Vessel v, bool warp, bool autostage)
         {
             if (!v.IsControllable) throw new ApiException("The vessel is not controllable.");
@@ -183,6 +186,17 @@ namespace AIBridge.Api
                 // FORK: R4-195 (r4) -- craft resting near the aim (beside a craft asked for: nearer than half the offset)
                 nearRadius = a.Has("target") ? Math.Min(100, 0.5 * OrbitMath.Clamp(a.Num("offset_m", 80), 20, 5000)) : 100;
                 nearAim = LandProgram.CraftNear(body, body.GetWorldSurfacePosition(spot.Lat, spot.Lon, terrain), v, nearRadius, out double _);
+                // FORK: R4-289 (r4) -- refused, not only said: a lander aimed at a spot with an old lander on it landed ON it (1.7 m/s,
+                // 16 m up, three lift-offs) with only the warning below in its reply. allow_near names the craft to land beside anyway.
+                double refuseWithin = Math.Min(RefuseNearM, nearRadius);
+                Vessel beside = a.Has("target") ? FindVessel(a.Str("target")) : null;
+                List<string> inTheWay = LandProgram.CraftInTheWay(body, body.GetWorldSurfacePosition(spot.Lat, spot.Lon, terrain), v, refuseWithin, beside, a.Str("allow_near"));
+                if (inTheWay.Count > 0)
+                    throw new ApiException("Not started: " + string.Join(", ", inTheWay.ToArray()) + (inTheWay.Count > 1 ? " rest" : " rests") + " within " + R(refuseWithin, 0)
+                        + " m of the aim, and a lander aimed there can come down on it (one landed on an old lander 16 m from its aim and lifted off three times; "
+                        + "another bounced on a wreck for 14 minutes and spent 700 m/s). Aim 100 m or more from it (another lat/lon, or a spot offset), or remove it "
+                        + "from the space centre (ksp_vessels terminate). To land there anyway: allow_near=\"<its name>\" (or \"all\"). "
+                        + "A landing already flying is stopped with ksp_autopilot action=abort.");
                 bool inOrbit = v.orbit.eccentricity < 1.0 && v.orbit.PeA > terrain + 4000;
                 if (inOrbit && a.Bool("deorbit", true))
                 {
@@ -207,7 +221,7 @@ namespace AIBridge.Api
             {
                 status.Add("craft_near_aim", "Resting within " + R(nearRadius, 0) + " m of the aim: " + nearAim + ". Their parts can catch the legs and hold the craft off the ground"
                     + " (a lander aimed 16 m from a wreck bounced on it for 14 minutes and spent 700 m/s). Aim 100 m or more from them, or remove them first from the space centre"
-                    + " (ksp_vessels terminate; the game does not leave a flight while the flown craft is landing or moving near the ground).");
+                    + " (ksp_vessels terminate; the game does not leave a flight while the flown craft is landing or moving near the ground). To stop the landing in flight: ksp_autopilot action=abort.");
                 Autopilot.I.Log.Add("landing: craft within " + R(nearRadius, 0) + " m of the aim: " + nearAim);
             }
             // FORK: R4-146 (r4) -- engines in stages not fired yet when the landing starts: a warning in the reply and a flight event

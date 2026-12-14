@@ -1798,6 +1798,10 @@ def t_execute(a):
        "predict": desc(BOOL, "Only predict, start nothing. Atmosphere: where the craft comes down on its path (maneuver nodes included). Airless, with a spot: the plan the aimed landing would fly now (de-orbit burn, plane change, sun at the arrival, delta-v), no node made; on the ground or in a hop, the spot's ground and its sun."),   # FORK: R4-277 (r4) -- the hop read
        "warp": desc(BOOL, "Default true: on-rails warp through the coast, to a few minutes before the arrival and then to just before the braking; in the fall, a 3x physics warp only where the game is in its physics-warp mode already (in air). Airless worlds: the fall after the braking is not warped. false: no warp."),   # FORK: R4-108 (r4)
        **LIMIT_PARAMS, **SETTLE_PARAM,
+       # FORK: R4-289 (r4) -- a craft resting near the aim refuses the start
+       "allow_near": desc(STR, "Airless, aimed: a landing aimed within 50 m of a resting craft (a lander, a wreck, debris; not flags, kerbals "
+                               "or deployed science) is refused, since a lander can come down on it. Name the craft to land beside anyway "
+                               "(names separated by commas, or \"all\"). The craft given as target is always allowed."),
        # FORK: R4-152 (r4) -- ground the craft can stand on
        "flat_within_m": desc(NUM, "Airless, aimed: when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
                                   "the aim moves to the nearest flat enough ground within this many metres before the de-orbit burn is planned "
@@ -1814,7 +1818,7 @@ def t_execute(a):
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
                               "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s",
-                              "science_on_touch", "flat_within_m", "max_slope_deg", "predict", "settle")))   # FORK: R4-188 (r4) -- predict
+                              "science_on_touch", "flat_within_m", "max_slope_deg", "predict", "settle", "allow_near")))   # FORK: R4-188 (r4) -- predict; R4-289 allow_near
 
 
 @tool("ksp_terrain",

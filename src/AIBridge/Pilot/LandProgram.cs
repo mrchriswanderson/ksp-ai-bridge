@@ -128,6 +128,40 @@ namespace AIBridge.Pilot
             return string.Join(", ", names.ToArray()) + (found.Count > 4 ? " and " + (found.Count - 4) + " more" : "");
         }
 
+        /// <summary>
+        /// FORK: R4-289 (r4) -- craft resting within this many metres of the aim that can catch a lander's legs (not flags, kerbals on EVA or
+        /// deployed science), nearest first: "name (N m)". Left out: the craft flown, the one aimed beside (skip), and any named in allowed
+        /// (names separated by commas, or "all"). Empty when none.
+        /// </summary>
+        public static List<string> CraftInTheWay(CelestialBody body, Vector3d at, Vessel self, double within, Vessel skip, string allowed)
+        {
+            var found = new List<KeyValuePair<double, string>>();
+            var names = new List<string>();
+            string allow = (allowed ?? "").Trim();
+            if (body == null || FlightGlobals.Vessels == null || allow.Equals("all", StringComparison.OrdinalIgnoreCase) || allow.Equals("true", StringComparison.OrdinalIgnoreCase)) return names;
+            var allowList = new List<string>();
+            foreach (string s in allow.Split(',')) if (s.Trim().Length > 0) allowList.Add(s.Trim());
+            foreach (Vessel o in FlightGlobals.Vessels)
+            {
+                if (o == null || o == self || o == skip || o.mainBody != body) continue;
+                switch (o.vesselType)
+                {
+                    case VesselType.SpaceObject: case VesselType.Flag: case VesselType.EVA:
+                    case VesselType.DeployedScienceController: case VesselType.DeployedSciencePart: case VesselType.DeployedGroundPart:
+                        continue;
+                }
+                if (!o.LandedOrSplashed && o.situation != Vessel.Situations.PRELAUNCH) continue;
+                string name = o.GetDisplayName();
+                if (allowList.Exists(s => s.Equals(name, StringComparison.OrdinalIgnoreCase) || s == o.persistentId.ToString())) continue;
+                Vector3d pos = o.loaded ? o.GetWorldPos3D() : body.GetWorldSurfacePosition(o.latitude, o.longitude, o.altitude);
+                double d = (pos - at).magnitude;
+                if (d <= within) found.Add(new KeyValuePair<double, string>(d, name + " (" + Math.Round(d) + " m)"));
+            }
+            found.Sort((x, y) => x.Key.CompareTo(y.Key));
+            foreach (KeyValuePair<double, string> f in found) names.Add(f.Value);
+            return names;
+        }
+
         /// <summary>Direction over the ground to the target and how far it is, following the curve of the surface.</summary>
         void Locate(Vessel v, Vector3d up)
         {
