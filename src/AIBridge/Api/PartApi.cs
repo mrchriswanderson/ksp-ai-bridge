@@ -737,9 +737,9 @@ namespace AIBridge.Api
             public Vessel By;   // FORK: R4-217 (r4) -- the kerbal on EVA who pressed it from outside its craft (null: pressed on the craft flown)
         }
 
-        // ---------------------------------------------------------------- FORK: R4-217 (r4) -- the game's screen messages
+        // ---------------------------------------------------------------- FORK: R4-217 (r4) -- the game's screen messages  (internal: R4-284 reads them too)
 
-        static HashSet<ScreenMessage> ShownMessages()
+        internal static HashSet<ScreenMessage> ShownMessages()
         {
             var set = new HashSet<ScreenMessage>();
             try { if (ScreenMessages.Instance != null && ScreenMessages.Instance.ActiveMessages != null) foreach (ScreenMessage m in ScreenMessages.Instance.ActiveMessages) if (m != null) set.Add(m); }
@@ -748,7 +748,7 @@ namespace AIBridge.Api
         }
 
         /// <summary>The texts of the screen messages put up since <paramref name="before"/> was taken (rich-text tags taken out), oldest first.</summary>
-        static List<string> NewMessages(HashSet<ScreenMessage> before)
+        internal static List<string> NewMessages(HashSet<ScreenMessage> before)
         {
             var texts = new List<string>();
             if (before == null) return texts;

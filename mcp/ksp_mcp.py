@@ -1073,6 +1073,13 @@ Custom01 throws the tower off once it has burnt out; then the chutes. Test it of
 reply's "action_groups" says what each group does, by your ids (the parts' own defaults too: legs in Gear, lights
 in Light); ksp_craft info gives the same for a craft loaded in the editor.
 
+Cargo: "inventory" on a part that has one fills it as dragging parts in does in the editor: a list of part names or
+titles, "name x2", or {"part": name, "qty": n}, e.g. ["DeployedCentralStation", "DeployedGoExOb", "DeployedRTG"].
+Containers: smallCargoContainer (SEQ-3, 3 slots, 180 L), cargoContainer (SEQ-9, 9 slots, 650 L), CargoStorageUnit
+(SEQ-24, 24 slots, 2,500 L); crew pods and cabins have a few slots. The notes say what each holds and its room; a part
+that does not fit, is not a cargo part or is not researched is a warning. On the ground a kerbal takes them out and
+sets deployable parts down (ksp_eva place).
+
 Struts and fuel lines: {"part": "strutConnector", "on": "booster", "to": "core"} runs from the side of 'on'
 to 'to' (optional radial.height on 'on', and to_height on 'to'); "fuelLine" the same way, and fuel flows
 from 'on' to 'to' (asparagus staging: line from each booster tank to the core). Reach is 10 m.
@@ -1957,20 +1964,40 @@ def t_dock(a):
         that lifts in this gravity, is refused at once with what would make it possible (anyway=true walks
         to it all the same).
       flag - plant a flag (name: the site name). stop - cancel the movement.
+      inventory - what the kerbal carries (slot, part, deployable kind) and its room (slots, volume L, mass t), and the
+        containers within 50 m (radius_m) with what they hold, their distance and reach (5 m for most).
+      take / store - move one cargo part from a container in reach to the kerbal, or back (part: a name or title; from /
+        into: a container's id or title). A kerbal has 2 slots, 40 L and 0.065 t: with its jetpack and parachute it has
+        NO room for a deployable part (25-35 L): store part=evaJetpack first (and evaChute for a 35 L part), take them back after.
+      place - set a Breaking Ground deployable part down and deploy it (standing still on the ground): the game's own
+        Deploy and placement, about 1 m in front of the kerbal (turn it by walking a step that way first). The part comes
+        from the kerbal or, taken first, from a container in reach; make_room=true stores the jetpack (then the parachute)
+        in that container to make room. Refused, nothing used, when something stands where it would go. The reply gives
+        the part's id, its power and connection state and the station it reports to.
+      retrieve - pick a deployed part up into the kerbal's inventory again (part: its id).
+      Deployed science: ksp_science action=deployed. An Experiment Control Station links deployed parts within 20 m,
+        ONE of each experiment (a second Go-ob stays unlinked); the station and each experiment need 1 power unit each,
+        a solar panel or an RTG gives 1 (sun needed for the panel).
       Walk, fly and board return at once; ksp_wait until={"program_done": true}. EVA reports and surface
       samples: ksp_science run while the kerbal is the vessel being flown. Switch back to the ship with
       ksp_vessels switch.""",
-      {"action": enum("status", "start", "walk", "fly", "board", "parts", "repair", "let_go", "chute", "get_up", "jump", "jetpack", "flag", "stop"),
+      {"action": enum("status", "start", "walk", "fly", "board", "parts", "repair", "let_go", "chute", "get_up", "jump", "jetpack", "flag",
+                      "inventory", "take", "store", "place", "retrieve", "stop"),
        "kerbal": STR, "target": STR, "part": STR, "lat": NUM, "lon": NUM, "heading": NUM, "distance_m": NUM,
        "radius_m": NUM, "run": BOOL, "on": BOOL, "name": STR, "speed": NUM,
        # FORK: R4-212 (r4)
        "anyway": desc(BOOL, "board: walk to a hatch the bridge finds out of reach from the ground all the same."),
        # FORK: R4-259 (r4)
-       "chute": desc(BOOL, "let_go: arm the kerbal's parachute as it lets go.")},
+       "chute": desc(BOOL, "let_go: arm the kerbal's parachute as it lets go."),
+       # FORK: R4-284 (r4)
+       "from": desc(STR, "take, place: the container (its id or title) to take the part from; default the nearest in reach holding it."),
+       "into": desc(STR, "store: the container (its id or title) to put it into; default the nearest in reach with room."),
+       "make_room": desc(BOOL, "place: store the kerbal's jetpack (then parachute) in the container first when the part does not fit.")},
       ["action"], title="EVA")
 def t_eva(a):
     # FORK: R4-262 (r4) -- the walk text gives the stop radius (radius_m default 1.5 m for a point, 4 m for a vessel, at least 0.5)
-    params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway", "chute")
+    params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway", "chute",
+                   "from", "into", "make_room")  # FORK: R4-284 (r4)
     result = note_events(rpc("eva", params, timeout=40))
     # FORK: R4-259 (r4) -- a game on an older bridge lets go and ignores chute: say so, or the kerbal falls unarmed
     if params.get("chute") and params.get("action") in ("let_go", "letgo", "release_ladder") and isinstance(result, dict) and "chute_pressed" not in result:
@@ -2350,8 +2377,12 @@ def t_universe(a):
       situation's experiments and the biomes still worth most, and the list of experiments. 'experiment'
       narrows it to one experiment (its id or part of its title), in full; all_experiments also lists those
       not available yet and why (no researched part, the R&D building's level). Values are as recovered;
-      transmitting gives less.""",
-      {"action": enum("status", "run", "transmit", "reset", "restore", "archive", "survey", "survey_stop", "collect"), "experiment": STR, "body": STR,
+      transmitting gives less. action=deployed (any distance, loaded or not; body= one world): Breaking Ground
+      deployed science: each Experiment Control Station, whether powered (power units made of needed), its parts,
+      and each experiment's science made, sent and stored against its limit (made_pct, sent_pct); deployed parts
+      linked to no station, with why (out of the station's 20 m, or the station has that experiment already).
+      Parts are set down with ksp_eva place.""",
+      {"action": enum("status", "run", "transmit", "reset", "restore", "archive", "survey", "survey_stop", "collect", "deployed"), "experiment": STR, "body": STR,
        "experiments": {"type": "array", "items": STR, "description": "survey: the experiments to run (ids or titles, e.g. [\"gravityScan\"]); default every one aboard that can run more than once."},
        "container": desc(STR, "survey/collect: the science box results go into (part_id or a part name); default an Experiment Storage Unit, else a crewed pod's storage."),
        "collect": desc(BOOL, "survey: put each result into the box and ready the experiment again (default true)."),
@@ -2377,6 +2408,14 @@ def t_science(a):
         return text(rpc("science_collect", clean(a, "container", "reset_refused")))
     if action == "status":
         return text(rpc("science"))
+    # FORK: R4-284 (r4) -- deployed science (Breaking Ground)
+    if action == "deployed":
+        try:
+            return text(rpc("science_deployed", clean(a, "body")))
+        except BridgeError as e:
+            if "Unknown method" not in str(e):
+                raise
+            raise BridgeError("This game's bridge is older and has no deployed-science read: update the bridge (R4-284).")
     if action == "run":
         return text(rpc("science_run", params, timeout=40))
     if action == "transmit":

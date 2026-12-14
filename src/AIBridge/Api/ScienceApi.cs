@@ -29,6 +29,8 @@ namespace AIBridge.Api
             Rpc.Sync("science_survey", "Run experiments on each new biome or situation, into a science box. params: {experiment, part, container, collect}", BiomeSurvey.Start);
             Rpc.Sync("science_survey_stop", "End the science survey and give what it did.", BiomeSurvey.Stop);
             Rpc.Sync("science_collect", "Move results into a science box; names the ones it refused. params: {container, reset_refused}", BiomeSurvey.Collect);
+            // FORK: R4-284 (r4) -- deployed science (Breaking Ground): stations, power, what each experiment made and sent
+            Rpc.Sync("science_deployed", "Deployed science stations and parts: power, connection, science made and sent. params: {body}", EvaCargo.Deployed).AlwaysAllowed = true;
         }
 
         // FORK: R4-60 (r4) -- partSelector: only the parts it names (an id from vessel_parts or ksp_science status, or a name)

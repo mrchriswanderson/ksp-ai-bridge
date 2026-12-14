@@ -368,6 +368,10 @@ namespace AIBridge.Api
                 if (builder.Unstaged.Contains(placed))
                     foreach (PartModule m in part.Modules)
                         if (m.IsStageable()) m.SetStagingState(false);
+                // FORK: R4-284 (r4) -- 'inventory': cargo parts put into the part's own inventory, as dragging them in does in the editor
+                List<object> cargo = placed.Spec.List("inventory");
+                if (cargo != null) EvaCargo.Fill(part, placed.Id, cargo, builder.Warnings, builder.Notes);
+                else if (placed.Spec.Has("inventory")) builder.Warnings.Add("'" + placed.Id + "' inventory: give a list of part names, e.g. [\"DeployedGoExOb\", \"DeployedRTG\"].");
             }
             if (!string.IsNullOrEmpty(theme))
             {

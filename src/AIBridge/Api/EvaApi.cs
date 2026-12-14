@@ -15,7 +15,10 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Async("eva", "Extra-vehicular activity. params: {action: status|start|walk|fly|board|parts|repair|let_go|chute|get_up|jump|jetpack|flag|stop, kerbal, part, lat, lon, target, heading, distance_m, radius_m, run, on, name, speed, chute}", Eva);
+            Rpc.Async("eva", "Extra-vehicular activity. params: {action: status|start|walk|fly|board|parts|repair|let_go|chute|get_up|jump|jetpack|flag|inventory|take|store|place|retrieve|stop, kerbal, part, from, into, make_room, lat, lon, target, heading, distance_m, radius_m, run, on, name, speed, chute}", Eva);
+#if DEV
+            Rpc.Sync("eva_place_probe", "(dev) The game's placement steps one at a time. params: {step: state|can|click|mode_on|mode_off|deploy|cancel, slot}", EvaCargo.Probe);   // FORK: R4-284 (r4)
+#endif
         }
 
         static KerbalEVA Kerbal(Vessel v) => v != null && v.isEVA ? v.rootPart.FindModuleImplementing<KerbalEVA>() : null;
@@ -476,6 +479,23 @@ namespace AIBridge.Api
             ModuleParachute toArm = null;
             switch (action)
             {
+                // FORK: R4-284 (r4) -- cargo parts: what is carried and near, take from a container, set down and deploy, pick up
+                case "inventory": case "cargo":
+                    c.Result = EvaCargo.Inventory(v, eva, OrbitMath.Clamp(a.Num("radius_m", 50), 1, 500));
+                    yield break;
+                case "take":
+                    yield return EvaCargo.Take(c, a, v, eva);
+                    yield break;
+                case "place": case "deploy": case "set_down":
+                    yield return EvaCargo.Place(c, a, v, eva, ctl, host);
+                    yield break;
+                case "store": case "put_away":
+                    yield return EvaCargo.Store(c, a, v, eva);
+                    yield break;
+                case "retrieve": case "pick_up": case "pickup":
+                    yield return EvaCargo.Retrieve(c, a, v, eva);
+                    yield break;
+
                 case "let_go": case "letgo": case "release_ladder":
                 {
                     if (!eva.OnALadder) throw new ApiException("The kerbal is not holding a ladder (" + ctl.State + ").");
@@ -668,7 +688,7 @@ namespace AIBridge.Api
 #endif
 
                 default:
-                    throw new ApiException("action must be one of: status, start, walk, fly, board, parts, repair, let_go, chute, get_up, jump, jetpack, flag, stop.");
+                    throw new ApiException("action must be one of: status, start, walk, fly, board, parts, repair, let_go, chute, get_up, jump, jetpack, flag, inventory, take, store, place, retrieve, stop.");
             }
             // FORK: R4-259 (r4) -- the parachute armed once the kerbal is clear of every craft and not tumbling (ChuteClearM), then
             // watched for a cut while the call lasts
