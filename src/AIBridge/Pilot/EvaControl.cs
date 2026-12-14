@@ -113,6 +113,28 @@ namespace AIBridge.Pilot
 
         public string State => Eva.fsm != null && Eva.fsm.Started ? Eva.fsm.currentStateName : "starting";
 
+#if DEV
+        /// <summary>Dev probe: the active kerbal's movement tuning (public float fields); arg "name=value;..." sets some first.</summary>
+        public static string DevTuning(string arg)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            KerbalEVA eva = v != null ? v.GetComponent<KerbalEVA>() : null;
+            if (eva == null) return "no kerbal on EVA";
+            if (!string.IsNullOrEmpty(arg))
+                foreach (string kv in arg.Split(';'))
+                {
+                    string[] p = kv.Split('=');
+                    FieldInfo f = p.Length == 2 ? typeof(KerbalEVA).GetField(p[0].Trim(), BindingFlags.Instance | BindingFlags.Public) : null;
+                    if (f != null && f.FieldType == typeof(float)) f.SetValue(eva, float.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture));
+                }
+            var sb = new System.Text.StringBuilder();
+            foreach (FieldInfo f in typeof(KerbalEVA).GetFields(BindingFlags.Instance | BindingFlags.Public))
+                if (f.FieldType == typeof(float) && (f.Name.Contains("bound") || f.Name.Contains("Speed") || f.Name.Contains("Gee"))) sb.Append(f.Name + "=" + f.GetValue(eva) + " ");
+            sb.Append("g=" + Math.Round(Guidance.LocalGravity(v), 3) + " state=" + eva.fsm.currentStateName);
+            return sb.ToString();
+        }
+#endif
+
         public bool In(params KFSMState[] states)
         {
             foreach (KFSMState s in states) if (Eva.fsm.CurrentState == s) return true;
@@ -148,7 +170,7 @@ namespace AIBridge.Pilot
 
         EvaControl ctl;
         bool started, boarded, packWasOn;
-        float walkSpeedWas;
+        float walkSpeedWas, boundSpeedWas;
         double startUT, bestDistance = double.MaxValue, bestUT, duty, distance, arrivedSince = -1, climbSince = -1, endSince = -1;
         string shipName = "";
 #if DEV
@@ -171,6 +193,7 @@ namespace AIBridge.Pilot
             startUT = bestUT = Planetarium.GetUniversalTime();
             ctl = EvaControl.For(Eva);
             walkSpeedWas = Eva.walkSpeed;
+            boundSpeedWas = Eva.boundSpeed;
             packWasOn = Eva.JetpackDeployed;
             if (Goal != null && Goal.vessel != null) shipName = Goal.vessel.GetDisplayName();
         }
@@ -226,9 +249,16 @@ namespace AIBridge.Pilot
             Vector3d flat = Vector3d.Exclude(up, spot - v.CoMD);
             distance = flat.magnitude;
             Phase = Math.Round(distance, 1) + " m to go (" + ctl.State + ")";
+            // FORK: R4-288 (r4) -- where the gravity is too low to walk (the Mun, Minmus) a kerbal bounds, and a bound in the air
+            // cannot be stopped: a 1 m walk on Minmus said "arrived" 1.4 m out in mid-bound and came down 2.9 m out. Near the spot
+            // the bounds are made shorter (the game's bound speed, 0.8 m/s, scaled down to 0.3 m/s at 1 m), and the walk only ends
+            // once the kerbal is down again; one that came down beyond the spot bounds back.
+            bool lowG = Guidance.LocalGravity(v) / 9.80665 < Eva.minWalkingGee;
+            if (lowG && boundSpeedWas > 0) Eva.boundSpeed = (float)Math.Min(boundSpeedWas, Math.Max(0.25, 0.15 + 0.15 * distance));
             if (distance <= Radius)
             {
                 ctl.Stop();
+                if (lowG && ctl.In(Eva.st_bound_fl)) { arrivedSince = -1; Phase = "coming down from a bound " + Math.Round(distance, 1) + " m from " + Label; return; }
                 if (arrivedSince < 0) arrivedSince = ut;
                 if (ut - arrivedSince > 0.8 || v.srfSpeed < 0.2) Finish("arrived " + Math.Round(distance, 1) + " m from " + Label + " at latitude " + Math.Round(v.latitude, 5) + ", longitude " + Math.Round(v.longitude, 5));
                 return;
@@ -417,6 +447,7 @@ namespace AIBridge.Pilot
         {
             if (ctl != null) ctl.Stop();
             if (Eva != null) Eva.walkSpeed = walkSpeedWas > 0 ? walkSpeedWas : Eva.walkSpeed;
+            if (Eva != null && boundSpeedWas > 0) Eva.boundSpeed = boundSpeedWas;
         }
     }
 }

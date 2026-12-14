@@ -1993,6 +1993,8 @@ def t_dock(a):
       walk - on the ground, walk or run to lat/lon, a vessel (target), or heading + distance_m. It stops
         within radius_m of it (default 1.5 m for a point, 4 m for a vessel, 0.4 of a heading + distance_m step's length within 0.5-1.5 m;
         at least 0.5: a rock's Pickup row shows only within about 0.5 m; a step under about 1 m does not move the kerbal, the reply says so).
+        Where the gravity is too low to walk (the Mun, Minmus) the kerbal bounds: near the spot the bounds get
+        shorter, and the walk ends only once the kerbal is down again (a bound in the air cannot be stopped).
       fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity. part
         takes the id from ksp_eva parts or ksp_vessel_parts, or a title; one that matches nothing is refused.
         To a part with no hatch the kerbal stops within reach of its EVA buttons and HOLDS there (up to 10 min,
