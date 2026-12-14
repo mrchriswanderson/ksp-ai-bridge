@@ -1549,8 +1549,10 @@ namespace AIBridge.Api
                     if (o == v) here = n;
                     else { elsewhere += n; if (pieces.Count < 4) pieces.Add("'" + o.GetDisplayName() + "' (" + n + (n == 1 ? " part" : " parts") + ")"); }
                 }
+                bool dead = refPart == null || refPart.vessel == null || !refPart.vessel.parts.Contains(refPart);
                 Fail("'" + ship + "' BROKE APART " + (double.IsNaN(touchUT) ? "as it was set down" : "on the ground")
-                    + ": its root part (the one its tilt is measured on) was destroyed; of its " + partsAtStart + " parts " + here + " are in the craft flown now"
+                    + ": its root part (the one its tilt is measured on) " + (dead ? "was destroyed" : "is in another piece, '" + refPart.vessel.GetDisplayName() + "'")
+                    + "; of its " + partsAtStart + " parts " + here + " are in the craft flown now"
                     + (elsewhere > 0 ? ", " + elsewhere + " in " + string.Join(", ", pieces.ToArray()) + (pieces.Count < 4 ? "" : " and more") : "")
                     + ". No settle report. Spawn it anew (ksp_sim spawn) at a spot clear of other craft; allow_near only where the two cannot touch");
                 return true;
