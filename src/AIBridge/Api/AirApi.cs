@@ -120,8 +120,10 @@ namespace AIBridge.Api
         /// (0: none); a control surface is marked, since the game's figure includes its deflection (a trimmed aeroplane's elevons
         /// hold the turning near nought) and the estimate takes it straight. FORK: R4-246 (r4) -- "oldWay": the estimate as before
         /// 2026-12-14 (AeroEstimate.BodyForces); "detail": for that many of the named parts, their drag and body lift in each reckoning
-        /// (<see cref="Detail"/>).</summary>
-        internal static bool Margins(Vessel v, int top, out double game, out double estimate, out string differs, bool oldWay = false, int detail = 0)
+        /// (<see cref="Detail"/>); "ownAir": the estimate at each part's own airflow as the game had it (the craft's turning adds to
+        /// it: 0.4-1.2 degrees at the front parts of a rocket pitching over), not the craft's: the same forces' model on the same
+        /// airflow, so what is left between the two is the model.</summary>
+        internal static bool Margins(Vessel v, int top, out double game, out double estimate, out string differs, bool oldWay = false, int detail = 0, bool ownAir = false)
         {
             bool name = top > 0;
             game = double.NaN; estimate = double.NaN; differs = null;
@@ -138,7 +140,8 @@ namespace AIBridge.Api
             {
                 Vector3 pf = Vector3.zero, pt = Vector3.zero, qf = Vector3.zero, qt = Vector3.zero;
                 PartSum(p, centre, ref pf, ref pt);
-                AeroEstimate.PartTurning(p, centre, way, mach, ref qf, ref qt, reynolds, oldWay);
+                Vector3 air = ownAir && p.dragVectorDir.sqrMagnitude > 0.5f ? p.dragVectorDir : way;   // FORK: R4-246 (r4)
+                AeroEstimate.PartTurning(p, centre, air, mach, ref qf, ref qt, reynolds, oldWay);
                 gf += pf; gt += pt; ef += qf; et += qt;
                 if (shares != null) shares.Add(new KeyValuePair<Part, Vector2>(p, new Vector2(Vector3.Dot(pt, k), Vector3.Dot(qt, k))));
             }
