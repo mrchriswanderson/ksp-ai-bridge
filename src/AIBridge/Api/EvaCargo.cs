@@ -217,10 +217,17 @@ namespace AIBridge.Api
             if (it == null) throw new ApiException(v.GetDisplayName() + " carries no '" + want + "' (ksp_eva inventory lists what it carries).");
             AvailablePart ap = Info(it.partName);
             string variant = it.variantName ?? "";
+            Box farWithRoom = null;   // FORK: R4-288 (r4) -- a container with room that is too far: said so, not "no room"
+            int inReach = 0;
             foreach (Box b in Boxes(v, eva, 50, true))
             {
-                if (!b.InReach) continue;
                 if (!string.IsNullOrEmpty(intoSelector) && b.Part.flightID.ToString() != intoSelector.Trim() && b.Part.partInfo.title.IndexOf(intoSelector.Trim(), StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (!b.InReach)
+                {
+                    if (farWithRoom == null && NoRoom(b.Inv, ap) == null) farWithRoom = b;
+                    continue;
+                }
+                inReach++;
                 int had = b.Inv.TotalAmountOfPartStored(it.partName), dest = -1;
                 for (int i = 0; i < b.Inv.InventorySlots && dest < 0; i++)
                     if (!b.Inv.IsSlotEmpty(i) && b.Inv.CanStackInSlot(ap, variant, i) && b.Inv.HasStackingSpace(i)) dest = i;
@@ -236,7 +243,14 @@ namespace AIBridge.Api
                 if (it.quantity > 1) mine.UpdateStackAmountAtSlot(it.slotIndex, it.quantity - 1, variant); else mine.ClearPartAtSlot(it.slotIndex);
                 return new JObj().Add("stored", ap != null ? ap.title : it.partName).Add("part", it.partName).Add("into", b.Part.partInfo.title + " [" + b.Part.flightID + "] of " + b.Part.vessel.GetDisplayName());
             }
-            throw new ApiException("No container within reach has room for " + (ap != null ? ap.title : it.partName) + ". ksp_eva inventory lists the containers near and their room.");
+            string what = ap != null ? ap.title : it.partName;
+            if (farWithRoom != null)
+                throw new ApiException((inReach > 0 ? "No container within reach has room for " + what + "; " : "No container is within reach; ")
+                    + farWithRoom.Part.partInfo.title + " [" + farWithRoom.Part.flightID + "] of " + farWithRoom.Part.vessel.GetDisplayName() + " has room but is " + Math.Round(farWithRoom.Distance, 1)
+                    + " m away (a kerbal reaches a container from " + Math.Round(farWithRoom.Reach, 1) + " m). Walk to it first: ksp_eva walk target=\"" + farWithRoom.Part.vessel.GetDisplayName()
+                    + "\" radius_m=" + Math.Round(Math.Max(0.5, farWithRoom.Reach * 0.6), 1) + ".");
+            throw new ApiException((inReach > 0 ? "No container within reach has room for " + what : "No container with room for " + what + " is within 50 m")
+                + ". ksp_eva inventory lists the containers near and their room.");
         }
 
         internal static IEnumerator Store(Call c, Args a, Vessel v, KerbalEVA eva)
@@ -455,7 +469,14 @@ namespace AIBridge.Api
             messages.RemoveAll(m => m.StartsWith("[Space]") || m.StartsWith("[Escape]") || m.StartsWith("[J,L]"));
             if (messages.Count > 0) r.Add("game_said", messages);
             r.Add("inventory", Slots(mine));
-            if (r["made_room"] != null) r.Add("next", "the jetpack/parachute are in the container: ksp_eva take part=evaJetpack (and evaChute) before flying off");
+            // FORK: R4-288 (r4) -- where each went (the jetpack can go into the pod, not the cargo container)
+            if (r["made_room"] is List<object> moved && moved.Count > 0)
+            {
+                var put = new List<string>();
+                foreach (object m in moved)
+                    if (m is JObj j) put.Add(j["stored"] + " into " + j["into"]);
+                r.Add("next", "put away to make room: " + string.Join("; ", put.ToArray()) + ". Take them back (ksp_eva take part=evaJetpack, part=evaChute) before flying off");
+            }
             c.Result = r;
         }
 

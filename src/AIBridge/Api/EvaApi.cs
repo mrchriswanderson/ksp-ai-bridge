@@ -563,10 +563,16 @@ namespace AIBridge.Api
                     if (!v.LandedOrSplashed && !ctl.OnGroundAndReady) throw new ApiException("The kerbal is not on the ground (" + ctl.State + "). In space use action fly.");
                     if (eva.OnALadder) throw new ApiException("The kerbal is holding a ladder; use action let_go first.");
                     SurfaceApi.Spot spot = ResolveSpot(a, v);
-                    var p = new EvaProgram { Mode = EvaProgram.Kind.Walk, Eva = eva, Lat = spot.Lat, Lon = spot.Lon, Label = spot.Label, Radius = OrbitMath.Clamp(a.Num("radius_m", a.Has("target") ? 4 : 1.5), 0.5, 200), Run = a.Bool("run", action != "walk") };
+                    // FORK: R4-288 (r4) -- a short step (heading + distance_m under ~1.5 m) said "arrived" without a move: the usual 1.5 m radius
+                    // already held the kerbal. A step's radius now scales with its length (0.4 of it, 0.5 to 1.5 m); still inside it: a note says so.
+                    double away = SurfaceApi.GroundDistance(v.mainBody, v.latitude, v.longitude, spot.Lat, spot.Lon);
+                    bool step = !a.Has("target") && a.Has("distance_m");
+                    double radius = OrbitMath.Clamp(a.Num("radius_m", a.Has("target") ? 4 : step ? Math.Min(1.5, Math.Max(0.5, away * 0.4)) : 1.5), 0.5, 200);
+                    var p = new EvaProgram { Mode = EvaProgram.Kind.Walk, Eva = eva, Lat = spot.Lat, Lon = spot.Lon, Label = spot.Label, Radius = radius, Run = a.Bool("run", action != "walk") };
                     Autopilot.I.Start(p);
                     JObj s = Status(v);
-                    s.Add("distance_m", Math.Round(SurfaceApi.GroundDistance(v.mainBody, v.latitude, v.longitude, spot.Lat, spot.Lon), 1));
+                    s.Add("distance_m", Math.Round(away, 1));
+                    if (away <= radius) s.Add("note", "the kerbal already stands within " + Math.Round(radius, 1) + " m of that spot (" + Math.Round(away, 1) + " m), so it does not move: the shortest walk is about 1 m (radius_m 0.5)");
                     c.Result = s;
                     yield break;
                 }

@@ -67,6 +67,7 @@ namespace AIBridge.Api
             // turned over at Mach 0.97, while in flight, with the figures the game had set, this same reckoning matched the game's forces
             // within 0.04 m (both 0.7-1.0 m ahead at Mach 0.86-0.95); a loaded craft gave no reading at all. What changed goes to KSP.log.
             Inputs(ship, out double areaBefore, out double exposedBefore, out List<string> noneBefore);
+            int packed = PackChutes(ship);   // FORK: R4-283 (r4)
             foreach (Part p in ship.parts) Weigh(p);
             Inputs(ship, out double areaWeighed, out double exposedWeighed, out List<string> noneWeighed);
             double weighedOnly = double.NaN;
@@ -95,7 +96,7 @@ namespace AIBridge.Api
             foreach (Look l in looks) if (l.Margin < worst.Margin) worst = l;
             BridgeHost.Log("aero estimate inputs (" + ship.shipName + ", " + ship.parts.Count + " parts, " + HighLogic.LoadedScene + "): drag area m2 as found " + R(areaBefore, 3) + " (bare to the air " + R(exposedBefore, 3) + ", parts with none: " + Names(noneBefore)
                 + "); weights worked out " + R(areaWeighed, 3) + " (bare " + R(exposedWeighed, 3) + ", none: " + Names(noneWeighed) + ", first stage full: " + R(weighedOnly, 2) + " m behind)"
-                + "; with what neighbours hide " + R(area, 3) + " (bare " + R(exposed, 3) + ", none: " + Names(none) + (failed > 0 ? ", " + failed + " parts refused it" : "") + "); verdict from these: " + R(worst.Margin, 2) + " m behind");
+                + "; with what neighbours hide " + R(area, 3) + " (bare " + R(exposed, 3) + ", none: " + Names(none) + (failed > 0 ? ", " + failed + " parts refused it" : "") + ")" + (packed > 0 ? "; " + packed + " stowed chutes set to their packed drag figures" : "") + "; verdict from these: " + R(worst.Margin, 2) + " m behind");
             var o = new JObj();
             // FORK: R4-246 (r4) -- no stage gave a reading (no push square to the nose was found): say so; it was "stable" with a null margin,
             // and a squat stack read that way turned over at Mach 0.97
@@ -468,6 +469,36 @@ namespace AIBridge.Api
                 }
             }
             return touched;
+        }
+
+        /// <summary>
+        /// FORK: R4-283 (r4) -- a stowed parachute counted with its packed drag figures only, as the game sets them when it loads a craft
+        /// file. A craft ksp_build had just put together had all three of a chute's drag cubes (packed, semi-deployed, deployed) at full
+        /// weight, as the chute's load step never ran on a part written without its saved module state: two Mk2-R and two drogue chutes
+        /// added 121 m2 of open canopy at the top of a Mun stack, which read 16.45 m unstable against 6.76 m for the same craft loaded
+        /// from its file (in flight both read alike). Returns how many chutes it set.
+        /// </summary>
+        static int PackChutes(ShipConstruct ship)
+        {
+            int set = 0;
+            foreach (Part p in ship.parts)
+            {
+                if (p == null || p.DragCubes == null || p.DragCubes.None) continue;
+                ModuleParachute chute = p.FindModuleImplementing<ModuleParachute>();
+                if (chute == null || chute.deploymentState != ModuleParachute.deploymentStates.STOWED) continue;
+                var names = new List<string>();
+                bool hasPacked = false, open = false;
+                foreach (DragCube c in p.DragCubes.Cubes)
+                {
+                    names.Add(c.Name);
+                    if (c.Name == "PACKED") hasPacked = true;
+                    else if (c.Weight > 0f) open = true;
+                }
+                if (!hasPacked || !open) continue;
+                foreach (string n in names) p.DragCubes.SetCubeWeight(n, n == "PACKED" ? 1f : 0f);
+                set++;
+            }
+            return set;
         }
 
         /// <summary>The part's drag figures worked out again by the game's rules: its cubes' weights, then the faces its neighbours hide.</summary>
