@@ -101,6 +101,14 @@ namespace AIBridge.Pilot
             return pressure > 0 ? body.GetDensity(pressure, body.GetTemperature(Math.Max(0, altitude))) : 0;
         }
 
+        /// <summary>FORK: R4-269 (r4) -- the speed of sound (m/s) at a height in a body's air, from its pressure and density (340 without them).</summary>
+        public static double SoundAt(CelestialBody body, double altitude, double density)
+        {
+            if (body == null || !body.atmosphere || density <= 0.001) return 340;
+            double a = Math.Sqrt(body.atmosphereAdiabaticIndex * body.GetPressure(Math.Max(0, altitude)) * 1000.0 / density);
+            return double.IsNaN(a) || a < 50 ? 340 : a;
+        }
+
         /// <summary>
         /// <see cref="Aero.LiftSpeed"/> for another air density. LiftSpeed uses the air the craft is in when it is
         /// denser than 0.01 kg/m³, else the body's sea-level air; the speed scales with one over the root of the density.
@@ -129,7 +137,7 @@ namespace AIBridge.Pilot
             double speed = double.IsNaN(lift) ? 65 : OrbitMath.Clamp(1.2 * lift, 30, 140);
             how = double.IsNaN(lift) ? "65 m/s: the wings' lift could not be worked out" : "1.2 x " + Math.Round(lift) + " m/s, the speed the wings lift the craft at 8° angle of attack in the runway's air";
             string why = null;
-            double slowest = hold != null ? hold.SlowestSpeed(v, density, out why) : 0;
+            double slowest = hold != null ? hold.SlowestSpeed(v, density, SoundAt(v.mainBody, runwayAltitude, density), out why) : 0;   // FORK: R4-269 (r4)
             if (slowest > 0 && 1.25 * slowest > speed)
             {
                 speed = Math.Min(1.25 * slowest, 160);

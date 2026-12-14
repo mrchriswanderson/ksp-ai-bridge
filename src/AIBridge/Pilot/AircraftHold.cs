@@ -71,6 +71,16 @@ namespace AIBridge.Pilot
         /// <summary>Dynamic pressure (Pa, at 1 g) at which the wing or the elevator gave out; 0 while none has been seen.</summary>
         double limitQ;
         string limitWhat;
+        // FORK: R4-269 (r4) -- and the Mach number it was seen at, and the two together as the lift the wings had there: dynamic
+        // pressure times their lift for the Mach number (MachLift). Kept as dynamic pressure alone, a limit learned at Mach 2.3 and
+        // 19.5 km (625 m/s) became 134-147 m/s at 1,500 m, where the same jet flew level at 51-53 m/s, so the speed hold never let
+        // it slow for its landing: a stock wing lifts 0.1 as much per unit of pressure at Mach 2.3 as at Mach 0.15
+        double limitMach, limitLift;
+        Guid machLiftFor;
+        int machLiftParts = -1;
+        float[] machLift;
+        const double MachStep = 0.02;
+        const int MachSteps = 300;   // (to Mach 6)
         double limitSince = -1, lastPitch = double.NaN, pitchRateFiltered;
         // The elevator against the angle of attack in steady flight: a straight line, forgotten over about 5 minutes.
         double fitW, fitX, fitY, fitXX, fitXY, fitUT = -1;
@@ -117,15 +127,20 @@ namespace AIBridge.Pilot
         /// FORK: R4-59 v2 (r4) -- the slowest speed this craft holds level flight at in air of the given density, from what was
         /// learned in flight (the wing or the elevator giving out, or the elevator's line); 0 while nothing is known. Says why.
         /// </summary>
-        public double SlowestSpeed(Vessel v, double density, out string why)
+        public double SlowestSpeed(Vessel v, double density, out string why) => SlowestSpeed(v, density, v != null && v.speedOfSound > 1 ? v.speedOfSound : 340, out why);
+
+        /// <summary>FORK: R4-269 (r4) -- <see cref="SlowestSpeed(Vessel, double, out string)"/> in air with this speed of sound (m/s):
+        /// a limit learned in flight is counted with the wings' lift for each speed's Mach number.</summary>
+        public double SlowestSpeed(Vessel v, double density, double sound, out string why)
         {
             why = null;
             if (v == null || v.id != learnedFor || density <= 0.001) return 0;
             double slowest = 0;
-            if (limitQ > 0)
+            if (limitLift > 0)
             {
-                slowest = Math.Sqrt(2 * limitQ / density);
-                why = limitWhat;
+                slowest = SpeedForLift(v, limitLift, density, Math.Max(sound, 50));
+                why = limitWhat + (Math.Abs(limitMach - slowest / Math.Max(sound, 50)) > 0.2
+                    ? " (learned at Mach " + Math.Round(limitMach, 2) + ", counted for Mach " + Math.Round(slowest / Math.Max(sound, 50), 2) + " with the wings' lift there)" : "");
             }
             if (!double.IsNaN(ElevatorLimitAoA))
             {
@@ -291,6 +306,7 @@ namespace AIBridge.Pilot
         {
             learnedFor = v.id;
             limitQ = 0; limitWhat = null; limitSince = -1;
+            limitMach = limitLift = 0; machLift = null; machLiftParts = -1;  // FORK: R4-269 (r4)
             fitW = fitX = fitY = fitXX = fitXY = 0; fitUT = -1;
             ElevatorLimitAoA = ElevatorAtZero = ElevatorPerDegree = double.NaN;
             climbPerThrottle = double.NaN;
@@ -351,24 +367,87 @@ namespace AIBridge.Pilot
             else if (ut - limitSince > 2.0)
             {
                 limitSince = -1;
-                double q1 = v.dynamicPressurekPa * 1000.0 / gees;
-                if (q1 > limitQ * 1.03)
-                    Learn(ap, v, speed / Math.Sqrt(gees), "the elevator was at full up with the nose " + Math.Round(short_, 1) + "° under the " + Math.Round(PitchCommand, 1) + "° asked at " +
+                // FORK: R4-269 (r4) -- learned only when the wings' lift there beats the limit known by 3 % (was the pressure alone)
+                Learn(ap, v, speed / Math.Sqrt(gees), 1.03, "the elevator was at full up with the nose " + Math.Round(short_, 1) + "° under the " + Math.Round(PitchCommand, 1) + "° asked at " +
                         Math.Round(speed) + " m/s and " + Math.Round(v.altitude) + " m (angle of attack " + Math.Round(Aoa, 1) + "°" + (gees > 1.1 ? ", " + Math.Round(gees, 1) + " g" : "") + ")");
             }
         }
 
         /// <summary>FORK: R4-59 v2 (r4) -- the craft cannot fly slower than this here (1 g): remember it as a dynamic pressure, so it holds at any height.</summary>
-        void Learn(Autopilot ap, Vessel v, double speed1g, string what)
+        void Learn(Autopilot ap, Vessel v, double speed1g, string what) => Learn(ap, v, speed1g, 1.0, what);
+
+        /// <summary>FORK: R4-269 (r4) -- <see cref="Learn(Autopilot, Vessel, double, string)"/>, kept as the wings' lift at that speed's Mach
+        /// number (a limit learned high and fast is not the same pressure low and slow), when it beats the one known times "beat".</summary>
+        void Learn(Autopilot ap, Vessel v, double speed1g, double beat, string what)
         {
             if (v.atmDensity <= 0.001) return;
             double q = 0.5 * v.atmDensity * speed1g * speed1g;
-            if (q <= limitQ) return;
+            double mach = v.speedOfSound > 1 ? speed1g / v.speedOfSound : v.mach;
+            double lift = q * MachLift(v, mach);
+            if (lift <= limitLift * beat) return;
             limitQ = q;
+            limitMach = mach;
+            limitLift = lift;
             limitWhat = what;
-            string line = what + ": this craft cannot hold level flight much below " + Math.Round(speed1g) + " m/s at this height";
-            if (Speed.HasValue && 1.15 * speed1g > Speed.Value) line += "; the speed hold keeps at least " + Math.Round(1.15 * speed1g) + " m/s from now on (" + Math.Round(Speed.Value) + " asked)";
+            string line = what + ": this craft cannot hold level flight much below " + Math.Round(speed1g) + " m/s at this height"
+                + (mach > 0.6 ? " (Mach " + Math.Round(mach, 2) + "; lower and slower its wings lift more for the same pressure, which is counted)" : "");
+            if (Speed.HasValue && 1.15 * speed1g > Speed.Value) line += "; the speed hold keeps at least " + Math.Round(1.15 * speed1g) + " m/s here (" + Math.Round(Speed.Value) + " asked)";
             ap.Log.Add(line);
+        }
+
+        /// <summary>
+        /// FORK: R4-269 (r4) -- how much this craft's wings lift for the same dynamic pressure at a Mach number, against at rest: their
+        /// liftMach curves weighted by lift rating (control surfaces only when it has no other wings; 1 with none). Stock wings:
+        /// 1 at rest, 0.5 at Mach 0.3, 0.125 at Mach 1, about 0.1 at Mach 2.3. Sampled every 0.02 Mach once per craft and part count.
+        /// </summary>
+        double MachLift(Vessel v, double mach)
+        {
+            if (v == null || v.parts == null) return 1;
+            if (machLiftFor != v.id || machLiftParts != v.parts.Count)
+            {
+                machLiftFor = v.id; machLiftParts = v.parts.Count; machLift = null;
+                for (int pass = 0; pass < 2 && machLift == null; pass++)
+                {
+                    double total = 0;
+                    var table = new float[MachSteps + 1];
+                    foreach (Part p in v.parts)
+                    {
+                        if (p == null) continue;
+                        foreach (PartModule m in p.Modules)
+                        {
+                            if (!(m is ModuleLiftingSurface ls) || ls.deflectionLiftCoeff <= 0f || ls.liftMachCurve == null) continue;
+                            if (pass == 0 && ls is ModuleControlSurface) continue;
+                            total += ls.deflectionLiftCoeff;
+                            for (int i = 0; i <= MachSteps; i++) table[i] += ls.deflectionLiftCoeff * ls.liftMachCurve.Evaluate((float)(i * MachStep));
+                        }
+                    }
+                    if (total <= 0) continue;
+                    double rest = table[0] / total;
+                    if (rest <= 1e-4) continue;
+                    for (int i = 0; i <= MachSteps; i++) table[i] = (float)(table[i] / total / rest);
+                    machLift = table;
+                }
+            }
+            if (machLift == null) return 1;
+            double at = Math.Max(0, mach) / MachStep;
+            int n = (int)at;
+            if (n >= MachSteps) return machLift[MachSteps];
+            return machLift[n] + (machLift[n + 1] - machLift[n]) * (at - n);
+        }
+
+        /// <summary>FORK: R4-269 (r4) -- the slowest speed (m/s) at which dynamic pressure times <see cref="MachLift"/> reaches "lift", in air
+        /// of this density and speed of sound (6 times the speed of sound when not even there).</summary>
+        double SpeedForLift(Vessel v, double lift, double density, double sound)
+        {
+            double before = 0, beforeSpeed = 0;
+            for (int i = 1; i <= MachSteps; i++)
+            {
+                double speed = i * MachStep * sound;
+                double have = 0.5 * density * speed * speed * MachLift(v, i * MachStep);
+                if (have >= lift) return beforeSpeed + (speed - beforeSpeed) * (have > before ? (lift - before) / (have - before) : 1.0);
+                before = have; beforeSpeed = speed;
+            }
+            return MachSteps * MachStep * sound;
         }
 
         /// <summary>Sample the ground along the track for the next minute or so of flight and work out how high the aircraft has to be.</summary>
