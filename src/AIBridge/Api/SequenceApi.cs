@@ -182,7 +182,8 @@ namespace AIBridge.Api
 
         static object Abort(Args a)
         {
-            if (!Running) throw new ApiException("No flight plan is running.");
+            // FORK: R4-274 (r4) -- no plan running: abort still stops a bare program (a ksp_land went on and burned its node); upstream: an error
+            if (!Running) return AbortWithoutPlan(a.Bool("keep_program", false));
             // FORK: R4-253 (r4) -- keep_program: the plan ends, the program (an ascent beside a watcher) flies on; upstream: always released
             current.KeepProgram = a.Bool("keep_program", false);
             current.AbortRequested = true;
@@ -190,6 +191,25 @@ namespace AIBridge.Api
             JObj o = Status();
             if (current.KeepProgram)
                 o.Add("program_note", Autopilot.I.Program != null ? Autopilot.I.Program.Name + " (" + Autopilot.I.Program.Phase + ") flies on; ksp_autopilot action=abort stops it." : "No autopilot program was running; the throttle and holds are as they were.");
+            return o;
+        }
+
+        /// <summary>FORK: R4-274 (r4) -- abort with no plan running: stop what the bridge flies (a bare program, the throttle, holds), as
+        /// ksp_autopilot action=abort; the reply says what it stopped. keep_program or nothing engaged: nothing changes.</summary>
+        static object AbortWithoutPlan(bool keepProgram)
+        {
+            var o = new JObj();
+            o.Add("state", "none");
+            Program p = Autopilot.I.Program;
+            string what = p != null ? p.Name + " (" + p.Phase + ")" : null;
+            if (keepProgram)
+                return o.Add("note", "No flight plan is running; keep_program: nothing was changed" + (what != null ? ", " + what + " flies on." : "."));
+            if (!Autopilot.I.IsEngaged)
+                throw new ApiException("No flight plan or autopilot program is running; nothing to stop.");
+            Autopilot.I.Release("aborted by the AI (flight plan abort, no plan running)", true);
+            o.Add("stopped", what ?? "the bridge's throttle and holds");
+            o.Add("note", "No flight plan was running; abort stopped " + (what != null ? "the autopilot program " + what : "the bridge's throttle and holds")
+                + ": throttle to 0, holds let go, as ksp_autopilot action=abort.");
             return o;
         }
 

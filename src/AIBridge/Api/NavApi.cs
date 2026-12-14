@@ -119,7 +119,8 @@ namespace AIBridge.Api
             bool warp = a.Bool("warp", true), autostage = a.Bool("autostage", true);
             // FORK: R4-154 (r4) -- science_on_touch: experiments run in the first physics step on the ground
             List<string> touch = a.Strings("science_on_touch");
-            if (a.Bool("predict", false)) return PredictLanding(a, v);   // FORK: R4-188 (r4) -- read only
+            // FORK: R4-188 (r4) -- read only; R4-275 -- on an airless world with a spot: the plan an aimed landing would fly now
+            if (a.Bool("predict", false)) return !body.atmosphere && SurfaceApi.HasSpot(a) ? PredictAirless(a, v) : PredictLanding(a, v);
             object started = body.atmosphere && v.altitude < body.sphereOfInfluence ? LandInAtmosphere(a, v, warp) : LandOnAirless(a, v, warp, autostage);
             if (touch.Count > 0 && Autopilot.I.Program != null)
             {
@@ -160,17 +161,7 @@ namespace AIBridge.Api
             double nearRadius = 100;
             if (SurfaceApi.HasSpot(a))
             {
-                SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
-                double besideLat = double.NaN, besideLon = double.NaN;   // FORK: R4-152 (r4) -- the vessel landed beside, kept off by the flat-ground search
-                if (a.Has("target"))
-                {
-                    besideLat = spot.Lat; besideLon = spot.Lon;
-                    // Next to the other vessel, not on top of it.
-                    SurfaceApi.Spot beside = SurfaceApi.Offset(body, spot.Lat, spot.Lon, a.Num("offset_heading", 90), OrbitMath.Clamp(a.Num("offset_m", 80), 20, 5000));
-                    spot.Lat = beside.Lat;
-                    spot.Lon = beside.Lon;
-                    spot.Label = "a spot beside " + spot.Label;
-                }
+                SurfaceApi.Spot spot = AirlessSpot(a, v, out double besideLat, out double besideLon);   // FORK: R4-275 (r4) -- shared with predict
                 // FORK: R4-152 (r4) -- ground this craft can stand on: the slope at the aim against how far the craft can lean, and the
                 // aim moved to the nearest flat enough ground within flat_within_m (default 250) before the de-orbit burn is planned
                 ground = FlatAim(a, v, body, ref spot, besideLat, besideLon);
@@ -186,26 +177,11 @@ namespace AIBridge.Api
                 if (inOrbit && a.Bool("deorbit", true))
                 {
                     LandingPlanner.Deorbit d = LandingPlanner.Plan(v, spot.Lat, spot.Lon, OrbitMath.Clamp(a.Num("clearance_m", 2500), 800, 20000));
-                    ManeuverNode node = ReplaceNodes(v, d.UT, d.WorldDv);
+                    ReplaceNodes(v, d.UT, d.WorldDv);
                     p.Prelude = new NodeProgram { UseWarp = warp, AutoStage = autostage, Tolerance = 0.05 };
                     p.PlannedArrivalUT = d.ArrivalUT;
-                    double now = Planetarium.GetUniversalTime();
-                    plan = new JObj().Add("deorbit_burn_dv", R(node.DeltaV.magnitude, 1)).Add("burn_in_s", R(d.UT - now, 0)).Add("arrives_over_target_in_s", R(d.ArrivalUT - now, 0))
-                        .Add("approach_altitude_m", R(d.PeriapsisAltitude, 0)).Add("target_terrain_altitude_m", R(d.TerrainAltitude, 0)).Add("predicted_track_miss_m", R(d.MissDistance, 0));
-                    // FORK: R4-261 (r4) follow-up -- calibrated on 79 Mun and 21 Minmus recorded landings: the braking took about 0.92 of
-                    // the old 1.15 v_c term and the final descent about 1.5 times sqrt(2 g h); the new sum's median is 0.98 of the dv used, and
-                    // 1.15 times it covered 99 % of the Mun landings and 95 % of Minmus's
-                    double descent = OrbitMath.CircularSpeed(body, body.Radius + d.PeriapsisAltitude) * 1.05 + 1.5 * Math.Sqrt(2 * body.GeeASL * 9.80665 * Math.Max(0, d.PeriapsisAltitude - d.TerrainAltitude));
-                    double needed = node.DeltaV.magnitude + descent;
-                    double have = DvAvailable(v);
-                    plan.Add("dv_needed_estimate", R(needed, 0)).Add("dv_with_margin", R(needed * 1.15, 0));
+                    plan = AirlessPlan(v, d, spot.Lat, spot.Lon, out double descent);   // FORK: R4-275 (r4) -- shared with predict
                     p.EstimateDv = descent;
-                    if (!double.IsNaN(have))
-                    {
-                        plan.Add("dv_available", R(have, 0));
-                        if (have < needed) plan.Add("warning", "This vessel probably does not have the delta-v for the landing.");
-                        else if (have < needed * 1.15) plan.Add("warning", "Little margin: the delta-v is below 1.15 times the estimate (that covered 95-99 % of recorded landings); a long hover or a go-around may not fit.");
-                    }
                 }
                 else if (!inOrbit) plan = new JObj().Add("note", "Already on the way down: steering for the target with the braking burn only.");
             }
@@ -240,6 +216,93 @@ namespace AIBridge.Api
                 Autopilot.I.Log.Add("landing: " + turnEvent);
             }
             return status;
+        }
+
+        /// <summary>FORK: R4-275 (r4) -- the spot of an aimed airless landing; beside a target vessel: offset from it (besideLat/Lon: the
+        /// vessel's own place, NaN otherwise, kept off by the flat-ground search).</summary>
+        static SurfaceApi.Spot AirlessSpot(Args a, Vessel v, out double besideLat, out double besideLon)
+        {
+            SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
+            besideLat = double.NaN; besideLon = double.NaN;   // FORK: R4-152 (r4) -- the vessel landed beside, kept off by the flat-ground search
+            if (a.Has("target"))
+            {
+                besideLat = spot.Lat; besideLon = spot.Lon;
+                // Next to the other vessel, not on top of it.
+                SurfaceApi.Spot beside = SurfaceApi.Offset(v.mainBody, spot.Lat, spot.Lon, a.Num("offset_heading", 90), OrbitMath.Clamp(a.Num("offset_m", 80), 20, 5000));
+                spot.Lat = beside.Lat;
+                spot.Lon = beside.Lon;
+                spot.Label = "a spot beside " + spot.Label;
+            }
+            return spot;
+        }
+
+        /// <summary>
+        /// FORK: R4-275 (r4) -- the reply's plan for an aimed airless landing, for the landing itself and for predict: the de-orbit burn,
+        /// how much of it turns the plane (the node's normal part; the extra over an in-plane burn), how far off the ground track the
+        /// spot is at the arrival, how far the ground turns under the orbit in one orbit (about 6 deg from a low Mun orbit) and whether
+        /// the spot's latitude is beyond the orbit's inclination (then it never passes under the track, whatever the wait: a crewed Mun
+        /// landing found 108.7 m/s after 0, 1 and 4 orbits of waiting, 49 on another plane), the sun's height at the spot at the arrival,
+        /// and the delta-v estimate (descent: the braking and final descent part).
+        /// </summary>
+        static JObj AirlessPlan(Vessel v, LandingPlanner.Deorbit d, double lat, double lon, out double descent)
+        {
+            CelestialBody body = v.mainBody;
+            double now = Planetarium.GetUniversalTime();
+            Vector3d nd = OrbitMath.ToNode(v.orbit, d.UT, d.WorldDv);   // (radial, normal, prograde), as the node shows them
+            double burn = nd.magnitude, inPlane = Math.Sqrt(nd.x * nd.x + nd.z * nd.z);
+            JObj plan = new JObj().Add("deorbit_burn_dv", R(burn, 1)).Add("burn_in_s", R(d.UT - now, 0)).Add("arrives_over_target_in_s", R(d.ArrivalUT - now, 0))
+                .Add("approach_altitude_m", R(d.PeriapsisAltitude, 0)).Add("target_terrain_altitude_m", R(d.TerrainAltitude, 0)).Add("predicted_track_miss_m", R(d.MissDistance, 0));
+            // the spot against the orbit's plane at the arrival (the ground carried round by then), and the ground's turn in one orbit
+            Vector3d r0 = v.orbit.getRelativePositionAtUT(now).xzy, v0 = v.orbit.getOrbitalVelocityAtUT(now).xzy;
+            Vector3d normal = Vector3d.Cross(r0, v0).normalized;
+            Vector3d spotThen = LandingPlanner.GroundDirectionAfter(body, LandingPlanner.SurfaceDirection(body, lat, lon), d.ArrivalUT - now);
+            double offTrack = Math.Asin(Math.Min(1.0, Math.Abs(Vector3d.Dot(spotThen.normalized, normal)))) * body.Radius;
+            double turnDeg = body.rotates && body.rotationPeriod != 0 ? 360.0 * v.orbit.period / Math.Abs(body.rotationPeriod) : 0.0;
+            // (the inclination against the world's equator: the orbit's own, stock worlds have no axial tilt)
+            double inc = v.orbit.inclination > 90 ? 180 - v.orbit.inclination : v.orbit.inclination;
+            bool beyond = Math.Abs(lat) > inc + 0.5;
+            var plane = new JObj().Add("normal_dv", R(nd.y, 1)).Add("in_plane_dv", R(inPlane, 1)).Add("extra_dv", R(burn - inPlane, 1))
+                .Add("spot_off_track_km", R(offTrack / 1000.0, 1)).Add("ground_turn_per_orbit_deg", R(turnDeg, 1))
+                .Add("orbit_inclination_deg", R(inc, 1)).Add("spot_lat", R(lat, 2));
+            if (burn > 1 && burn - inPlane > 0.2 * burn)
+                plane.Add("note", "Turning the plane costs " + R(burn - inPlane, 0) + " of the " + R(burn, 0) + " m/s: the spot is " + R(offTrack / 1000.0, 1) + " km off the ground track at the arrival. "
+                    + (beyond ? "Its latitude (" + R(Math.Abs(lat), 1) + " deg) is beyond the orbit's inclination (" + R(inc, 1) + " deg): it never passes under the track, so waiting orbits does not lower this; an orbit inclined at least that much (set at the transfer, or a plane change high up where it is cheaper), or a spot nearer the equator, does."
+                              : "The ground turns " + R(turnDeg, 1) + " deg under the orbit each orbit: after a wait the spot can be nearer the track (predict again then); a spot nearer the track costs less."));
+            plan.Add("plane_change", plane);
+            double sun = SunElevation(body, lat, lon, now, d.ArrivalUT);
+            if (!double.IsNaN(sun)) plan.Add("sun_deg_at_arrival", R(sun, 1)).Add("daylight_at_arrival", sun > 0);
+            // FORK: R4-261 (r4) follow-up -- calibrated on 79 Mun and 21 Minmus recorded landings: the braking took about 0.92 of
+            // the old 1.15 v_c term and the final descent about 1.5 times sqrt(2 g h); the new sum's median is 0.98 of the dv used, and
+            // 1.15 times it covered 99 % of the Mun landings and 95 % of Minmus's
+            descent = OrbitMath.CircularSpeed(body, body.Radius + d.PeriapsisAltitude) * 1.05 + 1.5 * Math.Sqrt(2 * body.GeeASL * 9.80665 * Math.Max(0, d.PeriapsisAltitude - d.TerrainAltitude));
+            double needed = burn + descent;
+            double have = DvAvailable(v);
+            plan.Add("dv_needed_estimate", R(needed, 0)).Add("dv_with_margin", R(needed * 1.15, 0));
+            if (!double.IsNaN(have))
+            {
+                plan.Add("dv_available", R(have, 0));
+                if (have < needed) plan.Add("warning", "This vessel probably does not have the delta-v for the landing.");
+                else if (have < needed * 1.15) plan.Add("warning", "Little margin: the delta-v is below 1.15 times the estimate (that covered 95-99 % of recorded landings); a long hover or a go-around may not fit.");
+            }
+            return plan;
+        }
+
+        /// <summary>FORK: R4-275 (r4) -- ksp_land predict=true on an airless world with a spot: the plan the aimed landing would fly from
+        /// here now (the same spot, flat-ground move and de-orbit planner), with no maneuver node made and nothing started.</summary>
+        static object PredictAirless(Args a, Vessel v)
+        {
+            CelestialBody body = v.mainBody;
+            SurfaceApi.Spot spot = AirlessSpot(a, v, out double besideLat, out double besideLon);
+            JObj ground = FlatAim(a, v, body, ref spot, besideLat, besideLon, false);
+            double terrain = Math.Max(0, body.TerrainAltitude(spot.Lat, spot.Lon, true));
+            if (!(v.orbit.eccentricity < 1.0 && v.orbit.PeA > terrain + 4000))
+                throw new ApiException("predict on " + Places.Name(body) + " plans the de-orbit burn from an orbit: this craft is not in one above the spot's ground (periapsis "
+                    + R(v.orbit.PeA, 0) + " m, ground " + R(terrain, 0) + " m). Already coming down, ksp_land steers with the braking burn only.");
+            LandingPlanner.Deorbit d = LandingPlanner.Plan(v, spot.Lat, spot.Lon, OrbitMath.Clamp(a.Num("clearance_m", 2500), 800, 20000));
+            JObj plan = AirlessPlan(v, d, spot.Lat, spot.Lon, out double _);
+            return new JObj().Add("body", Places.Name(body)).Add("spot", spot.Label).Add("lat", R(spot.Lat, 4)).Add("lon", R(spot.Lon, 4))
+                .Add("plan", plan).Add("ground", ground)
+                .Add("note", "Read only: no maneuver node made, nothing started. ksp_land with the same spot (no predict) plans afresh from where the craft is then.");
         }
 
         /// <summary>
@@ -283,7 +346,7 @@ namespace AIBridge.Api
         /// far it can lean, or max_slope_deg), and the spot moved to the nearest ground flat enough within flat_within_m (default
         /// 250 m; 0 leaves it) when it is too steep: said in the reply's ground and as a flight event.
         /// </summary>
-        static JObj FlatAim(Args a, Vessel v, CelestialBody body, ref SurfaceApi.Spot spot, double besideLat, double besideLon)
+        static JObj FlatAim(Args a, Vessel v, CelestialBody body, ref SurfaceApi.Spot spot, double besideLat, double besideLon, bool log = true)
         {
             double tip = FlatGround.TipDeg(v, out int legs, out bool stowed);
             double safe = a.Has("max_slope_deg") ? OrbitMath.Clamp(a.Num("max_slope_deg"), 1, 45) : FlatGround.SafeSlope(tip);
@@ -309,7 +372,7 @@ namespace AIBridge.Api
                 o.Add("moved_m", R(moved, 0)).Add("aim_slope_deg", R(newSlope, 1));
             }
             else text = "no flatter ground within " + R(within, 0) + " m: kept the spot (" + R(slope, 1) + " deg); the craft may tip or slide";
-            Autopilot.I.Log.Add("landing aim: " + text);
+            if (log) Autopilot.I.Log.Add("landing aim: " + text);   // FORK: R4-275 (r4) -- not from predict
             return o.Add("aim", text);
         }
 

@@ -1593,7 +1593,11 @@ def t_plan(a):
       encounters and closest approach to the target); add creates one at 'at' (apoapsis, periapsis, now)
       or in_seconds / ut with prograde, normal and radial delta-v in m/s; edit changes node 'index'
       (absolute prograde/normal/radial and ut or in_seconds, or add_prograde/add_normal/add_radial/shift_seconds to nudge);
-      remove deletes node 'index', or all nodes if omitted.""",
+      remove deletes node 'index', or all nodes if omitted. The axes are the node's own, as in the game: prograde along
+      the velocity, normal at right angles to the orbit plane, radial (positive = out) at right angles to the velocity
+      in the orbit plane, not straight up from the body: they differ by the flight-path angle (large on an eccentric
+      orbit between the apsides).""",
+      # FORK: R4-276 (r4) -- the radial axis is at right angles to the velocity, not to the body
       {"action": enum("list", "add", "edit", "remove"), "at": STR, "in_seconds": NUM, "ut": NUM, "index": NUM,
        "prograde": NUM, "normal": NUM, "radial": NUM, "add_prograde": NUM, "add_normal": NUM, "add_radial": NUM, "shift_seconds": NUM},
       ["action"], title="Maneuver nodes")
@@ -1641,6 +1645,11 @@ def t_execute(a):
       Airless bodies (Mun, Minmus...): powered descent with the gear out, from a low orbit (10 to 20 km; the
       Mun needs about 750 m/s). Aimed, it plans and flies the de-orbit burn including the plane change,
       coasts, brakes to a stop over the spot and descends: expect to land within a few tens of metres.
+      Its reply's plan: deorbit_burn_dv, plane_change (normal_dv, in_plane_dv, extra_dv: what turning the plane
+      adds; spot_off_track_km at the arrival; ground_turn_per_orbit_deg, about 6 from a low Mun orbit;
+      orbit_inclination_deg against spot_lat: a spot beyond the inclination never passes under the track,
+      whatever the wait), sun_deg_at_arrival and daylight_at_arrival, the delta-v estimate. predict=true with the spot gives that plan only: no node, nothing started (the
+      burn is searched within the next orbit; a cheaper spot or arrival plane is the way to a smaller one).
       Bodies with air (Kerbin, Duna, Eve, Laythe): flies the de-orbit burn, drops everything staged before
       the parachutes (a capsule sheds its service module; a craft with legs or wheels keeps everything
       unless stage=true), holds the heat shield into the wind and opens the parachutes when it is safe.
@@ -1686,7 +1695,8 @@ def t_execute(a):
        "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
        # FORK: R4-188 (r4) -- read only
-       "predict": desc(BOOL, "Atmosphere: only predict where the craft comes down on its path (maneuver nodes included) and start nothing."),
+       # FORK: R4-275 (r4) -- airless, with a spot: the plan only
+       "predict": desc(BOOL, "Only predict, start nothing. Atmosphere: where the craft comes down on its path (maneuver nodes included). Airless, with a spot: the plan the aimed landing would fly now (de-orbit burn, plane change, sun at the arrival, delta-v), no node made."),
        "warp": desc(BOOL, "Default true: on-rails warp through the coast, to a few minutes before the arrival and then to just before the braking; in the fall, a 3x physics warp only where the game is in its physics-warp mode already (in air). Airless worlds: the fall after the braking is not warped. false: no warp."),   # FORK: R4-108 (r4)
        **LIMIT_PARAMS, **SETTLE_PARAM,
        # FORK: R4-152 (r4) -- ground the craft can stand on
@@ -3311,8 +3321,9 @@ A step that opens the throttle from rest, a stable orbit or the pad (control wit
 land, fly takeoff) first waits for the craft to settle (the settle gate: ksp_land's description); a pending clock
 sync is let in meanwhile. Add "settle": false to such a step to skip it.
 Then ksp_wait until={"sequence_done": true}. action=status shows each step's result; abort stops the plan AND the
-running autopilot program, whoever started it (throttle to 0, holds let go); abort with keep_program=true ends the
-plan only (a watcher beside an ascent: the ascent flies on)."""
+running autopilot program, whoever started it (throttle to 0, holds let go), also when no plan is running (a bare
+ksp_land: the reply's 'stopped' names it); abort with keep_program=true ends the plan only (a watcher beside an
+ascent: the ascent flies on)."""
 
 
 @tool("ksp_flight_plan", FLIGHT_PLAN_DESCRIPTION,
@@ -3332,7 +3343,7 @@ def t_flight_plan(a):
         # FORK: cs61 -- all: every step; by default a window once a plan is long
         return text(rpc("sequence_status", {"all": bool(a.get("all"))}))
     if action == "abort":
-        # FORK: R4-253 (r4) -- keep_program passed on
+        # FORK: R4-253 (r4) -- keep_program passed on; R4-274 -- the text: abort with no plan stops a bare program
         return text(rpc("sequence_abort", {"keep_program": bool(a.get("keep_program"))}))
     if not a.get("steps"):
         raise BridgeError("Give 'steps'.")
