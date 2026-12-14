@@ -718,7 +718,12 @@ namespace AIBridge.Api
                     string body = cl.DeployedBody != null ? cl.DeployedBody.bodyName : "?";
                     if (!string.IsNullOrEmpty(bodyName) && !body.Equals(bodyName, StringComparison.OrdinalIgnoreCase)) continue;
                     inStation.Add(cl.ControlModulePartId);
-                    var s = new JObj().Add("body", body).Add("control_station", Named(cl.ControlModulePartId))
+                    var s = new JObj().Add("body", body).Add("control_station", Named(cl.ControlModulePartId));
+                    // FORK: R4-303 (r4) -- the game's station data keeps a recovered or destroyed part (and counts its power) until the save
+                    // is loaded again: such parts are marked gone and the power is also given without them
+                    if (PartName(cl.ControlModulePartId, out string _, out uint _) == null)
+                        s.Add("station_gone", "the control station's craft is no longer in the game (recovered or destroyed); the game keeps this station's data until the save is loaded again");
+                    s
                         .Add("station_on", cl.ControllerPartEnabled).Add("powered", cl.IsPowered).Add("power_units", cl.PowerAvailable + " of " + cl.PowerRequired + " needed");
                     if (cl.PartialPower) s.Add("partial_power", Math.Round(cl.PartialPowerMultiplier, 2));
                     if (cl.DataSendFailed) s.Add("data_send_failed", true);
@@ -726,12 +731,18 @@ namespace AIBridge.Api
                     if (cl.LastScienceGeneratedUT > 0) s.Add("last_science_s_ago", Math.Round(now - cl.LastScienceGeneratedUT));
                     if (cl.LastScienceTransmittedUT > 0) s.Add("last_sent_s_ago", Math.Round(now - cl.LastScienceTransmittedUT));
                     var parts = new List<object>();
+                    double goneMade = 0, goneNeed = 0; int goneCount = 0;
                     if (cl.DeployedScienceParts != null)
                         foreach (DeployedSciencePart dp in cl.DeployedScienceParts)
                         {
                             if (dp == null) continue;
                             inStation.Add(dp.PartId);
                             var p = new JObj().Add("part", Named(dp.PartId)).Add("enabled", dp.Enabled);
+                            if (dp.PartId != cl.ControlModulePartId && PartName(dp.PartId, out string _, out uint _) == null)
+                            {
+                                p.Add("gone", "its craft is no longer in the game (recovered or destroyed); the game still counts it here until the save is loaded again");
+                                goneCount++; goneMade += dp.ActualPowerUnitsProduced; goneNeed += dp.PowerUnitsRequired;
+                            }
                             if (dp.PowerUnitsProduced > 0) p.Add("power_made", dp.ActualPowerUnitsProduced + " of " + dp.PowerUnitsProduced);
                             if (dp.PowerUnitsRequired > 0) p.Add("power_needed", dp.PowerUnitsRequired);
                             if (dp.IsAntenna && dp.PartId != cl.ControlModulePartId) p.Add("antenna", true);
@@ -748,6 +759,13 @@ namespace AIBridge.Api
                             parts.Add(p);
                         }
                     s.Add("parts", parts);
+                    if (goneCount > 0)
+                    {
+                        double made = cl.PowerAvailable - goneMade, need = cl.PowerRequired - goneNeed;
+                        s.Add("power_units_without_gone", made + " of " + need + " needed").Add("powered_without_gone", made >= need)
+                         .Add("gone_note", goneCount + " part" + (goneCount == 1 ? " is" : "s are") + " no longer in the game but still counted in the game's station data until the save is loaded again; power_units_without_gone is the count without "
+                              + (goneCount == 1 ? "it" : "them") + " (what the station will read after a reload)");
+                    }
                     stations.Add(s);
                 }
             }
