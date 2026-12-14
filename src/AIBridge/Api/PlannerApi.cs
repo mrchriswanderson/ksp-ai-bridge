@@ -448,6 +448,26 @@ namespace AIBridge.Api
             double minLead = EarliestLead(c, now, 90.0, out bool askedTime);
             double firstWindow = StepTo(wait, 90.0, synodic);
             wait = StepTo(wait, minLead, synodic);
+            // FORK: R4-296 (r4) -- the windows ahead, ranked by how far the target is off this orbit's plane where a plain transfer
+            // meets it: a moon on a tilted orbit (Minmus, 6 deg) is met by the burn alone only near where the two planes cross, and
+            // away from there the correction grows (a crew compared six previews: 175-263 m/s after the windows 13,000-70,000 s out,
+            // 7.4 at 200,000). window="cheapest" takes the best within within_s (default half the target's orbit: the crossing comes
+            // round twice in each)
+            WindowScan scan = null;
+            if (targetBody != null && Vector3d.Angle(o1.GetOrbitNormal(), o2.GetOrbitNormal()) >= 0.5)
+                scan = ScanWindows(o1, o2, now + wait, synodic, transferTime, c.Args.Has("within_s") ? c.Args.Num("within_s") : 0.5 * o2.period);
+            string windowAsked = (c.Args.Str("window") ?? "first").ToLowerInvariant();
+            if (windowAsked != "first" && windowAsked != "cheapest")
+                throw new ApiException("window: 'first' (the first window at or after the earliest burn; the default) or 'cheapest' (the window ahead, within within_s, where a plain transfer needs the least correction).");
+            bool tookCheapest = false;
+            double wallUT = now + minLead;
+            if (windowAsked == "cheapest" && scan != null && scan.BestUT > now + wait + 1.0)
+            {
+                wait = scan.BestUT - now;
+                tookCheapest = true;
+                wallUT = Math.Max(wallUT, scan.BestUT - 0.5 * synodic);
+            }
+            bool walled = askedTime || tookCheapest;
 
             double desired;
             if (targetBody != null)
@@ -463,6 +483,7 @@ namespace AIBridge.Api
             node.DeltaV = OrbitMath.ToNode(o1, ut0, OrbitMath.ChangeApsisDv(o1, ut0, r2));
             solver.UpdateFlightPlan();
             double baseRadial = node.DeltaV.x, baseNormal = node.DeltaV.y;
+            double plainPro = node.DeltaV.z;   // FORK: R4-296 (r4) -- the plain transfer's prograde burn
             double hohmannDv = node.DeltaV.magnitude;   // FORK: R4-187 (r4) server note -- for the reply's 'note' on a costly path
 
             // FORK: R4-131 (r4) -- a path that meets another body first (the Mun on the way to Minmus) is worse than any clean miss:
@@ -505,7 +526,7 @@ namespace AIBridge.Api
                 for (int n = -12; n <= 12; n++)
                 {
                     double ut = ut0 + n * o1.period / 60.0;
-                    if (ut < now + minLead) continue;
+                    if (ut < wallUT) continue;   // FORK: R4-296 (r4) -- now + minLead, or half a window before the cheapest taken
                     double value = cost(new[] { ut, xBest[1] });
                     if (value < bestCost) { bestCost = value; xBest[0] = ut; }
                     if ((n & 3) == 0) yield return null;
@@ -526,45 +547,67 @@ namespace AIBridge.Api
                 yield return null;
             }
             double[] x = { xBest[0], xBest[1] };
-            yield return Search(x, new[] { o1.period / 200.0, 4.0 }, new[] { 0.05, 0.004 }, askedTime ? NotBefore(cost, now + minLead) : cost, 260);
+            yield return Search(x, new[] { o1.period / 200.0, 4.0 }, new[] { 0.05, 0.004 }, walled ? NotBefore(cost, wallUT) : cost, 260);
             if (node.UT < now + 20) { node.UT += o1.period; solver.UpdateFlightPlan(); }
 
-            // FORK: R4-187 (r4) -- a moon whose orbit is tilted to the craft's (Minmus, 6 deg) is met by the burn alone only when it is near
-            // where the two planes cross as the craft gets there; otherwise the path passes thousands of km above or below it (1,940 to
-            // 3,940 km in test flights) and the plan was refused, the crews fixing it with a correction by hand: now a second node, the
-            // correction at the coast's cheap point (CheapCorrectionUT), searched as correct does, carries the path to it
-            ManeuverNode fix = null;
-            var fixTries = new List<CorrectionTry>();
+            // FORK: R4-187 (r4) -- the correction on the way, a second node (TransferFix)
             double tiltDeg = Vector3d.Angle(o1.GetOrbitNormal(), o2.GetOrbitNormal());
-            if (targetBody != null && c.Args.Bool("correction", true) && MetFirst(node, body, targetBody) == null
-                && CheckArrival(node, targetBody, desired, null, out Orbit _).Count > 0)
+            bool withFix = targetBody != null && c.Args.Bool("correction", true);
+            var fixA = new TransferFix();
+            if (withFix) yield return TransferFix.Add(solver, node, body, targetBody, o2, desired, transferTime, fixA);
+            ManeuverNode fix = fixA.Node;
+            List<CorrectionTry> fixTries = fixA.Tries;
+
+            // FORK: R4-296 (r4) -- the search above takes any path that meets the target over every one that passes it, so near a window
+            // where a plain path passes a tilted moon by it settled on a faster one (949 and 971 m/s where a plain transfer costs 908,
+            // Minmus from 99 km), and where none met it, on a path whose correction could cost far more than a plain one's. When the
+            // search's burn is over the plain one or its plan fails, the plain burn (its apoapsis at the target's distance; only its
+            // time searched, in the same window) is planned with its correction too, and the cheaper total that passes is kept.
+            List<object> compared = null;
+            if (withFix && (node.DeltaV.magnitude > hohmannDv + 2.0 || !TransferOk(node, body, targetBody, desired)))
             {
-                Orbit cruise = node.nextPatch;
-                double cheap = CheapCorrectionUT(cruise, node.UT + 1.0);
-                double end = cruise != null && cruise.patchEndTransition != Orbit.PatchTransitionType.FINAL ? cruise.EndUT : double.MaxValue;
-                double first = double.NaN, second = double.NaN;
-                if (!double.IsNaN(cheap) && cheap > node.UT + 1200 && cheap < end - 1800 && cheap - node.UT < 0.5 * cruise.period)
+                double aUT = node.UT;
+                Vector3d aDv = node.DeltaV;
+                bool aHasFix = fix != null;
+                double aFixUT = aHasFix ? fix.UT : 0.0;
+                Vector3d aFixDv = aHasFix ? fix.DeltaV : Vector3d.zero;
+                bool aOk = TransferOk(node, body, targetBody, desired);
+                double aTotal = aDv.magnitude + aFixDv.magnitude;
+                if (fix != null) { fix.RemoveSelf(); fix = null; solver.UpdateFlightPlan(); }
+
+                double centre = ut0 + Math.Round((aUT - ut0) / synodic) * synodic;
+                Func<double[], double> plain = u => cost(new[] { u[0], plainPro });
+                double[] ub = { Math.Max(centre, wallUT) };
+                double bestPlain = plain(ub);
+                for (int n = -12; n <= 12; n++)
                 {
-                    first = cheap;
-                    // (not there: halfway from the burn to the cheap point, where a miss in time rather than in height costs less)
-                    second = 0.5 * (node.UT + 1200 + cheap);
+                    double ut = centre + n * o1.period / 60.0;
+                    if (ut < wallUT) continue;
+                    double value = plain(new[] { ut });
+                    if (value < bestPlain) { bestPlain = value; ub[0] = ut; }
+                    if ((n & 3) == 0) yield return null;
                 }
-                // FORK: R4-187 (r4) server note -- an open (fast) path has no cheap point: a third and two thirds of the way to the closest
-                // approach (a 1,005.9 m/s hyperbolic transfer that passed Minmus by 346 km came with no correction)
-                else if (cruise != null && cruise.eccentricity >= 1.0)
+                yield return Search(ub, new[] { o1.period / 200.0 }, new[] { 0.05 }, NotBefore(plain, wallUT), 120);
+                var fixB = new TransferFix();
+                yield return TransferFix.Add(solver, node, body, targetBody, o2, desired, transferTime, fixB);
+                bool bOk = TransferOk(node, body, targetBody, desired);
+                double bFix = fixB.Node != null ? fixB.Node.DeltaV.magnitude : 0.0;
+                double bTotal = node.DeltaV.magnitude + bFix;
+                bool takeB = bOk && (!aOk || bTotal < aTotal - 1.0);
+                compared = new List<object>
                 {
-                    OrbitMath.ClosestApproach(cruise, o2, node.UT, transferTime * 1.6, out double tClose);
-                    double reach = Math.Min(tClose, end) - node.UT;
-                    if (!double.IsNaN(reach) && reach > 3600) { first = node.UT + reach / 3.0; second = node.UT + reach * 2.0 / 3.0; }
-                }
-                if (!double.IsNaN(first))
+                    PathRow(aDv.magnitude > hohmannDv + 2.0 ? "faster" : "plain, first search", aDv.magnitude, aFixDv.magnitude, aOk, !takeB, aUT - now),
+                    PathRow("plain", node.DeltaV.magnitude, bFix, bOk, takeB, node.UT - now),
+                };
+                if (takeB) { fix = fixB.Node; fixTries = fixB.Tries; }
+                else
                 {
-                    fix = solver.AddManeuverNode(first);
-                    yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { first }, fixTries, 2000);
-                    if (!fixTries[0].Ok) yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { second }, fixTries, 2000);
-                    bool fixOk = false;
-                    foreach (CorrectionTry t in fixTries) if (t.Ok) fixOk = true;
-                    if (!fixOk) { fix.RemoveSelf(); fix = null; solver.UpdateFlightPlan(); }
+                    if (fixB.Node != null) fixB.Node.RemoveSelf();
+                    node.UT = aUT;
+                    node.DeltaV = aDv;
+                    solver.UpdateFlightPlan();
+                    if (aHasFix) { fix = solver.AddManeuverNode(aFixUT); fix.DeltaV = aFixDv; solver.UpdateFlightPlan(); }
+                    fixTries = fixA.Tries;
                 }
             }
 
@@ -575,12 +618,36 @@ namespace AIBridge.Api
             var windows = new JObj().Add("burn_in_s", Math.Round(node.UT - now)).Add("every_s", Math.Round(synodic))
                 .Add("first_in_s", Math.Round(firstWindow));
             if (askedTime) windows.Add("from_in_s", Math.Round(minLead)).Add("rule", "the first window at or after the latest of ut, in_seconds and min_lead_s");
+            // FORK: R4-296 (r4) -- the windows ahead and the cheapest, from where the target is against this orbit's plane
+            double thisTotal = node.DeltaV.magnitude + (fix != null ? fix.DeltaV.magnitude : 0.0);
+            string windowHint = null;
+            if (scan != null)
+            {
+                double bestLead = Math.Max(minLead, scan.BestUT - now - 0.25 * synodic);
+                var cheapest = new JObj().Add("in_s", Math.Round(scan.BestUT - now)).Add("min_lead_s", Math.Round(bestLead)).Add("ut", Math.Round(now + bestLead, 1))
+                    .Add("offset_km", Math.Round(scan.BestOffset / 1000.0)).Add("est_correction_m_s", Math.Round(scan.BestEst, 1));
+                windows.Add("ahead", new JObj().Add("searched_s", Math.Round(scan.Within)).Add("windows", scan.Count)
+                    .Add("first_offset_km", Math.Round(scan.FirstOffset / 1000.0)).Add("first_est_correction_m_s", Math.Round(scan.FirstEst, 1))
+                    .Add("cheapest", cheapest).Add("taken", tookCheapest ? "cheapest" : "first")
+                    .Add("how", "offset: how far " + Places.Name(targetBody) + " is from this orbit's plane when a plain transfer in that window gets there (its orbit is tilted " + Math.Round(tiltDeg, 1)
+                        + " deg to yours); est_correction: the burn across the plane at the coast's cheap point that moves the path that far, a rough guide (the plan's own correction also sets the periapsis). The cheapest is the earliest window within 2 m/s of the least. window=\"cheapest\" takes it, or pass its ut or min_lead_s."));
+                if (!tookCheapest && thisTotal - (hohmannDv + scan.BestEst) > 15.0 && scan.BestUT > node.UT + 0.5 * synodic)
+                    windowHint = "this window costs " + Math.Round(thisTotal) + " m/s in all; the window in " + Span(scan.BestUT - now) + " should cost about " + Math.Round(hohmannDv + scan.BestEst)
+                        + " (a plain transfer and a correction of about " + Math.Round(scan.BestEst) + " m/s): window=\"cheapest\", or ut=" + Math.Round(now + bestLead, 1) + ".";
+            }
+            else if (windowAsked == "cheapest" && targetBody != null)
+                windows.Add("ahead", new JObj().Add("taken", "first").Add("how", Places.Name(targetBody) + "'s orbit is in this orbit's plane (within 0.5 deg): every window costs about the same, so the first was taken."));
             result.Add("windows", windows);
+            if (compared != null) result.Add("compared", compared);   // FORK: R4-296 (r4)
+            if (windowHint != null) result.Add("window_hint", windowHint);
             string longBurn = LongBurn(v, node.DeltaV.magnitude, o1.period);   // FORK: R4-177 (r4)
             if (longBurn != null) result.Add("long_burn", longBurn);
             // FORK: R4-187 (r4) server note -- a 1,005.9 m/s fast path where a plain transfer costs about 921: said, so a later window is tried
             if (node.DeltaV.magnitude > hohmannDv * 1.05)
-                result.Add("note", "this burn is " + Math.Round(node.DeltaV.magnitude - hohmannDv) + " m/s over a plain transfer's " + Math.Round(hohmannDv) + " m/s: near the departure times tried, the plain path meets another body or misses, so a faster one was taken. A window an orbit or more later may cost less: plan again then.");
+                result.Add("note", "this burn is " + Math.Round(node.DeltaV.magnitude - hohmannDv) + " m/s over a plain transfer's " + Math.Round(hohmannDv) + " m/s: "
+                    + (compared != null ? "the plain path with its correction costs more in all or fails here ('compared'), so the faster one was kept." // FORK: R4-296 (r4)
+                                        : "near the departure times tried, the plain path meets another body or misses, so a faster one was taken.")
+                    + " A window an orbit or more later may cost less: plan again then" + (scan != null ? ", or see windows.ahead." : "."));
             if (targetBody == null) { c.Result = result; yield break; }
             if (fix != null)   // FORK: R4-187 (r4)
                 result.Add("correction", new JObj().Add("in_s", Math.Round(fix.UT - now)).Add("dv_m_s", Math.Round(fix.DeltaV.magnitude, 1))
@@ -622,6 +689,135 @@ namespace AIBridge.Api
             }
             Verdict(c, solver, node, result, problems, now, hint);
             c.Result = result;
+        }
+
+        /// <summary>
+        /// FORK: R4-187 (r4), a class of its own since R4-296 -- transfer's second node. A moon whose orbit is tilted to the craft's
+        /// (Minmus, 6 deg) is met by the burn alone only when it is near where the two planes cross as the craft gets there; otherwise
+        /// the path passes thousands of km above or below it (1,940 to 3,940 km in test flights) and the plan was refused, the crews
+        /// fixing it with a correction by hand: now a second node, the correction at the coast's cheap point (CheapCorrectionUT),
+        /// searched as correct does, carries the path to it.
+        /// </summary>
+        sealed class TransferFix
+        {
+            public ManeuverNode Node;
+            public readonly List<CorrectionTry> Tries = new List<CorrectionTry>();
+
+            /// <summary>Adds the correction after <paramref name="node"/> when the burn alone does not arrive as wanted and nothing else is met
+            /// first; leaves it only when a try passes the path check.</summary>
+            public static IEnumerator Add(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, CelestialBody targetBody, Orbit o2, double desired, double transferTime, TransferFix into)
+            {
+                if (MetFirst(node, body, targetBody) != null || CheckArrival(node, targetBody, desired, null, out Orbit _).Count == 0) yield break;
+                Orbit cruise = node.nextPatch;
+                double cheap = CheapCorrectionUT(cruise, node.UT + 1.0);
+                double end = cruise != null && cruise.patchEndTransition != Orbit.PatchTransitionType.FINAL ? cruise.EndUT : double.MaxValue;
+                double first = double.NaN, second = double.NaN;
+                if (!double.IsNaN(cheap) && cheap > node.UT + 1200 && cheap < end - 1800 && cheap - node.UT < 0.5 * cruise.period)
+                {
+                    first = cheap;
+                    // (not there: halfway from the burn to the cheap point, where a miss in time rather than in height costs less)
+                    second = 0.5 * (node.UT + 1200 + cheap);
+                }
+                // FORK: R4-187 (r4) server note -- an open (fast) path has no cheap point: a third and two thirds of the way to the closest
+                // approach (a 1,005.9 m/s hyperbolic transfer that passed Minmus by 346 km came with no correction)
+                else if (cruise != null && cruise.eccentricity >= 1.0)
+                {
+                    OrbitMath.ClosestApproach(cruise, o2, node.UT, transferTime * 1.6, out double tClose);
+                    double reach = Math.Min(tClose, end) - node.UT;
+                    if (!double.IsNaN(reach) && reach > 3600) { first = node.UT + reach / 3.0; second = node.UT + reach * 2.0 / 3.0; }
+                }
+                if (double.IsNaN(first)) yield break;
+                // FORK: R4-296 (r4) -- the coast as it is before the correction, for the seeds
+                var coast = new Orbit();
+                coast.UpdateFromStateVectors(cruise.getRelativePositionAtUT(node.UT + 1.0), cruise.getOrbitalVelocityAtUT(node.UT + 1.0), cruise.referenceBody, node.UT + 1.0);
+                Func<double, List<Vector3d>> seeds = t => CrossSeeds(coast, o2, t, transferTime);
+                ManeuverNode fix = solver.AddManeuverNode(first);
+                yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { first }, into.Tries, 2000, null, seeds);
+                if (!into.Tries[0].Ok) yield return TryCorrections(solver, fix, targetBody, desired, new List<double> { second }, into.Tries, 2000, null, seeds);
+                bool fixOk = false;
+                foreach (CorrectionTry t in into.Tries) if (t.Ok) fixOk = true;
+                if (!fixOk) { fix.RemoveSelf(); solver.UpdateFlightPlan(); }
+                else into.Node = fix;
+            }
+        }
+
+        /// <summary>
+        /// FORK: R4-296 (r4) -- starts for transfer's correction search at <paramref name="tFix"/>: the burn across the coast's plane that
+        /// moves the path, where it comes closest to the target's orbit, by the target's distance from that plane (r_close sin(sweep)
+        /// r_fix / h of it for each m/s), one each way; none when the target is within 1 km of the plane or the sweep is too small.
+        /// </summary>
+        static List<Vector3d> CrossSeeds(Orbit coast, Orbit o2, double tFix, double transferTime)
+        {
+            var list = new List<Vector3d>();
+            OrbitMath.ClosestApproach(coast, o2, tFix, transferTime * 1.6, out double tClose);
+            if (double.IsNaN(tClose) || tClose <= tFix + 60.0) return list;
+            Vector3d rF = coast.getRelativePositionAtUT(tFix), rC = coast.getRelativePositionAtUT(tClose);
+            Vector3d hVec = Vector3d.Cross(rF, coast.getOrbitalVelocityAtUT(tFix));
+            double h = hVec.magnitude;
+            if (!(h > 0)) return list;
+            double off = Math.Abs(Vector3d.Dot(o2.getRelativePositionAtUT(tClose), hVec / h));
+            double perMs = rC.magnitude * Math.Sin(Vector3d.Angle(rF, rC) * Math.PI / 180.0) * rF.magnitude / h;
+            if (off < 1000.0 || !(perMs > 1000.0)) return list;
+            double cross = Math.Min(300.0, off / perMs);
+            list.Add(new Vector3d(0, cross, 0));
+            list.Add(new Vector3d(0, -cross, 0));
+            return list;
+        }
+
+        /// <summary>FORK: R4-296 (r4) -- a correction search's end, to choose among its starts: a path that passes, by its burn; then one that
+        /// arrives, by its periapsis miss; then none.</summary>
+        static double SeedScore(ManeuverNode node, CelestialBody body, double desired)
+        {
+            if (PathOk(node, body, desired)) return node.DeltaV.magnitude;
+            Orbit arrival = PatchAround(node, body);
+            if (arrival != null) return 1e6 + Math.Abs(arrival.PeR - desired) / 1000.0 + node.DeltaV.magnitude;
+            return 1e9 + node.DeltaV.magnitude;
+        }
+
+        /// <summary>FORK: R4-296 (r4) -- the transfer's whole path (through a correction node after it) passes the check: nothing met first, the
+        /// periapsis wanted reached, no other moon's sphere passed through.</summary>
+        static bool TransferOk(ManeuverNode node, CelestialBody home, CelestialBody target, double desired)
+            => MetFirst(node, home, target) == null && CheckArrival(node, target, desired, null, out Orbit _).Count == 0 && !Closest(node, target).Inside;
+
+        /// <summary>FORK: R4-296 (r4) -- one of the two paths compared in a window, for the reply.</summary>
+        static JObj PathRow(string path, double transfer, double correction, bool ok, bool chosen, double inS)
+        {
+            return new JObj().Add("path", path).Add("transfer_m_s", Math.Round(transfer, 1)).Add("correction_m_s", Math.Round(correction, 1))
+                .Add("total_m_s", Math.Round(transfer + correction, 1)).Add("burn_in_s", Math.Round(inS)).Add("ok", ok).Add("chosen", chosen);
+        }
+
+        /// <summary>FORK: R4-296 (r4) -- the plain-transfer windows ahead: where the target is against the craft's orbit plane in each.</summary>
+        sealed class WindowScan
+        {
+            public double Within, FirstOffset, FirstEst, BestUT, BestOffset, BestEst;
+            public int Count;
+        }
+
+        /// <summary>
+        /// FORK: R4-296 (r4) -- the windows from <paramref name="firstUT"/> on, one every <paramref name="synodic"/> seconds, as many as
+        /// fit in <paramref name="within"/>: how far off the craft's orbit plane the target is when a plain transfer gets there (half an
+        /// orbit and <paramref name="transferTime"/> after the burn), and the burn across the plane at the coast's cheap point that moves
+        /// the arrival that far: r2 sin(v) a / h for each m/s, with cos v = -e there (CheapCorrectionUT). The cheapest is the earliest
+        /// window within 2 m/s of the least.
+        /// </summary>
+        static WindowScan ScanWindows(Orbit o1, Orbit o2, double firstUT, double synodic, double transferTime, double within)
+        {
+            double r1 = o1.semiMajorAxis, r2 = o2.semiMajorAxis, mu = o1.referenceBody.gravParameter;
+            double a = 0.5 * (r1 + r2), e = Math.Abs(r2 - r1) / (r1 + r2), h = Math.Sqrt(mu * a * (1.0 - e * e));
+            double perMs = r2 * Math.Sqrt(1.0 - e * e) * a / h;
+            Vector3d n1 = o1.GetOrbitNormal().normalized;
+            int count = (int)Math.Min(4000, Math.Floor(Math.Max(0.0, within) / synodic) + 1);
+            var offsets = new double[count];
+            double least = double.MaxValue;
+            for (int k = 0; k < count; k++)
+            {
+                offsets[k] = Math.Abs(Vector3d.Dot(o2.getRelativePositionAtUT(firstUT + k * synodic + transferTime), n1));
+                least = Math.Min(least, offsets[k]);
+            }
+            var scan = new WindowScan { Within = within, Count = count, FirstOffset = offsets[0], FirstEst = offsets[0] / perMs };
+            for (int k = 0; k < count; k++)
+                if (offsets[k] / perMs <= least / perMs + 2.0) { scan.BestUT = firstUT + k * synodic; scan.BestOffset = offsets[k]; scan.BestEst = offsets[k] / perMs; break; }
+            return scan;
         }
 
         // FORK: R4-165 (r4) -- in a search's cost: an arrival that does not reach its periapsis, above every arrival that does
@@ -1231,6 +1427,20 @@ namespace AIBridge.Api
             public double Rank => (Ok ? 0 : 1e6) + Dv.magnitude;
             /// <summary>FORK: R4-286 (r4) -- the arrival planes with the inclination asked for that were found at this time.</summary>
             public List<PlaneOption> Planes;
+            /// <summary>FORK: R4-296 (r4) -- why the try fails the path check (null when it passes): a 13.1 m/s try was dropped for a
+            /// 63.2 m/s one with no reason given.</summary>
+            public string Why;
+        }
+
+        /// <summary>FORK: R4-296 (r4) -- the first thing wrong with the path after <paramref name="node"/> to <paramref name="body"/>, or null.</summary>
+        static string FirstProblem(ManeuverNode node, CelestialBody body, double desired, PlaneGoal goal)
+        {
+            List<string> problems = CheckArrival(node, body, desired, null, out Orbit arrival);
+            if (problems.Count > 0) return problems[0];
+            Pass pass = Closest(node, body);
+            if (pass.Inside) return "the path passes through " + Places.Name(pass.Body) + "'s sphere of influence (" + Math.Round(pass.Distance / 1000.0) + " km from it, the sphere " + Math.Round(pass.Body.sphereOfInfluence / 1000.0) + " km)";
+            if (goal != null && goal.Any && (arrival == null || !goal.Met(arrival, body))) return "the arrival's plane is not the one asked for";
+            return null;
         }
 
         /// <summary>
@@ -1238,9 +1448,9 @@ namespace AIBridge.Api
         /// by transfer's second node: the smallest burn among those that put the periapsis at <paramref name="body"/> where it is wanted.
         /// (Moved here from correct, unchanged but for 25 tries a frame.)
         /// </summary>
-        static IEnumerator CorrectionSearch(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, int maxEvals)
+        static IEnumerator CorrectionSearch(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, int maxEvals, Vector3d start = default(Vector3d))
         {
-            node.DeltaV = Vector3d.zero;
+            node.DeltaV = start;   // FORK: R4-296 (r4) -- or from a seed (transfer's correction)
             solver.UpdateFlightPlan();
             Orbit targetOrbit = body.orbit;
             Func<double[], double> cost = x =>
@@ -1264,7 +1474,7 @@ namespace AIBridge.Api
                 double span = cruise.eccentricity < 1.0 ? cruise.period : 1e7;
                 return 1e10 + OrbitMath.ClosestApproach(cruise, targetOrbit, node.UT, span, out double _);
             };
-            double[] x0 = { 0.0, 0.0, 0.0 };
+            double[] x0 = { start.x, start.y, start.z };
             yield return Search(x0, new[] { 2.0, 2.0, 2.0 }, new[] { 0.0005, 0.0005, 0.0005 }, cost, maxEvals, 25);
         }
 
@@ -1274,12 +1484,29 @@ namespace AIBridge.Api
         /// passes the path check for the least delta-v, else the least delta-v.
         /// </summary>
         static IEnumerator TryCorrections(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, List<double> times, List<CorrectionTry> tries, int maxEvals,
-                                          PlaneGoal goal = null)
+                                          PlaneGoal goal = null, Func<double, List<Vector3d>> seeds = null)
         {
             foreach (double t in times)
             {
                 node.UT = t;
                 yield return CorrectionSearch(solver, node, body, desired, maxEvals);
+                // FORK: R4-296 (r4) -- from a zero burn the search sometimes ran off (276.8 m/s that missed Minmus, then 182.3 at the
+                // second time, where about 35 does): searched again from each seed too (transfer: the burn across the plane that
+                // moves the arrival onto the target, each way), the best kept
+                List<Vector3d> from = seeds != null ? seeds(t) : null;
+                if (from != null && from.Count > 0)
+                {
+                    Vector3d bestDv = node.DeltaV;
+                    double bestScore = SeedScore(node, body, desired);
+                    foreach (Vector3d s in from)
+                    {
+                        node.UT = t;
+                        yield return CorrectionSearch(solver, node, body, desired, maxEvals, s);
+                        double score = SeedScore(node, body, desired);
+                        if (score < bestScore) { bestScore = score; bestDv = node.DeltaV; }
+                    }
+                    SetBurn(solver, node, bestDv);
+                }
                 // FORK: R4-227 (r4) -- an inclination asked for: from that burn, the periapsis and the inclination together
                 // FORK: R4-286 (r4) -- and the plane: both planes with that inclination, a LAN, or the track over a spot
                 var planes = new List<PlaneOption>();
@@ -1288,9 +1515,9 @@ namespace AIBridge.Api
                 // burn that does: 132 m/s at the Mun, where one with an inclination asked for, more constrained, found 44)
                 else yield return LeastBurn(solver, node, body, desired, maxEvals / 2);
                 // FORK: R4-224 (r4) -- and not through another moon's sphere the game's path does not show yet
-                bool ok = CheckArrival(node, body, desired, null, out Orbit arrival).Count == 0 && !Closest(node, body).Inside
-                    && (goal == null || !goal.Any || (arrival != null && goal.Met(arrival, body)));   // FORK: R4-227, R4-286 (r4)
-                tries.Add(new CorrectionTry { UT = node.UT, Dv = node.DeltaV, Ok = ok, Planes = planes });
+                // FORK: R4-227, R4-286 (r4) -- and the plane asked for; FORK: R4-296 (r4) -- the reason kept
+                string why = FirstProblem(node, body, desired, goal);
+                tries.Add(new CorrectionTry { UT = node.UT, Dv = node.DeltaV, Ok = why == null, Planes = planes, Why = why });
             }
             // (the best of every try in the list, those of an earlier call too)
             CorrectionTry best = null;
@@ -1768,7 +1995,12 @@ namespace AIBridge.Api
         static List<object> TriesList(List<CorrectionTry> tries, double now)
         {
             var list = new List<object>();
-            foreach (CorrectionTry t in tries) list.Add(new JObj().Add("in_s", Math.Round(t.UT - now)).Add("dv_m_s", Math.Round(t.Dv.magnitude, 1)).Add("ok", t.Ok));
+            foreach (CorrectionTry t in tries)
+            {
+                var row = new JObj().Add("in_s", Math.Round(t.UT - now)).Add("dv_m_s", Math.Round(t.Dv.magnitude, 1)).Add("ok", t.Ok);
+                if (t.Why != null) row.Add("why_not", t.Why);   // FORK: R4-296 (r4)
+                list.Add(row);
+            }
             return list;
         }
 

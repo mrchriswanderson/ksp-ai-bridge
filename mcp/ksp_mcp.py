@@ -1633,7 +1633,11 @@ def t_ascent(a):
       water_ahead_km / water_back_km along the track). A transfer to a moon
       whose orbit is tilted to yours (Minmus) that the burn alone cannot reach gets a second node, a
       correction at the coast's cheap point ('correction': in_s, dv_m_s, total_dv_m_s; correction=false:
-      the burn alone); after the transfer burn plan correct again, from the path as flown. Replaces existing
+      the burn alone); after the transfer burn plan correct again, from the path as flown. When the search's
+      burn is faster than a plain transfer, or fails, the plain burn with its correction is planned too and
+      the cheaper total kept ('compared'). To a moon on a tilted orbit 'windows' has 'ahead': the windows
+      ranked by the correction a plain transfer needs there (cheapest: in_s, ut, min_lead_s,
+      est_correction_m_s); window="cheapest" takes it, and 'window_hint' says when it saves 15 m/s or more. Replaces existing
       nodes (circularize and set_*: 'replaced' lists them, one in the past was never flown). Then fly it with ksp_execute_node.
       transfer to a body, return and correct check the whole path after the node and say ok: the body
       is reached with no other body first, the path gets to its periapsis there (it does not leave the
@@ -1656,6 +1660,9 @@ def t_ascent(a):
        "ut": desc(NUM, "As in_seconds, as a game time (return: search the burn from it)."),
        "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit)."),
        "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true)."),
+       # FORK: R4-296 (r4) -- transfer: which window
+       "window": desc(enum("first", "cheapest"), "transfer to a moon: 'first' (default) = the first window at or after the earliest burn; 'cheapest' = the window ahead (within within_s) where a plain transfer needs the least correction, for a moon whose orbit is tilted to yours (Minmus)."),
+       "within_s": desc(NUM, "transfer with window='cheapest': how far ahead to look, in seconds from the first window (default half the target's orbit: the planes' crossing comes round once)."),
        # FORK: R4-188 (r4) -- correct aimed at a landing
        "lat": desc(NUM, "correct: aim the landing at this latitude (with lon) on 'body' (a world with air). On a world without air: the arrival's plane over this spot (lat and lon, or target), passed on the first turn of a low orbit from the periapsis (arrival.spot says how far off and when); that plane can be flown either way round (inclination below 90 or above): 'planes' lists both, the least burn is chosen; with inclination_deg too, the plane with that inclination nearest the spot."), "lon": NUM,
        "place": desc(STR, "correct: aim the landing at a named place on Kerbin (launchpad, runway, ...)."),
@@ -1685,7 +1692,8 @@ def t_plan(a):
     # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
                                   "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
-                                  "inclination_deg", "inclination_within_deg", "lan_deg", "lan_within_deg", "min_lead_s", "same_period"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s
+                                  "inclination_deg", "inclination_within_deg", "lan_deg", "lan_within_deg", "min_lead_s", "same_period",
+                                  "window", "within_s"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s; R4-296 -- window, within_s
 
 
 @tool("ksp_node",
