@@ -183,12 +183,16 @@ namespace AIBridge.Api
                 if (!mine.IsSlotEmpty(i) && mine.CanStackInSlot(ap, variant, i) && mine.HasStackingSpace(i)) dest = i;
             bool stacking = dest >= 0;
             if (!stacking) dest = mine.FirstEmptySlot();
-            if (dest < 0) throw new ApiException(v.GetDisplayName() + "'s inventory is full (" + mine.InventorySlots + " slots): set something down first (ksp_eva place).");
+            // FORK: R4-305 (r4) -- make_room also when every slot is taken: a kerbal's jetpack and parachute fill its two slots, and a take
+            // with make_room=true was refused "inventory is full" before any room was made
+            List<object> madeRoom = null;
+            if (dest < 0 && makeRoom) { madeRoom = MakeRoom(v, eva, ap); dest = mine.FirstEmptySlot(); }
+            if (dest < 0) throw new ApiException(v.GetDisplayName() + "'s inventory is full (" + mine.InventorySlots + " slots): set something down first (ksp_eva place)"
+                + (makeRoom ? "; nothing more could be put away into a container in reach." : ", or make_room=true puts the jetpack (then the parachute) into a container in reach first."));
             // FORK: R4-305 (r4) -- the kerbal's carry limits, as the game's own pick-up keeps them (a take put 0.09 t into a kerbal
             // that carries 0.065 t; retrieve then refused "would exceed Kerbal carry capacity")
-            List<object> madeRoom = null;
             string heavy = TooBig(mine, ap);
-            if (heavy != null && makeRoom) { madeRoom = MakeRoom(v, eva, ap); heavy = TooBig(mine, ap); }
+            if (heavy != null && makeRoom) { List<object> more = MakeRoom(v, eva, ap); if (madeRoom == null) madeRoom = more; else madeRoom.AddRange(more); heavy = TooBig(mine, ap); }
             if (heavy != null)
                 throw new ApiException(v.GetDisplayName() + " cannot carry " + (ap != null ? ap.title : from.partName) + " as well (" + heavy + "; carries " + Json.Write(Slots(mine)) + ")."
                     + (makeRoom ? " The jetpack and parachute are put away already: set something down first (ksp_eva place)." : " make_room=true puts the jetpack (then the parachute) into a container in reach first; take them back after with ksp_eva take part=evaJetpack."));
@@ -347,7 +351,7 @@ namespace AIBridge.Api
             part.SetValue("parent", "0", true);
             part.SetValue("position", "0,0,0", true);
             part.SetValue("rotation", "0,0,0,1", true);
-            bool science = false;
+            bool science = false, control = false;
             foreach (ConfigNode m in part.GetNodes("MODULE"))
             {
                 string name = m.GetValue("name");
@@ -357,10 +361,13 @@ namespace AIBridge.Api
                     else m.AddValue("deployedOnGround", "True");
                     if (m.HasValue("beingDeployed")) m.SetValue("beingDeployed", "False");
                     if (name != "ModuleGroundPart") science = true;
+                    if (name == "ModuleGroundExpControl") control = true;
                 }
                 else if (name == "ModuleAnimationGroup") { if (m.HasValue("isDeployed")) m.SetValue("isDeployed", "True"); else m.AddValue("isDeployed", "True"); }
             }
-            VesselType type = science ? VesselType.DeployedScienceController : VesselType.DeployedGroundPart;
+            // FORK: R4-307 (r4) -- the game's own placing makes the control station a DeployedScienceController and an experiment, a
+            // solar panel or an RTG a DeployedSciencePart (a save after stock placements); every science part was made a controller
+            VesselType type = control ? VesselType.DeployedScienceController : science ? VesselType.DeployedSciencePart : VesselType.DeployedGroundPart;
             ConfigNode discovery = ProtoVessel.CreateDiscoveryNode(DiscoveryLevels.Owned, UntrackedObjectClass.A, 1e20, 1e20);
             var orbit = new Orbit(kerbal.orbit);
             ConfigNode vn = ProtoVessel.CreateVesselNode(ap.title, type, orbit, 0, new[] { part }, new[] { discovery });
@@ -384,6 +391,95 @@ namespace AIBridge.Api
             catch (Exception ex) { failed = ex.Message; }
             if (pv == null || pv.vesselRef == null) { failed = failed ?? "the game made no craft of it"; return null; }
             return pv.vesselRef;
+        }
+
+        /// <summary>FORK: R4-307 (r4) -- the game's [Space] gives a placed experiment the placing scientist's skill: the part's
+        /// ModuleGroundExperiment keeps it in ScienceModifierRate, a percent (5 with no scientist, the trait's DeployedScienceExpSkill
+        /// x 100 with one: level 5 = 100), and writes it into the station's record of the experiment, which the save keeps
+        /// (ScienceModifierRate, and ScienceValue = base x world x rate / 100: after a stock placement by a level 5 scientist 100 and
+        /// 1.40625; ours 5 and 0.0703125). Our placement is not the game's, so every experiment ran at 5 %: the module and the
+        /// record are set from the placer here (the record alone was written back to 5 by the module within seconds).</summary>
+        static IEnumerator PlacerSkill(Vessel kerbal, Part p, JObj r)
+        {
+            ModuleGroundExperiment ge = p.FindModuleImplementing<ModuleGroundExperiment>();
+            List<ProtoCrewMember> crew = kerbal.GetVesselCrew();
+            ProtoCrewMember who = crew.Count > 0 ? crew[0] : null;
+            float skill = ExpSkill(who, out string whoSaid);
+            var o = new JObj().Add("placer", whoSaid);
+            double partBefore = ge.ScienceModifierRate;
+            double rate = skill > 0f ? Math.Round(skill * 100.0, 3) : partBefore;
+            if (skill > 0f) ge.ScienceModifierRate = (float)rate;
+            DeployedScienceExperiment ex = null;
+            float until = Time.realtimeSinceStartup + 10f;
+            while ((ex = PlacedExperiment(p.persistentId)) == null && Time.realtimeSinceStartup < until) yield return new WaitSec(0.5f);
+            if (ex == null)
+            {
+                r.Add("science_rate", o.Add("rate_pct", Math.Round(rate, 1)).Add("joined_station", false).Add("note", "the experiment has not joined a science station within 10 s (none in reach, or it is "
+                    + "not on and powered). The rate is set on the part only: whether it is kept when the part joins a station later is not known (after a reload the game gives an "
+                    + "experiment the rate with no scientist, 5 %, unless its station had recorded more). Place the control station first, then the experiments; ksp_science action=deployed shows each rate_pct"));
+                yield break;
+            }
+            double before = ex.ScienceModifierRate, valueBefore = ex.ScienceValue;
+            o.Add("joined_station", true).Add("rate_pct_game", Math.Round(before, 1));
+            if (Math.Abs(rate - before) > 0.001 && before > 0)
+            {
+                double value = valueBefore * rate / before;
+                ge.ScienceModifierRate = (float)rate;
+                ge.ScienceValue = (float)value;
+                // the record's two are read-only properties: written through its own save and load, as a save load would
+                var n = new ConfigNode("EXPERIMENT");
+                ex.Save(n);
+                var inv = CultureInfo.InvariantCulture;
+                n.SetValue("ScienceValue", value.ToString("R", inv), true);
+                n.SetValue("ScienceModifierRate", rate.ToString("R", inv), true);
+                ex.Load(n);
+            }
+            r.Add("science_rate", o.Add("rate_pct", Math.Round(ex.ScienceModifierRate, 1)).Add("science_value", Math.Round(ex.ScienceValue, 5)));
+        }
+
+        /// <summary>FORK: R4-307 (r4) -- the station's record of the experiment placed as this part; null until it joins a station.</summary>
+        static DeployedScienceExperiment PlacedExperiment(uint persistentId)
+        {
+            DeployedScience ds = DeployedScience.Instance;
+            if (ds == null || ds.DeployedScienceClusters == null) return null;
+            for (int i = 0; i < ds.DeployedScienceClusters.Count; i++)
+            {
+                DeployedScienceCluster cl = ds.DeployedScienceClusters.At(i);
+                if (cl == null || cl.DeployedScienceParts == null) continue;
+                foreach (DeployedSciencePart dp in cl.DeployedScienceParts)
+                    if (dp != null && dp.PartId == persistentId && dp.Experiment != null) return dp.Experiment;
+            }
+            return null;
+        }
+
+        /// <summary>FORK: R4-307 (r4) -- a kerbal's DeployedScienceExpSkill (a fraction: 1 = 100 %) from its trait's EFFECT modifiers in the
+        /// game's EXPERIENCE_TRAIT config, one per level 1..5 (stock Scientist 0.35, 0.45, 0.60, 0.80, 1); 0 when its trait has none.
+        /// With Kerbal Experience off every kerbal counts as level 5. Level 0 is NOT KNOWN in stock: 0 (the game's rate is kept).</summary>
+        static float ExpSkill(ProtoCrewMember who, out string said)
+        {
+            said = null;
+            if (who == null) { said = "no kerbal"; return 0f; }
+            string trait = who.experienceTrait != null ? who.experienceTrait.TypeName : who.trait;
+            int level = who.experienceLevel;
+            bool expOn = true;
+            try { expOn = HighLogic.CurrentGame.Parameters.CustomParams<GameParameters.AdvancedParams>().KerbalExperienceEnabled(HighLogic.CurrentGame.Mode); } catch (Exception) { }
+            if (!expOn) level = 5;
+            said = who.name + " (" + trait + ", level " + level + (expOn ? "" : ": Kerbal Experience is off, every kerbal counts as level 5") + ")";
+            float[] mods = null;
+            foreach (ConfigNode t in GameDatabase.Instance.GetConfigNodes("EXPERIENCE_TRAIT"))
+            {
+                if (t.GetValue("name") != trait) continue;
+                foreach (ConfigNode e in t.GetNodes("EFFECT"))
+                {
+                    if (e.GetValue("name") != "DeployedScienceExpSkill" || !e.HasValue("modifiers")) continue;
+                    string[] parts = e.GetValue("modifiers").Split(',');
+                    mods = new float[parts.Length];
+                    for (int i = 0; i < parts.Length; i++) float.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out mods[i]);
+                }
+            }
+            if (mods == null || mods.Length == 0) return 0f;
+            if (level <= 0) { said += "; level 0: the game's own rate for level 0 is not known, kept"; return 0f; }
+            return mods[Math.Min(level, mods.Length) - 1];
         }
 
         internal static IEnumerator Place(Call c, Args a, Vessel v, KerbalEVA eva, EvaControl ctl, BridgeHost host)
@@ -458,6 +554,10 @@ namespace AIBridge.Api
                     if (d < nearest) { nearest = d; inTheWay = q.partInfo.title + " of " + x.GetDisplayName(); }
                 }
             }
+#if DEV
+            // (development: leave the game's placement on, for a real [Space] key press, to compare the game's own placing with ours)
+            if (a.Bool("dev_stock", false)) { c.Result = r.Add("dev_stock", "the game's placement is on: press [Space]").Add("at_distance_m", Math.Round((at - (Vector3d)eva.transform.position).magnitude, 1)).Add("nearest_m", Math.Round(nearest, 2)); yield break; }
+#endif
             // the game's [Space] would place it here; the bridge cannot press a key, so it makes the same placed part itself
             try { mine.CancelPartPlacementMode(); } catch (Exception) { }
             try { UIPartActionController.Instance.Deselect(true); } catch (Exception) { }
@@ -485,6 +585,8 @@ namespace AIBridge.Api
                     .Add("lat", Math.Round(placed.latitude, 6)).Add("lon", Math.Round(placed.longitude, 6))
                     .Add("from_kerbal", Math.Round((p.transform.position - eva.transform.position).magnitude, 1) + " m, bearing " + Math.Round(SurfaceApi.Bearing(v.latitude, v.longitude, placed.latitude, placed.longitude)))
                     .Add("situation", placed.situation.ToString());
+                // FORK: R4-307 (r4) -- the placing scientist's skill
+                if (p.FindModuleImplementing<ModuleGroundExperiment>() != null) yield return PlacerSkill(v, p, r);
             }
             List<string> messages = PartApi.NewMessages(shown);
             messages.RemoveAll(m => m.StartsWith("[Space]") || m.StartsWith("[Escape]") || m.StartsWith("[J,L]"));
@@ -717,6 +819,45 @@ namespace AIBridge.Api
         }
 #endif
 
+#if DEV
+        /// <summary>Dev probe (R4-307): the PUBLIC fields and properties of a deployed part's ground modules and of the station's
+        /// record of its experiment (by the part's persistent id), to compare a stock placement with ours.</summary>
+        public static string DevGround(string id)
+        {
+            var sb = new System.Text.StringBuilder();
+            const System.Reflection.BindingFlags pub = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+            Action<string, object> dump = (title, o) =>
+            {
+                sb.Append("== " + title + " (" + o.GetType().FullName + ")\n");
+                foreach (System.Reflection.FieldInfo f in o.GetType().GetFields(pub))
+                {
+                    if (f.DeclaringType == typeof(PartModule) || f.DeclaringType == typeof(MonoBehaviour) || f.DeclaringType == typeof(Behaviour) || f.DeclaringType == typeof(Component) || f.DeclaringType == typeof(UnityEngine.Object)) continue;
+                    object x; try { x = f.GetValue(o); } catch (Exception e) { x = "!" + e.GetType().Name; }
+                    sb.Append("  f " + f.Name + " = " + x + "\n");
+                }
+                foreach (System.Reflection.PropertyInfo p in o.GetType().GetProperties(pub))
+                {
+                    if (p.DeclaringType == typeof(PartModule) || p.DeclaringType == typeof(MonoBehaviour) || p.DeclaringType == typeof(Behaviour) || p.DeclaringType == typeof(Component) || p.DeclaringType == typeof(UnityEngine.Object)) continue;
+                    if (p.GetIndexParameters().Length > 0 || !p.CanRead) continue;
+                    object x; try { x = p.GetValue(o, null); } catch (Exception e) { x = "!" + e.GetType().Name; }
+                    sb.Append("  p " + p.Name + " = " + x + (p.CanWrite && p.GetSetMethod() != null ? "  (settable)" : "") + "\n");
+                }
+            };
+            uint pid = uint.Parse(id);
+            foreach (Vessel v in FlightGlobals.Vessels)
+                if (v != null && v.loaded)
+                    foreach (Part p in v.parts)
+                        if (p.persistentId == pid || p.flightID == pid)
+                        {
+                            sb.Append(v.GetDisplayName() + " type " + v.vesselType + " part pid " + p.persistentId + "\n");
+                            foreach (PartModule m in p.Modules) if (Array.IndexOf(GroundModules, m.moduleName) >= 0) dump(m.moduleName, m);
+                            DeployedScienceExperiment ex = PlacedExperiment(p.persistentId);
+                            if (ex != null) dump("experiment record", ex);
+                        }
+            return sb.Length > 0 ? sb.ToString() : "no loaded part " + id;
+        }
+#endif
+
         internal static object Deployed(Args a)
         {
             // FORK: R4-308 (r4) -- the world by its shown name too ("The Mun" read "Nothing deployed": only "Mun" matched)
@@ -773,7 +914,9 @@ namespace AIBridge.Api
                                 experimentsIn.Add(ex.ExperimentId);
                                 var e = new JObj().Add("experiment", ex.Experiment != null && !string.IsNullOrEmpty(ex.Experiment.experimentTitle) ? KSP.Localization.Localizer.Format(ex.Experiment.experimentTitle) : ex.ExperimentId).Add("id", ex.ExperimentId).Add("situation_ok", ex.ExperimentSituationValid)
                                     .Add("science_limit", Math.Round(ex.ScienceLimit, 2)).Add("made", Math.Round(ex.TotalScienceGenerated, 2)).Add("sent", Math.Round(ex.TransmittedScienceData, 2))
-                                    .Add("stored", Math.Round(ex.StoredScienceData, 2));
+                                    .Add("stored", Math.Round(ex.StoredScienceData, 2))
+                                    // FORK: R4-307 (r4) -- the rate the placer's skill gave it: 5 % with no scientist, up to 100 % (a level 5 scientist)
+                                    .Add("rate_pct", Math.Round(ex.ScienceModifierRate, 1));
                                 if (ex.ScienceLimit > 0) e.Add("made_pct", Math.Round(100.0 * ex.TotalScienceGenerated / ex.ScienceLimit, 1)).Add("sent_pct", Math.Round(100.0 * ex.TransmittedScienceData / ex.ScienceLimit, 1));
                                 p.Add("experiment", e);
                             }
