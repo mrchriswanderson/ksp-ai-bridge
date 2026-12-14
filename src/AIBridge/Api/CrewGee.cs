@@ -159,12 +159,14 @@ namespace AIBridge.Api
             bool now = pcm.outDueToG;
             if (now == k.GameOut) return;
             k.GameOut = now;
-            Say(now ? pcm.name + " lost consciousness (the game: Kerbal G-limits on; its g experienced " + N(pcm.gExperienced) + ")" : pcm.name + " is conscious again");
+            Say(now ? pcm.name + " lost consciousness (the game: Kerbal G-limits on; its g experienced " + N(pcm.gExperienced) + ")" : pcm.name + " is conscious again", false);
         }
 
-        static void Say(string text)
+        /// <summary>A "crew g:" line in the flight log. The budget's lines are quiet (listed among the events, they end no wait: an
+        /// abort or a staging jolt must not cut a ksp_wait short); the game knocking a kerbal out, or the kerbal waking, is loud.</summary>
+        static void Say(string text, bool quiet = true)
         {
-            try { Autopilot.I.Log.Add("crew g: " + text); } catch (Exception) { }
+            try { Autopilot.I.Log.Add("crew g: " + text, quiet); } catch (Exception) { }
         }
 
         static string N(double x) => Math.Round(x).ToString("#,0", CultureInfo.InvariantCulture);
