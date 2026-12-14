@@ -88,7 +88,9 @@ namespace AIBridge.Api
             // FORK: R4-55 (r4) -- the path to the node checked here, so the refusal is the reply (it came one tick after "engaged")
             string path = NodeProgram.PathProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime());
             if (path != null) throw new ApiException(path + " Nothing was burned: plan a node before that point.");
-            var p = new NodeProgram { UseWarp = a.Bool("warp", true), AutoStage = a.Bool("autostage", true), Tolerance = OrbitMath.Clamp(a.Num("tolerance", 0.02), 0.005, 5) };
+            // FORK: R4-271 (r4) -- no tolerance given: the program picks it (0.002 m/s for a node under 10 m/s, else 0.02)
+            var p = new NodeProgram { UseWarp = a.Bool("warp", true), AutoStage = a.Bool("autostage", true),
+                Tolerance = a.Has("tolerance") ? OrbitMath.Clamp(a.Num("tolerance"), 0.001, 5) : double.NaN };
             // FORK: R4-167, R4-168 (r4) -- the limits, and a node whose burn should have started long ago refused in the reply
             p.ReadLimits(a);
             if (a.Has("late_limit_s")) p.LateLimitS = OrbitMath.Clamp(a.Num("late_limit_s"), 0, 3600);
@@ -591,10 +593,11 @@ namespace AIBridge.Api
             o.Add("index", index);
             o.Add("ut", R(node.UT, 1));
             o.Add("in_s", R(node.UT - ut, 1));
-            o.Add("dv", R(node.DeltaV.magnitude, 1));
-            o.Add("prograde", R(node.DeltaV.z, 2));
-            o.Add("normal", R(node.DeltaV.y, 2));
-            o.Add("radial", R(node.DeltaV.x, 2));
+            // FORK: R4-271 (r4) -- a small node's figures with the places that show it (a 0.14 m/s node read "0.1")
+            o.Add("dv", OrbitMath.DvRound(node.DeltaV.magnitude));
+            o.Add("prograde", R(node.DeltaV.z, Math.Abs(node.DeltaV.z) < 0.1 ? 3 : 2));
+            o.Add("normal", R(node.DeltaV.y, Math.Abs(node.DeltaV.y) < 0.1 ? 3 : 2));
+            o.Add("radial", R(node.DeltaV.x, Math.Abs(node.DeltaV.x) < 0.1 ? 3 : 2));
             if (index == 0)
             {
                 // FORK: R4-228 (r4) -- another node within a few seconds of the first, said wherever the nodes are listed (add, edit, list)

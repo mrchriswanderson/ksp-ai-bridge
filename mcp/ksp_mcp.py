@@ -1508,7 +1508,9 @@ def t_ascent(a):
       for the right departure time and tunes the burn for an encounter with periapsis_km at the target);
       rendezvous (with a target craft on nearly the same orbit, a few km away: a phasing burn so that
       it is met after one to eight orbits; the result's meet_in_s says when: plan
-      match_velocity with in_seconds then; transfer would wait days for the phase to come round).
+      match_velocity with in_seconds then; transfer would wait days for the phase to come round;
+      miss_if_off_0_01_m_s says how far a burn 0.01 m/s off misses, passes_before_meet the close
+      passes on the way).
       When the target is more than a few hundred metres higher or lower where you meet, the plan has
       TWO nodes (burns: 2): the first takes the far side of your orbit to the target's height, the
       phasing burn is half an orbit on (one burn alone missed by the height gap, 2.6 km); execute both,
@@ -1616,7 +1618,8 @@ def t_node(a):
       {"warp": BOOL, "autostage": BOOL,
        # FORK: R4-168, R4-173 (r4)
        "late_limit_s": desc(NUM, "Refuse a node more than this many seconds in the past (default 30)."),
-       "tolerance": desc(NUM, "m/s of the burn left at which it ends (default 0.02, 0.005 to 5)."),
+       # FORK: R4-271 (r4)
+       "tolerance": desc(NUM, "m/s of the burn left at which it ends (default: 0.002 for a node under 10 m/s, such as a rendezvous burn or a correction, 0.02 above; 0.001 to 5)."),
        **LIMIT_PARAMS, **SETTLE_PARAM}, title="Execute node")
 def t_execute(a):
     return text(rpc("execute_node", clean(a, "warp", "autostage", "late_limit_s", "tolerance", "wait_limit_s", "time_limit_s", "settle")))

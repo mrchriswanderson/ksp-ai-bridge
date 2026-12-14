@@ -680,6 +680,29 @@ namespace AIBridge.Api
             Orbit after = node.nextPatch;
             double meetUT = node.UT, miss = double.NaN;
             if (after != null) miss = OrbitMath.ClosestApproach(after, o2, node.UT + 0.5 * bestPeriod, span, out meetUT);
+            // FORK: R4-271 (r4) -- how far the meet is missed when the phasing burn is 0.01 m/s off (each way, the worse), and the close
+            // passes before the meet: a test's burns each 0.02 m/s short missed by 105 to 313 m where the plans said 17 m or less, and
+            // one plan's 3 m meet came 1,850 s after a first pass at 100 m that the reply did not name
+            double offMiss = double.NaN;
+            var passes = new List<object>();
+            if (after != null)
+            {
+                double baseDv = node.DeltaV.z;
+                foreach (double off in new[] { 0.01, -0.01 })
+                {
+                    node.DeltaV = new Vector3d(0, 0, baseDv + off);
+                    solver.UpdateFlightPlan();
+                    if (node.nextPatch == null) continue;
+                    double m = OrbitMath.ClosestApproach(node.nextPatch, o2, meetUT - 0.25 * bestPeriod, 0.5 * bestPeriod, out double _);
+                    offMiss = double.IsNaN(offMiss) ? m : Math.Max(offMiss, m);
+                }
+                node.DeltaV = new Vector3d(0, 0, baseDv);
+                solver.UpdateFlightPlan();
+                after = node.nextPatch;
+                if (after != null)
+                    foreach (var p in OrbitMath.Passes(after, o2, node.UT + 60.0, meetUT - node.UT - 0.25 * bestPeriod, 5000.0))
+                        passes.Add(new JObj().Add("in_s", Math.Round(p.Key - now)).Add("ut", Math.Round(p.Key, 1)).Add("distance_m", Math.Round(p.Value)));
+            }
             int burnsPlanned = best.FirstOrbit != null ? 2 : 1;
             double total = (best.FirstOrbit != null ? best.First.magnitude : 0) + node.DeltaV.magnitude;
             host.Note("planned a rendezvous with " + target.GetName() + " in " + bestK + " orbit" + (bestK == 1 ? "" : "s") + ", " + burnsPlanned + " burn" + (burnsPlanned == 1 ? "" : "s") + ": " + Math.Round(total, 1) + " m/s");
@@ -687,6 +710,14 @@ namespace AIBridge.Api
                 .Add("meet_ut", Math.Round(meetUT, 1)).Add("dv_total", Math.Round(total, 2));
             if (burnsPlanned == 2) res.Add("height_gap_m", Math.Round(Math.Abs(o2.getRelativePositionAtUT(meetUT).magnitude - OrbitMath.Radius(o1, best.FirstUT))))
                 .Add("why_two_burns", "the target is higher or lower where you meet: the first burn takes the far side of your orbit to its height, the second (half an orbit on) is the phasing burn");
+            // FORK: R4-271 (r4)
+            if (!double.IsNaN(offMiss))
+                res.Add("miss_if_off_0_01_m_s", Math.Round(offMiss))
+                   .Add("precision", "a phasing burn 0.01 m/s off misses the target by about " + Math.Round(offMiss) + " m: run execute_node without tolerance (a burn under "
+                        + NodeProgram.FineBelowDv + " m/s is flown to " + NodeProgram.FineTolerance + " m/s) and read its result's m/s given and residual; a few minutes before meet_ut, plan match_velocity and read its closest approach");
+            if (passes.Count > 0)
+                res.Add("passes_before_meet", passes)
+                   .Add("passes_note", "the craft passes the target " + passes.Count + (passes.Count == 1 ? " time" : " times") + " within 5 km before the meet (closest_approach_m is the meet itself)");
             res.Add("nodes", NavApi.Nodes(v));
             res.Add("next_step", burnsPlanned == 2
                 ? "execute_node (the first burn), then execute_node again (the phasing burn), then plan match_velocity with in_seconds = meet_in_s less the time already gone (or meet_ut less ksp_time's ut), execute it, then dock."

@@ -20,7 +20,13 @@ namespace AIBridge.Pilot
 
         public bool UseWarp = true;
         public bool AutoStage = true;
-        public double Tolerance = 0.02;
+        // FORK: R4-271 (r4) -- NaN: chosen when the burn starts, FineTolerance for a node under FineBelowDv, else 0.02. Upstream stopped
+        // every burn 0.02 m/s short: a test's four rendezvous burns of 0.06 to 0.26 m/s each gave 0.016 to 0.023 m/s less than planned
+        // (read from the orbit's period), and each pass missed by 105 to 313 m where the plans said 17 m or less.
+        public double Tolerance = double.NaN;
+        public const double FineBelowDv = 10.0, FineTolerance = 0.002;
+        const double TailStallS = 3.0;
+        double tailBest = double.MaxValue, tailSince = -1;
 
         enum State { Align, Wait, Burn }
         State state = State.Align;
@@ -91,8 +97,9 @@ namespace AIBridge.Pilot
             for (int i = 0; i < nodes.Count; i++)
             {
                 Vector3d d = nodes[i].DeltaV;
-                parts.Add("node " + i + " in " + Math.Round(nodes[i].UT - now) + " s (UT " + Math.Round(nodes[i].UT, 1) + "), " + Math.Round(d.magnitude, 1) + " m/s (prograde "
-                          + Math.Round(d.z, 1) + ", normal " + Math.Round(d.y, 1) + ", radial " + Math.Round(d.x, 1) + ")");
+                // FORK: R4-271 (r4) -- a small node's figures with the places that show it (a 0.14 m/s node read "0.1")
+                parts.Add("node " + i + " in " + Math.Round(nodes[i].UT - now) + " s (UT " + Math.Round(nodes[i].UT, 1) + "), " + OrbitMath.DvRound(d.magnitude) + " m/s (prograde "
+                          + OrbitMath.DvRound(d.z) + ", normal " + OrbitMath.DvRound(d.y) + ", radial " + OrbitMath.DvRound(d.x) + ")");
             }
             return (nodes.Count == 1 ? "the node: " : nodes.Count + " nodes: ") + string.Join("; ", parts.ToArray());
         }
@@ -172,6 +179,7 @@ namespace AIBridge.Pilot
                 alignSince = ut;
                 startBody = v.mainBody;
                 startedInAir = v.mainBody.atmosphere && v.altitude < v.mainBody.atmosphereDepth;
+                if (double.IsNaN(Tolerance)) Tolerance = totalDv < FineBelowDv ? FineTolerance : 0.02;   // FORK: R4-271 (r4)
                 if (totalDv < Tolerance) { RemoveNode(node); Finish("node needed no burn"); return; }
                 // FORK: R4-52 (r4) -- refused when the craft would leave this sphere of influence, hit the ground or enter the
                 // atmosphere before the node: the warp to it would carry the craft there (a set_periapsis node one orbit
@@ -387,7 +395,10 @@ namespace AIBridge.Pilot
                         }
                     }
                     // Ease off towards the end; the floor keeps a trickle of thrust that is fine enough to stop within centimetres per second.
-                    double floor = OrbitMath.Clamp(0.25 / Math.Max(0.1, accel), 0.002, 0.02);
+                    // FORK: R4-271 (r4) -- the trickle gives at most half the tolerance in one physics frame (0.25 m/s² as before for a
+                    // tolerance of 0.02 and over; 0.05 m/s² for a fine burn's 0.002), so a fine burn can stop inside its tolerance
+                    double fineAccel = Math.Min(0.25, Tolerance / (2.0 * Math.Max(0.005, TimeWarp.fixedDeltaTime)));
+                    double floor = OrbitMath.Clamp(fineAccel / Math.Max(0.1, accel), 0.002, 0.02);
                     double throttle = OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, throttleCap) * share;
                     throttle = Math.Max(throttle, gate.SteerFloor(remaining, accel));   // FORK: R4-167 (r4) test fix (check c-1) -- steering as its own throttle
                     ap.SetThrottle(throttle);
@@ -403,8 +414,15 @@ namespace AIBridge.Pilot
 
                     minRemaining = Math.Min(minRemaining, remaining);
                     bool passed = Vector3d.Dot(burn, burnDirection) < 0 || remaining > minRemaining + Math.Max(0.5, totalDv * 0.02);
-                    if (remaining <= Tolerance || (directionFrozen && passed))
+                    // FORK: R4-271 (r4) -- the fine tail ends when it stops giving: on the burn at the trickle throttle and the remaining
+                    // dv not falling for TailStallS (an engine that gives nothing that low would otherwise burn on to the time limit)
+                    bool trickle = aligned && throttle > 0 && throttle <= floor * 1.001;
+                    if (!trickle || remaining < tailBest - 1e-4) { tailBest = remaining; tailSince = ut; }
+                    bool stalled = trickle && ut - tailSince > TailStallS;
+                    if (remaining <= Tolerance || (directionFrozen && passed) || stalled)
                     {
+                        if (stalled) ap.Log.Add("execute node: the remaining " + Math.Round(remaining, 3) + " m/s stopped falling at " + Math.Round(throttle * 100, 2)
+                            + "% throttle for " + TailStallS + " s: the burn ends there (a thrust limiter on a strong engine, ksp_part_action, gives a finer trickle)");
                         ap.SetThrottle(0);
                         Orbit o = v.orbit;
                         if (!orphan) RemoveNode(node);   // FORK: R4-228 (r4) test fix (N1) -- an orphan's node is gone; the next one stays
@@ -418,9 +436,10 @@ namespace AIBridge.Pilot
                             off += "; WARNING: " + Math.Round(remaining, 1) + " m/s of the " + Math.Round(totalDv, 1) + " planned were left when the burn vector swung past it (the node moved under the burn): check the orbit and plan the rest";
                         if (off.Length > 0) ap.Log.Add("execute node" + off);
                         // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
-                        Finish("burn complete (" + Math.Round(totalDv, 1) + " m/s planned, about " + Math.Round(burnedDv, 0) + " m/s given"
+                        // FORK: R4-271 (r4) -- a small burn's figures with the places that show it (was "0.3 planned, about 0 given, 0.02 residual")
+                        Finish("burn complete (" + OrbitMath.DvRound(totalDv) + " m/s planned, about " + OrbitMath.DvRound(burnedDv) + " m/s given"
                             + (steerDv >= 0.5 ? ", " + Math.Round(steerDv, 0) + " of them while the gimbal steered the craft onto the burn" : "")   // FORK: R4-181 (r4)
-                            + ", " + Math.Round(remaining, 2) + " m/s residual)"
+                            + ", " + Math.Round(remaining, 3) + " m/s residual)"
                             + (turnAways > 0 ? "; the thrust turned the craft off the burn " + turnAways + (turnAways == 1 ? " time" : " times") + ", the throttle was held at most " + Math.Round(throttleCap * 100) + "%" : "")   // FORK: R4-133 (r4)
                             + (shortCap < 1.0 && turnAways == 0 ? "; a short burn on a strong engine, flown at most " + Math.Round(shortCap * 100) + "% throttle to last about " + MinBurnS + " s" : "")   // FORK: R4-133 v2 (r4)
                             + BurnQuality(ut)   // FORK: R4-168 (r4)
@@ -560,11 +579,11 @@ namespace AIBridge.Pilot
             Vessel v = FlightGlobals.ActiveVessel;
             ManeuverNode node = v != null ? Node(v) : null;
             // FORK: R4-228 (r4) test fix (N1) -- an orphaned burn: its own rest, not the next node's
-            if (orphan) return new JObj().Add("remaining_dv", Math.Round(Math.Max(0, orphanRem - (burnedDv - orphanBurned)), 1)).Add("total_dv", Math.Round(totalDv, 1)).Add("note", "the node left the game's list during its burn; its rest is burned along its last direction");
+            if (orphan) return new JObj().Add("remaining_dv", OrbitMath.DvRound(Math.Max(0, orphanRem - (burnedDv - orphanBurned)))).Add("total_dv", OrbitMath.DvRound(totalDv)).Add("note", "the node left the game's list during its burn; its rest is burned along its last direction");
             if (node == null) return null;
             var d = new JObj()
-                .Add("remaining_dv", Math.Round(node.GetBurnVector(v.orbit).magnitude, 1))
-                .Add("total_dv", Math.Round(totalDv, 1))
+                .Add("remaining_dv", OrbitMath.DvRound(node.GetBurnVector(v.orbit).magnitude))   // FORK: R4-271 (r4)
+                .Add("total_dv", OrbitMath.DvRound(totalDv))
                 .Add("node_in_s", Math.Round(node.UT - Planetarium.GetUniversalTime(), 1));
             // FORK: R4-75 (r4) -- the burn as planned across the stages
             JObj staged = StagedText();
