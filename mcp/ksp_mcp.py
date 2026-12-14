@@ -1550,9 +1550,12 @@ def t_ascent(a):
       'pass_warning' (a burn flown a little off can take the path in: plan correct before the pass).""",
       {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity"),
        "at": desc(STR, "apoapsis or periapsis (circularize, set_*), or 'highest' for match_planes."),
-       "altitude_km": NUM, "periapsis_km": NUM, "in_seconds": NUM, "body": desc(STR, "For correct: the body to arrive at, if it is not the target."),
+       # FORK: R4-272 (r4) -- in_seconds and ut for every maneuver; transfer, rendezvous and match_planes: the earliest burn
+       "altitude_km": NUM, "periapsis_km": NUM,
+       "in_seconds": desc(NUM, "When, in seconds from now. transfer: the first window at or after it (the reply's 'windows': burn_in_s, every_s, first_in_s); rendezvous, match_planes: the earliest burn; others: the burn time."),
+       "body": desc(STR, "For correct: the body to arrive at, if it is not the target."),
        "keep": desc(BOOL, "transfer to a body, return, correct: keep a node that fails the path check (ok false, problems listed) instead of refusing it."),
-       "ut": desc(NUM, "return: search the burn from this game time."),
+       "ut": desc(NUM, "As in_seconds, as a game time (return: search the burn from it)."),
        "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit)."),
        "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true)."),
        # FORK: R4-188 (r4) -- correct aimed at a landing
@@ -1567,7 +1570,8 @@ def t_ascent(a):
        "inclination_deg": desc(NUM, "correct (no landing spot): the arrival's inclination at the body, 0-180 degrees (0 = round its equator the way it turns, 90 = over its poles, above 90 = against its turn); the burn sets it with periapsis_km."),
        "inclination_within_deg": desc(NUM, "correct with inclination_deg: how far the inclination may be from it (default 2)."),
        # FORK: R4-258 (r4) -- the rendezvous's earliest burn
-       "min_lead_s": desc(NUM, "rendezvous: the earliest burn, in seconds from now (default 60; time to turn the craft).")},
+       # FORK: R4-272 (r4) -- transfer and match_planes too; the latest of ut, in_seconds and min_lead_s counts
+       "min_lead_s": desc(NUM, "transfer, rendezvous, match_planes: the earliest burn, in seconds from now (default 90, 60, 30; time to turn the craft). With ut or in_seconds the latest counts.")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1585,7 +1589,7 @@ def t_plan(a):
       """Maneuver nodes by hand. action=list shows each node and the trajectory after it (including
       encounters and closest approach to the target); add creates one at 'at' (apoapsis, periapsis, now)
       or in_seconds / ut with prograde, normal and radial delta-v in m/s; edit changes node 'index'
-      (absolute prograde/normal/radial/ut, or add_prograde/add_normal/add_radial/shift_seconds to nudge);
+      (absolute prograde/normal/radial and ut or in_seconds, or add_prograde/add_normal/add_radial/shift_seconds to nudge);
       remove deletes node 'index', or all nodes if omitted.""",
       {"action": enum("list", "add", "edit", "remove"), "at": STR, "in_seconds": NUM, "ut": NUM, "index": NUM,
        "prograde": NUM, "normal": NUM, "radial": NUM, "add_prograde": NUM, "add_normal": NUM, "add_radial": NUM, "shift_seconds": NUM},
@@ -1597,7 +1601,8 @@ def t_node(a):
     if action == "add":
         return text(rpc("add_node", clean(a, "at", "in_seconds", "ut", "prograde", "normal", "radial")))
     if action == "edit":
-        return text(rpc("edit_node", clean(a, "index", "ut", "prograde", "normal", "radial", "add_prograde", "add_normal", "add_radial", "shift_seconds")))
+        # FORK: R4-272 (r4) -- in_seconds (was dropped here)
+        return text(rpc("edit_node", clean(a, "index", "ut", "in_seconds", "prograde", "normal", "radial", "add_prograde", "add_normal", "add_radial", "shift_seconds")))
     return text(rpc("remove_nodes", clean(a, "index")))
 
 

@@ -21,7 +21,7 @@ namespace AIBridge.Api
 
             Rpc.Sync("nodes", "List maneuver nodes and the trajectory each one leads to.", a => Nodes(FlightApi.Active())).AlwaysAllowed = true;
             Rpc.Sync("add_node", "Create a maneuver node. params: {at: apoapsis|periapsis, in_seconds, ut, prograde, normal, radial}", AddNode);
-            Rpc.Sync("edit_node", "Change a maneuver node. params: {index, prograde, normal, radial, ut, shift_seconds, add_prograde, add_normal, add_radial}", EditNode);
+            Rpc.Sync("edit_node", "Change a maneuver node. params: {index, prograde, normal, radial, ut, in_seconds, shift_seconds, add_prograde, add_normal, add_radial}", EditNode);
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
             Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
@@ -719,6 +719,7 @@ namespace AIBridge.Api
             dv.x += a.Num("add_radial", 0);
             node.DeltaV = dv;
             if (a.Has("ut")) node.UT = a.Num("ut");
+            else if (a.Has("in_seconds")) node.UT = Planetarium.GetUniversalTime() + a.Num("in_seconds");   // FORK: R4-272 (r4)
             node.UT += a.Num("shift_seconds", 0);
             solver.UpdateFlightPlan();
             return Nodes(v);

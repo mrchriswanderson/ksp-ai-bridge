@@ -20,7 +20,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Async("plan", "Create a node for a maneuver. params: {maneuver: circularize|set_apoapsis|set_periapsis|transfer|rendezvous|return|correct|match_planes|match_velocity, at, altitude_km, periapsis_km, body, in_seconds}. rendezvous: for a target craft on nearly the same orbit (a few km away): a phasing burn so that it is met after one to eight orbits, with a first burn half an orbit before it when the target is higher or lower where they meet (burns: 2); its result's meet_in_s is when (plan match_velocity with in_seconds then); min_lead_s. transfer (to a body), return and correct check the whole path (ok, problems, path) and refuse a plan that fails, removing its node, unless keep=true.", Plan);
+            Rpc.Async("plan", "Create a node for a maneuver. params: {maneuver: circularize|set_apoapsis|set_periapsis|transfer|rendezvous|return|correct|match_planes|match_velocity, at, altitude_km, periapsis_km, body, in_seconds}. rendezvous: for a target craft on nearly the same orbit (a few km away): a phasing burn so that it is met after one to eight orbits, with a first burn half an orbit before it when the target is higher or lower where they meet (burns: 2); its result's meet_in_s is when (plan match_velocity with in_seconds then). transfer, rendezvous, match_planes: the earliest burn is the latest of ut, in_seconds and min_lead_s (transfer: the first window at or after it). transfer (to a body), return and correct check the whole path (ok, problems, path) and refuse a plan that fails, removing its node, unless keep=true.", Plan);
         }
 
         static IEnumerator Plan(Call c)
@@ -36,6 +36,15 @@ namespace AIBridge.Api
                 case "match_planes": case "match_plane": MatchPlanes(c, v); break;
                 case "match_velocity": case "match_velocities": MatchVelocity(c, v); break;
                 default: c.Result = NavApi.PlanSimple(c.Args); break;
+            }
+            // FORK: R4-272 (r4) -- an argument this maneuver does not read is said, not dropped in silence
+            if (c.Args.Has("min_lead_s") && c.Result != null && maneuver != "transfer" && maneuver != "hohmann" && maneuver != "transfer_to_target"
+                && maneuver != "rendezvous" && maneuver != "phasing" && maneuver != "phase" && maneuver != "match_planes" && maneuver != "match_plane")
+            {
+                // (circularize and set_* may reply with the bare node list)
+                JObj reply = c.Result as JObj ?? new JObj().Add("nodes", c.Result);
+                reply.Add("ignored", "min_lead_s (read by transfer, rendezvous and match_planes; this maneuver takes ut or in_seconds)");
+                c.Result = reply;
             }
         }
 
@@ -368,6 +377,33 @@ namespace AIBridge.Api
             cost(x);
         }
 
+        /// <summary>FORK: R4-272 (r4) -- the earliest burn a plan may take, in seconds from now: the latest of min_lead_s, in_seconds and ut
+        /// (a game time), and at least <paramref name="floorS"/>; asked when any of the three was given. r4 before: transfer read only
+        /// min_lead_s, so a crew that gave ut or in_seconds got the first window and waited whole parking orbits to reach a later one.</summary>
+        static double EarliestLead(Call c, double now, double floorS, out bool asked)
+        {
+            double lead = floorS;
+            asked = false;
+            if (c.Args.Has("min_lead_s")) { lead = Math.Max(lead, c.Args.Num("min_lead_s")); asked = true; }
+            if (c.Args.Has("in_seconds")) { lead = Math.Max(lead, c.Args.Num("in_seconds")); asked = true; }
+            if (c.Args.Has("ut")) { lead = Math.Max(lead, c.Args.Num("ut") - now); asked = true; }
+            return lead;
+        }
+
+        /// <summary>FORK: R4-272 (r4) -- <paramref name="t"/> moved on by whole steps (orbits, windows) to at least <paramref name="min"/>.</summary>
+        static double StepTo(double t, double min, double step)
+        {
+            if (t >= min || !(step > 0)) return t;
+            t += Math.Ceiling((min - t) / step) * step;
+            return t < min ? t + step : t;
+        }
+
+        /// <summary>FORK: R4-272 (r4) -- a search's cost with a wall before the earliest burn asked for (x[0] is the burn's time).</summary>
+        static Func<double[], double> NotBefore(Func<double[], double> cost, double earliestUT)
+        {
+            return x => x[0] < earliestUT ? 1e18 + (earliestUT - x[0]) : cost(x);
+        }
+
         // ---------------------------------------------------------------- transfer to target
 
         static IEnumerator Transfer(Call c, Vessel v)
@@ -408,8 +444,10 @@ namespace AIBridge.Api
             double wait = Mod(lead - required, 2.0 * Math.PI) / (n1 - n2);
             if (n1 < n2) wait = Mod(required - lead, 2.0 * Math.PI) / (n2 - n1);
             double synodic = 2.0 * Math.PI / Math.Abs(n1 - n2);
-            double minLead = Math.Max(90.0, c.Args.Num("min_lead_s", 90));
-            while (wait < minLead) wait += synodic;
+            // FORK: R4-272 (r4) -- the first window at or after ut / in_seconds / min_lead_s
+            double minLead = EarliestLead(c, now, 90.0, out bool askedTime);
+            double firstWindow = StepTo(wait, 90.0, synodic);
+            wait = StepTo(wait, minLead, synodic);
 
             double desired;
             if (targetBody != null)
@@ -488,7 +526,7 @@ namespace AIBridge.Api
                 yield return null;
             }
             double[] x = { xBest[0], xBest[1] };
-            yield return Search(x, new[] { o1.period / 200.0, 4.0 }, new[] { 0.05, 0.004 }, cost, 260);
+            yield return Search(x, new[] { o1.period / 200.0, 4.0 }, new[] { 0.05, 0.004 }, askedTime ? NotBefore(cost, now + minLead) : cost, 260);
             if (node.UT < now + 20) { node.UT += o1.period; solver.UpdateFlightPlan(); }
 
             // FORK: R4-187 (r4) -- a moon whose orbit is tilted to the craft's (Minmus, 6 deg) is met by the burn alone only when it is near
@@ -533,6 +571,11 @@ namespace AIBridge.Api
             host.Note("planned transfer to " + target.GetName() + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s"
                 + (fix != null ? ", and a correction of " + Math.Round(fix.DeltaV.magnitude, 1) + " m/s in " + Span(fix.UT - now) : ""));
             var result = new JObj().Add("nodes", NavApi.Nodes(v));
+            // FORK: R4-272 (r4) -- the windows: when this burn is, how far apart windows come, and the earliest asked for
+            var windows = new JObj().Add("burn_in_s", Math.Round(node.UT - now)).Add("every_s", Math.Round(synodic))
+                .Add("first_in_s", Math.Round(firstWindow));
+            if (askedTime) windows.Add("from_in_s", Math.Round(minLead)).Add("rule", "the first window at or after the latest of ut, in_seconds and min_lead_s");
+            result.Add("windows", windows);
             string longBurn = LongBurn(v, node.DeltaV.magnitude, o1.period);   // FORK: R4-177 (r4)
             if (longBurn != null) result.Add("long_burn", longBurn);
             // FORK: R4-187 (r4) server note -- a 1,005.9 m/s fast path where a plain transfer costs about 921: said, so a later window is tried
@@ -611,15 +654,18 @@ namespace AIBridge.Api
             if (o1.eccentricity >= 1.0 || o2.eccentricity >= 1.0) throw new ApiException("Both orbits must be closed.");
             CelestialBody body = o1.referenceBody;
             double now = Planetarium.GetUniversalTime();
-            double lead0 = Math.Max(60.0, c.Args.Num("min_lead_s", 60));
+            double lead0 = EarliestLead(c, now, 60.0, out bool _);   // FORK: R4-272 (r4) -- also ut and in_seconds (were ignored)
             double floor = body.Radius + (body.atmosphere ? body.atmosphereDepth : 0) + 5000;
             // (the burn a minute from now, or at the orbit's next low or high point: from the low point a slightly faster orbit stays
             // clear of the air where one from the high point would not; 2026-10-20, the docking test's halves 26 km apart at 87 km
             // up: from where the craft was, only a high orbit four times round was clear, 145 m/s each way)
             var burns = new List<double> { now + lead0 };
             double toPe = o1.timeToPe, toAp = o1.timeToAp;
-            if (toPe > lead0) burns.Add(now + toPe); else burns.Add(now + toPe + o1.period);
-            if (toAp > lead0) burns.Add(now + toAp); else burns.Add(now + toAp + o1.period);
+            // FORK: R4-272 (r4) -- a lead longer than an orbit: as many orbits on as it takes
+            toPe = StepTo(toPe, lead0, o1.period);
+            toAp = StepTo(toAp, lead0, o1.period);
+            burns.Add(now + toPe);
+            burns.Add(now + toAp);
             // FORK: R4-258 (r4) -- one burn returns the craft to the burn's height, so a target higher or lower there was missed by the
             // gap (2,597 m from 99 km to a target at 101.6 km, twice); where the gap is more than a few hundred metres, two burns: the
             // first moves the far side of the orbit to the target's height, the phasing burn is made there, half an orbit on, and the
@@ -811,7 +857,9 @@ namespace AIBridge.Api
             if (Vector3d.Dot(p2, vel1) < 0) lead = 2.0 * Math.PI - lead;
             double required = Math.PI - n2 * transferTime;
             double wait = n1 > n2 ? Mod(lead - required, 2.0 * Math.PI) / (n1 - n2) : Mod(required - lead, 2.0 * Math.PI) / (n2 - n1);
-            if (wait < 600) wait += 2.0 * Math.PI / Math.Abs(n1 - n2);
+            // FORK: R4-272 (r4) -- the first window at or after ut / in_seconds / min_lead_s (were ignored)
+            double leadS = EarliestLead(c, now, 600.0, out bool askedTime);
+            wait = StepTo(wait, leadS, 2.0 * Math.PI / Math.Abs(n1 - n2));
 
             // Speed needed relative to the home body once clear of it, and the burn that produces it.
             double excess = Math.Abs(OrbitMath.SpeedAt(sun, r1, (r1 + r2) / 2.0) - OrbitMath.CircularSpeed(sun, r1));
@@ -850,7 +898,7 @@ namespace AIBridge.Api
             // A metre per second at departure moves the arrival by thousands of kilometres, so search finely.
             // The third variable (a normal component) steers out of the orbital plane to meet a tilted target orbit.
             double[] x = { bestUT, dvGuess, 0.0 };
-            yield return Search(x, new[] { park.period / 300.0, 6.0, 4.0 }, new[] { 0.002, 0.0002, 0.0002 }, cost, 3000);
+            yield return Search(x, new[] { park.period / 300.0, 6.0, 4.0 }, new[] { 0.002, 0.0002, 0.0002 }, askedTime ? NotBefore(cost, now + leadS) : cost, 3000);
 
             host.Note("planned transfer to " + Places.Name(target) + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s in " + Span(node.UT - now));
             var o = new JObj().Add("nodes", NavApi.Nodes(v));
@@ -1486,11 +1534,12 @@ namespace AIBridge.Api
             Vector3d bestDv = Vector3d.zero;
             string which = (c.Args.Str("at") ?? "").ToLowerInvariant();
             double highestRadius = -1;
+            double lead = EarliestLead(c, now, 30.0, out bool _);   // FORK: R4-272 (r4) -- the crossing at or after ut / in_seconds / min_lead_s
             foreach (double sign in new[] { 1.0, -1.0 })
             {
                 double ta = o1.GetTrueAnomalyOfZupVector(line * sign);
                 double ut = o1.GetUTforTrueAnomaly(ta, o1.period);
-                while (ut < now + 30) ut += o1.period;
+                ut = StepTo(ut, now + lead, o1.period);
                 Vector3d pos = o1.getRelativePositionAtUT(ut), vel = o1.getOrbitalVelocityAtUT(ut);
                 // Rotate the velocity about the position vector; pick the sense that lines the planes up.
                 Vector3d a = QuaternionD.AngleAxis(relative, pos.normalized) * vel;
@@ -1521,6 +1570,7 @@ namespace AIBridge.Api
             double span = o1.eccentricity < 1.0 ? o1.period : 6 * 3600.0;
             double miss = OrbitMath.ClosestApproach(o1, o2, now + 5, span, out double ut);
             if (c.Args.Has("in_seconds")) ut = now + c.Args.Num("in_seconds");
+            else if (c.Args.Has("ut")) ut = c.Args.Num("ut");   // FORK: R4-272 (r4) -- was ignored
             Vector3d dv = (o2.getOrbitalVelocityAtUT(ut) - o1.getOrbitalVelocityAtUT(ut)).xzy;
             ClearNodes(solver);
             ManeuverNode node = solver.AddManeuverNode(ut);
