@@ -76,7 +76,17 @@ namespace AIBridge.Api
             int dropTo = a.Has("drop_stages_to") ? a.Int("drop_stages_to", -1) : -1;
             if (a.Has("drop_stages_to") && dropTo < 0) throw new ApiException("drop_stages_to is a stage number, 0 or more (stages count down: the highest fires first).");
             Vector3 size = ShipConstruction.CalculateCraftSize(ShipConstruction.LoadTemplate(path));
-            double reach = Math.Max(1.0, 0.5 * size.magnitude);
+            // FORK: R4-302 (r4) -- the reach measured as the placement measures it, on the parts built from the craft file (drop_stages_to's
+            // left out), not half the craft file's box: that read 12.1 m for a craft whose own reach, made, was 23.2, and a spot passed
+            // here was refused after the craft was made (a test hopper: box 11.9, made 3.9 with its launch stages left out). The box's
+            // whole diagonal if the parts cannot be built. A quarter more: the colliders' boxes are measured along the world's axes, and the
+            // same hopper read 4.8 m made and turned in orbit against 3.9 m built upright here.
+            double reach = MadeReach(craftNode, dropTo) * 1.25;
+            if (double.IsNaN(reach)) reach = size.magnitude;
+            reach = Math.Max(1.0, reach);
+#if DEV
+            if (a.Has("dev_reach")) reach = a.Num("dev_reach");   // dev probe (R4-302): a too-small first reach, to reach the late check
+#endif
             string shipName = a.Has("name") ? a.Str("name").Trim() : Localizer.Format(craftNode.GetValue("ship") ?? Path.GetFileNameWithoutExtension(path));
             if (shipName.Length == 0) shipName = Path.GetFileNameWithoutExtension(path);
 
@@ -267,6 +277,8 @@ namespace AIBridge.Api
             // ---- flown: at once when it is loaded, else by saving and loading the flight on it; then placed, if asked
             string switchFailed = null;
             Guid targetId = target != null ? target.id : Guid.Empty;
+            Guid activeId = active.id;                      // FORK: R4-302 (r4) -- flown again when a late refusal removes the new craft
+            string activeName = active.GetDisplayName();
             yield return FlyIt(newId, e => switchFailed = e);
             // FORK: cs67 (r4) R2 review -- flying a craft far off loads the flight again: the other craft is found anew, not the old scene's
             if (targetId != Guid.Empty) target = FlightGlobals.FindVessel(targetId);
@@ -280,6 +292,21 @@ namespace AIBridge.Api
             }
             if (placeFlown)
             {
+                // FORK: R4-302 (r4) -- the spot checked again with the made craft's own reach (its parts about their centre of mass), as
+                // the placement does, before it is placed: refused now, the new craft is removed and the craft flown before is flown
+                // again. (The check before the craft was made used the craft file's box, which can be half the made craft's reach: a
+                // spot passed, the placement then refused, and the new craft was left parked in orbit, flown.)
+                string late = null;
+                double madeReach = Reach(flown);
+                try { if (where == "flight") FlightAsked(a, flown, madeReach); else LandedAsked(a, flown, madeReach, flown); }
+                catch (ApiException ex) { late = ex.Message; }
+                if (late != null)
+                {
+                    string undone = null;
+                    yield return Unmake(newId, activeId, activeName, s => undone = s);
+                    throw new ApiException(late + " (Found once the craft was made: its reach is " + F(madeReach, 1) + " m, the check before it was made used "
+                        + F(reach, 1) + " m; " + undone + ")");
+                }
                 if (where == "flight") yield return PlaceInFlight(c, flown);
                 else yield return PlaceLanded(c, flown);
             }
@@ -679,6 +706,80 @@ namespace AIBridge.Api
         }
 
         /// <summary>The craft with this id made the one flown: at once when it is loaded, else by saving and loading the flight on it (as ksp_vessels switch does).</summary>
+        /// <summary>
+        /// FORK: R4-302 (r4) -- how far the craft will reach from its centre of mass, measured as the placement measures it (Reach: its
+        /// parts' colliders about their centre of mass), on the parts built from the craft file in this frame and taken away again,
+        /// drop_stages_to's parts left out. NaN when the game could not build them.
+        /// </summary>
+        static double MadeReach(ConfigNode craftNode, int dropTo)
+        {
+            var ship = new ShipConstruct();
+            try
+            {
+                if (!ship.LoadShip(craftNode) || ship.parts.Count == 0) return double.NaN;
+                var keep = new List<Part>(ship.parts);
+                if (dropTo >= 0)
+                {
+                    Dictionary<Part, int> drop = DropStageOf(ship.parts, ship.parts[0].localRoot);
+                    keep.RemoveAll(p => drop[p] >= dropTo);
+                    if (keep.Count == 0) return double.NaN;
+                }
+                // (the colliders' bounds follow the parts' new places only once physics has taken them in)
+                Physics.SyncTransforms();
+                return Reach(keep);
+            }
+            finally
+            {
+                foreach (Part p in ship.parts) if (p != null) UnityEngine.Object.Destroy(p.gameObject);
+            }
+        }
+#if DEV
+        /// <summary>Dev probe (R4-302): "craft[|drop]": the craft file's box (half and whole diagonal) against MadeReach.</summary>
+        public static string DevMadeReach(string arg)
+        {
+            string[] bits = (arg ?? "").Split('|');
+            string path = EditorApi.CraftFile(bits[0], out EditorFacility _);
+            ConfigNode node = ConfigNode.Load(path);
+            Vector3 size = ShipConstruction.CalculateCraftSize(ShipConstruction.LoadTemplate(path));
+            int drop = bits.Length > 1 ? int.Parse(bits[1]) : -1;
+            return "box half " + F(0.5 * size.magnitude, 2) + " whole " + F(size.magnitude, 2) + "; made reach all " + F(MadeReach(node, -1), 2)
+                + (drop >= 0 ? ", drop_stages_to " + drop + ": " + F(MadeReach(node, drop), 2) : "");
+        }
+#endif
+
+        /// <summary>
+        /// FORK: R4-302 (r4) -- a craft just made taken out again (its spot refused once it was made): the craft flown before is flown
+        /// again, the new one's crew go back to the roster and the craft dies. Says what was done, or why not (then nothing is removed).
+        /// </summary>
+        static IEnumerator Unmake(Guid newId, Guid backId, string backName, Action<string> said)
+        {
+            string failed = null;
+            yield return FlyIt(backId, e => failed = e);
+            Vessel back = FlightGlobals.ActiveVessel;
+            if (failed != null || back == null || back.id != backId)
+            {
+                said("the new craft is left as it is (flying '" + backName + "' again failed: " + (failed ?? "the game flies another craft") + ")");
+                yield break;
+            }
+            Vessel made = FlightGlobals.FindVessel(newId);
+            if (made == null) { said("'" + backName + "' is flown again"); yield break; }
+            string name = made.GetDisplayName();
+            var crew = new List<ProtoCrewMember>();
+            if (made.loaded)
+            {
+                foreach (Part p in made.parts)
+                    foreach (ProtoCrewMember k in new List<ProtoCrewMember>(p.protoModuleCrew)) { p.RemoveCrewmember(k); crew.Add(k); }
+            }
+            else if (made.protoVessel != null)
+            {
+                foreach (ProtoPartSnapshot s in made.protoVessel.protoPartSnapshots)
+                    foreach (ProtoCrewMember k in new List<ProtoCrewMember>(s.protoModuleCrew)) { s.RemoveCrew(k); crew.Add(k); }
+            }
+            made.Die();
+            foreach (ProtoCrewMember k in crew) k.rosterStatus = ProtoCrewMember.RosterStatus.Available;
+            said("the new craft '" + name + "' was removed" + (crew.Count > 0 ? " (its crew back in the roster)" : "") + " and '" + backName + "' is flown again");
+        }
+
         static IEnumerator FlyIt(Guid id, Action<string> fail)
         {
             Vessel v = FlightGlobals.FindVessel(id);
@@ -716,4 +817,9 @@ namespace AIBridge.Api
 //                     is made; crew chosen after the refusals; crew freed when building the
 //                     parts fails; drop_stages_to above the craft's stages refused; the other
 //                     craft found again after a switch that loads the flight.
+// 2026-12-14 - 1.0.2: R4-302 (r4): the spot is checked with the reach the placement measures
+//                     (the craft's parts, built from the craft file, about their centre of
+//                     mass, a quarter more), not half the craft file's box; checked again on
+//                     the made craft before it is placed, and if refused then the new craft is
+//                     removed and the craft flown before is flown again.
 //-------------------------------------------------------------------------------------/

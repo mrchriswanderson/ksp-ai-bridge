@@ -586,7 +586,9 @@ namespace AIBridge.Api
                 string name = o.GetDisplayName();
                 if (AllowedNear(allow, o)) continue;
                 double theirs = Reach(o), need = reach + theirs + 1.0;
-                if (d >= need || d - need >= worst) continue;
+                // FORK: R4-302 (r4) -- 0.1 m of slack: a spot placed beside a craft at the metres asked reads a few mm less here (this
+                // measures at the spot's ground, the placing at the craft's height), now that the craft beside is checked here too
+                if (d + 0.1 >= need || d - need >= worst) continue;
                 worst = d - need;
                 words = "'" + name + "' (id " + o.persistentId + ", on the ground) is " + F(d, 1) + " m from the spot, and the two reach " + F(reach, 1) + " and " + F(theirs, 1)
                     + " m from their centres: " + F(Math.Ceiling(need), 0) + " m apart at least";
@@ -952,7 +954,7 @@ namespace AIBridge.Api
                 }
             }
             // FORK: R4-298 (r4) -- the R4-294 rule (the two reaches and 1 m, allow_near to go nearer), not a minimum of its own (the two
-            // reaches and 3 m, refused with no way past it): the craft beside is then let through the ground check, which still looks at the others
+            // reaches and 3 m, refused with no way past it)
             double theirs = Reach(target), need = reach + theirs + 1.0;
             if (!(d >= 0.0 && d <= 20000.0)) throw new ApiException("distance_m is 0 to 20 km here.");
             bool allowed = AllowedNear(a.Str("allow_near"), target);
@@ -960,11 +962,9 @@ namespace AIBridge.Api
                 throw new ApiException("Not placing it there: '" + target.GetDisplayName() + "' (id " + target.persistentId + ", on the ground) would be " + F(d, 1) + " m from the spot, and the two reach "
                     + F(reach, 1) + " and " + F(theirs, 1) + " m from their centres: " + F(Math.Ceiling(need), 0) + " m apart at least. The craft is lowered at the spot whatever stands there, and one lowered onto or against another can fall over or break. "
                     + "Give distance_m " + F(Math.Ceiling(need), 0) + " or more, or allow_near=\"" + target.GetDisplayName() + "\" (or its id, or \"all\") to place it there anyway.");
-            if (!allowed)
-            {
-                string list = (a.Str("allow_near") ?? "").Trim();
-                a.Map["allow_near"] = (list.Length > 0 ? list + "," : "") + target.persistentId;
-            }
+            // FORK: R4-302 (r4) -- the craft beside no longer added to allow_near here: the ground check that follows, and the one made
+            // again with the made craft's own reach before it is placed, hold it to the same rule (a reach measured from the craft
+            // file passed it here, and the craft placed after could then stand against it)
             double radius = body.Radius + Math.Max(0.0, target.altitude), b = bearing / Deg;
             double lat = target.latitude + d * Math.Cos(b) / radius * Deg;
             double lon = target.longitude + d * Math.Sin(b) / (radius * Math.Max(0.01, Math.Cos(target.latitude / Deg))) * Deg;
@@ -1348,9 +1348,17 @@ namespace AIBridge.Api
         static double Reach(Vessel v)
         {
             // FORK: cs67 (r4) R2 review -- a craft not loaded has no parts: its size from its stored parts (it counted as 1 m across)
-            if (v.parts == null || v.parts.Count == 0) return StoredReach(v.protoVessel);
-            return Reach(v.parts);
+            // FORK: R4-302 (r4) -- a craft not loaded now but measured loaded before keeps that measure (a craft does not change on
+            // rails): a spawn checks its spot with the craft there loaded, and again once the flight is loaded on the new craft, when
+            // that one is not; the stored parts' estimate read 8.3 m for a lander measured 4.8 m loaded, and refused a spot passed.
+            if (v.parts == null || v.parts.Count == 0)
+                return v.loaded || !loadedReach.TryGetValue(v.id, out double known) ? StoredReach(v.protoVessel) : known;
+            double r = Reach(v.parts);
+            loadedReach[v.id] = r;
+            return r;
         }
+
+        static readonly Dictionary<Guid, double> loadedReach = new Dictionary<Guid, double>();
 
         /// <summary>How far these parts reach from their centre of mass (the craft as it will be, drop_stages_to's parts left out), 1 to 100 m.</summary>
         static double Reach(List<Part> parts)
@@ -1371,6 +1379,9 @@ namespace AIBridge.Api
                 foreach (Collider col in p.GetComponentsInChildren<Collider>())
                 {
                     if (col == null || !col.enabled || col.isTrigger) continue;
+                    // FORK: R4-302 (r4) -- this part's own colliders only: parts built from a craft file hang under one another (the
+                    // editor's tree), so a part's children are every part below it, the stages drop_stages_to leaves out included
+                    if (col.GetComponentInParent<Part>() != p) continue;
                     Bounds b = col.bounds;
                     reach = Math.Max(reach, ((Vector3d)b.center - com).magnitude + b.extents.magnitude);
                 }
@@ -1642,4 +1653,8 @@ namespace AIBridge.Api
 //                     report (tilt from the attitude it was set in) still said upright; a
 //                     lift-off swung it up through the ground. Now pitch (default 90; 0 to 90
 //                     landed, -90 to 90 in flight) and the nose pitch measured after it.
+// 2026-12-14 - 2.0.4: R4-302 (r4): a part's reach counts its own colliders only (parts built
+//                     from a craft file hang under one another); near a craft on the ground,
+//                     that craft is no longer let through the later ground checks; a craft
+//                     not loaded keeps the reach it was measured at loaded.
 //-------------------------------------------------------------------------------------/
