@@ -912,12 +912,17 @@ namespace AIBridge.Api
             c.Add(offAir);   // FORK: R4-252 v2 (r4)
             // FORK: R4-246 (r4) -- the first time in a mission the two differ by over 0.3 m in pressing air, every part's share goes to
             // KSP.log (aeroplanes read 0.6 m apart with no event: elevons' trim, or the wings' own figures)
-            if (aeroLogged != cur && Math.Abs(me - mg) > 0.3 && v.dynamicPressurekPa >= 5.0)
+            // FORK: R4-246 (r4) -- also when only the estimate as it was before 2026-12-14 differs (body lift not square to the airflow, no
+            // drag factor on the air's density times the speed, no drag for parts without drag cubes), to show what that change did
+            double old = double.NaN;
+            if (aeroLogged != cur && !double.IsNaN(mg) && v.dynamicPressurekPa >= 5.0)
+                try { AirApi.Margins(v, 0, out double _, out old, out string _, true); } catch (Exception) { }
+            if (aeroLogged != cur && (Math.Abs(me - mg) > 0.3 || Math.Abs(old - mg) > 0.3) && v.dynamicPressurekPa >= 5.0)
             {
                 aeroLogged = cur;
                 string all = null;
-                try { AirApi.Margins(v, 60, out double g2, out double e2, out all); } catch (Exception) { }
-                BridgeHost.Log("aero check (" + v.vesselName + ", Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1) + " kPa): push behind the centre of mass, game " + Num(mg, 2) + " m, estimate " + Num(me, 2) + " m; parts, most different first: " + (all ?? "?"));
+                try { AirApi.Margins(v, 60, out double g2, out double e2, out all, false, 8); } catch (Exception) { }
+                BridgeHost.Log("aero check (" + v.vesselName + ", Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1) + " kPa, density x speed " + Num(v.atmDensity * v.srfSpeed, 1) + "): push behind the centre of mass, game " + Num(mg, 2) + " m, estimate " + Num(me, 2) + " m (the old way " + Num(old, 2) + " m); parts, most different first: " + (all ?? "?"));
             }
             // FORK: R4-246 (r4) -- once per mission, in pressing air with the nose off the airflow, up to 8 wings' and fins' lift, the
             // game's beside the estimate's at the real pressure (the estimate had given them 1/1000 of it)
@@ -1372,6 +1377,9 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.10.0: cs67 Release 2 (r4): MarkSimulated takes a craft that is not loaded
 //                     (its mission from its stored root part) or a mission id (a craft just
 //                     spawned or copied by Simulation mode).
+// 2026-12-14 - R4-246 (r4): the aero check line gives the air's density times the speed, the estimate as it was before
+//   (the old way), and for the 8 most different parts each one's drag and body lift in both reckonings (AirApi.Detail); it
+//   also fires when only the old way differs, so a closed gap still shows.
 // 2026-12-13 - R4-246 (r4): air_margin_game_m and air_margin_estimate_m in samples.csv (AirApi.Margins),
 //                     and one aero_check event per mission when the game has the craft unstable
 //                     where ksp_build's estimate says stable. Once per mission, when the two differ by

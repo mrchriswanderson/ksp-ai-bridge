@@ -57,10 +57,10 @@ namespace AIBridge.Api
                     foreach (ROC roc in cache.GetComponentsInChildren<ROC>(false))
                     {
                         if (roc == null || roc.transform == null) continue;
-                        // FORK: R4-250 (r4) -- a rock a kerbal has taken stays in the scene a while: the game's own record says it is gone
-                        if (ROCManager.Instance.ROCRemoved(roc.rocID)) { taken++; continue; }
-                        // FORK: R4-266 (r4) -- one a Pickup press took (the game's record did not always say so: a taken rock was listed 11-20 s on)
-                        if (TakenByPress(roc.rocID)) { taken++; continue; }
+                        // FORK: R4-250 (r4) -- a rock a kerbal has taken stays in the scene a while: the game's own record says it is gone;
+                        // FORK: R4-266 (r4) -- or a Pickup press took it (the game's record did not always say so: a taken rock was listed 11-20 s
+                        // on), matched by id AND place, since the game's ids repeat (two rocks 200 m apart had one id)
+                        if (Gone(roc, body, out bool twin)) { taken++; continue; }
                         placed++;
                         string name = string.IsNullOrEmpty(roc.displayName) ? id : Localizer.Format(roc.displayName);
                         if (!string.IsNullOrEmpty(want) && name.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0 && id.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -69,8 +69,9 @@ namespace AIBridge.Api
                         if (d > radius) continue;
                         double lat = body.GetLatitude(at), lon = body.GetLongitude(at);
                         bool small = roc.smallROC || roc.canbetaken;
-                        var r = new JObj().Add("name", name).Add("id", roc.rocID).Add("kind", id)   // FORK: R4-266 (r4) -- id: the same rock across readings
-                            .Add("small", small).Add("how", small ? "small: a kerbal on EVA can take it" : "large: studied by a kerbal or an instrument, not taken")
+                        var r = new JObj().Add("name", name).Add("id", roc.rocID).Add("kind", id);   // FORK: R4-266 (r4) -- id: the game's; with lat/lon, the same rock across readings
+                        if (twin) r.Add("same_id_as_a_taken_rock", "the game gave this rock the id of one taken elsewhere: it is still here, but may be gone after the next scene load");   // FORK: R4-266 (r4)
+                        r.Add("small", small).Add("how", small ? "small: a kerbal on EVA can take it" : "large: studied by a kerbal or an instrument, not taken")
                             .Add("distance_m", Math.Round(d, 1)).Add("bearing_deg", Math.Round(SurfaceApi.Bearing(hereLat, hereLon, lat, lon), 1))
                             .Add("lat", Math.Round(lat, 5)).Add("lon", Math.Round(lon, 5)).Add("altitude_m", Math.Round(body.GetAltitude(at), 1));
                         if (subjects != null)
@@ -103,16 +104,40 @@ namespace AIBridge.Api
             return o;
         }
 
-        // FORK: R4-266 (r4) -- the rocks Pickup presses took (rocID -> the game time of the press): the game's own record
+        // FORK: R4-266 (r4) -- the rocks Pickup presses took (rocID -> the game time and place of each press): the game's own record
         // (ROCManager.ROCRemoved) did not always say a taken rock was gone, and it stayed listed. A press is forgotten when the
-        // clock goes back before it (a quickload brings the rock back).
-        static readonly Dictionary<int, double> pressed = new Dictionary<int, double>();
+        // clock goes back before it (a quickload brings the rock back). By place too: the game's ids repeat.
+        sealed class Press { public double Ut, Lat, Lon; public string Body; }
+        static readonly Dictionary<int, List<Press>> pressed = new Dictionary<int, List<Press>>();
 
-        static bool TakenByPress(int rocID)
+        /// <summary>FORK: R4-266 (r4) -- whether this rock is gone: a Pickup press took it (same id, within 2 m of where it was), or the
+        /// game records its id as taken and no press of ours took one with that id elsewhere. "twin": a press of ours took a rock with
+        /// this id elsewhere, so this one, still here, has the same id.</summary>
+        static bool Gone(ROC roc, CelestialBody body, out bool twin)
         {
-            if (!pressed.TryGetValue(rocID, out double ut)) return false;
-            if (Planetarium.GetUniversalTime() + 1.0 < ut) { pressed.Remove(rocID); return false; }
-            return true;
+            twin = false;
+            if (pressed.TryGetValue(roc.rocID, out List<Press> list))
+            {
+                double now = Planetarium.GetUniversalTime();
+                list.RemoveAll(x => now + 1.0 < x.Ut);
+                if (list.Count == 0) pressed.Remove(roc.rocID);
+                else
+                {
+                    Vector3d at = roc.transform.position;
+                    double lat = body.GetLatitude(at), lon = body.GetLongitude(at);
+                    foreach (Press x in list) if (x.Body == body.bodyName && Metres(body, lat, lon, x.Lat, x.Lon) < 2.0) return true;
+                    twin = true;
+                    return false;
+                }
+            }
+            return ROCManager.Instance.ROCRemoved(roc.rocID);
+        }
+
+        static double Metres(CelestialBody b, double lat1, double lon1, double lat2, double lon2)
+        {
+            double dLat = (lat2 - lat1) * Math.PI / 180.0, dLon = Math.IEEERemainder((lon2 - lon1) * Math.PI / 180.0, 2.0 * Math.PI);
+            double x = dLon * Math.Cos((lat1 + lat2) * 0.5 * Math.PI / 180.0);
+            return b.Radius * Math.Sqrt(dLat * dLat + x * x);
         }
 
         /// <summary>FORK: R4-266 (r4) -- the small rock nearest a kerbal (within metres), or null: the one its "Pickup" row takes.</summary>
@@ -137,7 +162,7 @@ namespace AIBridge.Api
                     foreach (ROC roc in cache.GetComponentsInChildren<ROC>(false))
                     {
                         if (roc == null || roc.transform == null || !(roc.smallROC || roc.canbetaken)) continue;
-                        if (ROCManager.Instance.ROCRemoved(roc.rocID) || TakenByPress(roc.rocID)) continue;
+                        if (Gone(roc, body, out bool _)) continue;
                         double d = Vector3d.Distance(here, roc.transform.position);
                         if (d <= bestD) { bestD = d; best = roc; }
                     }
@@ -148,12 +173,20 @@ namespace AIBridge.Api
         }
 
         /// <summary>FORK: R4-266 (r4) -- a Pickup press took this rock (its row left the menu): rocks leaves it out from now.</summary>
-        internal static void RememberTaken(int rocID) { pressed[rocID] = Planetarium.GetUniversalTime(); }
+        internal static void RememberTaken(int rocID, CelestialBody body, double lat, double lon)
+        {
+            if (body == null || double.IsNaN(lat)) return;
+            if (!pressed.TryGetValue(rocID, out List<Press> list)) pressed[rocID] = list = new List<Press>();
+            list.Add(new Press { Ut = Planetarium.GetUniversalTime(), Body = body.bodyName, Lat = lat, Lon = lon });
+        }
     }
 }
 
 // Fork Change Notes
 //-------------------------------------------------------------------------------------/
+// 2026-12-14 - R4-266 (r4) follow-up: the game's rock ids repeat (two rocks 200 m apart had one id, and the taken filter left
+//   both out): a press is remembered with its place and matches a rock within 2 m; a rock sharing the id of one taken elsewhere
+//   is listed with same_id_as_a_taken_rock.
 // 2026-12-14 - R4-266 (r4): each row has the rock's id; a rock a Pickup press took (part_menu_press, the row gone) is left out and
 //   counted in taken_not_listed even when the game's record does not say so yet (forgotten when the clock goes back).
 // 2026-12-13 - R4-250 (r4): a rock the game records as taken (ROCManager.ROCRemoved) is left out and counted (taken_not_listed);

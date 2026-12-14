@@ -118,8 +118,10 @@ namespace AIBridge.Api
 
         /// <summary>FORK: R4-246 (r4) -- <see cref="Margins(Vessel, bool, out double, out double, out string)"/> naming up to "top" parts
         /// (0: none); a control surface is marked, since the game's figure includes its deflection (a trimmed aeroplane's elevons
-        /// hold the turning near nought) and the estimate takes it straight.</summary>
-        internal static bool Margins(Vessel v, int top, out double game, out double estimate, out string differs)
+        /// hold the turning near nought) and the estimate takes it straight. FORK: R4-246 (r4) -- "oldWay": the estimate as before
+        /// 2026-12-14 (AeroEstimate.BodyForces); "detail": for that many of the named parts, their drag and body lift in each reckoning
+        /// (<see cref="Detail"/>).</summary>
+        internal static bool Margins(Vessel v, int top, out double game, out double estimate, out string differs, bool oldWay = false, int detail = 0)
         {
             bool name = top > 0;
             game = double.NaN; estimate = double.NaN; differs = null;
@@ -129,13 +131,14 @@ namespace AIBridge.Api
             if (Vector3.Angle(nose, way) < 0.3f) return false;
             Vector3 k = Vector3.Cross(nose, way).normalized, centre = v.CoM;
             float mach = (float)v.mach;
+            float reynolds = (float)(v.atmDensity * v.srfSpeed);   // FORK: R4-246 (r4) -- for the game's drag factor on it
             Vector3 gf = Vector3.zero, gt = Vector3.zero, ef = Vector3.zero, et = Vector3.zero;
             var shares = name ? new List<KeyValuePair<Part, Vector2>>() : null;
             foreach (Part p in v.parts)
             {
                 Vector3 pf = Vector3.zero, pt = Vector3.zero, qf = Vector3.zero, qt = Vector3.zero;
                 PartSum(p, centre, ref pf, ref pt);
-                AeroEstimate.PartTurning(p, centre, way, mach, ref qf, ref qt);
+                AeroEstimate.PartTurning(p, centre, way, mach, ref qf, ref qt, reynolds, oldWay);
                 gf += pf; gt += pt; ef += qf; et += qt;
                 if (shares != null) shares.Add(new KeyValuePair<Part, Vector2>(p, new Vector2(Vector3.Dot(pt, k), Vector3.Dot(qt, k))));
             }
@@ -152,11 +155,42 @@ namespace AIBridge.Api
                 {
                     Part p = shares[n].Key;
                     said.Add((p.partInfo != null ? p.partInfo.title : p.name) + (p.FindModuleImplementing<ModuleControlSurface>() != null ? " (control surface)" : "")
-                        + ": game " + R(shares[n].Value.x / gn, 2) + " m, estimate " + R(shares[n].Value.y / en, 2) + " m");
+                        + ": game " + R(shares[n].Value.x / gn, 2) + " m, estimate " + R(shares[n].Value.y / en, 2) + " m"
+                        + (n < detail ? " " + Detail(p, way, mach, reynolds, v.dynamicPressurekPa) : ""));
                 }
                 differs = string.Join("; ", said.ToArray());
             }
             return true;
+        }
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- one part's drag and body lift as the game applied them in its last physics step and as the estimate
+        /// works them out for the craft's airflow at the real pressure (kN), for the aero check in KSP.log: where the two reckon a
+        /// part's share differently, this says whether it is the drag or the lift, and how. The game's airflow at the part is the
+        /// part's own (the craft's turning adds to it); the angle of each lift to the airflow shows whether it is square to it; the
+        /// lift point is the game's against the part's centre of lift, which the estimate uses.
+        /// </summary>
+        static string Detail(Part p, Vector3 way, float mach, float reynolds, double qkPa)
+        {
+            try
+            {
+                double scale = qkPa / AeroEstimate.QkPa;
+                Vector3 gl = p.partTransform.TransformDirection(p.bodyLiftLocalVector);
+                var s = new System.Text.StringBuilder("[game: drag " + R(p.dragScalar, 3) + " kN");
+                if (p.dragVectorDir.sqrMagnitude > 0.5f) s.Append(" (its airflow " + R(Vector3.Angle(p.dragVectorDir, way), 2) + " deg off the craft's)");
+                s.Append(", lift " + R(gl.magnitude, 3) + " kN");
+                if (gl.sqrMagnitude > 1e-12f) s.Append(" at " + R(Vector3.Angle(gl, way), 1) + " deg to the airflow, its point " + R((p.bodyLiftLocalPosition - p.CoLOffset).magnitude, 2) + " m from the centre of lift");
+                if (AeroEstimate.BodyForces(p, way, mach, reynolds, false, out Vector3 drag, out Vector3 lift, out Vector3 raw))
+                {
+                    s.Append("; estimate: drag " + R(drag.magnitude * scale, 3) + ", lift " + R(lift.magnitude * scale, 3));
+                    if (raw.sqrMagnitude > 1e-12f) s.Append(" (before square to the airflow " + R(raw.magnitude * scale, 3) + " at " + R(Vector3.Angle(raw, way), 1) + " deg)");
+                }
+                else s.Append("; estimate: none");
+                if (p.physicalSignificance == Part.PhysicalSignificance.NONE) s.Append("; physicsless");
+                if (p.DragCubes == null || p.DragCubes.None) s.Append("; no drag cubes");
+                return s.Append("]").ToString();
+            }
+            catch (Exception ex) { return "[" + ex.GetType().Name + "]"; }
         }
 
         /// <summary>What the craft has to turn itself with, about its centre of mass (kN m): reaction wheels, and engines that swivel.</summary>

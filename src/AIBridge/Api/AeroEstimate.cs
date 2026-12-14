@@ -27,6 +27,7 @@ namespace AIBridge.Api
         static readonly float[] Machs = { 0.5f, 0.8f, 0.9f, 0.95f, 1.0f, 1.1f, 1.3f, 1.6f, 2.0f };
         const float Tilt = 4f;       // degrees off the airflow
         const double Q = 20.0;       // kPa; every force is in proportion to it, so the figures do not depend on it
+        internal const double QkPa = Q;   // FORK: R4-246 (r4) -- (for AirApi's per-part check at the real pressure)
 
         static double R(double v, int digits = 1) => double.IsNaN(v) || double.IsInfinity(v) ? double.NaN : Math.Round(v, digits);
 
@@ -269,24 +270,17 @@ namespace AIBridge.Api
         }
 
         /// <summary>One part's share of <see cref="Turning"/>, added to force and turning. FORK: R4-246 (r4) -- also used in flight
-        /// (AirApi.Margins) to set the estimate beside the game's own forces for the same parts, airflow and Mach number.</summary>
-        internal static void PartTurning(Part p, Vector3 centre, Vector3 way, float mach, ref Vector3 force, ref Vector3 turning)
+        /// (AirApi.Margins) to set the estimate beside the game's own forces for the same parts, airflow and Mach number. FORK: R4-246
+        /// (r4) -- "reynolds": the air's density times the speed (kg/m2/s), for the game's drag factor on it (NaN: not known, factor 1,
+        /// as in the editor); "oldWay": as before 2026-12-14 (body lift not square to the airflow, no such factor, no drag for a part
+        /// without drag cubes), for the aero check to show what the change did.</summary>
+        internal static void PartTurning(Part p, Vector3 centre, Vector3 way, float mach, ref Vector3 force, ref Vector3 turning, float reynolds = float.NaN, bool oldWay = false)
         {
             if (p == null || p.partTransform == null) return;
-            float dragScale = (float)Q * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
-            float liftScale = (float)Q * PhysicsGlobals.BodyLiftMultiplier * PhysicsGlobals.BodyLiftCurve.liftMachCurve.Evaluate(mach);
-            if (p.DragCubes != null && !p.DragCubes.None && !p.ShieldedFromAirstream)
+            if (BodyForces(p, way, mach, reynolds, oldWay, out Vector3 drag, out Vector3 lift, out Vector3 _))
             {
-                p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(-way), mach);
-                Vector3 drag = -way * p.DragCubes.AreaDrag * dragScale;
                 Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoPOffset), drag);
-                // FORK: R4-246 (r4) -- body lift only for a part without wings or fins of its own, as the game gives it (theirs is their
-                // lifting surface's); was: every part with a body lift figure
-                if (p.bodyLiftMultiplier > 0f && !p.hasLiftModule)
-                {
-                    Vector3 lift = p.partTransform.TransformDirection(p.DragCubes.LiftForce) * liftScale * p.bodyLiftMultiplier;
-                    Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), lift);
-                }
+                Add(ref force, ref turning, centre, p.partTransform.TransformPoint(p.CoLOffset), lift);
             }
             if (p.ShieldedFromAirstream) return;
             foreach (PartModule m in p.Modules)
@@ -313,6 +307,42 @@ namespace AIBridge.Api
                 }
                 finally { wing.liftForce = keptLift; wing.dragForce = keptDrag; p.machNumber = keptMach; }
             }
+        }
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- a part's drag and body lift at Q (kN), the craft moving along "way", as the game works them out (the
+        /// open-source KSP Trajectories mod's stock model follows the same rules): the drag from the part's drag cubes, times the
+        /// game's factor on the air's density times the speed (DRAG_PSEUDOREYNOLDS in Physics.cfg: 1 from 1 to 100, 0.82 at 200, up
+        /// to 4 in near-vacuum); a part without drag cubes (struts, fuel lines) its maximum_drag; the body's lift only for a part
+        /// without wings or fins of its own, and only its part square to the airflow ("liftRaw": before that). False: no such forces
+        /// (shielded, or nothing to reckon with).
+        /// </summary>
+        internal static bool BodyForces(Part p, Vector3 way, float mach, float reynolds, bool oldWay, out Vector3 drag, out Vector3 lift, out Vector3 liftRaw)
+        {
+            drag = Vector3.zero; lift = Vector3.zero; liftRaw = Vector3.zero;
+            if (p == null || p.partTransform == null || p.ShieldedFromAirstream || p.DragCubes == null) return false;
+            if (p.DragCubes.None)
+            {
+                // (2026-12-14: was no drag at all)
+                if (oldWay || p.maximum_drag <= 0f) return false;
+                drag = -way * p.maximum_drag * (float)Q * PhysicsGlobals.DragMultiplier;
+                return true;
+            }
+            float factor = oldWay || float.IsNaN(reynolds) ? 1f : PhysicsGlobals.DragCurvePseudoReynolds.Evaluate(reynolds);
+            float dragScale = (float)Q * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier * factor;
+            float liftScale = (float)Q * PhysicsGlobals.BodyLiftMultiplier * PhysicsGlobals.BodyLiftCurve.liftMachCurve.Evaluate(mach);
+            p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(-way), mach);
+            drag = -way * p.DragCubes.AreaDrag * dragScale;
+            // FORK: R4-246 (r4) -- body lift only for a part without wings or fins of its own, as the game gives it (theirs is their
+            // lifting surface's); was: every part with a body lift figure
+            if (p.bodyLiftMultiplier > 0f && !p.hasLiftModule)
+            {
+                liftRaw = p.partTransform.TransformDirection(p.DragCubes.LiftForce) * liftScale * p.bodyLiftMultiplier;
+                // FORK: R4-246 (r4) -- only its part square to the airflow, as the game applies it (2026-12-14: was all of it; a part
+                // whose drag cubes' lift lies along its axis then had no sideways push, where the game turns that into one)
+                lift = oldWay ? liftRaw : Vector3.ProjectOnPlane(liftRaw, way);
+            }
+            return true;
         }
 
         static bool wingFailTold;   // FORK: R4-246 (r4)
@@ -484,6 +514,12 @@ namespace AIBridge.Api
 //-------------------------------------------------------------------------------------/
 // 2026-12-09 - R4-90 (r4): new file. Aerodynamic stability estimate for the reply to a build: where the air's push
 //   acts against the centre of mass, stage by stage, Mach 0.5 to 2, from the game's drag cubes, body lift and wing curves.
+// 2026-12-14 - R4-246 (r4): BodyForces, a part's drag and body lift by the game's rules as the open-source KSP Trajectories
+//   mod's stock model has them: the body lift only its part square to the airflow (was all of it: an axial share of a part's
+//   cube lift gave no sideways push here, where the game turns it into one); the drag times DRAG_PSEUDOREYNOLDS of the air's
+//   density times the speed (in flight; 1 in the editor); a part without drag cubes its maximum_drag (was none). For the safe-
+//   side gap on plain-fin craft (estimate 0.3-1.3 m behind the game's push point: Lab B2-B4, Capsule Ferry 8/9, Crewed Mun 9,
+//   Minmus Hopper; radial parts such as RV-105 blocks, LT-1 legs and FL-R20 tanks reckoned at a quarter to a third of the game).
 // 2026-12-13 - R4-246 (r4): PartTurning, one part's share, so that a flight can set the estimate beside the game's
 //   own forces (AirApi.Margins; samples.csv air_margin_game_m / air_margin_estimate_m). No reading: "unknown".
 //   The parts' figures worked out as a flight start does (weights of all, then what neighbours hide: Weigh, Hide),

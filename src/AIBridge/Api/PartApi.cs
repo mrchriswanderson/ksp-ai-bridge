@@ -94,6 +94,10 @@ namespace AIBridge.Api
             double rockM = double.NaN;
             if (kerbal != null && label.StartsWith("Pickup", StringComparison.OrdinalIgnoreCase)) rock = RockApi.NearestSmall(kerbal, 3.0, out rockM);
             int rockId = rock != null ? rock.rocID : 0;
+            // FORK: R4-266 (r4) -- and where it lies, read before the press too (the game's ids repeat; the rock is matched by place)
+            CelestialBody rockBody = kerbal != null ? kerbal.mainBody : null;
+            double rockLat = rock != null && rockBody != null ? rockBody.GetLatitude(rock.transform.position) : double.NaN;
+            double rockLon = rock != null && rockBody != null ? rockBody.GetLongitude(rock.transform.position) : double.NaN;
             string rockName = rock != null ? (string.IsNullOrEmpty(rock.displayName) ? rock.name : KSP.Localization.Localizer.Format(rock.displayName)) : null;
             var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
             {
@@ -136,7 +140,7 @@ namespace AIBridge.Api
             // FORK: R4-266 (r4) -- the rock taken, remembered so the rocks listing leaves it out (the game's record lagged)
             if (rockName != null && (rowGone || after == null))
             {
-                RockApi.RememberTaken(rockId);
+                RockApi.RememberTaken(rockId, rockBody, rockLat, rockLon);
                 o.Add("rock_taken", new JObj().Add("name", rockName).Add("id", rockId).Add("from_kerbal_m", Math.Round(rockM, 2)));
             }
             List<string> said = NewMessages(shown);
