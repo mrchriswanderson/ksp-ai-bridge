@@ -2788,7 +2788,9 @@ def sim_copy_params(a, params):
       (under 0.1 m/s; at most 60 s more, else it says STILL MOVING), it ends with a settle report as a
       flight event: the tilt from vertical at the end and at most, the ground's slope under the craft and
       at the spot aimed for, the horizontal speed, on the ground or not, upright (tilt 30 deg or less) or
-      fallen over, parts destroyed. Wait for it with ksp_wait until {"program_done": true}. where=flight: body, lat, lon, height_m (above the
+      fallen over, parts destroyed. A craft whose root part is destroyed (it broke apart, at a forced
+      spot) ends the program FAILED "BROKE APART", saying where its parts are now: spawn it anew.
+      Wait for it with ksp_wait until {"program_done": true}. where=flight: body, lat, lon, height_m (above the
       ground, or the sea) or altitude_m (above sea level), speed (horizontal speed over the ground, m/s,
       default 0), heading (its direction, and the way the craft faces; default 0) and vertical_speed (m/s,
       + up, default 0): the top of a hop, the start of a landing at 13 km, an entry at 70 km and 3,000 m/s.
@@ -2807,7 +2809,8 @@ def sim_copy_params(a, params):
       offset, closing_mps, relative_velocity_mps (in that frame) and relative_speed_navball_mps (the
       plain difference, as the navball's target mode shows it). Beside a craft on the ground: landed,
       distance_m (default 50) to the north, east (default), south or west of it (or bearing in
-      degrees), lowered and watched as where=landed. vessel=<craft>: place another craft than the
+      degrees), lowered and watched as where=landed; nearer than the two craft's reach and 1 m is
+      refused as there, unless allow_near names that craft. vessel=<craft>: place another craft than the
       one you fly, where=orbit or near only (landed and in flight move the craft you fly: switch to
       it first); a craft on the ground cannot be moved this way. Any placement of the craft you fly also
       takes drop_stages_to and activate_engines (as action=stages, the drop before the move, the engines
@@ -2906,7 +2909,7 @@ def sim_copy_params(a, params):
        "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
        "vertical_speed": desc(NUM, "place flight: m/s, + up, - down (default 0)."),
        "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report, which then also waits until the craft has stopped (default 30; 0: no report)."),
-       "allow_near": desc(STR, "place/spawn landed: craft on the ground (names or ids, comma-separated, or \"all\") the craft may be set down beside although the two would touch; otherwise such a spot is refused."),
+       "allow_near": desc(STR, "place/spawn landed or near a craft on the ground: craft on the ground (names or ids, comma-separated, or \"all\") the craft may be set down beside although the two would touch; otherwise such a spot is refused."),
        "near": desc(STR, "place near: the craft to put this one beside (name or id)."),
        "distance_m": desc(NUM, "place near: metres from that craft (default 200 in space, 50 on the ground)."),
        "direction": desc(STR, "place near: ahead, behind (default), above, below, left, right; beside a craft on the ground: north, east (default), south, west."),

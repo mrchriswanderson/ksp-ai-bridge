@@ -574,8 +574,6 @@ namespace AIBridge.Api
         {
             string allow = (allowed ?? "").Trim();
             if (body == null || FlightGlobals.Vessels == null || allow.Equals("all", StringComparison.OrdinalIgnoreCase) || allow.Equals("true", StringComparison.OrdinalIgnoreCase)) return null;
-            var allowList = new List<string>();
-            foreach (string part in allow.Split(',')) if (part.Trim().Length > 0) allowList.Add(part.Trim());
             Vector3d spot = Pilot.LandingPlanner.SurfaceDirection(body, lat, lon);
             double worst = double.MaxValue;
             string words = null;
@@ -586,7 +584,7 @@ namespace AIBridge.Api
                 double d = Vector3d.Angle(spot, Pilot.LandingPlanner.SurfaceDirection(body, o.latitude, o.longitude)) * Math.PI / 180.0 * (body.Radius + terrain);
                 if (d > reach + 101.0) continue;   // (no craft reaches more than 100 m)
                 string name = o.GetDisplayName();
-                if (allowList.Exists(n => n.Equals(name, StringComparison.OrdinalIgnoreCase) || n == o.persistentId.ToString())) continue;
+                if (AllowedNear(allow, o)) continue;
                 double theirs = Reach(o), need = reach + theirs + 1.0;
                 if (d >= need || d - need >= worst) continue;
                 worst = d - need;
@@ -594,6 +592,21 @@ namespace AIBridge.Api
                     + " m from their centres: " + F(Math.Ceiling(need), 0) + " m apart at least";
             }
             return words;
+        }
+
+        /// <summary>FORK: R4-298 (r4) -- allow_near names this craft (its name or id, comma-separated), or is "all" / "true".</summary>
+        static bool AllowedNear(string allowed, Vessel o)
+        {
+            string allow = (allowed ?? "").Trim();
+            if (allow.Equals("all", StringComparison.OrdinalIgnoreCase) || allow.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
+            if (o == null || allow.Length == 0) return false;
+            string name = o.GetDisplayName(), id = o.persistentId.ToString();
+            foreach (string part in allow.Split(','))
+            {
+                string n = part.Trim();
+                if (n.Length > 0 && (n.Equals(name, StringComparison.OrdinalIgnoreCase) || n == id)) return true;
+            }
+            return false;
         }
 
         static IEnumerator PlaceLanded(Call c, Vessel v)
@@ -623,6 +636,11 @@ namespace AIBridge.Api
             Part refPart = v.rootPart;
             Vector3d upThere = ((Vector3d)refPart.transform.position - body.position).normalized;
             Vector3 axis = refPart.transform.InverseTransformDirection((Vector3)upThere);
+            // FORK: R4-299 (r4) -- the craft's mission and part count read before it comes off rails: one that breaks apart as it is set
+            // down (a forced spot) can lose its root part in that time, and the watch started after it then knew neither
+            uint mission = refPart.missionID;
+            int partsPlaced = 0;
+            foreach (Part p in v.parts) if (p != null && p.missionID == mission) partsPlaced++;
             string words = "placed '" + v.GetDisplayName() + "' landed on " + Places.Spoken(body) + " at " + F(lat, 4) + ", " + F(lon, 4) + ", facing " + F(heading, 0)
                 + (pitch >= 90.0 ? ", upright" : ", nose " + F(pitch, 0) + " deg above the horizon")
                 + ": lowered from " + F(height, 1) + " m at " + F(share, 3) + " of gravity (ground slope " + F(slope, 1) + " deg)"
@@ -630,7 +648,7 @@ namespace AIBridge.Api
             Mark(v, words);
             yield return OffRails(v, 3f);
             v = FlightApi.Active();
-            if (settle > 0.0) Autopilot.I.Start(new SettleWatch(v, refPart, axis, settle, slope));
+            if (settle > 0.0) Autopilot.I.Start(new SettleWatch(v, refPart, axis, settle, slope, mission, partsPlaced));
             var ground = new JObj().Add("terrain_altitude_m", Round(terrain, 1)).Add("slope_deg", Round(slope, 1))
                 .Add("landing", slope < 5 ? "flat" : slope < 12 ? "sloping: fine for wide landers, risky for tall ones" : "steep: a lander is likely to tip or slide");
             var lowering = new JObj().Add("from_height_m", Round(height, 1)).Add("gravity_share", Round(share, 3)).Add("about_s", Round(lowerS, 0))
@@ -933,8 +951,20 @@ namespace AIBridge.Api
                     default: throw new ApiException("Beside a craft on the ground, direction is north, east, south or west (or give bearing in degrees).");
                 }
             }
-            double need = reach + Reach(target) + 3.0;
-            if (!(d >= need && d <= 20000.0)) throw new ApiException("distance_m is " + F(Math.Ceiling(need), 0) + " (what the two craft reach between them, and a little) up to 20 km here.");
+            // FORK: R4-298 (r4) -- the R4-294 rule (the two reaches and 1 m, allow_near to go nearer), not a minimum of its own (the two
+            // reaches and 3 m, refused with no way past it): the craft beside is then let through the ground check, which still looks at the others
+            double theirs = Reach(target), need = reach + theirs + 1.0;
+            if (!(d >= 0.0 && d <= 20000.0)) throw new ApiException("distance_m is 0 to 20 km here.");
+            bool allowed = AllowedNear(a.Str("allow_near"), target);
+            if (d < need && !allowed)
+                throw new ApiException("Not placing it there: '" + target.GetDisplayName() + "' (id " + target.persistentId + ", on the ground) would be " + F(d, 1) + " m from the spot, and the two reach "
+                    + F(reach, 1) + " and " + F(theirs, 1) + " m from their centres: " + F(Math.Ceiling(need), 0) + " m apart at least. The craft is lowered at the spot whatever stands there, and one lowered onto or against another can fall over or break. "
+                    + "Give distance_m " + F(Math.Ceiling(need), 0) + " or more, or allow_near=\"" + target.GetDisplayName() + "\" (or its id, or \"all\") to place it there anyway.");
+            if (!allowed)
+            {
+                string list = (a.Str("allow_near") ?? "").Trim();
+                a.Map["allow_near"] = (list.Length > 0 ? list + "," : "") + target.persistentId;
+            }
             double radius = body.Radius + Math.Max(0.0, target.altitude), b = bearing / Deg;
             double lat = target.latitude + d * Math.Cos(b) / radius * Deg;
             double lon = target.longitude + d * Math.Sin(b) / (radius * Math.Max(0.01, Math.Cos(target.latitude / Deg))) * Deg;
@@ -1408,6 +1438,32 @@ namespace AIBridge.Api
         }
 
         static object Round(double x, int digits) => double.IsNaN(x) || double.IsInfinity(x) ? null : (object)Math.Round(x, digits);
+#if DEV
+        /// <summary>Dev probe (R4-299): destroy the flown craft's root part ("die"), optionally on rails first ("rails"); says the state.</summary>
+        public static string DevKillRoot(string how)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null || v.rootPart == null) return "no craft";
+            string before = v.GetDisplayName() + " packed=" + v.packed + " parts=" + v.parts.Count + " root=" + v.rootPart.partInfo.title;
+            if ((how ?? "").Contains("rails")) v.GoOnRails();
+            v.rootPart.Die();
+            return before + " -> root Die() called; packed now " + v.packed;
+        }
+
+        static string DevOne(Vessel v) => v == null ? "null" : (object)v == null ? "destroyed-object" : "'" + v.GetDisplayName() + "' id " + v.persistentId + " packed=" + v.packed + " loaded=" + v.loaded
+            + " root=" + (v.rootPart == null ? "NULL" : v.rootPart.partInfo.title + " mission " + v.rootPart.missionID) + " parts=" + v.parts.Count + " sit=" + v.situation + " alt=" + Math.Round(v.radarAltitude, 1);
+
+        /// <summary>Dev probe (R4-299): the active craft, the autopilot's bound one, the craft near the active one.</summary>
+        public static string DevActive(string unused)
+        {
+            var sb = new StringBuilder();
+            Vessel a = FlightGlobals.ActiveVessel, b = Autopilot.I.Vessel;
+            sb.Append("active: " + DevOne(a) + "\nbound: " + (ReferenceEquals(b, null) ? "none" : DevOne(b)) + " same=" + ReferenceEquals(a, b));
+            sb.Append("\nprogram: " + (Autopilot.I.Program == null ? "none" : Autopilot.I.Program.Name + " phase " + Autopilot.I.Program.Phase + " done=" + Autopilot.I.Program.Done));
+            if (a != null) foreach (Vessel o in FlightGlobals.Vessels) if (o != null && o != a && o.mainBody == a.mainBody && Vector3d.Distance(o.GetWorldPos3D(), a.GetWorldPos3D()) < 200) sb.Append("\nnear: " + DevOne(o));
+            return sb.ToString();
+        }
+#endif
         static string F(double x, int digits) => double.IsNaN(x) ? "?" : Math.Round(x, digits).ToString(CultureInfo.InvariantCulture);
         static double Norm360(double d) { d %= 360.0; return d < 0 ? d + 360.0 : d; }
         static double Lon(double d) { d = (d + 180.0) % 360.0; if (d < 0) d += 360.0; return d - 180.0; }
@@ -1453,27 +1509,58 @@ namespace AIBridge.Api
         double touchUT = double.NaN, touchSpeed, most, tilt = double.NaN;
         bool moved;
 
-        public SettleWatch(Vessel v, Part refPart, Vector3 axis, double settleS, double aimSlope)
+        public SettleWatch(Vessel v, Part refPart, Vector3 axis, double settleS, double aimSlope, uint mission, int partsAtStart)
         {
             this.refPart = refPart;
             this.axis = axis;
             this.settleS = settleS;
             this.aimSlope = aimSlope;
-            mission = refPart != null ? refPart.missionID : 0u;
+            this.mission = mission;
+            this.partsAtStart = partsAtStart;
             ship = v.GetDisplayName();
-            foreach (Part p in v.parts) if (p != null && p.missionID == mission) partsAtStart++;
             Phase = "being lowered onto the ground";
         }
 
-        public override void Tick(Autopilot ap, Vessel v)
+        /// <summary>FORK: R4-299 (r4) -- the watch ends, saying why, when the craft is gone or broke apart so that its tilt cannot be read.</summary>
+        bool Gone(Vessel v)
         {
             // FORK: cs67 (r4) R2 test -- the craft watched destroyed, the game flying another: this watch ends (it carried on, shown as
             // engaged on the next craft launched from the pad: a destroyed craft reads as null, so the autopilot saw no change of craft)
             if (v == null || v.rootPart == null || v.rootPart.missionID != mission)
             {
-                Fail("'" + ship + "' is no longer flown (destroyed, or the game flies " + (v != null ? "'" + v.GetDisplayName() + "'" : "no craft") + "): no settle report");
-                return;
+                Fail("'" + ship + "' is no longer flown (destroyed, or the game flies " + (v != null ? "'" + v.GetDisplayName() + "'" : "no craft") + ")"
+                    + (refPart == null ? "; it BROKE APART: its root part was destroyed" : "") + ": no settle report");
+                return true;
             }
+            // FORK: R4-299 (r4) -- the part the tilt is measured on (the root part when it was placed) destroyed: the craft broke apart.
+            // A root part that dies leaves the game flying a husk of the craft (no parts, its dead root part still there, 13 m up and
+            // SUB_ORBITAL in a test, and a forced spot 1.8 m from another lander alike): the watch said "being lowered" until its
+            // 240 s, which AI Freeze's pauses had not let come after 9 minutes; the rest of the parts are other craft now
+            if (refPart == null || v.parts.Count == 0 || !v.parts.Contains(refPart))
+            {
+                int here = 0, elsewhere = 0;
+                var pieces = new List<string>();
+                foreach (Vessel o in FlightGlobals.Vessels)
+                {
+                    if (o == null || !o.loaded) continue;
+                    int n = 0;
+                    foreach (Part p in o.parts) if (p != null && p.missionID == mission) n++;
+                    if (n == 0) continue;
+                    if (o == v) here = n;
+                    else { elsewhere += n; if (pieces.Count < 4) pieces.Add("'" + o.GetDisplayName() + "' (" + n + (n == 1 ? " part" : " parts") + ")"); }
+                }
+                Fail("'" + ship + "' BROKE APART " + (double.IsNaN(touchUT) ? "as it was set down" : "on the ground")
+                    + ": its root part (the one its tilt is measured on) was destroyed; of its " + partsAtStart + " parts " + here + " are in the craft flown now"
+                    + (elsewhere > 0 ? ", " + elsewhere + " in " + string.Join(", ", pieces.ToArray()) + (pieces.Count < 4 ? "" : " and more") : "")
+                    + ". No settle report. Spawn it anew (ksp_sim spawn) at a spot clear of other craft; allow_near only where the two cannot touch");
+                return true;
+            }
+            return false;
+        }
+
+        public override void Tick(Autopilot ap, Vessel v)
+        {
+            if (Gone(v)) return;
             double ut = Planetarium.GetUniversalTime();
             tilt = SimulationApi.Tilt(refPart, axis);
             if (double.IsNaN(touchUT))
