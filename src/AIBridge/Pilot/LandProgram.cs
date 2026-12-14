@@ -41,6 +41,7 @@ namespace AIBridge.Pilot
         // FORK: R4-192 (r4) -- ballistic hops flown toward a far spot instead of a hover-and-creep, when the hop burn began
         int hops;
         double hopSince = -1;
+        bool hopHoldTold;   // FORK: R4-301 (r4) -- said once a hop that the start turn's height hold began
         const double HopFrom = 3000;
         // (hops up to three quarters of the body's radius: the damped gravity passes settle out to 1.5 radii, under circular speed;
         // a quarter, the first limit, was 15 km on Minmus and sent a 33 km hop back to the 25 m/s creep: 777 s, about 510 m/s)
@@ -647,6 +648,7 @@ namespace AIBridge.Pilot
         {
             hops++;
             hopSince = -1;
+            hopHoldTold = false;
             state = State.Hop;
             double gravity = Guidance.LocalGravity(v);
             Vector3d up = Guidance.Up(v);
@@ -692,7 +694,29 @@ namespace AIBridge.Pilot
             ap.SetAttitude(AttitudeMode.Fixed);
             double off = double.IsNaN(ap.AngleError) ? 90 : ap.AngleError;
             double share = off < 10 ? 1.0 : off < 30 ? (30 - off) / 20.0 : 0.0;
-            ap.SetThrottle(OrbitMath.Clamp(push.magnitude / Math.Max(0.5, thrustAccel), 0.05, 1.0) * share);
+            double throttle = OrbitMath.Clamp(push.magnitude / Math.Max(0.5, thrustAccel), 0.05, 1.0) * share;
+            // FORK: R4-301 (r4) -- low down, the start turn holds the height with the engine along the way it points now. The burn
+            // points 38-45 deg above the horizon and a hop starts near upright, so the craft turns 12-15 deg before the gate above lets
+            // the throttle up; a heavy hopper (3.7 t, 1.6-2.8 deg/s) fell to 3 m/s under 60 m still unburnt and the hop gave up 17 m
+            // over the ground, then crept to the spot at 25 m/s. Held only while the engines point within 60 deg of up and their
+            // sideways push is not against the burn's (within 18 deg of up, any way), aiming at a slow 2 m/s climb.
+            Vector3d axis = Guidance.ThrustAxis(v);
+            double cosUp = Vector3d.Dot(axis, up);
+            bool onTheWay = cosUp > 0.95 || Vector3d.Dot(Vector3d.Exclude(up, axis), Vector3d.Exclude(up, push)) >= 0;
+            if (height < 100 && share < 1.0 && cosUp > 0.5 && onTheWay && thrustAccel > 0)
+            {
+                double hold = OrbitMath.Clamp((gravity + 0.5 * (descentRate + 2.0)) / (thrustAccel * cosUp), 0.0, 1.0);
+                if (hold > throttle)
+                {
+                    throttle = hold;
+                    if (!hopHoldTold)
+                    {
+                        hopHoldTold = true;
+                        ap.Log.Add("hop: holding the height with the engine at " + Math.Round(height) + " m while it turns " + Math.Round(off) + " deg onto the burn");
+                    }
+                }
+            }
+            ap.SetThrottle(throttle);
         }
 
         static string RemainingDv(Vessel v)
