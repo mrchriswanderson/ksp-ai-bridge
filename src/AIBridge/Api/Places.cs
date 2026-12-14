@@ -83,6 +83,44 @@ namespace AIBridge.Api
             return false;
         }
 
+        /// <summary>
+        /// FORK: R4-300 (r4) -- the launch-site spawn point on this world nearest a place (world position), with its distance in metres
+        /// (straight, as LunaMultiplayer's safety bubble measures it) and where it is; null when the world has none. The same spawn
+        /// points that bubble uses: the space centre's facilities and the stock launch sites.
+        /// </summary>
+        internal static string NearestSpawnPoint(CelestialBody body, Vector3d world, out double meters, out double lat, out double lon)
+        {
+            meters = double.MaxValue; lat = lon = double.NaN;
+            string best = null;
+            PSystemSetup ps = PSystemSetup.Instance;
+            if (ps == null || body == null) return null;
+            if (ps.SpaceCenterFacilityLaunchSites != null)
+                foreach (PSystemSetup.SpaceCenterFacility f in ps.SpaceCenterFacilityLaunchSites)
+                {
+                    if (f == null || f.hostBody != body || f.spawnPoints == null) continue;
+                    foreach (PSystemSetup.SpaceCenterFacility.SpawnPoint sp in f.spawnPoints)
+                    {
+                        if (sp == null) continue;
+                        if (!sp.latlonaltSet) sp.SetSpawnPointLatLonAlt();
+                        double d = (body.GetWorldSurfacePosition(sp.latitude, sp.longitude, sp.altitude) - world).magnitude;
+                        if (d < meters) { meters = d; best = f.name; lat = sp.latitude; lon = sp.longitude; }
+                    }
+                }
+            if (ps.StockLaunchSites != null)
+                foreach (LaunchSite site in ps.StockLaunchSites)
+                {
+                    if (site == null || site.Body != body || site.spawnPoints == null) continue;
+                    foreach (LaunchSite.SpawnPoint sp in site.spawnPoints)
+                    {
+                        if (sp == null) continue;
+                        if (!sp.latlonaltSet) sp.SetSpawnPointLatLonAlt();
+                        double d = (body.GetWorldSurfacePosition(sp.latitude, sp.longitude, sp.altitude) - world).magnitude;
+                        if (d < meters) { meters = d; best = site.name; lat = sp.latitude; lon = sp.longitude; }
+                    }
+                }
+            return best;
+        }
+
         /// <summary>Which way (compass degrees) a spawn point faces over the ground: a craft is put down facing that way.</summary>
         static double Heading(CelestialBody body, Transform t)
         {

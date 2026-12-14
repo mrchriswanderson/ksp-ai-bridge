@@ -377,6 +377,8 @@ namespace AIBridge.Api
             if (mine == null) throw new ApiException("This kerbal has no inventory.");
             if (!v.LandedOrSplashed || !ctl.In(eva.st_idle_gr, eva.st_idle_b_gr)) throw new ApiException("A part is set down only by a kerbal standing still on the ground (" + ctl.State + ").");
             if (eva.PartPlacementMode) { try { mine.CancelPartPlacementMode(); } catch (Exception) { } yield return null; }
+            string bubble = InBubble(v, (Vector3d)eva.transform.position, 3.0, null);   // FORK: R4-300 (r4)
+            if (bubble != null) throw new ApiException(bubble);
             var r = new JObj();
             StoredPart slot = Stored(mine).Find(s => Matches(s, want));
             if (slot == null)
@@ -447,6 +449,8 @@ namespace AIBridge.Api
                 throw new ApiException("Not set down: " + inTheWay + " is " + Math.Round(nearest, 2) + " m from where " + title + " would go (" + Math.Round((at - (Vector3d)eva.transform.position).magnitude, 1)
                     + " m in front of " + v.GetDisplayName() + "). Face open ground first (ksp_eva walk heading=<a clear way> distance_m=2), then place again. " + title + " is in the kerbal's inventory."
                     + (r.Count > 0 ? " Done so far: " + Json.Write(r) : ""));
+            bubble = InBubble(v, at, 0.0, r);   // FORK: R4-300 (r4) -- where the preview put it
+            if (bubble != null) throw new ApiException(bubble);
             StoredPart sp = Stored(mine).Find(s => s.slotIndex == index && s.partName == slot.partName);
             if (sp == null) throw new ApiException(title + " left the inventory while it was being placed: nothing was set down.");
             Vessel placed = SpawnDeployed(sp, ap, v, at, facing, out string failed);
@@ -492,7 +496,19 @@ namespace AIBridge.Api
                 if (other == null || other == v || !other.loaded || other.isEVA) continue;
                 foreach (Part p in other.parts) if (p.FindModuleImplementing<ModuleGroundPart>() != null && DistanceTo(p, eva.transform.position) < 30) pool.Add(p);
             }
-            if (pool.Count == 0) throw new ApiException("No deployed ground part within 30 m.");
+            if (pool.Count == 0)
+            {
+                // FORK: R4-300 (r4) -- a deployed craft that is there but not loaded (LunaMultiplayer's safety bubble) said, not "none"
+                foreach (Vessel other in FlightGlobals.Vessels)
+                {
+                    if (other == null || other == v || other.loaded || !IsDeployed(other) || other.mainBody != v.mainBody) continue;
+                    double d = (other.mainBody.GetWorldSurfacePosition(other.latitude, other.longitude, other.altitude) - (Vector3d)eva.transform.position).magnitude;
+                    if (d >= 30) continue;
+                    throw new ApiException("'" + other.GetDisplayName() + "' (id " + other.persistentId + ") stands " + Math.Round(d, 1) + " m away, but the game has not loaded it, so it cannot be picked up: "
+                        + (NotLoadedWhy(other) ?? "not loaded") + ". Recover it from the space centre instead (ksp_vessels action=recover name=" + other.persistentId + ").");
+                }
+                throw new ApiException("No deployed ground part within 30 m.");
+            }
             List<Part> found = PartApi.Select(pool, selector);
             if (found.Count != 1) throw new ApiException(found.Count + " deployed parts match '" + selector + "': give its id.");
             Part part = found[0];
@@ -550,6 +566,51 @@ namespace AIBridge.Api
 
         /// <summary>ksp_science action=deployed: every deployed science station (the game keeps them loaded or not), its power,
         /// its parts and what each experiment has made and sent; and deployed parts with no station.</summary>
+        /// <summary>FORK: R4-300 (r4) -- a craft of deployed parts (a station, an experiment, a ground part).</summary>
+        static bool IsDeployed(Vessel x) => x.vesselType == VesselType.DeployedScienceController || x.vesselType == VesselType.DeployedSciencePart || x.vesselType == VesselType.DeployedGroundPart;
+
+        /// <summary>FORK: R4-300 (r4) -- why an unloaded deployed craft is not loaded, when it is LunaMultiplayer's safety bubble; else null.</summary>
+        static string NotLoadedWhy(Vessel x)
+        {
+            Vector3d at = x.mainBody.GetWorldSurfacePosition(x.latitude, x.longitude, x.altitude);
+            string words = Multiplayer.SafetyBubbleAt(x.mainBody, at, out double _, out double _, out double _, out double _);
+            return words == null ? null : "it stands " + words + " (in every player's game), so it never loads while another craft is flown and no station reads it";
+        }
+
+        /// <summary>
+        /// FORK: R4-300 (r4) -- a part set down at this place (with margin m more) would be inside a LunaMultiplayer server's safety bubble:
+        /// the refusal, with the way out; null when clear or not on a server. A station set down 100 m from the runway's spawn point was
+        /// never loaded: the place reply said placed false, and neither the deployed read nor retrieve saw it.
+        /// </summary>
+        static string InBubble(Vessel kerbal, Vector3d at, double margin, JObj doneSoFar)
+        {
+            CelestialBody body = kerbal.mainBody;
+            if (Multiplayer.SafetyBubbleAt(body, at, out double bubbleM, out double fromM, out double spLat, out double spLon) == null)
+            {
+                if (!(margin > 0) || double.IsNaN(bubbleM) || !(fromM < bubbleM + margin)) return null;
+            }
+            if (double.IsNaN(fromM)) return null;
+            double lat = body.GetLatitude(at), lon = body.GetLongitude(at);
+            double away = SurfaceApi.Bearing(spLat, spLon, lat, lon);
+            return "Not set down: that spot is " + Math.Round(fromM) + " m from a launch site's spawn point, and this LunaMultiplayer server's safety bubble reaches " + Math.Round(bubbleM)
+                + " m: inside it the game loads no craft but the one flown, so a deployed part there would never load (no science, no pick-up) in anyone's game. Walk out first: about "
+                + Math.Ceiling(bubbleM - fromM + margin + 5.0) + " m on bearing " + Math.Round(away) + " (away from the spawn point), then place again."
+                + (doneSoFar != null && doneSoFar.Count > 0 ? " Done so far: " + Json.Write(doneSoFar) : "");
+        }
+
+#if DEV
+        /// <summary>Dev probe (R4-300): "lat,lon" on Kerbin: the nearest launch-site spawn point and the distance, as the safety bubble measures it.</summary>
+        public static string DevBubble(string latlon)
+        {
+            string[] f = (latlon ?? "").Split(',');
+            CelestialBody k = FlightGlobals.GetHomeBody();
+            double lat = double.Parse(f[0], System.Globalization.CultureInfo.InvariantCulture), lon = double.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture);
+            Vector3d at = k.GetWorldSurfacePosition(lat, lon, k.TerrainAltitude(lat, lon, true));
+            string site = Places.NearestSpawnPoint(k, at, out double d, out double spLat, out double spLon);
+            return site + " " + Math.Round(d, 1) + " m (spawn point " + Math.Round(spLat, 5) + ", " + Math.Round(spLon, 5) + "), walk bearing " + Math.Round(SurfaceApi.Bearing(spLat, spLon, lat, lon));
+        }
+#endif
+
         internal static object Deployed(Args a)
         {
             string bodyName = a.Str("body");
@@ -619,7 +680,21 @@ namespace AIBridge.Api
                 }
             }
             if (loose.Count > 0) o.Add("not_in_a_station", loose);
-            if (stations.Count == 0 && loose.Count == 0)
+            // FORK: R4-300 (r4) -- deployed craft the game has not loaded and no station knows: on a LunaMultiplayer server one set down
+            // in the safety bubble (100 m round a launch site's spawn point) is never loaded, so it showed as "Nothing deployed"
+            var unloaded = new List<object>();
+            foreach (Vessel x in FlightGlobals.Vessels)
+            {
+                if (x == null || x.loaded || !IsDeployed(x) || x.protoVessel == null) continue;
+                if (!string.IsNullOrEmpty(bodyName) && !x.mainBody.bodyName.Equals(bodyName, StringComparison.OrdinalIgnoreCase)) continue;
+                bool known = false;
+                foreach (ProtoPartSnapshot pp in x.protoVessel.protoPartSnapshots) if (pp != null && inStation.Contains(pp.persistentId)) known = true;
+                if (known || unloaded.Count >= 10) continue;
+                unloaded.Add(new JObj().Add("craft", x.GetDisplayName()).Add("id", x.persistentId).Add("body", x.mainBody.bodyName)
+                    .Add("lat", Math.Round(x.latitude, 5)).Add("lon", Math.Round(x.longitude, 5)).Add("why", NotLoadedWhy(x) ?? "not loaded: the game loads craft near the one flown (about 2.5 km on the ground)"));
+            }
+            if (unloaded.Count > 0) o.Add("not_loaded", unloaded);
+            if (stations.Count == 0 && loose.Count == 0 && unloaded.Count == 0)
                 o.Add("note", ds == null ? "No deployed science in this game (Breaking Ground is not running, or nothing has been deployed)." : "Nothing deployed" + (string.IsNullOrEmpty(bodyName) ? "" : " on " + bodyName) + ".");
             return o;
         }

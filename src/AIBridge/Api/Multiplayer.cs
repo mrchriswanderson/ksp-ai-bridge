@@ -308,6 +308,26 @@ namespace AIBridge.Api
         /// </summary>
         public static int? CrewRespawnSeconds() => Connected && ServerSetting("CrewRespawnSeconds") is int s ? s : (int?)null;
 
+        /// <summary>
+        /// FORK: R4-300 (r4) -- on a LunaMultiplayer server, whether a place is inside its safety bubble (SafetyBubbleDistance round every
+        /// launch site's spawn point): LMP loads no craft there but the one flown, so a part set down there stays unloaded (no deployed
+        /// science, no pick-up) in every game. Null when not on a server, no bubble, or outside it; else the words, and the bubble's
+        /// size, the distance and the nearest spawn point.
+        /// </summary>
+        public static string SafetyBubbleAt(CelestialBody body, Vector3d world, out double bubbleM, out double fromM, out double spLat, out double spLon)
+        {
+            bubbleM = fromM = spLat = spLon = double.NaN;
+            if (!Connected || body == null) return null;
+            object b = ServerSetting("SafetyBubbleDistance");
+            if (b == null) return null;
+            try { bubbleM = Convert.ToDouble(b, System.Globalization.CultureInfo.InvariantCulture); } catch (Exception) { return null; }
+            if (!(bubbleM > 0)) return null;
+            string site = global::AIBridge.Api.Places.NearestSpawnPoint(body, world, out fromM, out spLat, out spLon);
+            if (site == null || fromM >= bubbleM) return null;
+            return "inside LunaMultiplayer's safety bubble: " + Math.Round(fromM) + " m from the " + site + "'s spawn point, and this server's bubble reaches "
+                + Math.Round(bubbleM) + " m; there the game loads no craft but the one flown";
+        }
+
         static object ServerSetting(string name)
         {
             try

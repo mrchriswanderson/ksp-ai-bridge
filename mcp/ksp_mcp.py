@@ -2033,7 +2033,9 @@ def t_dock(a):
       place - set a Breaking Ground deployable part down and deploy it (standing still on the ground): the game's own
         Deploy and placement, about 1 m in front of the kerbal (turn it by walking a step that way first). The part comes
         from the kerbal or, taken first, from a container in reach; make_room=true stores the jetpack (then the parachute)
-        in that container to make room. Refused, nothing used, when something stands where it would go. The reply gives
+        in that container to make room. Refused, nothing used, when something stands where it would go, and on a
+        LunaMultiplayer server inside its safety bubble (100 m or so round a launch site's spawn point: there no craft but
+        the one flown is loaded, so the part would never work; the refusal says how far to walk out). The reply gives
         the part's id, its power and connection state and the station it reports to.
       retrieve - pick a deployed part up into the kerbal's inventory again (part: its id).
       Deployed science: ksp_science action=deployed. An Experiment Control Station links deployed parts within 20 m,
@@ -2443,7 +2445,8 @@ def t_universe(a):
       transmitting gives less. action=deployed (any distance, loaded or not; body= one world): Breaking Ground
       deployed science: each Experiment Control Station, whether powered (power units made of needed), its parts,
       and each experiment's science made, sent and stored against its limit (made_pct, sent_pct); deployed parts
-      linked to no station, with why (out of the station's 20 m, or the station has that experiment already).
+      linked to no station, with why (out of the station's 20 m, or the station has that experiment already);
+      not_loaded: deployed craft the game has not loaded and no station knows, with why (on a server, the safety bubble).
       Parts are set down with ksp_eva place.""",
       {"action": enum("status", "run", "transmit", "reset", "restore", "archive", "survey", "survey_stop", "collect", "deployed"), "experiment": STR, "body": STR,
        "experiments": {"type": "array", "items": STR, "description": "survey: the experiments to run (ids or titles, e.g. [\"gravityScan\"]); default every one aboard that can run more than once."},
