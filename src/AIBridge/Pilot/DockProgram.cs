@@ -20,6 +20,8 @@ namespace AIBridge.Pilot
         public double? Roll;
         /// <summary>FORK: R4-292 (r4) -- fly even when the monopropellant estimate after the test pulses says it does not reach the port.</summary>
         public bool Anyway;
+        bool estimateDue;
+        double estimateFrom = -1;
 
         enum State { Align, Pulse, Clear, Standoff, Approach, Capture }
         State state = State.Align;
@@ -206,7 +208,7 @@ namespace AIBridge.Pilot
                         // mass leaves Lab B4 drifting at 0.56 m/s); faster, brake first (left out after 15 s, or above 1 m/s).
                         if (push.Pulsed) state = AfterAlign();
                         else if (relSpeed < Math.Min(1.0, 0.03 * range + 0.02)) state = State.Pulse;
-                        else if (relSpeed > 1.0 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); }
+                        else if (relSpeed > 1.0 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); estimateDue = true; estimateFrom = ut; }
                         else Phase = "lined up, braking before the test pulses, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from the port";
                     }
                     break;
@@ -222,10 +224,7 @@ namespace AIBridge.Pilot
                     }
                     state = AfterAlign();
                     wantedVelocity = Vector3d.zero;
-                    // FORK: R4-292 (r4) -- the monopropellant the way in takes, from the measured push, before it moves (a dock started
-                    // 1,214 m out on 200 units ran low 609 m from the port, 608 m off its axis: the pull between two orbits that far
-                    // apart cost more than the moving)
-                    if (MonoShort(ap, v)) return;
+                    estimateDue = true; estimateFrom = ut;   // FORK: R4-292 (r4)
                     break;
                 }
 
@@ -266,6 +265,23 @@ namespace AIBridge.Pilot
                     if (axial < -0.3 || (axial < 4 && lateral > 1.0 + 0.3 * Math.Max(0, axial))) Retreat(ap, "came in " + Math.Round(lateral, 1) + " m off the line");
                     break;
                 }
+            }
+
+            // FORK: R4-292 (r4) -- the monopropellant the way in takes, once the push is known: from the test pulses (at rest, before it
+            // moves), else from the push and the rate measured on the way (two craft on one orbit a kilometre apart differ by n x d, about
+            // 4 m/s, so far out the pulses are left out). A dock started 1,214 m out on 200 units ran low 609 m from the port, 608 m off
+            // its axis: the pull between two orbits that far apart cost more than the moving. Not enough: the program ends there,
+            // without braking (the craft keeps the drift of its orbit; ksp_plan approach plans from it).
+            if (estimateDue && abortSince < 0 && !stoppingDry)
+            {
+                double upm = push.UnitsPerMs > 0 ? push.UnitsPerMs : push.Measured >= 0 && push.MonoPeak > 0 ? push.MonoPeak / push.Accel : -1;
+                if (upm > 0)
+                {
+                    estimateDue = false;
+                    string why = MonoShort(ap, v, upm);
+                    if (why != null) { Fail(why); return; }
+                }
+                else if (ut - estimateFrom > 90) { estimateDue = false; ap.Log.Add("no monopropellant estimate for the way in: the push and its rate were not read in 90 s"); }
             }
 
             // FORK: R4-260 (r4) -- only what it takes to stop is left (at the highest rate seen): stop here, short of the port, rather than
@@ -314,6 +330,8 @@ namespace AIBridge.Pilot
         /// the measured push stops from in half of it), the crawl in at the end, the speed it has now, and the pull between the two orbits
         /// (the target's tide: n²(3(d·up)up - d) for a craft d metres from it, n its orbit's mean motion) held off all the way; and the seconds.
         /// </summary>
+        const double HoldCost = 0.005;
+
         double WayInDv(double top, double v0, Vessel v, out double seconds, out double pullDv)
         {
             seconds = 0; pullDv = 0;
@@ -342,44 +360,48 @@ namespace AIBridge.Pilot
                 double pull = (tide(a) + 4.0 * tide((a + b) / 2.0) + tide(b)) / 6.0 * t;
                 pullDv += pull; dv += pull; seconds += t;
             }
+            // holding the attitude and the line all the way, beyond the pull: 0.003-0.006 m/s² of the push in two recorded docks
+            // (212 m, docked on 65 units; 1,214 m, ran low 609 m short)
+            dv += HoldCost * seconds;
             return dv;
         }
 
         /// <summary>
         /// FORK: R4-292 (r4) -- after the test pulses: the monopropellant the way in takes at the program's speeds (m/s from WayInDv, units
         /// per m/s as the pulses used them). Short of what is left (5 units kept): fails here, at rest, with what it would take, a speed
-        /// that would fit if one does, and the main-engine approach; under 60 % of it: fine; between: an event. True when it failed.
+        /// that would fit if one does, and the main-engine approach (returned: the program ends with it); under 60 % of it: an event, null;
+        /// between: a warning event, null.
         /// </summary>
-        bool MonoShort(Autopilot ap, Vessel v)
+        string MonoShort(Autopilot ap, Vessel v, double upm)
         {
-            if (push.UnitsPerMs <= 0) { ap.Log.Add("no monopropellant estimate for the way in: the test pulses did not read the push (it is measured on the way)"); return false; }
             double left = push.MonoLeft;
+            string per = push.UnitsPerMs > 0 ? "the " + Math.Round(upm, 1) + " units per m/s the test pulses used" : "about " + Math.Round(upm, 1) + " units per m/s (the rate at full push over the push measured on the way)";
             double far = Math.Max(0, (Route()[0]).magnitude - 40);
             double top = OrbitMath.Clamp(push.BrakeSpeed(far), Math.Min(MaxSpeed, 0.5), SpeedGiven ? MaxSpeed : 5.0);
             double dv = WayInDv(top, relSpeed, v, out double secs, out double pull);
-            double units = dv * push.UnitsPerMs;
-            string sums = Math.Round(units) + " units of monopropellant (" + Math.Round(dv, 1) + " m/s at the " + Math.Round(push.UnitsPerMs, 1) + " units per m/s the test pulses used: "
+            double units = dv * upm;
+            string sums = Math.Round(units) + " units of monopropellant (" + Math.Round(dv, 1) + " m/s at " + per + ": "
                 + Math.Round(Route().Count > 2 ? PathLength() : axial) + " m to fly at up to " + Math.Round(top, 1) + " m/s for about " + Math.Round(secs / 60.0) + " min, of which "
-                + Math.Round(pull, 1) + " m/s holds off the pull between the two orbits, " + Math.Round(lateral) + " m off the port's axis and " + Math.Round(axial) + " m out along it)";
-            if (units < 0.6 * left) { ap.Log.Add("monopropellant for the way in: about " + sums + "; " + Math.Round(left, 1) + " left"); return false; }
+                + Math.Round(pull, 1) + " m/s holds off the pull between the two orbits and " + Math.Round(HoldCost * secs, 1) + " m/s holds the attitude and the line; "
+                + Math.Round(lateral) + " m off the port's axis and " + Math.Round(axial) + " m out along it)";
+            if (units < 0.6 * left) { ap.Log.Add("monopropellant for the way in: about " + sums + "; " + Math.Round(left, 1) + " left"); return null; }
             if (units <= left - 5.0 || Anyway)
             {
                 ap.Log.Add("monopropellant for the way in may be tight: about " + sums + "; " + Math.Round(left, 1) + " left" + (units > left - 5.0 ? " (anyway: flying it)" : ""));
-                return false;
+                return null;
             }
             // a speed that would fit: the pull grows with the time taken, the starts and stops with the speed
             string faster = "";
             double bestU = double.MaxValue, bestS = 0;
             foreach (double s in new[] { 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0 })
             {
-                double u = WayInDv(Math.Min(s, Math.Max(0.5, push.BrakeSpeed(far))), relSpeed, v, out double _, out double _) * push.UnitsPerMs;
+                double u = WayInDv(Math.Min(s, Math.Max(0.5, push.BrakeSpeed(far))), relSpeed, v, out double _, out double _) * upm;
                 if (u < bestU) { bestU = u; bestS = s; }
             }
             if (bestU <= left - 5.0 && Math.Abs(bestS - top) > 0.2) faster = " At speed=" + bestS + " it would take about " + Math.Round(bestU) + " units (dock again with that speed).";
-            Fail("not flown: the way in needs about " + sums + ", and " + Math.Round(left, 1) + " units are left." + faster
-                + " Close in with the main engine first: ksp_plan maneuver=approach (two burns that stop the craft about 150 m out on the port's axis), then dock again; anyway=true flies it regardless. "
-                + Describe());
-            return true;
+            return "stopped before the way in: it needs about " + sums + ", and " + Math.Round(left, 1) + " units are left." + faster
+                + " Close in with the main engine first: ksp_plan maneuver=approach (two burns that stop the craft about 150 m out on the port's axis), then dock again; anyway=true flies it regardless."
+                + " The craft keeps the drift it has (not braked). " + Describe();
         }
 
         double PathLength()
