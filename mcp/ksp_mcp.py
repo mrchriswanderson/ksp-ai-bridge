@@ -1657,7 +1657,7 @@ def t_ascent(a):
        "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit)."),
        "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true)."),
        # FORK: R4-188 (r4) -- correct aimed at a landing
-       "lat": desc(NUM, "correct: aim the landing at this latitude (with lon) on 'body' (a world with air)."), "lon": NUM,
+       "lat": desc(NUM, "correct: aim the landing at this latitude (with lon) on 'body' (a world with air). On a world without air: the arrival's plane over this spot (lat and lon, or target), passed on the first turn of a low orbit from the periapsis (arrival.spot says how far off and when); with inclination_deg too, the plane with that inclination nearest the spot."), "lon": NUM,
        "place": desc(STR, "correct: aim the landing at a named place on Kerbin (launchpad, runway, ...)."),
        "target": desc(STR, "correct: aim the landing beside this landed craft (name or id)."),
        "periapsis_min_km": desc(NUM, "correct, aimed: the entry corridor's lowest periapsis (default 35 % of the air's depth)."),
@@ -1667,6 +1667,9 @@ def t_ascent(a):
        # FORK: R4-227 (r4) -- correct with the arrival's inclination
        "inclination_deg": desc(NUM, "correct (no landing spot): the arrival's inclination at the body, 0-180 degrees (0 = round its equator the way it turns, 90 = over its poles, above 90 = against its turn); the burn sets it with periapsis_km."),
        "inclination_within_deg": desc(NUM, "correct with inclination_deg: how far the inclination may be from it (default 2)."),
+       # FORK: R4-286 (r4) -- the plane chosen: a LAN, or a spot on a world without air
+       "lan_deg": desc(NUM, "correct with inclination_deg: the arrival's longitude of the ascending node (a contract orbit's LAN). An inclination allows two planes on the way in; the reply's 'planes' lists those found, and lan_deg picks the nearer, then trims the LAN with the burn as far as small burns move the way in."),
+       "lan_within_deg": desc(NUM, "correct with lan_deg: how far the LAN may be from it (default 5)."),
        # FORK: R4-258 (r4) -- the rendezvous's earliest burn
        # FORK: R4-272 (r4) -- transfer and match_planes too; the latest of ut, in_seconds and min_lead_s counts
        "min_lead_s": desc(NUM, "transfer, rendezvous, match_planes: the earliest burn, in seconds from now (default 90, 60, 30; time to turn the craft). With ut or in_seconds the latest counts."),
@@ -1682,7 +1685,7 @@ def t_plan(a):
     # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
                                   "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
-                                  "inclination_deg", "inclination_within_deg", "min_lead_s", "same_period"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s
+                                  "inclination_deg", "inclination_within_deg", "lan_deg", "lan_within_deg", "min_lead_s", "same_period"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s
 
 
 @tool("ksp_node",
