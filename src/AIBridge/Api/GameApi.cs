@@ -534,7 +534,7 @@ namespace AIBridge.Api
             Rpc.Sync("activity", "Recent AI Bridge activity log. params: {count}", Activity).AlwaysAllowed = true;
             Rpc.Sync("list_saves", "List save games.", ListSaves).AlwaysAllowed = true;
             Rpc.Async("load_save", "Load a save game. params: {name}", LoadSave);
-            Rpc.Async("new_save", "Create and start a new save. params: {name, mode: sandbox|science|career}", NewSave);
+            Rpc.Async("new_save", "Create and start a new save (stock Normal difficulty, but Kerbal G-limits on). params: {name, mode: sandbox|science|career, kerbal_g_limits: bool (true; false = the stock Normal setting, off)}", NewSave);
             Rpc.Async("goto", "Change scene. params: {scene: space_center|vab|sph|tracking_station|main_menu}", Goto);
             Rpc.Sync("navball", "Minimise the navball (the tab that folds it away at the bottom of the flight screen) and keep it minimised, at every new flight and after the map, until told otherwise or the game is closed; or bring it back. params: {down: bool (default true)}. With no params it only says how it is.", a =>
             {
@@ -1013,9 +1013,15 @@ namespace AIBridge.Api
                 default: throw new ApiException("mode must be sandbox, science or career");
             }
             GameParameters parameters = GameParameters.GetDefaultParameters(mode, GameParameters.Preset.Normal);
+            // FORK: R4-312 (r4) -- Kerbal G-limits ON in a new save, our standard game settings (stock Normal has them off):
+            // kerbal_g_limits=false keeps the stock setting
+            bool gLimits = c.Args.Bool("kerbal_g_limits", true);
+            GameParameters.AdvancedParams advanced = parameters.CustomParams<GameParameters.AdvancedParams>();
+            advanced.GKerbalLimits = gLimits;
+            advanced.KerbalGToleranceMult = 1f;
             HighLogic.CurrentGame = GamePersistence.CreateNewGame(name, mode, parameters, "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.None);
             GameEvents.onGameNewStart.Fire();
-            host.Note("created " + mode.ToString().ToLowerInvariant() + " save '" + name + "'");
+            host.Note("created " + mode.ToString().ToLowerInvariant() + " save '" + name + "', Kerbal G-limits " + (gLimits ? "on" : "off"));
             HighLogic.CurrentGame.Start();
             yield return SceneWatch.WaitFor(GameScenes.SPACECENTER, 180f);
             if (c.Args.Bool("skip_intro", true))

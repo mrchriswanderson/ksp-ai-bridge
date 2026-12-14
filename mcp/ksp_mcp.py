@@ -751,8 +751,10 @@ def t_start(a):
 
 @tool("ksp_saves",
       """Save games. action=list shows them; load opens one (ends at the Space Center); new creates a save
-      (mode sandbox, science or career; sandbox has every part unlocked and no money) and opens it.""",
-      {"action": enum("list", "load", "new"), "name": STR, "mode": enum("sandbox", "science", "career")},
+      (mode sandbox, science or career; sandbox has every part unlocked and no money) and opens it, at stock Normal
+      difficulty but with Kerbal G-limits on (a crew can black out under long high g, as on our servers;
+      kerbal_g_limits=false for the stock setting, off).""",
+      {"action": enum("list", "load", "new"), "name": STR, "mode": enum("sandbox", "science", "career"), "kerbal_g_limits": BOOL},
       ["action"], title="Save games")
 def t_saves(a):
     action = a["action"]
@@ -762,7 +764,7 @@ def t_saves(a):
         raise BridgeError("Give the save's name.")
     if action == "load":
         return text(slow_rpc("load_save", {"name": a["name"]}))
-    return text(slow_rpc("new_save", clean(a, "name", "mode")))
+    return text(slow_rpc("new_save", clean(a, "name", "mode", "kerbal_g_limits")))
 
 
 @tool("ksp_goto",
