@@ -335,7 +335,7 @@ namespace AIBridge.Pilot
                     {
                         int lost = partsAtStart - v.parts.Count;
                         // FORK: R4-169 (r4) -- a craft with legs or wheels lying more than 30 deg from upright has tipped over (a capsule on its side is normal)
-                        double tiltNow = Vector3d.Angle((Vector3d)v.transform.up, Guidance.Up(v));
+                        double tiltNow = Vector3d.Angle(Guidance.ThrustAxis(v), Guidance.Up(v));   // FORK: R4-281 (r4) -- engines' push (else control point), not the root part
                         if (!v.Splashed && HasLegsOrWheels(v) && tiltNow > LandProgram.TippedDeg)
                         {
                             Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 3) + ", longitude " + Math.Round(v.longitude, 3)

@@ -49,9 +49,11 @@ namespace AIBridge.Api
             // ground: a Mun lander on its side lost its ascent stage); anyway=true flies it regardless
             if ((v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH) && !a.Bool("anyway", false))
             {
-                double tilt = Vector3d.Angle((Vector3d)v.transform.up, (v.CoMD - body.position).normalized);
+                double tilt = Vector3d.Angle(Guidance.ThrustAxis(v), (v.CoMD - body.position).normalized);   // FORK: R4-281 (r4) -- the engines' push, not the root part
                 if (tilt > 45) throw new ApiException("The craft lies " + Math.Round(tilt) + "° from upright (more than 45°): an ascent would push it along the ground. Nothing was done. Right it first (reaction wheels, ksp_attitude up) or give anyway=true.");
             }
+            // FORK: R4-281 (r4) -- engines that push far from the control point's nose: refused (the ascent points the nose)
+            if (Guidance.ThrustAgainstNose(v, "the ascent") is string against) throw new ApiException(against);
             double floor = body.atmosphere ? body.atmosphereDepth : 5000;
             var p = new AscentProgram();
             p.TargetAltitude = a.Has("altitude_km") ? a.Num("altitude_km") * 1000.0 : a.Num("altitude_m", body.atmosphere ? body.atmosphereDepth + 10000 : Math.Max(15000, body.Radius * 0.05));
@@ -88,6 +90,8 @@ namespace AIBridge.Api
             // FORK: R4-55 (r4) -- the path to the node checked here, so the refusal is the reply (it came one tick after "engaged")
             string path = NodeProgram.PathProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime());
             if (path != null) throw new ApiException(path + " Nothing was burned: plan a node before that point.");
+            // FORK: R4-281 (r4) -- engines that push far from the control point's nose: refused (the burn points the nose)
+            if (Guidance.ThrustAgainstNose(v, "the burn") is string against) throw new ApiException(against);
             // FORK: R4-271 (r4) -- no tolerance given: the program picks it (0.002 m/s for a node under 10 m/s, else 0.02)
             var p = new NodeProgram { UseWarp = a.Bool("warp", true), AutoStage = a.Bool("autostage", true),
                 Tolerance = a.Has("tolerance") ? OrbitMath.Clamp(a.Num("tolerance"), 0.001, 5) : double.NaN };
@@ -124,6 +128,9 @@ namespace AIBridge.Api
             List<string> touch = a.Strings("science_on_touch");
             // FORK: R4-188 (r4) -- read only; R4-275 -- on an airless world with a spot: the plan an aimed landing would fly now
             if (a.Bool("predict", false)) return !body.atmosphere && SurfaceApi.HasSpot(a) ? PredictAirless(a, v) : PredictLanding(a, v);
+            // FORK: R4-281 (r4) -- engines that push far from the control point's nose: refused (the de-orbit burn and the descent point
+            // the nose; an inverted lander's de-orbit pushed pro-grade)
+            if (Guidance.ThrustAgainstNose(v, "the landing") is string against) throw new ApiException(against);
             object started = body.atmosphere && v.altitude < body.sphereOfInfluence ? LandInAtmosphere(a, v, warp) : LandOnAirless(a, v, warp, autostage);
             if (touch.Count > 0 && Autopilot.I.Program != null)
             {

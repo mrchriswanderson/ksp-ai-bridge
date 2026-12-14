@@ -177,7 +177,7 @@ namespace AIBridge.Pilot
             if (v.LandedOrSplashed && state != State.Settled)
             {
                 // FORK: R4-58 (r4) -- the touchdown as it was: speeds and tilt, for the result
-                if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle((Vector3d)v.transform.up, up); }
+                if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle(Guidance.ThrustAxis(v), up); }
                 ap.SetThrottle(0);
                 state = State.Settled;
                 if (settledSince < 0) settledSince = ut;   // FORK: R4-138 (r4) -- kept through the legs' bounce (see Settled)
@@ -375,7 +375,9 @@ namespace AIBridge.Pilot
                     // FORK: R4-58 (r4) -- the final band: no drift toward the target in it, a firmer lean against the drift, and a hold
                     // (descent stopped) until the drift and the tilt are small; then straight down
                     bool band = NullDrift && !InAtmosphere && height < FinalBand && thrustAccel > gravity * 1.05;
-                    double tilt = Vector3d.Angle((Vector3d)v.transform.up, up);
+                    // FORK: R4-281 (r4) -- upright, the hover's lift and the verdict read the engines' push, not the root part (an inverted
+                    // lander standing on its legs read 179.9 deg and hovered 51 s for a tilt it could never lose)
+                    double tilt = Vector3d.Angle(Guidance.ThrustAxis(v), up);
                     // FORK: R4-151 (r4) -- a hover that ends gives the next its own time (upstream timed every hover from the first: a lander
                     // that bounced on a slope after touching down at 0.1 m/s sideways "gave up after 20 s" at once)
                     if (band && !straightDown && horizontalSpeed < DriftOk && tilt < TiltOk) { straightDown = true; hoverSince = -1; }
@@ -429,7 +431,7 @@ namespace AIBridge.Pilot
                     }
                     // FORK: R4-130 (r4) -- in the final band the thrust is tilted against the drift: only its upward share holds the height
                     // FORK: R4-151 (r4) -- and all the way down after the drop
-                    double lift = band || fromDrop ? Math.Max(0.7, Vector3d.Dot((Vector3d)v.transform.up, up)) : 1.0;
+                    double lift = band || fromDrop ? Math.Max(0.7, Vector3d.Dot(Guidance.ThrustAxis(v), up)) : 1.0;
                     double throttle = OrbitMath.Clamp(accel / Math.Max(0.1, thrustAccel * lift), 0.0, 1.0);
                     // FORK: R4-151 (r4) -- the whole engine back if the limited thrust falls behind the braking curve for a second
                     if (limited != null && throttle >= 0.999 && falling > curve + 3.0)
@@ -448,7 +450,7 @@ namespace AIBridge.Pilot
                         if (ut - stillSince > 3.0)
                         {
                             stillSince = -1; heldUp = true;
-                            if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle((Vector3d)v.transform.up, up); }
+                            if (double.IsNaN(tdDown)) { tdDown = descentRate; tdSideways = horizontalSpeed; tdTilt = Vector3d.Angle(Guidance.ThrustAxis(v), up); }
                             ap.SetThrottle(0);
                             state = State.Settled;
                             settledSince = ut;
@@ -492,7 +494,7 @@ namespace AIBridge.Pilot
                     {
                         // FORK: R4-58 (r4) -- the touchdown's speeds and tilt, the tilt now, and a hover that ran out
                         string touch = double.IsNaN(tdDown) ? "" : "; touched down at " + Math.Round(tdDown, 1) + " m/s down, " + Math.Round(tdSideways, 1) + " m/s sideways, "
-                            + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle((Vector3d)v.transform.up, up), 1) + " deg)"
+                            + Math.Round(tdTilt, 1) + " deg from upright (now " + Math.Round(Vector3d.Angle(Guidance.ThrustAxis(v), up), 1) + " deg)"
                             + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(HoverMaxFor(gravity)) + " s with the drift not nulled" : "")
                             + (liftOffs > 0 ? "; it lifted off again " + liftOffs + " time" + (liftOffs == 1 ? "" : "s") + " after touching down" : "")   // FORK: R4-195 (r4)
                             + (!v.LandedOrSplashed && height >= 1.0 ? "; resting " + Math.Round(height, 1) + " m above the ground below (on parts or a rock): " + (CraftNear(body, v.GetWorldPos3D(), v, 100, out double _) ?? "no other craft within 100 m") : "");
@@ -501,7 +503,7 @@ namespace AIBridge.Pilot
                                + "; ground slope " + Math.Round(FlatGround.Slope(body, v.latitude, v.longitude), 1) + " deg"   // FORK: R4-152 (r4)
                                + DvUsedNote(v);   // FORK: R4-261 (r4) follow-up
                         // FORK: R4-169 (r4) -- a craft lying more than 30 deg from upright has tipped over: a failure (a flight plan stops), not "landed"
-                        double tiltNow = Vector3d.Angle((Vector3d)v.transform.up, up);
+                        double tiltNow = Vector3d.Angle(Guidance.ThrustAxis(v), up);
                         if (!v.Splashed && tiltNow > TippedDeg) Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + landed);
                         else Finish((v.Splashed ? "splashed down on " : "landed on ") + landed);
                     }
@@ -922,7 +924,7 @@ namespace AIBridge.Pilot
             if (push.magnitude > most) push = push.normalized * most;
             double upward = push.magnitude / Math.Tan(DropLean * Math.PI / 180.0);
             ap.FixedDirection = (up * upward + push).normalized;
-            Vector3d nose = v.transform.up;
+            Vector3d nose = Guidance.ThrustAxis(v);   // FORK: R4-281 (r4) -- the engines' push, not the root part
             Vector3d flat = Vector3d.Exclude(up, nose);
             double toward = Vector3d.Dot(flat, push.normalized);
             double thrust = toward > Math.Sin(3.0 * Math.PI / 180.0) && toward > 0.7 * flat.magnitude

@@ -10,6 +10,67 @@ namespace AIBridge.Pilot
 
         public static Vector3d Up(Vessel v) => (v.CoMD - v.mainBody.position).normalized;
 
+        /// <summary>
+        /// FORK: R4-281 (r4) -- the way the craft's engines push it (a unit vector): the thrust-weighted sum of each nozzle's push
+        /// (against its exhaust, -thrustTransform.forward) over the ignited engines, else the engines the next stage fires, else all
+        /// the engines aboard; with no engine (or engines that cancel out), the control point's nose, else the root part's. A
+        /// lander stands upright when this points up, whatever way its root part faces: an inverted build (the root core facing
+        /// against the engines, "Control from Here" moved to a port) read "180 deg from upright" against the root part.
+        /// source says which: "ignited engines", "next stage's engines", "all engines", "control point", "root part".
+        /// </summary>
+        public static Vector3d ThrustAxis(Vessel v, out string source)
+        {
+            Vector3d ignited = Vector3d.zero, next = Vector3d.zero, all = Vector3d.zero;
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || !e.isEnabled || e.thrustTransforms == null || e.thrustTransforms.Count == 0) continue;
+                    double thrust = e.maxThrust * (e.thrustPercentage / 100.0);
+                    if (thrust <= 0) continue;
+                    Vector3d push = Vector3d.zero;
+                    bool shares = e.thrustTransformMultipliers != null && e.thrustTransformMultipliers.Count == e.thrustTransforms.Count;
+                    for (int i = 0; i < e.thrustTransforms.Count; i++)
+                    {
+                        Transform t = e.thrustTransforms[i];
+                        if (t == null) continue;
+                        push -= (Vector3d)t.forward * (shares ? e.thrustTransformMultipliers[i] : 1.0 / e.thrustTransforms.Count);
+                    }
+                    push *= thrust;
+                    all += push;
+                    if (e.EngineIgnited) ignited += push;
+                    else if (p.inverseStage == v.currentStage - 1) next += push;
+                }
+            const double some = 1e-3;
+            if (ignited.magnitude > some) { source = "ignited engines"; return ignited.normalized; }
+            if (next.magnitude > some) { source = "next stage's engines"; return next.normalized; }
+            if (all.magnitude > some) { source = "all engines"; return all.normalized; }
+            if (v.ReferenceTransform != null) { source = "control point"; return ((Vector3d)v.ReferenceTransform.up).normalized; }
+            source = "root part";
+            return ((Vector3d)v.transform.up).normalized;
+        }
+
+        public static Vector3d ThrustAxis(Vessel v) => ThrustAxis(v, out string _);
+
+        /// <summary>
+        /// FORK: R4-281 (r4) -- programs steer the control point's nose; when the engines that will burn (ignited, else the next
+        /// stage's) push far from it, a burn pointed by the nose pushes the wrong way (an inverted lander's de-orbit burn pushed
+        /// pro-grade and left it escaping). The refusal text for an angle over 30 deg, else null. No engines to judge by: null.
+        /// </summary>
+        public static string ThrustAgainstNose(Vessel v, string what)
+        {
+            if (v.ReferenceTransform == null) return null;
+            Vector3d axis = ThrustAxis(v, out string source);
+            if (source != "ignited engines" && source != "next stage's engines") return null;
+            double off = Vector3d.Angle(axis, (Vector3d)v.ReferenceTransform.up);
+            if (off <= 30) return null;
+            Part from = v.GetReferenceTransformPart();
+            return "The " + source + " push " + Math.Round(off) + "° away from the nose of the part the craft is controlled from ("
+                + (from != null ? from.partInfo.title : "unknown") + "): " + what + " points that nose, so the engines would push "
+                + (off > 150 ? "the opposite way" : "far off the course") + ". Nothing was done. Make a part that faces the way the"
+                + " engines push the control point (a docking port or command part: ksp_part_action action=do do=\"Control from Here\"),"
+                + " check that pitch and heading changed, then start again.";
+        }
+
         public static Vector3d North(Vessel v)
         {
             Vector3d up = Up(v);

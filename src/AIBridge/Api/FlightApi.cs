@@ -136,7 +136,16 @@ namespace AIBridge.Api
                 .Add("vertical", R(v.verticalSpeed, 1))
                 .Add("horizontal", R(v.horizontalSrfSpeed, 1)));
             Guidance.Attitude(v, out double pitch, out double heading, out double roll);
-            o.Add("attitude", new JObj().Add("pitch", R(pitch, 1)).Add("heading", R(heading, 1)).Add("roll", R(roll, 1)));
+            var att = new JObj().Add("pitch", R(pitch, 1)).Add("heading", R(heading, 1)).Add("roll", R(roll, 1));
+            // FORK: R4-281 (r4) -- the engines that burn next (ignited, else the next stage's) pushing more than 10 deg off the control
+            // point's nose: said here (pitch and heading are the nose's; programs refuse a burn over 30 deg)
+            if (v.ReferenceTransform != null)
+            {
+                Vector3d axis = Guidance.ThrustAxis(v, out string source);
+                double off = Vector3d.Angle(axis, (Vector3d)v.ReferenceTransform.up);
+                if ((source == "ignited engines" || source == "next stage's engines") && off > 10) att.Add("engines_vs_nose_deg", R(off, 1));
+            }
+            o.Add("attitude", att);
 
             if (!v.LandedOrSplashed) o.Add("orbit", OrbitInfo(v.orbit, true));
             if (body.atmosphere && v.altitude < body.atmosphereDepth)
