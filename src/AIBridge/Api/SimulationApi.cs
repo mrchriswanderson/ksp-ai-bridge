@@ -373,11 +373,11 @@ namespace AIBridge.Api
                 switch (where)
                 {
                     case "orbit": OrbitAsked(a, v, v, Planetarium.GetUniversalTime(), out _, out _, out _, out _, out _, out _, out _, out _); break;
-                    case "landed": LandedAsked(a, v, reachAfter); break;
+                    case "landed": LandedAsked(a, v, reachAfter, v); break;
                     case "flight": FlightAsked(a, v, reachAfter); break;
                     case "near":
                         Vessel other = NearTarget(a, v);
-                        if (other.LandedOrSplashed || other.situation == Vessel.Situations.PRELAUNCH) { NearGround(a, reachAfter, other); LandedAsked(a, v, reachAfter); }
+                        if (other.LandedOrSplashed || other.situation == Vessel.Situations.PRELAUNCH) { NearGround(a, reachAfter, other); LandedAsked(a, v, reachAfter, v); }
                         else NearCheck(a, reachAfter, other);
                         break;
                 }
@@ -539,7 +539,7 @@ namespace AIBridge.Api
         sealed class LandedSpot { public CelestialBody Body; public double Lat, Lon, Heading, Pitch, Terrain, Slope, Height, Settle; }
 
         /// <summary>reference: the craft whose body is the default; reach: the placed craft's, as it will be placed.</summary>
-        static LandedSpot LandedAsked(Args a, Vessel reference, double reach)
+        static LandedSpot LandedAsked(Args a, Vessel reference, double reach, Vessel placed = null)
         {
             CelestialBody body = BodyArg(a, reference);
             if (!body.hasSolidSurface || body.pqsController == null) throw new ApiException(Places.Name(body) + " has no ground to stand on.");
@@ -556,13 +556,50 @@ namespace AIBridge.Api
             if (!(s.Height >= 0.5 && s.Height <= 200.0)) throw new ApiException("height_m is 0.5 to 200 for a landed placement (the craft's centre of mass above the ground; by default just over the craft's own size). To start higher use where=flight.");
             s.Settle = a.Num("settle_s", 30);
             if (!(s.Settle >= 0.0 && s.Settle <= 600.0)) throw new ApiException("settle_s is 0 (no settle report) to 600 game seconds.");
+            // FORK: R4-294 (r4) -- not onto or against a craft on the ground: the game lowers the craft at the spot whatever stands there.
+            // Three of five craft set down within 1.4-3.3 m of others on flat Minmus fell over (one touched down 3 m up on a lander lying
+            // there, one 1.2 m up on the craft that had fallen before it); the same craft on clear ground stood.
+            string inTheWay = GroundNeighbour(body, s.Lat, s.Lon, s.Terrain, reach, placed, a.Str("allow_near"));
+            if (inTheWay != null)
+                throw new ApiException("Not placing it there: " + inTheWay + ". The craft is lowered at the spot whatever stands there, and one lowered onto or against another can fall over. "
+                    + "Choose a spot that far from it (0.001 deg of latitude is " + F(body.Radius * Math.PI / 180.0 / 1000.0, 1) + " m here), or allow_near=\"<its name or id>\" (or \"all\") to place it there anyway.");
             return s;
+        }
+
+        /// <summary>
+        /// FORK: R4-294 (r4) -- the nearest craft on the ground (any kind: landers, kerbals, flags, deployed parts) closer to the spot
+        /// than the two craft's reach from their centres and 1 m more, in words; null when clear, or allowed by name, id or "all".
+        /// </summary>
+        static string GroundNeighbour(CelestialBody body, double lat, double lon, double terrain, double reach, Vessel placed, string allowed)
+        {
+            string allow = (allowed ?? "").Trim();
+            if (body == null || FlightGlobals.Vessels == null || allow.Equals("all", StringComparison.OrdinalIgnoreCase) || allow.Equals("true", StringComparison.OrdinalIgnoreCase)) return null;
+            var allowList = new List<string>();
+            foreach (string part in allow.Split(',')) if (part.Trim().Length > 0) allowList.Add(part.Trim());
+            Vector3d spot = Pilot.LandingPlanner.SurfaceDirection(body, lat, lon);
+            double worst = double.MaxValue;
+            string words = null;
+            foreach (Vessel o in FlightGlobals.Vessels)
+            {
+                if (o == null || o == placed || o.mainBody != body) continue;
+                if (!o.LandedOrSplashed && o.situation != Vessel.Situations.PRELAUNCH) continue;
+                double d = Vector3d.Angle(spot, Pilot.LandingPlanner.SurfaceDirection(body, o.latitude, o.longitude)) * Math.PI / 180.0 * (body.Radius + terrain);
+                if (d > reach + 101.0) continue;   // (no craft reaches more than 100 m)
+                string name = o.GetDisplayName();
+                if (allowList.Exists(n => n.Equals(name, StringComparison.OrdinalIgnoreCase) || n == o.persistentId.ToString())) continue;
+                double theirs = Reach(o), need = reach + theirs + 1.0;
+                if (d >= need || d - need >= worst) continue;
+                worst = d - need;
+                words = "'" + name + "' (id " + o.persistentId + ", on the ground) is " + F(d, 1) + " m from the spot, and the two reach " + F(reach, 1) + " and " + F(theirs, 1)
+                    + " m from their centres: " + F(Math.Ceiling(need), 0) + " m apart at least";
+            }
+            return words;
         }
 
         static IEnumerator PlaceLanded(Call c, Vessel v)
         {
             Args a = c.Args;
-            LandedSpot spot = LandedAsked(a, v, Reach(v));
+            LandedSpot spot = LandedAsked(a, v, Reach(v), v);
             CelestialBody body = spot.Body;
             double lat = spot.Lat, lon = spot.Lon, heading = spot.Heading, pitch = spot.Pitch, terrain = spot.Terrain, slope = spot.Slope, height = spot.Height, settle = spot.Settle;
             double g = body.gravParameter / Math.Pow(body.Radius + terrain, 2);

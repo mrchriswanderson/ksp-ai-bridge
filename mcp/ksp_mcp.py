@@ -2773,7 +2773,9 @@ def sim_copy_params(a, params):
       above the ground; by default just over the craft's own size) and lowered gently onto it at a tenth
       of gravity or less, as the game's own Set Position does; not on water. Its legs and gear are lowered
       first (gear=false leaves them as they are; "gear" in the reply). The reply gives the ground's
-      slope there. Then the craft is watched by the program "simulation settle" (it flies nothing):
+      slope there. A spot nearer a craft on the ground (lander, kerbal, flag, deployed part) than the two
+      craft's reach from their centres and 1 m more is refused, naming it and the distance needed: a craft
+      lowered onto or against another can fall over (allow_near="<name or id>" or "all" places it anyway). Then the craft is watched by the program "simulation settle" (it flies nothing):
       settle_s (default 30; 0 for none) game seconds after touchdown, and once the craft has stopped
       (under 0.1 m/s; at most 60 s more, else it says STILL MOVING), it ends with a settle report as a
       flight event: the tilt from vertical at the end and at most, the ground's slope under the craft and
@@ -2896,6 +2898,7 @@ def sim_copy_params(a, params):
        "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
        "vertical_speed": desc(NUM, "place flight: m/s, + up, - down (default 0)."),
        "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report, which then also waits until the craft has stopped (default 30; 0: no report)."),
+       "allow_near": desc(STR, "place/spawn landed: craft on the ground (names or ids, comma-separated, or \"all\") the craft may be set down beside although the two would touch; otherwise such a spot is refused."),
        "near": desc(STR, "place near: the craft to put this one beside (name or id)."),
        "distance_m": desc(NUM, "place near: metres from that craft (default 200 in space, 50 on the ground)."),
        "direction": desc(STR, "place near: ahead, behind (default), above, below, left, right; beside a craft on the ground: north, east (default), south, west."),
@@ -2935,7 +2938,7 @@ def sim_copy_params(a, params):
 def t_sim(a):
     params = clean(a, "action", "where", "body", "apoapsis_km", "periapsis_km", "altitude_km", "sma_km", "ecc", "inclination",
                    "lan", "argpe", "at", "true_anomaly", "like", "ahead_m", "lat", "lon", "heading", "pitch", "height_m", "altitude_m",
-                   "speed", "vertical_speed", "settle_s", "ut", "seconds",
+                   "speed", "vertical_speed", "settle_s", "allow_near", "ut", "seconds",
                    "vessel", "near", "distance_m", "direction", "bearing", "offset_m", "frame", "rel_speed", "rel_direction",
                    "drop_stages_to", "activate_engines", "gear", "resource", "amount", "preset", "part", "stage", "include_locked",
                    "infinite_propellant", "infinite_electricity", "no_crash_damage", "ignore_max_temperature", "unbreakable_joints", "all",
