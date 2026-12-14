@@ -1279,7 +1279,7 @@ namespace AIBridge.Api
                 }
                 o.Add("planes", list);
                 if (goal.HasSpot) o.Add("spot_passes_note", "spot_passes: the next times " + goal.SpotLabel + " passes under each plane from the arrival on (the world turning under the orbit), with the sun's height there then: the chances to come down on it, and whether they are lit");
-                if (wanted != null && wanted.Count > 0) AddContractCheck(o, wanted, planes, result);
+                if (wanted != null && wanted.Count > 0) AddContractCheck(o, wanted, planes, result, wantInc);
                 if (double.IsNaN(wantInc))   // FORK: R4-286 (r4) -- a spot alone: the plane through it, passed either way round
                     o.Add("planes_note", planes.Count == 1 ? "only one way over the spot was found on this way in"
                         : "the plane through the spot can be flown either way round (inclination below 90 with the ground's turning, above 90 against it): the least burn is chosen; inclination_deg with the spot picks the other");
@@ -1649,13 +1649,16 @@ namespace AIBridge.Api
             return list;
         }
 
-        /// <summary>FORK: R4-297 (r4) -- active contracts' orbits round this world inclined within 5 deg of the one asked for (1 to 179 deg: a LAN means something).</summary>
+        /// <summary>FORK: R4-297 (r4) -- active contracts' orbits round this world inclined within 10 deg of the one asked for (1 to 179 deg: a LAN
+        /// means something), the nearest in inclination first. (5 deg missed a contract at 179 deg for a correction asked at 172.5 on the
+        /// way to it: no warning, the plane chosen 74 deg off the contract's LAN, in a server test.)</summary>
         static List<KeyValuePair<string, Orbit>> ContractOrbitsLike(CelestialBody body, double inc)
         {
             var like = new List<KeyValuePair<string, Orbit>>();
             if (inc < 1.0 || inc > 179.0) return like;
-            try { foreach (var kv in ContractApi.ActiveOrbits(body)) if (Math.Abs(kv.Value.inclination - inc) <= 5.0) like.Add(kv); }
+            try { foreach (var kv in ContractApi.ActiveOrbits(body)) if (Math.Abs(kv.Value.inclination - inc) <= 10.0) like.Add(kv); }
             catch (Exception ex) { BridgeHost.LogWarn("correct: contract orbits not read: " + ex.Message); }
+            like.Sort((x, y) => Math.Abs(x.Value.inclination - inc).CompareTo(Math.Abs(y.Value.inclination - inc)));
             return like;
         }
 
@@ -1664,10 +1667,12 @@ namespace AIBridge.Api
         /// was given: its LAN, and a warning when the plane chosen is not the contract's (the polar plane flown the other way: LAN 163.8
         /// chosen where the contract wanted 343.7) naming the plane that is, or saying none on this way in is.
         /// </summary>
-        static void AddContractCheck(JObj o, List<KeyValuePair<string, Orbit>> wanted, List<PlaneOption> planes, Orbit result)
+        static void AddContractCheck(JObj o, List<KeyValuePair<string, Orbit>> wanted, List<PlaneOption> planes, Orbit result, double askedInc)
         {
             Orbit c = wanted[0].Value;
             var info = new JObj().Add("contract", wanted[0].Key).Add("inclination_deg", Math.Round(c.inclination, 1)).Add("lan_deg", Math.Round(c.LAN, 1));
+            // (an inclination asked short of the contract's, a step on the way to it, still compared: the LAN is the plane's)
+            if (Math.Abs(c.inclination - askedInc) >= 0.5) info.Add("asked_inclination_off_deg", Math.Round(Math.Abs(c.inclination - askedInc), 1));
             if (wanted.Count > 1) info.Add("more", (wanted.Count - 1) + " more active contract orbit(s) with about this inclination round here: compared with the first only");
             if (result != null)
             {
