@@ -1871,7 +1871,8 @@ def t_dock(a):
         again. chute_pressed says how long it waited and names a cut. Bail out high (3 km or more above
         the ground).
       get_up - stand a fallen kerbal up. jump. jetpack (on: true/false).
-      walk - on the ground, walk or run to lat/lon, a vessel (target), or heading + distance_m.
+      walk - on the ground, walk or run to lat/lon, a vessel (target), or heading + distance_m. It stops
+        within radius_m of it (default 1.5 m for a point, 4 m for a vessel; at least 0.5: a rock's Pickup row shows only within about 0.5 m).
       fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity. part
         takes the id from ksp_eva parts or ksp_vessel_parts, or a title; one that matches nothing is refused.
         To a part with no hatch the kerbal stops within reach of its EVA buttons and HOLDS there (up to 10 min,
@@ -1902,6 +1903,7 @@ def t_dock(a):
        "chute": desc(BOOL, "let_go: arm the kerbal's parachute as it lets go.")},
       ["action"], title="EVA")
 def t_eva(a):
+    # FORK: R4-262 (r4) -- the walk text gives the stop radius (radius_m default 1.5 m for a point, 4 m for a vessel, at least 0.5)
     params = clean(a, "action", "kerbal", "target", "part", "lat", "lon", "heading", "distance_m", "radius_m", "run", "on", "name", "speed", "anyway", "chute")
     result = note_events(rpc("eva", params, timeout=40))
     # FORK: R4-259 (r4) -- a game on an older bridge lets go and ignores chute: say so, or the kerbal falls unarmed

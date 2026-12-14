@@ -97,7 +97,7 @@ namespace AIBridge.Api
                 o.Add("note", placed == 0
                     ? "The game has placed no surface features near " + v.vesselName + " (they appear only on some biomes of some bodies, and only within a few kilometres of the craft flown)."
                     : "None within " + radius + " m" + (string.IsNullOrEmpty(want) ? "" : " named '" + want + "'") + "; " + placed + " placed farther off: try a larger radius_m.");
-            else o.Add("next", "ksp_eva walk lat=<lat> lon=<lon> takes the kerbal there. A small one within about 1 m of the kerbal: the KERBAL's menu shows 'Pickup <name>' (ksp_part_action action=menu part=<kerbal>), and ksp_raw part_menu_press {\"part\": <kerbal>, \"label\": \"Pickup\"} takes it as science data on the kerbal (full value only when recovered)");
+            else o.Add("next", "ksp_eva walk lat=<lat> lon=<lon> radius_m=0.5 takes the kerbal there. A small one within about 0.5 m of the kerbal (the row shows only that close): the KERBAL's menu shows 'Pickup <name>' (ksp_part_action action=menu part=<kerbal>), and ksp_raw part_menu_press {\"part\": <kerbal>, \"label\": \"Pickup\"} takes it as science data on the kerbal (full value only when recovered); the data shows on the kerbal 5-8 s of game time after the press, so wait before reading it, and boarding moves it into the pod by itself, as other EVA science");   // FORK: R4-263, R4-264, R4-265 (r4)
             return o;
         }
     }
@@ -107,6 +107,8 @@ namespace AIBridge.Api
 //-------------------------------------------------------------------------------------/
 // 2026-12-13 - R4-250 (r4): a rock the game records as taken (ROCManager.ROCRemoved) is left out and counted (taken_not_listed);
 //   "next" says how a kerbal takes a small one (the kerbal's own "Pickup <name>" row through part_menu_press).
+// 2026-12-14 - R4-263, R4-264, R4-265 (r4): "next": the Pickup row shows only within about 0.5 m (walk radius_m 0.5), the data
+//   5-8 s of game time after the press, and boarding moves it into the pod by itself.
 // 2026-12-13 - R4-250 (r4): new file. "rocks" (through ksp_raw): the surface features placed near the craft flown, nearest
 //   first, small (can be taken) or large, distance, bearing, lat/lon for ksp_eva walk, studied in a career; found as SCANsat does.
 //-------------------------------------------------------------------------------------/
