@@ -89,6 +89,12 @@ namespace AIBridge.Api
             // the clicked button is destroyed with it, and its name read afterwards threw NullReferenceException after a good press
             string takerName = taker.name;
             bool greyed = selectable != null && !selectable.IsInteractable();
+            // FORK: R4-266 (r4) -- the rock a kerbal's "Pickup" row takes: the small one nearest the kerbal, read before the press
+            ROC rock = null;
+            double rockM = double.NaN;
+            if (kerbal != null && label.StartsWith("Pickup", StringComparison.OrdinalIgnoreCase)) rock = RockApi.NearestSmall(kerbal, 3.0, out rockM);
+            int rockId = rock != null ? rock.rocID : 0;
+            string rockName = rock != null ? (string.IsNullOrEmpty(rock.displayName) ? rock.name : KSP.Localization.Localizer.Format(rock.displayName)) : null;
             var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
             {
                 button = UnityEngine.EventSystems.PointerEventData.InputButton.Left,
@@ -125,7 +131,14 @@ namespace AIBridge.Api
             if (greyed) o.Add("warning", "the button was greyed out (not interactable): the game ignores a click on it");
             // FORK: R4-250 (r4) -- whether the pressed row is still in the menu (a one-time action such as "Pickup <rock>" leaves it)
             UIPartActionWindow after = WindowOf(p);
-            if (after != null && LabelIn(after, label) == null) o.Add("row_gone", "'" + label + "' is no longer in the menu: the game took the action");
+            bool rowGone = after != null && LabelIn(after, label) == null;
+            if (rowGone) o.Add("row_gone", "'" + label + "' is no longer in the menu: the game took the action");
+            // FORK: R4-266 (r4) -- the rock taken, remembered so the rocks listing leaves it out (the game's record lagged)
+            if (rockName != null && (rowGone || after == null))
+            {
+                RockApi.RememberTaken(rockId);
+                o.Add("rock_taken", new JObj().Add("name", rockName).Add("id", rockId).Add("from_kerbal_m", Math.Round(rockM, 2)));
+            }
             List<string> said = NewMessages(shown);
             if (said.Count > 0) o.Add("game_said", new List<object>(said.ToArray()));
             var changed = new List<object>();

@@ -16,7 +16,7 @@ namespace AIBridge.Api
     {
         public static void Register(BridgeHost h)
         {
-            Rpc.Sync("rocks", "Surface features (Breaking Ground rocks and the like) near the craft or kerbal flown, nearest first: name, small (a kerbal can take it) or only to be studied, distance, bearing, lat/lon (for ksp_eva walk), altitude, studied (career: its science already has a record). params: {radius_m (default 2000), name (part of the name), limit (default 20), detail: true adds what each is made of in the game (its components)}", Rocks).AlwaysAllowed = true;
+            Rpc.Sync("rocks", "Surface features (Breaking Ground rocks and the like) near the craft or kerbal flown, nearest first: name, id, small (a kerbal can take it) or only to be studied, distance, bearing, lat/lon (for ksp_eva walk), altitude, studied (career: its science already has a record). params: {radius_m (default 2000), name (part of the name), limit (default 20), detail: true adds what each is made of in the game (its components)}", Rocks).AlwaysAllowed = true;
         }
 
         static object Rocks(Args a)
@@ -59,6 +59,8 @@ namespace AIBridge.Api
                         if (roc == null || roc.transform == null) continue;
                         // FORK: R4-250 (r4) -- a rock a kerbal has taken stays in the scene a while: the game's own record says it is gone
                         if (ROCManager.Instance.ROCRemoved(roc.rocID)) { taken++; continue; }
+                        // FORK: R4-266 (r4) -- one a Pickup press took (the game's record did not always say so: a taken rock was listed 11-20 s on)
+                        if (TakenByPress(roc.rocID)) { taken++; continue; }
                         placed++;
                         string name = string.IsNullOrEmpty(roc.displayName) ? id : Localizer.Format(roc.displayName);
                         if (!string.IsNullOrEmpty(want) && name.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0 && id.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -67,7 +69,7 @@ namespace AIBridge.Api
                         if (d > radius) continue;
                         double lat = body.GetLatitude(at), lon = body.GetLongitude(at);
                         bool small = roc.smallROC || roc.canbetaken;
-                        var r = new JObj().Add("name", name).Add("kind", id)
+                        var r = new JObj().Add("name", name).Add("id", roc.rocID).Add("kind", id)   // FORK: R4-266 (r4) -- id: the same rock across readings
                             .Add("small", small).Add("how", small ? "small: a kerbal on EVA can take it" : "large: studied by a kerbal or an instrument, not taken")
                             .Add("distance_m", Math.Round(d, 1)).Add("bearing_deg", Math.Round(SurfaceApi.Bearing(hereLat, hereLon, lat, lon), 1))
                             .Add("lat", Math.Round(lat, 5)).Add("lon", Math.Round(lon, 5)).Add("altitude_m", Math.Round(body.GetAltitude(at), 1));
@@ -100,11 +102,60 @@ namespace AIBridge.Api
             else o.Add("next", "ksp_eva walk lat=<lat> lon=<lon> radius_m=0.5 takes the kerbal there. A small one within about 0.5 m of the kerbal (the row shows only that close): the KERBAL's menu shows 'Pickup <name>' (ksp_part_action action=menu part=<kerbal>), and ksp_raw part_menu_press {\"part\": <kerbal>, \"label\": \"Pickup\"} takes it as science data on the kerbal (full value only when recovered); the data shows on the kerbal 5-8 s of game time after the press, so wait before reading it, and boarding moves it into the pod by itself, as other EVA science");   // FORK: R4-263, R4-264, R4-265 (r4)
             return o;
         }
+
+        // FORK: R4-266 (r4) -- the rocks Pickup presses took (rocID -> the game time of the press): the game's own record
+        // (ROCManager.ROCRemoved) did not always say a taken rock was gone, and it stayed listed. A press is forgotten when the
+        // clock goes back before it (a quickload brings the rock back).
+        static readonly Dictionary<int, double> pressed = new Dictionary<int, double>();
+
+        static bool TakenByPress(int rocID)
+        {
+            if (!pressed.TryGetValue(rocID, out double ut)) return false;
+            if (Planetarium.GetUniversalTime() + 1.0 < ut) { pressed.Remove(rocID); return false; }
+            return true;
+        }
+
+        /// <summary>FORK: R4-266 (r4) -- the small rock nearest a kerbal (within metres), or null: the one its "Pickup" row takes.</summary>
+        internal static ROC NearestSmall(Vessel kerbal, double within, out double distance)
+        {
+            distance = double.NaN;
+            if (kerbal == null || ROCManager.Instance == null) return null;
+            CelestialBody body = kerbal.mainBody;
+            if (body == null || body.pqsController == null || body.pqsController.transform == null) return null;
+            Vector3d here = kerbal.GetWorldPos3D();
+            ROC best = null;
+            double bestD = within;
+            Transform pqs = body.pqsController.transform;
+            for (int i = 0; i < pqs.childCount; i++)
+            {
+                Transform kind = pqs.GetChild(i);
+                if (kind == null || !kind.name.StartsWith("ROC")) continue;
+                for (int j = 0; j < kind.childCount; j++)
+                {
+                    Transform cache = kind.GetChild(j);
+                    if (cache == null || cache.name == "Unassigned") continue;
+                    foreach (ROC roc in cache.GetComponentsInChildren<ROC>(false))
+                    {
+                        if (roc == null || roc.transform == null || !(roc.smallROC || roc.canbetaken)) continue;
+                        if (ROCManager.Instance.ROCRemoved(roc.rocID) || TakenByPress(roc.rocID)) continue;
+                        double d = Vector3d.Distance(here, roc.transform.position);
+                        if (d <= bestD) { bestD = d; best = roc; }
+                    }
+                }
+            }
+            if (best != null) distance = bestD;
+            return best;
+        }
+
+        /// <summary>FORK: R4-266 (r4) -- a Pickup press took this rock (its row left the menu): rocks leaves it out from now.</summary>
+        internal static void RememberTaken(int rocID) { pressed[rocID] = Planetarium.GetUniversalTime(); }
     }
 }
 
 // Fork Change Notes
 //-------------------------------------------------------------------------------------/
+// 2026-12-14 - R4-266 (r4): each row has the rock's id; a rock a Pickup press took (part_menu_press, the row gone) is left out and
+//   counted in taken_not_listed even when the game's record does not say so yet (forgotten when the clock goes back).
 // 2026-12-13 - R4-250 (r4): a rock the game records as taken (ROCManager.ROCRemoved) is left out and counted (taken_not_listed);
 //   "next" says how a kerbal takes a small one (the kerbal's own "Pickup <name>" row through part_menu_press).
 // 2026-12-14 - R4-263, R4-264, R4-265 (r4): "next": the Pickup row shows only within about 0.5 m (walk radius_m 0.5), the data
