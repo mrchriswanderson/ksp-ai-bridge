@@ -100,8 +100,11 @@ namespace AIBridge.Api
             {
                 foreach (Collider col in p.GetComponentsInChildren<Collider>())
                 {
-                    if (col == null || !col.enabled || col.isTrigger) continue;
-                    best = Math.Min(best, (col.ClosestPoint(from) - from).magnitude);
+                    if (col == null || !col.enabled || col.isTrigger || col is WheelCollider) continue;
+                    // Collider.ClosestPoint works only on box, sphere, capsule and convex mesh colliders: on any other it gives the
+                    // point back (0 m away: an LT-1 leg 14 m off read as in the way), so those are measured by their bounds
+                    Vector3 near = col is MeshCollider mc && !mc.convex ? col.bounds.ClosestPoint(from) : col.ClosestPoint(from);
+                    best = Math.Min(best, (near - from).magnitude);
                 }
             }
             catch (Exception) { }
