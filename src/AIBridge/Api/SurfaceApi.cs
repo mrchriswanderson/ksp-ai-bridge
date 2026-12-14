@@ -218,6 +218,8 @@ namespace AIBridge.Api
                     hold.WingsLevel = false;
                     hold.PitchFloor = null;
                     ApplySpeed(a, hold, fresh);
+                    // FORK: R4-270 (r4) -- bank_limit in goto too (was read in cruise only: a goto at Mach 2.3 turned at 30° whatever was given)
+                    if (a.Has("bank_limit")) hold.BankLimit = OrbitMath.Clamp(a.Num("bank_limit"), 5, 60);
                     SetMinSpeed(v, hold);
                     var p = new FlyToProgram { TargetLat = spot.Lat, TargetLon = spot.Lon, Label = spot.Label, Radius = OrbitMath.Clamp(a.Num("radius_m", 1500), 200, 50000) };
                     ap.Start(p);
@@ -226,6 +228,7 @@ namespace AIBridge.Api
                     status.Add("distance_m", Math.Round(distance));
                     status.Add("bearing", Math.Round(Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon)));
                     if (v.srfSpeed > 20) status.Add("eta_s", Math.Round(distance / v.srfSpeed));
+                    status.Add("bank_limit", Math.Round(hold.BankLimit));   // FORK: R4-270 (r4) -- the bank it turns at (5-60)
                     return status;
                 }
 
