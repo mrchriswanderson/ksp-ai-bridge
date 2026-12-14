@@ -46,12 +46,54 @@ namespace AIBridge.Pilot
         // FORK: R4-133 (r4) -- the thrust turning the craft away from the burn: the throttle cap after each time, how many times,
         // and whether the craft has been on the burn under thrust since the last time (and the throttle set last)
         double throttleCap = 1.0, lastThrottle;
+        // FORK: R4-282 (r4) -- a long burn mostly along the orbit also ends on the planned orbit's energy (SetEnergyEnd)
+        bool energyEnd, energyUp, energyReached;
+        double targetEnergy = double.NaN, targetSma;
         int turnAways;
         bool heldUnderThrust;
         // FORK: R4-133 v2 (r4) -- a burn shorter than MinBurnS at full throttle is flown at a throttle that makes it last MinBurnS:
         // a 1.5 s, 50 m/s burn on a 2.1 t probe with a 60 kN Terrier gave 55 m/s and was too short for the turn-away check
         const double MinBurnS = 4.0;
         double shortCap = 1.0;
+        /// <summary>
+        /// FORK: R4-282 (r4) -- a long burn (the craft sweeping 20 deg or more of its path while it burns, and 30 s or more: beyond the
+        /// 5 % of an orbit that flies well on the node's vector) whose planned
+        /// change is mostly the orbit's energy (a raise, a transfer, a capture: the energy change at least 0.7 of speed x dv) also ends
+        /// when the orbit reaches the planned orbit's energy, not only when the node's vector is used up. On a 577 s burn (41 t on one
+        /// Poodle, 29 % of a low Kerbin orbit) the node's vector swung about 100 deg and was chased to 0.05 m/s: 1,048 m/s given for a
+        /// 909 m/s node, apoapsis 111,425 km for 50,889; the planned energy was passed with 21 m/s still "to go" (apoapsis 28,204 km
+        /// there, the last 21 m/s near escape speed took it the rest of the way).
+        /// </summary>
+        void SetEnergyEnd(Autopilot ap, Vessel v, ManeuverNode node, double burnTime)
+        {
+            energyEnd = energyReached = false;
+            if (node == null || node.nextPatch == null || double.IsNaN(burnTime) || burnTime < 30) return;
+            Orbit o = v.orbit, target = node.nextPatch;
+            if (target.referenceBody != o.referenceBody) return;
+            Vector3d r = o.getRelativePositionAtUT(node.UT), vel = o.getOrbitalVelocityAtUT(node.UT);
+            double speed = vel.magnitude, swept = burnTime * speed / Math.Max(1.0, r.magnitude) * 180.0 / Math.PI;
+            if (swept < 20) return;
+            double e0 = Energy(o), e1 = Energy(target), dv = node.GetBurnVector(o).magnitude;
+            if (double.IsNaN(e0) || double.IsNaN(e1) || dv < 1 || Math.Abs(e1 - e0) < 0.7 * speed * dv) return;
+            energyEnd = true;
+            energyUp = e1 > e0;
+            targetEnergy = e1;
+            targetSma = target.semiMajorAxis;
+            ap.Log.Add("execute node: a long burn (about " + Math.Round(burnTime) + " s, " + Math.Round(swept) + " deg of the path): it also ends when the orbit reaches"
+                + " the planned orbit's energy (semi-major axis " + Math.Round(targetSma / 1000.0, 1) + " km)");
+        }
+
+        /// <summary>FORK: R4-282 (r4) -- the orbit's energy per kilogram (-mu / 2a; above 0 on an escape).</summary>
+        static double Energy(Orbit o) => o.semiMajorAxis == 0 ? double.NaN : -o.referenceBody.gravParameter / (2.0 * o.semiMajorAxis);
+
+        /// <summary>FORK: R4-282 (r4) -- the energy still to give (J/kg) before the orbit reaches the planned one's; 0 or less: reached.</summary>
+        double EnergyGap(Vessel v)
+        {
+            double e = Energy(v.orbit);
+            if (double.IsNaN(e)) return double.PositiveInfinity;
+            return energyUp ? targetEnergy - e : e - targetEnergy;
+        }
+
         static double ShortBurnCap(double burnTime) => burnTime > 0 && burnTime < MinBurnS ? OrbitMath.Clamp(burnTime / MinBurnS, 0.05, 1.0) : 1.0;
         bool startedInAir;
         // FORK: R4-75 (r4) -- the burn across stages (Guidance.StagedBurn), kept while the game works its stage figures out again
@@ -309,6 +351,7 @@ namespace AIBridge.Pilot
                         throttleCap = Math.Min(throttleCap, shortCap);   // FORK: R4-133 v2 (r4)
                         plannedStartUT = startUT;   // FORK: R4-168 (r4)
                         burnStateUT = ut;
+                        SetEnergyEnd(ap, v, node, burnTime);   // FORK: R4-282 (r4)
                         gate.Reset();
                         break;
                     }
@@ -399,7 +442,15 @@ namespace AIBridge.Pilot
                     // tolerance of 0.02 and over; 0.05 m/s² for a fine burn's 0.002), so a fine burn can stop inside its tolerance
                     double fineAccel = Math.Min(0.25, Tolerance / (2.0 * Math.Max(0.005, TimeWarp.fixedDeltaTime)));
                     double floor = OrbitMath.Clamp(fineAccel / Math.Max(0.1, accel), 0.002, 0.02);
-                    double throttle = OrbitMath.Clamp(remaining / Math.Max(0.05, accel * 0.9), floor, throttleCap) * share;
+                    // FORK: R4-282 (r4) -- a long burn eases off toward the planned orbit's energy too (the dv it still needs along the path)
+                    double toGo = remaining;
+                    if (energyEnd)
+                    {
+                        double gap = EnergyGap(v);
+                        if (gap <= 0) energyReached = true;
+                        toGo = Math.Min(remaining, Math.Max(0, gap) / Math.Max(1.0, v.obt_speed));
+                    }
+                    double throttle = OrbitMath.Clamp(toGo / Math.Max(0.05, accel * 0.9), floor, throttleCap) * share;
                     throttle = Math.Max(throttle, gate.SteerFloor(remaining, accel));   // FORK: R4-167 (r4) test fix (check c-1) -- steering as its own throttle
                     ap.SetThrottle(throttle);
                     lastThrottle = throttle;
@@ -419,7 +470,7 @@ namespace AIBridge.Pilot
                     bool trickle = aligned && throttle > 0 && throttle <= floor * 1.001;
                     if (!trickle || remaining < tailBest - 1e-4) { tailBest = remaining; tailSince = ut; }
                     bool stalled = trickle && ut - tailSince > TailStallS;
-                    if (remaining <= Tolerance || (directionFrozen && passed) || stalled)
+                    if (remaining <= Tolerance || (directionFrozen && passed) || stalled || energyReached)
                     {
                         if (stalled) ap.Log.Add("execute node: the remaining " + Math.Round(remaining, 3) + " m/s stopped falling at " + Math.Round(throttle * 100, 2)
                             + "% throttle for " + TailStallS + " s: the burn ends there (a thrust limiter on a strong engine, ksp_part_action, gives a finer trickle)");
@@ -434,6 +485,12 @@ namespace AIBridge.Pilot
                                 + (steerDv >= 0.5 ? ", or the steering's " + Math.Round(steerDv, 1) + " m/s" : "") + "): check the orbit below against the plan";
                         if (remaining > Tolerance && remaining >= Math.Max(1.0, totalDv * 0.2))
                             off += "; WARNING: " + Math.Round(remaining, 1) + " m/s of the " + Math.Round(totalDv, 1) + " planned were left when the burn vector swung past it (the node moved under the burn): check the orbit and plan the rest";
+                        // FORK: R4-282 (r4) -- ended on the planned orbit's energy: said, with the node's vector left
+                        if (energyReached && remaining > Tolerance)
+                            off += "; a long burn (" + Math.Round(ut - burnStateUT) + " s): it ended when the orbit reached the planned orbit's energy (semi-major axis "
+                                + Math.Round(v.orbit.semiMajorAxis / 1000.0, 1) + " km, planned " + Math.Round(targetSma / 1000.0, 1) + " km), with " + Math.Round(remaining, 1)
+                                + " m/s of the node's vector left: over a long burn the craft moves along its orbit and the node's vector turns, so the orbit's"
+                                + " direction differs from the plan (a transfer: check the encounter and correct it); split such burns for a closer orbit";
                         if (off.Length > 0) ap.Log.Add("execute node" + off);
                         // FORK: R4-52 (r4) -- the planned dv and the dv given (thrust / mass over the burn)
                         // FORK: R4-271 (r4) -- a small burn's figures with the places that show it (was "0.3 planned, about 0 given, 0.02 residual")
