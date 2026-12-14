@@ -1260,10 +1260,26 @@ namespace AIBridge.Api
             if (planes != null && planes.Count > 0)
             {
                 var list = new List<object>();
+                // FORK: R4-297 (r4) -- with a spot, each plane's next passes over it and the sun there then; against an active contract's
+                // orbit round this world (no lan_deg given), how far each plane's LAN is from the contract's
+                List<KeyValuePair<string, Orbit>> wanted = double.IsNaN(goal.Lan) && !double.IsNaN(wantInc) ? ContractOrbitsLike(body, wantInc) : null;
                 foreach (PlaneOption pl in planes)
-                    list.Add(new JObj().Add("lan_deg", Math.Round(pl.Lan, 1)).Add("inclination_deg", Math.Round(pl.Inc, 1)).Add("dv_m_s", Math.Round(pl.Dv.magnitude, 1))
-                        .Add("chosen", result != null && Math.Abs(((pl.Lan - result.LAN) % 360.0 + 540.0) % 360.0 - 180.0) < 2.0));
+                {
+                    var row = new JObj().Add("lan_deg", Math.Round(pl.Lan, 1)).Add("inclination_deg", Math.Round(pl.Inc, 1)).Add("dv_m_s", Math.Round(pl.Dv.magnitude, 1))
+                        .Add("chosen", result != null && Math.Abs(((pl.Lan - result.LAN) % 360.0 + 540.0) % 360.0 - 180.0) < 2.0);
+                    if (goal.HasSpot && pl.SpotPasses != null)
+                    {
+                        var passes = new List<object>();
+                        foreach (double[] ps in pl.SpotPasses)
+                            passes.Add(new JObj().Add("in_s", Math.Round(ps[0] - now)).Add("sun_deg", double.IsNaN(ps[1]) ? null : (object)Math.Round(ps[1], 1)).Add("lit", ps[1] > 0.0));
+                        row.Add("spot_passes", passes);
+                    }
+                    if (wanted != null && wanted.Count > 0) row.Add("contract_lan_off_deg", Math.Round(Math.Abs(LanMiss(wanted[0].Value, pl.Lan)), 1));
+                    list.Add(row);
+                }
                 o.Add("planes", list);
+                if (goal.HasSpot) o.Add("spot_passes_note", "spot_passes: the next times " + goal.SpotLabel + " passes under each plane from the arrival on (the world turning under the orbit), with the sun's height there then: the chances to come down on it, and whether they are lit");
+                if (wanted != null && wanted.Count > 0) AddContractCheck(o, wanted, planes, result);
                 if (double.IsNaN(wantInc))   // FORK: R4-286 (r4) -- a spot alone: the plane through it, passed either way round
                     o.Add("planes_note", planes.Count == 1 ? "only one way over the spot was found on this way in"
                         : "the plane through the spot can be flown either way round (inclination below 90 with the ground's turning, above 90 against it): the least burn is chosen; inclination_deg with the spot picks the other");
@@ -1595,6 +1611,79 @@ namespace AIBridge.Api
         {
             public double Lan, Inc;
             public Vector3d Dv;
+            public List<double[]> SpotPasses;   // FORK: R4-297 (r4) -- with a spot: [ut, sun deg] at the next times it passes under this plane
+        }
+
+        /// <summary>
+        /// FORK: R4-297 (r4) -- the next times (up to three, within a turn and a half of the world from the arrival's periapsis) the spot
+        /// passes under the arrival's plane, the ground's turning counted, with the sun's height there then: the chances to come down
+        /// on it, lit or not. The plane is fixed while the world turns under it, so each pass is a sign change of the spot's height over it.
+        /// A spot further from the equator than the plane reaches never passes: empty.
+        /// </summary>
+        static List<double[]> SpotPasses(Orbit a, CelestialBody body, PlaneGoal g)
+        {
+            var list = new List<double[]>();
+            double tPe = PeriapsisUT(a);
+            if (!g.HasSpot || double.IsNaN(tPe) || !(a.PeR > 0) || !(body.rotationPeriod > 0)) return list;
+            Vector3d p = a.getRelativePositionAtUT(tPe).xzy, vel = a.getOrbitalVelocityAtUT(tPe).xzy;
+            Vector3d n = Vector3d.Cross(p, vel).normalized;
+            Vector3d s0 = Pilot.LandingPlanner.SurfaceDirection(body, g.SpotLat, g.SpotLon);
+            double Over(double t) => Vector3d.Dot(n, Pilot.LandingPlanner.GroundDirectionAfter(body, s0, t - g.Now));
+            double step = body.rotationPeriod / 240.0, t0 = tPe - step, prev = Over(t0);
+            for (int k = 1; k <= 360 && list.Count < 3; k++)
+            {
+                double t1 = tPe + (k - 1) * step, cur = Over(t1);
+                if (prev * cur <= 0.0 && !(prev == 0.0 && cur == 0.0))
+                {
+                    double lo = t0, hi = t1, flo = prev;
+                    for (int i = 0; i < 30; i++)
+                    {
+                        double mid = 0.5 * (lo + hi), fm = Over(mid);
+                        if (flo * fm <= 0.0) hi = mid; else { lo = mid; flo = fm; }
+                    }
+                    double tc = 0.5 * (lo + hi);
+                    list.Add(new[] { tc, NavApi.SunElevation(body, g.SpotLat, g.SpotLon, g.Now, tc) });
+                }
+                t0 = t1; prev = cur;
+            }
+            return list;
+        }
+
+        /// <summary>FORK: R4-297 (r4) -- active contracts' orbits round this world inclined within 5 deg of the one asked for (1 to 179 deg: a LAN means something).</summary>
+        static List<KeyValuePair<string, Orbit>> ContractOrbitsLike(CelestialBody body, double inc)
+        {
+            var like = new List<KeyValuePair<string, Orbit>>();
+            if (inc < 1.0 || inc > 179.0) return like;
+            try { foreach (var kv in ContractApi.ActiveOrbits(body)) if (Math.Abs(kv.Value.inclination - inc) <= 5.0) like.Add(kv); }
+            catch (Exception ex) { BridgeHost.LogWarn("correct: contract orbits not read: " + ex.Message); }
+            return like;
+        }
+
+        /// <summary>
+        /// FORK: R4-297 (r4) -- 'contract_orbit' when an active contract wants an orbit round this world with this inclination and no lan_deg
+        /// was given: its LAN, and a warning when the plane chosen is not the contract's (the polar plane flown the other way: LAN 163.8
+        /// chosen where the contract wanted 343.7) naming the plane that is, or saying none on this way in is.
+        /// </summary>
+        static void AddContractCheck(JObj o, List<KeyValuePair<string, Orbit>> wanted, List<PlaneOption> planes, Orbit result)
+        {
+            Orbit c = wanted[0].Value;
+            var info = new JObj().Add("contract", wanted[0].Key).Add("inclination_deg", Math.Round(c.inclination, 1)).Add("lan_deg", Math.Round(c.LAN, 1));
+            if (wanted.Count > 1) info.Add("more", (wanted.Count - 1) + " more active contract orbit(s) with about this inclination round here: compared with the first only");
+            if (result != null)
+            {
+                double off = Math.Abs(LanMiss(result, c.LAN));
+                info.Add("chosen_lan_off_deg", Math.Round(off, 1));
+                if (off > DefaultLanTol)
+                {
+                    PlaneOption match = null;
+                    foreach (PlaneOption pl in planes) if (Math.Abs(LanMiss(c, pl.Lan)) <= DefaultLanTol && (match == null || pl.Dv.magnitude < match.Dv.magnitude)) match = pl;
+                    info.Add("warning", "the plane chosen (LAN " + Math.Round(result.LAN, 1) + ") is " + Math.Round(off, 1) + " deg from the LAN the contract '" + wanted[0].Key + "' wants (" + Math.Round(c.LAN, 1) + ")"
+                        + (off > 150.0 ? ": the same plane flown the other way round, which the contract does not count" : "")
+                        + (match != null ? "; the plane at LAN " + Math.Round(match.Lan, 1) + " (" + Math.Round(match.Dv.magnitude, 1) + " m/s from this node) is the contract's: plan again with lan_deg=" + Math.Round(c.LAN, 1)
+                            : "; no plane found on this way in has it: plan again with lan_deg=" + Math.Round(c.LAN, 1) + " (an earlier correction may be needed)"));
+                }
+            }
+            o.Add("contract_orbit", info);
         }
 
         /// <summary>FORK: R4-286 (r4) -- the arrival's LAN less the one wanted, wrapped to -180..180 degrees.</summary>
@@ -1747,7 +1836,7 @@ namespace AIBridge.Api
             bool spotAlone = double.IsNaN(g.Inc);
             Aim main = spotAlone ? Aim.Spot : Aim.Inc;
             yield return PlaneSearch(solver, node, body, desired, g, main, s1, maxEvals, run);
-            AddPlane(solver, node, body, run, planes);
+            AddPlane(solver, node, body, run, planes, g);
             Vector3d first = run.X;
             SetBurn(solver, node, run.Converged ? run.X : s1);
             List<TurnAim> seeds = TurnSeeds(PatchAround(node, body), body, g);
@@ -1756,7 +1845,7 @@ namespace AIBridge.Api
                 if (planes.Count >= 2) break;
                 yield return PlaneSearch(solver, node, body, desired, g, Aim.Turn, s1, maxEvals / 4, run, seed, false);
                 yield return PlaneSearch(solver, node, body, desired, g, main, run.X, maxEvals / 2, run);
-                AddPlane(solver, node, body, run, planes);
+                AddPlane(solver, node, body, run, planes, g);
             }
             // (kicks the size of the first plane's change, 2 m/s at least, across the path and along the radius, both ways)
             double k = Math.Max(2.0, planes.Count > 0 ? (planes[0].Dv - s1).magnitude : 2.0);
@@ -1765,7 +1854,7 @@ namespace AIBridge.Api
             {
                 if (planes.Count >= 2 || spotAlone) break;
                 yield return PlaneSearch(solver, node, body, desired, g, Aim.Inc, s1 + kick, maxEvals / 4, run);
-                AddPlane(solver, node, body, run, planes);
+                AddPlane(solver, node, body, run, planes, g);
             }
             if (planes.Count == 0) { SetBurn(solver, node, spotAlone ? first : s1); yield break; }
             PlaneOption pick = null;
@@ -1804,14 +1893,14 @@ namespace AIBridge.Api
         }
 
         /// <summary>FORK: R4-286 (r4) -- a converged inclination search's plane, added when no plane within 2 deg of its LAN is listed yet.</summary>
-        static void AddPlane(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, PlaneRun run, List<PlaneOption> planes)
+        static void AddPlane(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, PlaneRun run, List<PlaneOption> planes, PlaneGoal g)
         {
             if (run.X == null || !run.Converged) return;
             SetBurn(solver, node, run.X);
             Orbit a = PatchAround(node, body);
             if (a == null) return;
             foreach (PlaneOption o in planes) if (Math.Abs(((o.Lan - a.LAN) % 360.0 + 540.0) % 360.0 - 180.0) < 2.0) { if (run.X.magnitude < o.Dv.magnitude) o.Dv = run.X; return; }
-            planes.Add(new PlaneOption { Lan = a.LAN, Inc = a.inclination, Dv = run.X });
+            planes.Add(new PlaneOption { Lan = a.LAN, Inc = a.inclination, Dv = run.X, SpotPasses = SpotPasses(a, body, g) });   // FORK: R4-297 (r4) -- SpotPasses
         }
 
         /// <summary>FORK: R4-286 (r4) -- where a Newton search ended and whether every miss came within its tolerance.</summary>

@@ -263,7 +263,35 @@ namespace AIBridge.Api
         /// What a contract or an objective holds that says where to go or what to do, found by the type of each field (a body,
         /// a part, an orbit, a waypoint, a situation, a milestone) rather than by its name, so that every contract type is read the same way.
         /// </summary>
-        static JObj Targets(object holder)
+        /// <summary>
+        /// FORK: R4-297 (r4) -- the orbits active contracts ask for around a world (contract title, orbit), for ksp_plan correct to set its
+        /// planes against: a correction to a polar orbit took the polar plane flown the other way (LAN 163.8 where the contract wanted 343.7).
+        /// Empty outside a career game or with the contracts not loaded.
+        /// </summary>
+        internal static List<KeyValuePair<string, Orbit>> ActiveOrbits(CelestialBody body)
+        {
+            var found = new List<KeyValuePair<string, Orbit>>();
+            if (body == null || HighLogic.CurrentGame == null || HighLogic.CurrentGame.Mode != Game.Modes.CAREER || ContractSystem.Instance == null || ContractSystem.Instance.Contracts == null) return found;
+            foreach (Contract c in ContractSystem.Instance.Contracts)
+            {
+                if (c == null || c.ContractState != Contract.State.Active) continue;
+                var orbits = new List<Orbit>();
+                Targets(c, orbits);
+                for (int i = 0; i < c.ParameterCount; i++) WalkOrbits(c.GetParameter(i), orbits, 0);
+                var seen = new HashSet<Orbit>();
+                foreach (Orbit o in orbits) if (o != null && o.referenceBody == body && seen.Add(o)) found.Add(new KeyValuePair<string, Orbit>(Plain(c.Title), o));
+            }
+            return found;
+        }
+
+        static void WalkOrbits(ContractParameter p, List<Orbit> orbits, int depth)
+        {
+            if (p == null || depth > 6) return;
+            Targets(p, orbits);
+            for (int i = 0; i < p.ParameterCount; i++) WalkOrbits(p.GetParameter(i), orbits, depth + 1);
+        }
+
+        static JObj Targets(object holder, List<Orbit> orbitsOut = null)
         {
             var bodies = new List<object>();
             var parts = new List<object>();
@@ -295,6 +323,7 @@ namespace AIBridge.Api
                 }
             }
 
+            orbitsOut?.AddRange(orbitsRead);   // FORK: R4-297 (r4)
             var o = new JObj();
             if (bodies.Count > 0) o.Add("bodies", bodies);
             if (parts.Count > 0) o.Add("parts", parts);
