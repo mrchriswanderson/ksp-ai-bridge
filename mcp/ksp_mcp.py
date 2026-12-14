@@ -2056,7 +2056,7 @@ def t_dock(a):
        # FORK: R4-284 (r4)
        "from": desc(STR, "take, place: the container (its id or title) to take the part from; default the nearest in reach holding it."),
        "into": desc(STR, "store: the container (its id or title) to put it into; default the nearest in reach with room."),
-       "make_room": desc(BOOL, "place: store the kerbal's jetpack (then parachute) in the container first when the part does not fit.")},
+       "make_room": desc(BOOL, "place, take: store the kerbal's jetpack (then parachute) in a container in reach first when the part does not fit (slots, volume, or the kerbal's carry mass: take keeps the game's limits).")},
       ["action"], title="EVA")
 def t_eva(a):
     # FORK: R4-262 (r4) -- the walk text gives the stop radius (radius_m default 1.5 m for a point, 4 m for a vessel, at least 0.5)

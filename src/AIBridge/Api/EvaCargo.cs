@@ -155,7 +155,7 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------------------------------- take: container -> kerbal
 
         /// <summary>Move one of a stored part from a container in reach into the kerbal's inventory. Returns what was done.</summary>
-        internal static JObj TakeOne(Vessel v, KerbalEVA eva, string want, string fromSelector)
+        internal static JObj TakeOne(Vessel v, KerbalEVA eva, string want, string fromSelector, bool makeRoom = false)
         {
             ModuleInventoryPart mine = eva.ModuleInventoryPartReference;
             if (mine == null) throw new ApiException("This kerbal has no inventory to put it in.");
@@ -184,6 +184,14 @@ namespace AIBridge.Api
             bool stacking = dest >= 0;
             if (!stacking) dest = mine.FirstEmptySlot();
             if (dest < 0) throw new ApiException(v.GetDisplayName() + "'s inventory is full (" + mine.InventorySlots + " slots): set something down first (ksp_eva place).");
+            // FORK: R4-305 (r4) -- the kerbal's carry limits, as the game's own pick-up keeps them (a take put 0.09 t into a kerbal
+            // that carries 0.065 t; retrieve then refused "would exceed Kerbal carry capacity")
+            List<object> madeRoom = null;
+            string heavy = TooBig(mine, ap);
+            if (heavy != null && makeRoom) { madeRoom = MakeRoom(v, eva, ap); heavy = TooBig(mine, ap); }
+            if (heavy != null)
+                throw new ApiException(v.GetDisplayName() + " cannot carry " + (ap != null ? ap.title : from.partName) + " as well (" + heavy + "; carries " + Json.Write(Slots(mine)) + ")."
+                    + (makeRoom ? " The jetpack and parachute are put away already: set something down first (ksp_eva place)." : " make_room=true puts the jetpack (then the parachute) into a container in reach first; take them back after with ksp_eva take part=evaJetpack."));
             JObj roomBefore = Room(mine);
             int countBefore = mine.TotalAmountOfPartStored(from.partName);
             bool ok;
@@ -194,15 +202,17 @@ namespace AIBridge.Api
             // only now out of the container, so a refusal above loses nothing
             if (from.quantity > 1) box.Inv.UpdateStackAmountAtSlot(from.slotIndex, from.quantity - 1, variant);
             else box.Inv.ClearPartAtSlot(from.slotIndex);
-            return new JObj().Add("taken", ap != null ? ap.title : from.partName).Add("part", from.partName)
+            var done = new JObj().Add("taken", ap != null ? ap.title : from.partName).Add("part", from.partName)
                 .Add("from", box.Part.partInfo.title + " [" + box.Part.flightID + "] of " + box.Part.vessel.GetDisplayName()).Add("into_slot", dest);
+            if (madeRoom != null && madeRoom.Count > 0) done.Add("made_room", madeRoom);
+            return done;
         }
 
         internal static IEnumerator Take(Call c, Args a, Vessel v, KerbalEVA eva)
         {
             string want = a.Str("part");
             if (string.IsNullOrEmpty(want)) throw new ApiException("Say which cargo part: part=<its name or title, from ksp_eva inventory>.");
-            JObj done = TakeOne(v, eva, want, a.Str("from"));
+            JObj done = TakeOne(v, eva, want, a.Str("from"), a.Bool("make_room", false));
             yield return null;
             done.Add("inventory", Slots(eva.ModuleInventoryPartReference)).Add("room", Room(eva.ModuleInventoryPartReference));
             c.Result = done;
@@ -275,8 +285,14 @@ namespace AIBridge.Api
         /// <summary>Whether the kerbal has a free slot and the volume and mass for one more of this part; why not, else null.</summary>
         static string NoRoom(ModuleInventoryPart mine, AvailablePart ap)
         {
-            Needs(ap, out double l, out double t);
             if (mine.TotalEmptySlots() == 0) return "no free slot";
+            return TooBig(mine, ap);
+        }
+
+        /// <summary>FORK: R4-305 (r4) -- whether one more of this part goes over the inventory's volume or mass limit; why, else null.</summary>
+        static string TooBig(ModuleInventoryPart mine, AvailablePart ap)
+        {
+            Needs(ap, out double l, out double t);
             if (mine.HasPackedVolumeLimit && mine.volumeCapacity + l > mine.packedVolumeLimit + 1e-6) return Math.Round(l) + " L needed, " + Math.Round(mine.packedVolumeLimit - mine.volumeCapacity, 1) + " L free";
             if (mine.HasMassLimit && mine.massCapacity + t > mine.massLimit + 1e-6) return Math.Round(t, 3) + " t needed, " + Math.Round(mine.massLimit - mine.massCapacity, 3) + " t free";
             return null;
@@ -731,7 +747,7 @@ namespace AIBridge.Api
                     if (cl.LastScienceGeneratedUT > 0) s.Add("last_science_s_ago", Math.Round(now - cl.LastScienceGeneratedUT));
                     if (cl.LastScienceTransmittedUT > 0) s.Add("last_sent_s_ago", Math.Round(now - cl.LastScienceTransmittedUT));
                     var parts = new List<object>();
-                    double goneMade = 0, goneNeed = 0; int goneCount = 0;
+                    double goneMade = 0, goneNeed = 0, partsMade = 0; int goneCount = 0;
                     if (cl.DeployedScienceParts != null)
                         foreach (DeployedSciencePart dp in cl.DeployedScienceParts)
                         {
@@ -740,9 +756,10 @@ namespace AIBridge.Api
                             var p = new JObj().Add("part", Named(dp.PartId)).Add("enabled", dp.Enabled);
                             if (dp.PartId != cl.ControlModulePartId && PartName(dp.PartId, out string _, out uint _) == null)
                             {
-                                p.Add("gone", "its craft is no longer in the game (recovered or destroyed); the game still counts it here until the save is loaded again");
+                                p.Add("gone", "its craft is no longer in the game (recovered or destroyed); the game still counts it in this station until the station is loaded again (a craft flown within about 2.5 km of it)");
                                 goneCount++; goneMade += dp.ActualPowerUnitsProduced; goneNeed += dp.PowerUnitsRequired;
                             }
+                            else partsMade += dp.ActualPowerUnitsProduced;
                             if (dp.PowerUnitsProduced > 0) p.Add("power_made", dp.ActualPowerUnitsProduced + " of " + dp.PowerUnitsProduced);
                             if (dp.PowerUnitsRequired > 0) p.Add("power_needed", dp.PowerUnitsRequired);
                             if (dp.IsAntenna && dp.PartId != cl.ControlModulePartId) p.Add("antenna", true);
@@ -763,9 +780,14 @@ namespace AIBridge.Api
                     {
                         double made = cl.PowerAvailable - goneMade, need = cl.PowerRequired - goneNeed;
                         s.Add("power_units_without_gone", made + " of " + need + " needed").Add("powered_without_gone", made >= need)
-                         .Add("gone_note", goneCount + " part" + (goneCount == 1 ? " is" : "s are") + " no longer in the game but still counted in the game's station data until the save is loaded again; power_units_without_gone is the count without "
-                              + (goneCount == 1 ? "it" : "them") + " (what the station will read after a reload)");
+                         .Add("gone_note", goneCount + " part" + (goneCount == 1 ? " is" : "s are") + " no longer in the game but still counted in the game's station data until the station is loaded again (a craft flown within about 2.5 km of it; loading the save alone drops the row but keeps the count); power_units_without_gone is the count without "
+                              + (goneCount == 1 ? "it" : "them") + ", what the station reads once loaded");
                     }
+                    // (after a save load the gone part is no longer listed, but the station keeps the old power count until it is loaded:
+                    // the listed parts make less than it counts)
+                    else if (partsMade < cl.PowerAvailable - 0.5)
+                        s.Add("power_units_by_parts", partsMade + " of " + cl.PowerRequired + " needed").Add("powered_by_parts", partsMade >= cl.PowerRequired)
+                         .Add("stale_note", "the station counts more power (power_units) than its listed parts make: a part was recovered or destroyed and the save loaded since; the game keeps the old count until the station is loaded again (a craft flown within about 2.5 km of it). power_units_by_parts counts the parts listed, what it reads once loaded");
                     stations.Add(s);
                 }
             }
