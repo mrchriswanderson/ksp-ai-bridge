@@ -97,6 +97,36 @@ namespace AIBridge.Api
             return w;
         }
 
+#if DEV
+        /// <summary>Dev probe (R4-290): each crew hatch of a craft (by persistent id): the game's test, where it faces, the ground in front.</summary>
+        public static string DevProbe(string id)
+        {
+            Vessel v = null;
+            foreach (Vessel x in FlightGlobals.Vessels) if (x != null && x.persistentId.ToString() == id) v = x;
+            if (v == null) return "no craft " + id;
+            Vector3 up = (Vector3)Pilot.Guidance.Up(v);
+            var sb = new System.Text.StringBuilder();
+            sb.Append(v.GetDisplayName() + " loaded=" + v.loaded + " packed=" + v.packed + " root up-axis tilt " + Math.Round(Vector3.Angle(v.rootPart.transform.up, up)) + " deg\n");
+            foreach (Part pod in v.parts)
+            {
+                if (pod == null || pod.CrewCapacity <= 0 || pod.airlock == null) continue;
+                bool? game; try { game = FlightEVA.HatchIsObstructed(pod, pod.airlock); } catch (Exception) { game = null; }
+                Vector3 o = Outward(pod);
+                double h = Physics.Raycast(pod.airlock.position, -up, out RaycastHit g, 60f, 1 << 15, QueryTriggerInteraction.Ignore) ? g.distance : double.NaN;
+                string ahead = "none";
+                foreach (RaycastHit hit in Physics.RaycastAll(pod.airlock.position, o, 3f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    Part q = FlightGlobals.GetPartUpwardsCached(hit.collider.gameObject);
+                    if (q != null && q.vessel == v) continue;
+                    ahead = Math.Round(hit.distance, 2) + " m: " + hit.collider.name + " layer " + hit.collider.gameObject.layer + (q != null ? " part " + q.partInfo.name : "");
+                    break;
+                }
+                sb.Append(pod.partInfo.name + " game_blocked=" + game + " outward_up=" + Math.Round(Vector3.Dot(o, up), 2) + " hatch_over_ground=" + Math.Round(h, 2) + " first_hit_along_outward=" + ahead + "\n");
+            }
+            return sb.ToString();
+        }
+#endif
+
         /// <summary>For an EVA refused at the hatch: what is in front of it, or null.</summary>
         public static string Why(Part pod)
         {

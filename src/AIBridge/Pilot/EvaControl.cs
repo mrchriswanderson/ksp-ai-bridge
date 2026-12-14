@@ -151,6 +151,9 @@ namespace AIBridge.Pilot
         float walkSpeedWas;
         double startUT, bestDistance = double.MaxValue, bestUT, duty, distance, arrivedSince = -1, climbSince = -1, endSince = -1;
         string shipName = "";
+#if DEV
+        JObj dbg;
+#endif
 
         // FORK: cs27 -- its kerbal and the hatch it goes to are the old craft's parts
         public override bool SurvivesRebuild(Vessel now) => false;
@@ -315,6 +318,16 @@ namespace AIBridge.Pilot
             duty += Math.Min(1.0, effort);
             if (duty >= 1.0 && effort > 0.03) { duty -= 1.0; ctl.Jet = push.normalized; }
             else ctl.Jet = Vector3d.zero;
+#if DEV
+            {
+                Vector3d e = Guidance.East(v), n = Guidance.North(v);
+                Func<Vector3d, string> enu = x => Math.Round(Vector3d.Dot(x, e), 2) + "," + Math.Round(Vector3d.Dot(x, n), 2) + "," + Math.Round(Vector3d.Dot(x, up), 2);
+                dbg = new JObj().Add("gap_enu", enu(gap)).Add("outward_enu", enu(outward)).Add("aim_enu", enu(aim)).Add("push_enu", enu(push))
+                    .Add("vel_enu", enu(velocity)).Add("effort", Math.Round(effort, 3)).Add("power", Math.Round(power, 3)).Add("gravity", Math.Round(gravity, 3))
+                    .Add("pack_on", Eva.JetpackDeployed).Add("airlock", Goal.airlock != null ? Goal.airlock.name : "none").Add("goal_part", Goal.partInfo.name)
+                    .Add("hatch_in_reach", ctl.HatchInReach != null ? ctl.HatchInReach.partInfo.name + "@" + ctl.HatchInReach.vessel.GetDisplayName() : "none");
+            }
+#endif
 
             if (distance < bestDistance - 0.2) { bestDistance = distance; bestUT = ut; }
             if (ut - bestUT > 120) { Fail("not getting closer than " + Math.Round(bestDistance, 1) + " m to " + Label + " (something is in the way of the hatch)"); return false; }
@@ -393,6 +406,9 @@ namespace AIBridge.Pilot
         public override JObj Detail()
         {
             JObj d = new JObj().Add("distance_m", Math.Round(distance, 2)).Add("state", ctl != null ? ctl.State : "starting");
+#if DEV
+            if (dbg != null) d.Add("dbg", dbg);
+#endif
             if (Hold && Goal != null && Eva != null) d.Add("distance_to_part_m", Math.Round(((Vector3d)Goal.transform.position - (Vector3d)Eva.transform.position).magnitude, 2)).Add("holding", holdSince >= 0);
             return d;
         }

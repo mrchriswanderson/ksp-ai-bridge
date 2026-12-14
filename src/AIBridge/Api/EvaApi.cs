@@ -107,8 +107,14 @@ namespace AIBridge.Api
                 var n = new JObj().Add("name", other.GetDisplayName()).Add("id", other.persistentId).Add("type", other.vesselType.ToString().ToLowerInvariant()).Add("distance_m", Math.Round(d, 1));
                 if (!v.LandedOrSplashed) n.Add("relative_speed", Math.Round((v.obt_velocity - other.obt_velocity).magnitude, 2));
                 if (v.LandedOrSplashed && other.LandedOrSplashed) n.Add("bearing", Math.Round(SurfaceApi.Bearing(v.latitude, v.longitude, other.latitude, other.longitude)));
-                Part seat = FreeSeat(other, eva.transform.position);
-                if (seat != null && seat.airlock != null) n.Add("nearest_hatch_m", Math.Round((seat.airlock.position - eva.transform.position).magnitude, 1));
+                Part seat = FreeSeat(other, eva.transform.position, true);
+                if (seat != null && seat.airlock != null)
+                {
+                    n.Add("nearest_hatch_m", Math.Round((seat.airlock.position - eva.transform.position).magnitude, 1));
+                    // FORK: R4-290 (r4) -- a tipped-over craft whose free hatches all face the ground
+                    string down = AgainstGround(seat);
+                    if (down != null) n.Add("hatch_blocked", "tipped over: " + down + "; nobody can board it");
+                }
                 else if (other.GetCrewCapacity() > 0) n.Add("seats", "full");
                 near.Add(n);
             }
@@ -408,17 +414,39 @@ namespace AIBridge.Api
                 + "a craft that stands lower, or a world where the jetpack lifts. anyway=true walks to it all the same.";
         }
 
-        static Part FreeSeat(Vessel ship, Vector3 from)
+        // FORK: R4-290 (r4) -- preferOpen: the nearest free seat whose hatch does not face into the ground, when there is one
+        static Part FreeSeat(Vessel ship, Vector3 from, bool preferOpen = false)
         {
-            Part best = null;
-            float bestDistance = float.MaxValue;
+            Part best = null, open = null;
+            float bestDistance = float.MaxValue, openDistance = float.MaxValue;
             foreach (Part p in ship.parts)
             {
                 if (p.CrewCapacity <= 0 || p.protoModuleCrew.Count >= p.CrewCapacity || p.airlock == null) continue;
                 float d = (p.airlock.position - from).sqrMagnitude;
                 if (d < bestDistance) { bestDistance = d; best = p; }
+                if (preferOpen && d < openDistance && AgainstGround(p) == null) { openDistance = d; open = p; }
             }
-            return best;
+            return open ?? best;
+        }
+
+        // FORK: R4-290 (r4) -- a landed craft that has tipped over with its hatch against the ground: no kerbal gets in there (the
+        // game's own hatch test agrees), and the boarding flight pushed into the ground for two minutes a try before "not getting
+        // closer". Said before the walk instead.
+        /// <summary>For a hatch facing into the ground on a landed craft: how the part lies, else null.</summary>
+        static string AgainstGround(Part seat)
+        {
+            Vessel ship = seat != null ? seat.vessel : null;
+            if (ship == null || seat.airlock == null || !ship.Landed || !ship.loaded) return null;
+            Vector3 up = (Vector3)Pilot.Guidance.Up(ship);
+            Vector3 outward = HatchCheck.Outward(seat), at = seat.airlock.position;
+            bool groundAhead = Physics.Raycast(at, outward, 0.6f, 1 << 15, QueryTriggerInteraction.Ignore);
+            // (from 2 m above, so that a hatch sunk a little into the ground still finds the ground over it: negative then)
+            double over = Physics.Raycast(at + up * 2f, -up, out RaycastHit g, 62f, 1 << 15, QueryTriggerInteraction.Ignore) ? g.distance - 2.0 : double.NaN;
+            if (!groundAhead && !(Vector3.Dot(outward, up) < -0.5f && !double.IsNaN(over) && over < 0.5)) return null;
+            bool? game;
+            try { game = FlightEVA.HatchIsObstructed(seat, seat.airlock); } catch (Exception) { game = null; }
+            return "its " + seat.partInfo.title + " lies tipped " + Math.Round(Vector3.Angle(seat.transform.up, up)) + " deg from upright with the hatch facing the ground"
+                + (double.IsNaN(over) ? "" : ", " + Math.Round(Math.Max(0, over), 1) + " m above it") + (game == true ? " (the game's own hatch test finds it blocked too)" : "");
         }
 
         static IEnumerator Eva(Call c)
@@ -615,10 +643,18 @@ namespace AIBridge.Api
                 case "board": case "enter": case "get_in":
                 {
                     Vessel ship = ResolveShip(a, v, true);
-                    Part seat = FreeSeat(ship, eva.transform.position);
+                    Part seat = FreeSeat(ship, eva.transform.position, true);
                     if (seat == null) throw new ApiException("'" + ship.GetDisplayName() + "' has no free seat behind a hatch.");
                     // FORK: R4-212 (r4) -- a hatch out of reach said before the walk, not as "stuck 3.1 m from the pod" a minute later
-                    if (!a.Bool("anyway", false)) { string beyond = OutOfReach(eva, seat, ship); if (beyond != null) throw new ApiException(beyond); }
+                    if (!a.Bool("anyway", false))
+                    {
+                        // FORK: R4-290 (r4) -- a craft lying on its side with every free hatch against the ground
+                        string down = AgainstGround(seat);
+                        if (down != null) throw new ApiException("Not boarding: '" + ship.GetDisplayName() + "' has tipped over: " + down + ". No kerbal can get in through a hatch against the ground, "
+                            + "and nothing a kerbal does on foot or by jetpack sets the craft upright again. Board another craft, or recover this one. anyway=true walks to it all the same.");
+                        string beyond = OutOfReach(eva, seat, ship);
+                        if (beyond != null) throw new ApiException(beyond);
+                    }
                     var p = new EvaProgram { Mode = EvaProgram.Kind.Board, Eva = eva, Goal = seat, Label = ship.GetDisplayName(), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6) };
                     Autopilot.I.Start(p);
                     c.Result = Status(v);

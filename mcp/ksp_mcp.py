@@ -2009,7 +2009,8 @@ def t_dock(a):
         hatch; ksp_part_info gives a pod's hatch angle for placing them). From the ground, a hatch more than
         about 1.4 m above the ground under it, with no ladder of the craft down to the ground and no jetpack
         that lifts in this gravity, is refused at once with what would make it possible (anyway=true walks
-        to it all the same).
+        to it all the same). So is a craft that has tipped over with its free hatches against the ground:
+        nobody can board it (status's nearby list marks it hatch_blocked).
       flag - plant a flag (name: the site name). stop - cancel the movement.
       inventory - what the kerbal carries (slot, part, deployable kind) and its room (slots, volume L, mass t), and the
         containers within 50 m (radius_m) with what they hold, their distance and reach (5 m for most).
@@ -2033,7 +2034,8 @@ def t_dock(a):
        "kerbal": STR, "target": STR, "part": STR, "lat": NUM, "lon": NUM, "heading": NUM, "distance_m": NUM,
        "radius_m": NUM, "run": BOOL, "on": BOOL, "name": STR, "speed": NUM,
        # FORK: R4-212 (r4)
-       "anyway": desc(BOOL, "board: walk to a hatch the bridge finds out of reach from the ground all the same."),
+       # FORK: R4-290 (r4) -- also past the refusal of a tipped-over craft whose hatches face the ground (board text above)
+       "anyway": desc(BOOL, "board: walk to a hatch the bridge finds out of reach from the ground, or facing the ground on a tipped-over craft, all the same."),
        # FORK: R4-259 (r4)
        "chute": desc(BOOL, "let_go: arm the kerbal's parachute as it lets go."),
        # FORK: R4-284 (r4)
