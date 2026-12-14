@@ -2539,8 +2539,11 @@ def t_science(a):
       gives the highest g and dynamic pressure since the last mark, then starts a new mark from now; action=peak
       reads them without a new mark. g is read every physics frame of the craft flown while off rails (not in a
       rails warp; the first half second after coming off rails is left out), so the peak is the real one, not a
-      single reading; mission_max is the whole mission's. Changes nothing in the game (a mark is an event in the
-      recording).""",
+      single reading; mission_max is the whole mission's. The mark also gives each kerbal's g budget peak
+      (crew_g; crew_g_worst with margin_pct): the game's own count toward losing consciousness for a PLAIN
+      kerbal (grows by g^4 - 900 a second above ~5.5 g, unconscious at 60,000), whether or not the game's
+      Kerbal G-limits are on; read it after an abort or an entry. Crossings are "crew g:" events. Changes nothing
+      in the game (a mark is an event in the recording).""",
       # FORK: R4-216 (r4) -- peak g and q since a mark
       {"action": enum("list", "summary", "samples", "events", "export", "settings", "peak"),
        "mark": desc(BOOL, "peak: give the peaks since the last mark, then start a new mark from now."),
@@ -3062,7 +3065,8 @@ def t_research(a):
       hire's cost and whether one can be hired now (why_not says why not). lost: each dead or missing
       kerbal in short, a missing one with back_at_ut, back_in_s and back_at_utc (the real time while no one
       warps); crew_respawn: the rule in force (an LMP server's own, else the game's difficulty); a lost
-      kerbal cannot fly until it is back. all=true gives the lost ones in full among the crew. Roles: a pilot's level gives the SAS modes (0 stability assist only, 1 prograde and
+      kerbal cannot fly until it is back. all=true gives the lost ones in full among the crew. In flight a
+      kerbal aboard has g_budget: the count toward losing consciousness from g (see ksp_flight_data mark). Roles: a pilot's level gives the SAS modes (0 stability assist only, 1 prograde and
       retrograde, 2 normal and radial, 3 and up target and manoeuvre) and more g-tolerance; an engineer
       repairs wheels, parachutes and failed parts and makes drills and converters work better by level; a
       scientist resets experiments and adds 5% science per level. Experience comes from flights to new

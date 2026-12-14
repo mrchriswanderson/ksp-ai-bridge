@@ -74,10 +74,11 @@ namespace AIBridge.Api
                     if (m.PackedFrames > 0) s.Add("on_rails_frames", m.PackedFrames).Add("rails_note", "part of the time was on rails (time warp): no g is read there");
                 }
                 s.Add("craft", m.Ships);
+                CrewG(s, m);  // FORK: R4-310 (r4)
                 o.Add("since_mark", s);
             }
             FlightRecorder.Mission cur = FlightRecorder.Current;
-            if (cur != null) o.Add("mission_max", new JObj().Add("mission", cur.Ship).Add("g", Math.Round(cur.MaxG, 2)).Add("q_kpa", Math.Round(cur.MaxQKpa, 2)));
+            if (cur != null) o.Add("mission_max", new JObj().Add("mission", cur.Ship).Add("g", Math.Round(cur.MaxG, 2)).Add("q_kpa", Math.Round(cur.MaxQKpa, 2)).Add("crew_g_budget", Math.Round(cur.MaxCrewG)));
             if (newMark)
             {
                 Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
@@ -86,6 +87,28 @@ namespace AIBridge.Api
                 o.Add("new_mark", new JObj().Add("ut", Math.Round(Planetarium.GetUniversalTime(), 1)).Add("craft", v.vesselName));
             }
             return o;
+        }
+
+        // FORK: R4-310 (r4) -- each kerbal's g budget peak since the mark, against the line where a plain kerbal loses consciousness
+        static void CrewG(JObj s, FlightRecorder.PeakMark m)
+        {
+            if (m.CrewPeaks.Count == 0) { s.Add("crew_g", "no crew in a loaded craft off rails since the mark"); return; }
+            double loc = CrewGee.Loc;
+            var list = new List<object>();
+            FlightRecorder.PeakMark.CrewPeak worst = null;
+            foreach (FlightRecorder.PeakMark.CrewPeak c in m.CrewPeaks.Values)
+            {
+                var k = new JObj().Add("kerbal", c.Name).Add("trait", c.Trait).Add("level", c.Level).Add("craft", c.Craft)
+                    .Add("budget_peak", Math.Round(c.Peak)).Add("margin_pct", Math.Round((loc - c.Peak) / loc * 100, 1));
+                if (c.Peak > 0) k.Add("peak_ut", Math.Round(c.PeakUt, 2)).Add("peak_s_after_mark", Math.Round(c.PeakUt - m.Ut, 2));
+                k.Add("game_g_experienced_peak", Math.Round(c.GamePeak));
+                if (c.GameOut) k.Add("lost_consciousness", true);
+                list.Add(k);
+                if (worst == null || c.Peak > worst.Peak) worst = c;
+            }
+            s.Add("crew_g_worst", new JObj().Add("kerbal", worst.Name).Add("budget_peak", Math.Round(worst.Peak)).Add("loses_consciousness_at", Math.Round(loc))
+                .Add("margin_pct", Math.Round((loc - worst.Peak) / loc * 100, 1)).Add("used_pct", Math.Round(worst.Peak / loc * 100, 1)));
+            s.Add("crew_g", list).Add("crew_g_rule", CrewGee.Rule());
         }
 
         static JObj List()

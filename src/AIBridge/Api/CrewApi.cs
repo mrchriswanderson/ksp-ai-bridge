@@ -130,6 +130,8 @@ namespace AIBridge.Api
             }
             AddReturn(o, k);  // FORK: R4-43 (r4) -- was back_at_ut alone
             if (k.inactive) o.Add("inactive_until_ut", Math.Round(k.inactiveTimeEnd));
+            // FORK: R4-310 (r4) -- in flight: the kerbal's g budget against the line where a plain kerbal loses consciousness
+            if (k.rosterStatus == ProtoCrewMember.RosterStatus.Assigned) { JObj g = CrewGee.Describe(k); if (g != null) o.Add("g_budget", g); }
             return o;
         }
 

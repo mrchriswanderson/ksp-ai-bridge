@@ -81,6 +81,7 @@ namespace AIBridge.Api
             public double[] Clock = new double[6], By = new double[5], Ai = new double[4];
             public int Holds, RunOns, TakeAsked, TakeYes, PauseAi, Quickloads, Warps, Rows, Events, LogLines, GameErrors;
             public double HoldLongestS, MaxAltM, MaxSpeedMs, MaxG, MaxQKpa;
+            public double MaxCrewG;  // FORK: R4-310 (r4) -- the highest plain-kerbal g budget of the crew (CrewGee)
             public JObj Start, End;
             public List<string> Crew = new List<string>();
             // FORK: cs67 (r4) -- placed or re-timed by Simulation mode (SimulationApi): a simulated flight, and how many such actions
@@ -206,6 +207,19 @@ namespace AIBridge.Api
             public string Ship;
             public int Frames, PackedFrames, Settling;
             public readonly List<string> Ships = new List<string>();
+
+            // FORK: R4-310 (r4) -- each kerbal's highest plain-kerbal g budget since the mark (CrewGee), on any loaded craft
+            public sealed class CrewPeak { public string Name, Trait, Craft; public int Level; public double Peak, PeakUt = double.NaN, PeakG, GamePeak; public bool GameOut; }
+            public readonly Dictionary<string, CrewPeak> CrewPeaks = new Dictionary<string, CrewPeak>();
+
+            internal void Crew(ProtoCrewMember pcm, CrewGee.Kerbal k, double g, double ut)
+            {
+                if (!CrewPeaks.TryGetValue(pcm.name, out CrewPeak c)) CrewPeaks[pcm.name] = c = new CrewPeak { Name = pcm.name, PeakUt = ut };
+                c.Trait = pcm.trait; c.Level = pcm.experienceLevel; c.Craft = k.Craft;
+                if (k.Budget > c.Peak) { c.Peak = k.Budget; c.PeakUt = ut; c.PeakG = g; }
+                if (pcm.gExperienced > c.GamePeak) c.GamePeak = pcm.gExperienced;
+                if (pcm.outDueToG) c.GameOut = true;
+            }
         }
 
         static PeakMark mark;
@@ -225,7 +239,10 @@ namespace AIBridge.Api
         void FixedUpdate()
         {
             PeakMark m = mark;
-            if (m == null || HighLogic.LoadedScene != GameScenes.FLIGHT || !FlightGlobals.ready || SceneWatch.Loading) return;
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || !FlightGlobals.ready || SceneWatch.Loading) return;
+            double crewG = CrewGee.Frame(m);  // FORK: R4-310 (r4)
+            if (cur != null && inFlight && crewG > cur.MaxCrewG) cur.MaxCrewG = crewG;
+            if (m == null) return;
             try
             {
                 Vessel v = FlightGlobals.ActiveVessel;
@@ -246,7 +263,7 @@ namespace AIBridge.Api
         void Tick()
         {
             string save = SaveData.Save;
-            if (save != loadedSave) { Flush(true); LoadGame(save); }
+            if (save != loadedSave) { Flush(true); LoadGame(save); CrewGee.Clear(); }  // FORK: R4-310 (r4) -- Clear
             if (save == null) return;
             DrainLog();
             if (lostCheck) CheckLost();
@@ -501,6 +518,7 @@ namespace AIBridge.Api
             if (text.StartsWith("now controlling", StringComparison.Ordinal) || text.StartsWith("active vessel", StringComparison.Ordinal)) return "switch";
             if (text.StartsWith("docked", StringComparison.Ordinal)) return "docking";
             if (text.StartsWith("simulation:", StringComparison.Ordinal)) return "simulation";  // FORK: cs67 (r4)
+            if (text.StartsWith("crew g:", StringComparison.Ordinal)) return "crew_g";  // FORK: R4-310 (r4)
             return "flight_log";
         }
 
@@ -1116,7 +1134,7 @@ namespace AIBridge.Api
                 .Add("clock_s", States(ClockStates, m.Clock)).Add("flying_by_s", States(ByStates, m.By)).Add("ai_s", States(AiStates, m.Ai))
                 .Add("holds", m.Holds).Add("hold_longest_s", Math.Round(m.HoldLongestS, 1)).Add("run_ons", m.RunOns).Add("take_controls_asked", m.TakeAsked).Add("take_controls_taken", m.TakeYes)
                 .Add("pause_ai", m.PauseAi).Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("rows", m.Rows).Add("events", m.Events).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
-                .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
+                .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)).Add("crew_g_budget", Math.Round(m.MaxCrewG)))
                 .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
             if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
             if (m.Gaps > 0) o.Add("launched_with_gaps", m.Gaps);  // FORK: cs68 (r4)
@@ -1137,7 +1155,7 @@ namespace AIBridge.Api
                 PauseAi = a.Int("pause_ai"), Quickloads = a.Int("quickloads"), Warps = a.Int("warps"), Rows = a.Int("rows"), Events = a.Int("events"), LogLines = a.Int("log_lines"), GameErrors = a.Int("game_errors")
             };
             Args mx = a.Obj("max");
-            if (mx != null) { m.MaxAltM = mx.Num("alt_m"); m.MaxSpeedMs = mx.Num("speed_ms"); m.MaxG = mx.Num("g"); m.MaxQKpa = mx.Num("q_kpa"); }
+            if (mx != null) { m.MaxAltM = mx.Num("alt_m"); m.MaxSpeedMs = mx.Num("speed_ms"); m.MaxG = mx.Num("g"); m.MaxQKpa = mx.Num("q_kpa"); m.MaxCrewG = mx.Num("crew_g_budget"); }
             Fill(a.Obj("clock_s"), ClockStates, m.Clock); Fill(a.Obj("flying_by_s"), ByStates, m.By); Fill(a.Obj("ai_s"), AiStates, m.Ai);
             m.Start = Copy(a.Obj("start")); m.End = Copy(a.Obj("end"));
             foreach (string c in a.Strings("crew")) m.Crew.Add(c);
@@ -1237,7 +1255,7 @@ namespace AIBridge.Api
              .Add("holds", m.Holds).Add("hold_longest_s", Math.Round(m.HoldLongestS, 1)).Add("hold_mean_s", m.Holds > 0 ? (object)Math.Round(m.Clock[4] / m.Holds, 1) : null)
              .Add("run_ons", m.RunOns).Add("take_controls_asked", m.TakeAsked).Add("take_controls_taken", m.TakeYes).Add("pause_ai", m.PauseAi)
              .Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
-             .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
+             .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)).Add("crew_g_budget", Math.Round(m.MaxCrewG)))
              .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
             return o;
         }
