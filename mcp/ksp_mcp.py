@@ -1614,8 +1614,8 @@ def t_ascent(a):
       then match_velocity);
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
       as Kerbin on the way home; use it after any long transfer burn; on the way out to a moon with no
-      in_seconds or ut it tries 600 s from now and the coast's cheap point, keeps the cheapest that
-      passes, and says so in 'tried' and 'when'; inclination_deg sets the arrival's inclination there too
+      in_seconds or ut it tries 600 s from now and the coast's cheap point, at each the least burn that
+      gives the periapsis, keeps the cheapest that passes, and says so in 'tried' and 'when'; inclination_deg sets the arrival's inclination there too
       (90 = over the poles), both in one burn. With lat and lon, place or target on a world with air it
       AIMS THE LANDING instead: the small burn that brings the predicted landing to that spot with the
       periapsis inside the entry corridor periapsis_min_km..periapsis_max_km (default 35-65 % of the air's
@@ -1657,7 +1657,7 @@ def t_ascent(a):
        "max_dv": desc(NUM, "return: the earliest return costing at most this many m/s, searched ahead (half the moon's orbit)."),
        "correction": desc(BOOL, "transfer to a body: false = the transfer burn alone, no second node for a moon the burn alone cannot reach (default true)."),
        # FORK: R4-188 (r4) -- correct aimed at a landing
-       "lat": desc(NUM, "correct: aim the landing at this latitude (with lon) on 'body' (a world with air). On a world without air: the arrival's plane over this spot (lat and lon, or target), passed on the first turn of a low orbit from the periapsis (arrival.spot says how far off and when); with inclination_deg too, the plane with that inclination nearest the spot."), "lon": NUM,
+       "lat": desc(NUM, "correct: aim the landing at this latitude (with lon) on 'body' (a world with air). On a world without air: the arrival's plane over this spot (lat and lon, or target), passed on the first turn of a low orbit from the periapsis (arrival.spot says how far off and when); that plane can be flown either way round (inclination below 90 or above): 'planes' lists both, the least burn is chosen; with inclination_deg too, the plane with that inclination nearest the spot."), "lon": NUM,
        "place": desc(STR, "correct: aim the landing at a named place on Kerbin (launchpad, runway, ...)."),
        "target": desc(STR, "correct: aim the landing beside this landed craft (name or id)."),
        "periapsis_min_km": desc(NUM, "correct, aimed: the entry corridor's lowest periapsis (default 35 % of the air's depth)."),

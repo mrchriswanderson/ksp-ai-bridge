@@ -1068,7 +1068,10 @@ namespace AIBridge.Api
                     list.Add(new JObj().Add("lan_deg", Math.Round(pl.Lan, 1)).Add("inclination_deg", Math.Round(pl.Inc, 1)).Add("dv_m_s", Math.Round(pl.Dv.magnitude, 1))
                         .Add("chosen", result != null && Math.Abs(((pl.Lan - result.LAN) % 360.0 + 540.0) % 360.0 - 180.0) < 2.0));
                 o.Add("planes", list);
-                if (planes.Count == 1) o.Add("planes_note", "only one plane with this inclination was found on this way in");
+                if (double.IsNaN(wantInc))   // FORK: R4-286 (r4) -- a spot alone: the plane through it, passed either way round
+                    o.Add("planes_note", planes.Count == 1 ? "only one way over the spot was found on this way in"
+                        : "the plane through the spot can be flown either way round (inclination below 90 with the ground's turning, above 90 against it): the least burn is chosen; inclination_deg with the spot picks the other");
+                else if (planes.Count == 1) o.Add("planes_note", "only one plane with this inclination was found on this way in");
             }
             AddLanding(o, v, result, now, c.Args);   // FORK: R4-188 (r4); R4-190 (r4) -- stage= taken
             Verdict(c, solver, node, o, problems, now, "The miss may be too large for a small correction: try an earlier burn (in_seconds), or a larger change by hand (ksp_node) while watching target_approach.");
@@ -1281,6 +1284,9 @@ namespace AIBridge.Api
                 // FORK: R4-286 (r4) -- and the plane: both planes with that inclination, a LAN, or the track over a spot
                 var planes = new List<PlaneOption>();
                 if (goal != null && goal.Any) yield return ChoosePlane(solver, node, body, desired, goal, maxEvals, planes);
+                // FORK: R4-295 (r4) -- the periapsis alone: then the least burn that still gives it (the search above stops at the first
+                // burn that does: 132 m/s at the Mun, where one with an inclination asked for, more constrained, found 44)
+                else yield return LeastBurn(solver, node, body, desired, maxEvals / 2);
                 // FORK: R4-224 (r4) -- and not through another moon's sphere the game's path does not show yet
                 bool ok = CheckArrival(node, body, desired, null, out Orbit arrival).Count == 0 && !Closest(node, body).Inside
                     && (goal == null || !goal.Any || (arrival != null && goal.Met(arrival, body)));   // FORK: R4-227, R4-286 (r4)
@@ -1294,6 +1300,24 @@ namespace AIBridge.Api
             node.DeltaV = best.Dv;
             solver.UpdateFlightPlan();
         }
+
+        /// <summary>
+        /// FORK: R4-295 (r4) -- from the burn on the node, which gives the periapsis, the least burn that still does (the walk of
+        /// PlaneSearch with the periapsis its only miss: the burns that give it form a surface). Kept only when it is smaller by more
+        /// than 0.1 m/s and passes the path check whenever the first burn did.
+        /// </summary>
+        static IEnumerator LeastBurn(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, int maxEvals)
+        {
+            Vector3d before = node.DeltaV;
+            if (before.magnitude < 0.5) yield break;
+            bool okBefore = PathOk(node, body, desired);
+            var run = new PlaneRun();
+            yield return PlaneSearch(solver, node, body, desired, new PlaneGoal(), 0, before, maxEvals, run);
+            if (!run.Converged || !(run.X.magnitude < before.magnitude - 0.1) || (okBefore && !PathOk(node, body, desired))) SetBurn(solver, node, before);
+        }
+
+        /// <summary>FORK: R4-295 (r4) -- the burn on the node passes the path check (the body's patch comes clear and reaches the periapsis wanted).</summary>
+        static bool PathOk(ManeuverNode node, CelestialBody body, double desired) => CheckArrival(node, body, desired, null, out Orbit _).Count == 0 && !Closest(node, body).Inside;
 
         // ---------------------------------------------------------------- FORK: R4-227 (r4) -- the arrival's inclination too
         // A polar Eve arrival took a crew about 12 hand edits of the node (+1 m/s across the plane moved the periapsis 321 km and the
@@ -1381,42 +1405,149 @@ namespace AIBridge.Api
             return Math.Asin(Math.Max(-1.0, Math.Min(1.0, Vector3d.Dot(n, sp)))) * 180.0 / Math.PI;
         }
 
-        /// <summary>FORK: R4-286 (r4) -- which misses a Newton search drives to zero, besides the periapsis.</summary>
-        [Flags] enum Aim { Inc = 1, Lan = 2, Spot = 4 }
+        /// <summary>FORK: R4-286 (r4) -- which misses a Newton search drives to zero, besides the periapsis (Turn: the plane's turn about the way in).</summary>
+        [Flags] enum Aim { Inc = 1, Lan = 2, Spot = 4, Turn = 8 }
+
+        // FORK: R4-286 (r4) -- the second plane. Kicks off the burn found the near plane again or an expensive far one (525 m/s at
+        // LAN 29 where a plane at LAN 195 cost 44). With the way in fixed, the planes the arrival can have are the turns of one plane
+        // round that line, and the periapsis and the turn are what a small burn mostly sets (the inclination and the LAN follow from
+        // the turn), so each plane is sought from its turn: the turns that give the inclination (two), or the plane through the
+        // spot passed on either side; a Newton search on (periapsis, turn) from the burn, then the usual search from there.
+
+        /// <summary>FORK: R4-286 (r4) -- how far a seeding search may leave the turn it aims at (degrees).</summary>
+        const double TurnTol = 2.0;
+
+        /// <summary>FORK: R4-286 (r4) -- a turn to aim at, measured about the way in from the side of <see cref="Ref"/> (degrees).</summary>
+        sealed class TurnAim
+        {
+            public double Target;
+            public Vector3d Ref;
+        }
+
+        static double WrapDeg(double d)
+        {
+            d %= 360.0;
+            if (d > 180) d -= 360;
+            if (d <= -180) d += 360;
+            return d;
+        }
 
         /// <summary>
-        /// FORK: R4-286 (r4) -- the plane for a correction: with an inclination, the planes that have it (from the burn on the node and from
-        /// kicks of it), then the one nearest the LAN or the spot asked for polished with that as a third miss, else the least burn;
-        /// with a spot alone, the periapsis and the spot together. The node is left with the choice; the planes found go to the list.
+        /// FORK: R4-286 (r4) -- the arrival's way in and its plane in the orbit's own frame: A the direction it comes in along (the
+        /// hyperbola's asymptote; on an ellipse the speed where the patch starts), h the unit normal. False with no periapsis ahead.
+        /// </summary>
+        static bool WayIn(Orbit a, out Vector3d A, out Vector3d h)
+        {
+            A = h = Vector3d.zero;
+            double tPe = PeriapsisUT(a);
+            if (double.IsNaN(tPe)) return false;
+            Vector3d p = a.getRelativePositionAtUT(tPe), vel = a.getOrbitalVelocityAtUT(tPe);
+            Vector3d P = p.normalized, Q = (vel - P * Vector3d.Dot(vel, P)).normalized;
+            h = Vector3d.Cross(p, vel).normalized;
+            double e = a.eccentricity;
+            // (the speed at periapsis is along Q; far out on the way in it is along P + sqrt(e^2 - 1) Q)
+            A = e > 1.0 ? (P + Q * Math.Sqrt(e * e - 1.0)) / e : a.getOrbitalVelocityAtUT(a.StartUT).normalized;
+            return h.magnitude > 0.5 && A.magnitude > 0.5;
+        }
+
+        /// <summary>FORK: R4-286 (r4) -- the turn (degrees) of the plane with normal <paramref name="h"/> about the way in A, from the side of <paramref name="refDir"/>.</summary>
+        static double Turn(Vector3d h, Vector3d A, Vector3d refDir)
+        {
+            Vector3d u = (refDir - A * Vector3d.Dot(refDir, A)).normalized, w = Vector3d.Cross(A, u);
+            return Math.Atan2(Vector3d.Dot(h, w), Vector3d.Dot(h, u)) * 180.0 / Math.PI;
+        }
+
+        /// <summary>FORK: R4-286 (r4) -- +1 or -1, the sign that makes acos(sign h.z) the game's inclination of <paramref name="a"/>; 0 when neither does.</summary>
+        static int AxisSign(Orbit a, Vector3d h)
+        {
+            double up = Math.Acos(Math.Max(-1.0, Math.Min(1.0, h.z))) * 180.0 / Math.PI;
+            if (Math.Abs(up - a.inclination) < 0.5) return 1;
+            if (Math.Abs(180.0 - up - a.inclination) < 0.5) return -1;
+            return 0;
+        }
+
+        /// <summary>
+        /// FORK: R4-286 (r4) -- the turns to seek planes from, about the way in of <paramref name="a"/>: with an inclination the two
+        /// planes that have it, with a spot alone the plane through it passed on either side; the one farthest from a's own plane
+        /// first (the nearer is usually found already). Empty when they cannot be told (no way in, the frame not the game's).
+        /// </summary>
+        static List<TurnAim> TurnSeeds(Orbit a, CelestialBody body, PlaneGoal g)
+        {
+            var seeds = new List<TurnAim>();
+            if (a == null || !WayIn(a, out Vector3d A, out Vector3d h)) return seeds;
+            var z = new Vector3d(0, 0, 1);
+            double along = Vector3d.Dot(A, z), across = Math.Sqrt(Math.Max(0.0, 1.0 - along * along));
+            Vector3d r = across >= 0.05 ? z : new Vector3d(1, 0, 0);
+            var normals = new List<Vector3d>();
+            if (double.IsNaN(g.Inc))
+            {
+                if (!g.HasSpot) return seeds;
+                Vector3d s = Pilot.LandingPlanner.GroundDirectionAfter(body, Pilot.LandingPlanner.SurfaceDirection(body, g.SpotLat, g.SpotLon), PeriapsisUT(a) - g.Now).xzy;
+                Vector3d n = Vector3d.Cross(A, s);
+                if (n.magnitude < 0.02) return seeds;   // (the spot on the line of the way in: every plane through it passes there)
+                normals.Add(n.normalized);
+                normals.Add(-n.normalized);
+            }
+            else
+            {
+                if (across < 0.1) return seeds;   // (coming in along the axis, every plane is near polar)
+                int sign = AxisSign(a, h);
+                if (sign == 0) return seeds;
+                double c = sign * Math.Cos(g.Inc * Math.PI / 180.0) / across;
+                if (Math.Abs(c) > 1.0) return seeds;   // (no plane through this way in has the inclination)
+                double sn = Math.Sqrt(1.0 - c * c);
+                if (sn < 0.03) return seeds;   // (the two planes nearly one)
+                Vector3d u = (z - A * along).normalized, w = Vector3d.Cross(A, u);
+                normals.Add(u * c + w * sn);
+                normals.Add(u * c - w * sn);
+            }
+            double own = Turn(h, A, r);
+            foreach (Vector3d n in normals) seeds.Add(new TurnAim { Target = Turn(n, A, r), Ref = r });
+            seeds.Sort((p, q) => Math.Abs(WrapDeg(q.Target - own)).CompareTo(Math.Abs(WrapDeg(p.Target - own))));
+            return seeds;
+        }
+
+        /// <summary>
+        /// FORK: R4-286 (r4) -- the plane for a correction: the planes that meet the inclination, or with a spot alone the plane through
+        /// the spot passed on either side (from the burn on the node, then from the other plane's turn about the way in, then, with an
+        /// inclination, from kicks of the burn); then the one nearest the LAN or the spot asked for polished with that as a third miss,
+        /// else the least burn. The node is left with the choice; the planes found go to the list.
         /// </summary>
         static IEnumerator ChoosePlane(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, PlaneGoal g, int maxEvals, List<PlaneOption> planes)
         {
             Vector3d s1 = node.DeltaV;
             var run = new PlaneRun();
-            if (double.IsNaN(g.Inc))
-            {
-                yield return PlaneSearch(solver, node, body, desired, g, Aim.Spot, s1, maxEvals, run);
-                SetBurn(solver, node, run.X);
-                yield break;
-            }
-            yield return PlaneSearch(solver, node, body, desired, g, Aim.Inc, s1, maxEvals, run);
+            bool spotAlone = double.IsNaN(g.Inc);
+            Aim main = spotAlone ? Aim.Spot : Aim.Inc;
+            yield return PlaneSearch(solver, node, body, desired, g, main, s1, maxEvals, run);
             AddPlane(solver, node, body, run, planes);
+            Vector3d first = run.X;
+            SetBurn(solver, node, run.Converged ? run.X : s1);
+            List<TurnAim> seeds = TurnSeeds(PatchAround(node, body), body, g);
+            foreach (TurnAim seed in seeds)
+            {
+                if (planes.Count >= 2) break;
+                yield return PlaneSearch(solver, node, body, desired, g, Aim.Turn, s1, maxEvals / 4, run, seed, false);
+                yield return PlaneSearch(solver, node, body, desired, g, main, run.X, maxEvals / 2, run);
+                AddPlane(solver, node, body, run, planes);
+            }
             // (kicks the size of the first plane's change, 2 m/s at least, across the path and along the radius, both ways)
-            double k = Math.Max(2.0, run.X != null ? (run.X - s1).magnitude : 2.0);
+            double k = Math.Max(2.0, planes.Count > 0 ? (planes[0].Dv - s1).magnitude : 2.0);
             Vector3d[] kicks = { new Vector3d(0, k, 0), new Vector3d(0, -k, 0), new Vector3d(k, 0, 0), new Vector3d(-k, 0, 0) };
             foreach (Vector3d kick in kicks)
             {
-                if (planes.Count >= 2) break;
+                if (planes.Count >= 2 || spotAlone) break;
                 yield return PlaneSearch(solver, node, body, desired, g, Aim.Inc, s1 + kick, maxEvals / 4, run);
                 AddPlane(solver, node, body, run, planes);
             }
-            if (planes.Count == 0) { SetBurn(solver, node, s1); yield break; }
+            if (planes.Count == 0) { SetBurn(solver, node, spotAlone ? first : s1); yield break; }
             PlaneOption pick = null;
             double pickScore = double.MaxValue;
             foreach (PlaneOption o in planes)
             {
                 double score = o.Dv.magnitude;
-                if (!double.IsNaN(g.Lan)) score = Math.Abs(((o.Lan - g.Lan) % 360.0 + 540.0) % 360.0 - 180.0);
+                if (spotAlone) { }
+                else if (!double.IsNaN(g.Lan)) score = Math.Abs(((o.Lan - g.Lan) % 360.0 + 540.0) % 360.0 - 180.0);
                 else if (g.HasSpot)
                 {
                     SetBurn(solver, node, o.Dv);
@@ -1427,7 +1558,7 @@ namespace AIBridge.Api
                 if (score < pickScore) { pickScore = score; pick = o; }
             }
             SetBurn(solver, node, pick.Dv);
-            Aim third = !double.IsNaN(g.Lan) ? Aim.Lan : g.HasSpot ? Aim.Spot : 0;
+            Aim third = spotAlone ? 0 : !double.IsNaN(g.Lan) ? Aim.Lan : g.HasSpot ? Aim.Spot : 0;   // (a spot alone is met already)
             if (third == 0) yield break;
             Orbit before = PatchAround(node, body);
             if (before != null && g.Met(before, body)) yield break;
@@ -1469,12 +1600,16 @@ namespace AIBridge.Api
         /// its tolerance: Newton steps (slopes from 0.005 m/s nudges of each component), the least-norm change each time (with three
         /// misses, the one change that removes them as far as straight lines tell), at most 50 m/s a step, halved until the misses
         /// together shrink. Stops within a tenth of each tolerance, when no step helps, or when the path no longer reaches the body.
+        /// Then, with fewer misses than burn components and <paramref name="leastBurn"/>, the walk to the least burn that meets them.
+        /// Aim.Turn aims at <paramref name="turn"/>.
         /// </summary>
-        static IEnumerator PlaneSearch(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, PlaneGoal g, Aim aim, Vector3d start, int maxEvals, PlaneRun run)
+        static IEnumerator PlaneSearch(PatchedConicSolver solver, ManeuverNode node, CelestialBody body, double desired, PlaneGoal g, Aim aim, Vector3d start, int maxEvals, PlaneRun run,
+                                       TurnAim turn = null, bool leastBurn = true)
         {
             double peTol = Tolerance(body, desired);
             int evals = 0, sinceYield = 0;
-            int m = 1 + ((aim & Aim.Inc) != 0 ? 1 : 0) + ((aim & Aim.Lan) != 0 ? 1 : 0) + ((aim & Aim.Spot) != 0 ? 1 : 0);
+            if (turn == null) aim &= ~Aim.Turn;
+            int m = 1 + ((aim & Aim.Inc) != 0 ? 1 : 0) + ((aim & Aim.Lan) != 0 ? 1 : 0) + ((aim & Aim.Spot) != 0 ? 1 : 0) + ((aim & Aim.Turn) != 0 ? 1 : 0);
             Func<double[], double[]> misses = x =>
             {
                 node.DeltaV = new Vector3d(x[0], x[1], x[2]);
@@ -1488,6 +1623,7 @@ namespace AIBridge.Api
                 if ((aim & Aim.Inc) != 0) f[i++] = (a.inclination - g.Inc) / g.IncTol;
                 if ((aim & Aim.Lan) != 0) f[i++] = LanMiss(a, g.Lan) / g.LanTol;
                 if ((aim & Aim.Spot) != 0) { double sm = SpotMiss(a, body, g, out double _); if (double.IsNaN(sm)) return null; f[i++] = sm / g.SpotTol; }
+                if ((aim & Aim.Turn) != 0) { if (!WayIn(a, out Vector3d wayIn, out Vector3d hn)) return null; f[i++] = WrapDeg(Turn(hn, wayIn, turn.Ref) - turn.Target) / TurnTol; }
                 return f;
             };
             Func<double[], double> size = f => { if (f == null) return double.MaxValue; double t = 0; foreach (double e in f) t += e * e; return t; };
@@ -1548,7 +1684,7 @@ namespace AIBridge.Api
                     return Jm;
                 };
                 Func<double[], double> norm = x => Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
-                for (int walk = 0; m < 3 && fx != null && worst(fx) <= 1.0 && walk < 12 && evals < maxEvals; walk++)
+                for (int walk = 0; leastBurn && m < 3 && fx != null && worst(fx) <= 1.0 && walk < 12 && evals < maxEvals; walk++)
                 {
                     double[,] J = slopes(xs, fx);
                     if (J == null) break;
