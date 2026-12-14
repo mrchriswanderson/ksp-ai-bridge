@@ -1382,8 +1382,9 @@ SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits unt
       if the craft never came to rest. settle=false skips it; ksp_status's 'settle' says how settled the craft is."""
 
 @tool("ksp_control",
-      """Direct controls for the active vessel. Any combination of: throttle (0 to 1, held until changed),
-      stage=true (fire the next stage), sas / rcs / gear / lights / brakes (true or false), sas_mode
+      """Direct controls for the active vessel. Any combination of: throttle (0 to 1, held until changed;
+      with for_s, shut by itself after so many seconds of game time: a short burn a slow next call cannot
+      stretch, as with Realtime AI a 3 s burn ran 9 s; a new throttle or a program replaces it), stage=true (fire the next stage), sas / rcs / gear / lights / brakes (true or false), sas_mode
       (stock SAS: StabilityAssist, Prograde, Retrograde, Normal, Antinormal, RadialIn, RadialOut, Target,
       AntiTarget, Maneuver), abort=true (fires the Abort action group, ksp_build's per-part "actions" put
       parts in it; it first stops the running autopilot program, cuts the throttle and holds the attitude the
@@ -1405,10 +1406,10 @@ SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits unt
       since a scene load, switch, unpack or clock jump at rest, two quiet reads): in a flight plan's control
       step as long as it takes; sent directly it is refused with what is left to wait (then ksp_wait
       timeout_s and send it again). settle=false opens it at once. stage, abort and the rest never wait.""",
-      # FORK: R4-148 (r4) -- the staging report, above
+      # FORK: R4-148 (r4) -- the staging report, above; R4-280 (r4) -- for_s
       {"throttle": NUM, "stage": BOOL, "sas": BOOL, "sas_mode": STR, "rcs": BOOL, "gear": BOOL, "lights": BOOL, "brakes": BOOL,
        "abort": BOOL, "action_group": NUM, "pitch": NUM, "yaw": NUM, "roll": NUM, "x": NUM, "y": NUM, "z": NUM,
-       "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM, **SETTLE_PARAM},
+       "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM, "for_s": NUM, **SETTLE_PARAM},
       title="Flight controls")
 def t_control(a):
     return text(rpc("control", a))
@@ -1650,6 +1651,8 @@ def t_execute(a):
       orbit_inclination_deg against spot_lat: a spot beyond the inclination never passes under the track,
       whatever the wait), sun_deg_at_arrival and daylight_at_arrival, the delta-v estimate. predict=true with the spot gives that plan only: no node, nothing started (the
       burn is searched within the next orbit; a cheaper spot or arrival plane is the way to a smaller one).
+      On the ground or not in an orbit (a hop), predict with a spot gives the spot's ground and its sun
+      (sun_deg, daylight, sunset_in_s, sunrise_in_s) instead, as ksp_terrain does.
       Bodies with air (Kerbin, Duna, Eve, Laythe): flies the de-orbit burn, drops everything staged before
       the parachutes (a capsule sheds its service module; a craft with legs or wheels keeps everything
       unless stage=true), holds the heat shield into the wind and opens the parachutes when it is safe.
@@ -1696,7 +1699,7 @@ def t_execute(a):
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
        # FORK: R4-188 (r4) -- read only
        # FORK: R4-275 (r4) -- airless, with a spot: the plan only
-       "predict": desc(BOOL, "Only predict, start nothing. Atmosphere: where the craft comes down on its path (maneuver nodes included). Airless, with a spot: the plan the aimed landing would fly now (de-orbit burn, plane change, sun at the arrival, delta-v), no node made."),
+       "predict": desc(BOOL, "Only predict, start nothing. Atmosphere: where the craft comes down on its path (maneuver nodes included). Airless, with a spot: the plan the aimed landing would fly now (de-orbit burn, plane change, sun at the arrival, delta-v), no node made; on the ground or in a hop, the spot's ground and its sun."),   # FORK: R4-277 (r4) -- the hop read
        "warp": desc(BOOL, "Default true: on-rails warp through the coast, to a few minutes before the arrival and then to just before the braking; in the fall, a 3x physics warp only where the game is in its physics-warp mode already (in air). Airless worlds: the fall after the braking is not warped. false: no warp."),   # FORK: R4-108 (r4)
        **LIMIT_PARAMS, **SETTLE_PARAM,
        # FORK: R4-152 (r4) -- ground the craft can stand on
@@ -1721,13 +1724,16 @@ def t_land(a):
 @tool("ksp_terrain",
       """What the ground is like at a spot: terrain height, slope (and whether that is fit to land on), biome,
       distance and bearing from the vessel, and, near the vessel, any building or runway standing there.
+      Also the sun at the spot: sun_deg (above the horizon), daylight, sunset_in_s and sunrise_in_s (the
+      next of each, seconds from now), solar_day_s; with in_s, sun_deg_then and daylight_then so long from
+      now (a hop's arrival). Works landed, in flight and from the tracking station (give body).
       Give lat and lon (and body when no vessel is being flown), a landed vessel as target, a place
       (launchpad, runway, runway_west, runway_east, island_runway), or heading + distance_m from the vessel;
       nothing at all means the ground under the vessel. Use it to choose a landing site or check a route.""",
-      {"lat": NUM, "lon": NUM, "body": STR, "target": STR, "place": STR, "heading": NUM, "distance_m": NUM},
+      {"lat": NUM, "lon": NUM, "body": STR, "target": STR, "place": STR, "heading": NUM, "distance_m": NUM, "in_s": NUM},
       read_only=True, title="Terrain at a spot")
-def t_terrain(a):
-    return text(rpc("terrain", clean(a, "lat", "lon", "body", "target", "place", "heading", "distance_m")))
+def t_terrain(a):   # FORK: R4-277 (r4) -- the sun, in_s
+    return text(rpc("terrain", clean(a, "lat", "lon", "body", "target", "place", "heading", "distance_m", "in_s")))
 
 
 # FORK: R4-111 (r4) -- the charge stop and how to stop a drive

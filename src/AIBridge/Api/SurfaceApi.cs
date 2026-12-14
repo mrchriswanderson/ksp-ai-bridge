@@ -15,7 +15,7 @@ namespace AIBridge.Api
             host = h;
             Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m, time_limit_s (default 3x the straight drive + 180 s, 300 at least; 0: none)}", Drive);
             Rpc.Sync("fly", "Aircraft autopilot. params: {mode: takeoff|cruise|goto|land|off, heading, altitude_m, speed, throttle, lat, lon, target, place, runway, approach_speed, glideslope, final_km, rotate_speed, pitch, bank_limit, radius_m, terrain_clearance_m}", Fly);
-            Rpc.Sync("terrain", "The ground at a spot: height, slope, biome and what is standing there. params: {lat, lon | target | place | heading, distance_m}", Terrain).AlwaysAllowed = true;
+            Rpc.Sync("terrain", "The ground at a spot: height, slope, biome, what is standing there and the sun there. params: {lat, lon | target | place | heading, distance_m, in_s (the sun so many seconds from now too)}", Terrain).AlwaysAllowed = true;   // FORK: R4-277 (r4) -- the sun, in_s
         }
 
         /// <summary>A named spot on the ground of a body.</summary>
@@ -300,7 +300,7 @@ namespace AIBridge.Api
 
         // ---------------------------------------------------------------- the ground
 
-        static object Terrain(Args a)
+        internal static object Terrain(Args a)   // FORK: R4-277 (r4) -- internal: ksp_land predict's hop read
         {
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
             CelestialBody body;
@@ -343,6 +343,13 @@ namespace AIBridge.Api
                 if (!string.IsNullOrEmpty(biome)) o.Add("biome", ScienceUtil.GetBiomedisplayName(body, biome));
             }
             catch { }
+            // FORK: R4-277 (r4) -- the sun at the spot: how high now, day or night, the next sunset and sunrise, and with in_s how high then
+            try
+            {
+                JObj sun = NavApi.SunRead(body, spot.Lat, spot.Lon, a.Num("in_s", 0));
+                if (sun != null) o.Add("sun", sun);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("terrain sun read failed: " + ex.Message); }
 
             if (v != null && body == v.mainBody)
             {

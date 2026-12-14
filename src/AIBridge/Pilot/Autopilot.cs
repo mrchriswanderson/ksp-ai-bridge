@@ -61,6 +61,9 @@ namespace AIBridge.Pilot
 
         // --- throttle ---
         public double? Throttle;
+        // FORK: R4-280 (r4) -- a throttle given for so long (ksp_control for_s): shut by itself at this game time, if nothing has
+        // set the throttle since (a 0.15 throttle meant for 3 s stayed open 8.7 s while the AI made its next call: a hop to 3.4 km)
+        double throttleCutUT = -1, throttleCutValue, throttleCutFor;
 
         // --- wheel controls held by a program (rovers, taxiing aircraft) ---
         public float? WheelThrottle, WheelSteer;
@@ -257,6 +260,18 @@ namespace AIBridge.Pilot
             }
             Stager.Tick(this, Vessel);
 
+            // FORK: R4-280 (r4) -- a timed throttle shut when its time is up (game time: a paused game burns nothing either), unless
+            // a program has the throttle now or something has set another since
+            if (throttleCutUT > 0 && Planetarium.GetUniversalTime() >= throttleCutUT)
+            {
+                throttleCutUT = -1;
+                if (Program == null && Throttle.HasValue && Math.Abs(Throttle.Value - throttleCutValue) < 1e-6)
+                {
+                    SetThrottle(0);
+                    Log.Add("throttle shut by itself after " + Math.Round(throttleCutFor, 1) + " s (ksp_control for_s)");
+                }
+            }
+
             if (Throttle.HasValue && FlightInputHandler.state != null)
                 FlightInputHandler.state.mainThrottle = (float)Throttle.Value;
         }
@@ -334,9 +349,22 @@ namespace AIBridge.Pilot
         public void SetThrottle(double? value)
         {
             RequireVessel();
+            throttleCutUT = -1;   // FORK: R4-280 (r4) -- a new throttle replaces a timed one
             Throttle = value.HasValue ? Math.Max(0, Math.Min(1, value.Value)) : (double?)null;
             if (value.HasValue && FlightInputHandler.state != null) FlightInputHandler.state.mainThrottle = (float)Throttle.Value;
         }
+
+        /// <summary>FORK: R4-280 (r4) -- the throttle just set shut by itself after so many seconds of game time.</summary>
+        public void CloseThrottleAfter(double seconds)
+        {
+            if (!Throttle.HasValue) return;
+            throttleCutFor = seconds;
+            throttleCutValue = Throttle.Value;
+            throttleCutUT = Planetarium.GetUniversalTime() + seconds;
+        }
+
+        /// <summary>FORK: R4-280 (r4) -- game seconds until a timed throttle shuts, or NaN with none.</summary>
+        public double ThrottleClosesIn => throttleCutUT > 0 ? Math.Max(0, throttleCutUT - Planetarium.GetUniversalTime()) : double.NaN;
 
         public void HoldInput(float seconds)
         {
@@ -357,6 +385,7 @@ namespace AIBridge.Pilot
         public void Start(Program program)
         {
             RequireVessel();
+            throttleCutUT = -1;   // FORK: R4-280 (r4) -- the program has the throttle now
             if (Program != null)
             {
                 // FORK: cs18 -- sec. 3.10: what was replaced, kept for the reply
@@ -437,6 +466,7 @@ namespace AIBridge.Pilot
             WheelThrottle = WheelSteer = YawOverride = null;
             Translation = null;
             ClearInput();
+            throttleCutUT = -1;   // FORK: R4-280 (r4)
             if (Throttle.HasValue)
             {
                 if (cutThrottle && FlightInputHandler.state != null) FlightInputHandler.state.mainThrottle = 0f;
@@ -686,6 +716,7 @@ namespace AIBridge.Pilot
                 + (Mode == AttitudeMode.AngleOfAttack ? " (" + Math.Round(Aoa, 1) + " deg above the airflow, bank " + Math.Round(RollTarget ?? 0, 1) + ")" : ""));  // FORK: cs32
             if (Mode != AttitudeMode.Off && !double.IsNaN(AngleError)) o.Add("pointing_error_deg", Math.Round(AngleError, 1));
             if (Throttle.HasValue) o.Add("throttle_hold", Math.Round(Throttle.Value, 3));
+            if (!double.IsNaN(ThrottleClosesIn)) o.Add("throttle_shuts_in_s", Math.Round(ThrottleClosesIn, 1));  // FORK: R4-280 (r4)
             if (Stager.Enabled) o.Add("autostage", "on, stops before stage " + Stager.StopAtStage);
             if (Plane.Enabled && Vessel != null) o.Add("aircraft_hold", Plane.Status(Vessel));
             return o;

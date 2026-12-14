@@ -25,7 +25,7 @@ namespace AIBridge.Api
             }).AlwaysAllowed = true;
             Rpc.Sync("vessel", "Telemetry for the active vessel. params: {full}", a => VesselSummary(Active(), a.Bool("full", false))).AlwaysAllowed = true;
             // FORK: R4-148 (r4) -- Async: a staging is answered once it has taken effect (StageReport); upstream: Rpc.Sync
-            Rpc.Async("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z (RCS translation on the control part's axes: z -1 forward toward its nose, +1 back), wheel_steer, wheel_throttle, seconds}", Control);
+            Rpc.Async("control", "Direct controls. params: {throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch, yaw, roll, x, y, z (RCS translation on the control part's axes: z -1 forward toward its nose, +1 back), wheel_steer, wheel_throttle, seconds, for_s (with throttle: shut it after so many seconds of game time)}", Control);
             Rpc.Sync("attitude", "Point the vessel and hold. params: {mode, pitch, heading, roll, aoa, max_turn_rate}", Attitude);  // FORK: cs32 -- aoa
             Rpc.Sync("autostage", "Automatic staging when engines burn out. params: {on, stop_at_stage}", AutoStage);
             Rpc.Sync("events", "Flight events since an id (staging, explosions, SOI changes...). params: {since}", Events).AlwaysAllowed = true;
@@ -345,6 +345,9 @@ namespace AIBridge.Api
             Vessel v = Active();
             Autopilot ap = Autopilot.I;
             var done = new List<string>();
+            // FORK: R4-280 (r4) -- for_s: the throttle given shut by itself after so many seconds (checked before anything is done)
+            if (a.Has("for_s") && !a.Has("throttle")) throw new ApiException("for_s goes with a throttle: it shuts that throttle after so many seconds (stick input uses 'seconds').");
+            if (a.Has("for_s") && !(a.Num("for_s") > 0)) throw new ApiException("for_s must be above 0 (seconds of game time).");
 
             // FORK: cs72 (r4) -- the throttle opened from rest, a stable orbit or the pad (a hop's first step) waits to settle first: in a
             // flight plan as long as it takes (SettleGate.LimitS); asked directly, only for the two quiet reads, else refused with what is left
@@ -381,7 +384,14 @@ namespace AIBridge.Api
                 double t = a.Num("throttle");
                 if (t > 1.0001) t /= 100.0;
                 ap.SetThrottle(t);
-                done.Add("throttle " + Math.Round(Math.Max(0, Math.Min(1, t)) * 100) + "%");
+                // FORK: R4-280 (r4) -- for_s
+                if (a.Has("for_s") && t > 0.0001)
+                {
+                    double forS = Math.Min(a.Num("for_s"), 600.0);
+                    ap.CloseThrottleAfter(forS);
+                    done.Add("throttle " + Math.Round(Math.Max(0, Math.Min(1, t)) * 100) + "% for " + Math.Round(forS, 1) + " s of game time, then shut by itself (a flight event says so; a new throttle or a program replaces it)");
+                }
+                else done.Add("throttle " + Math.Round(Math.Max(0, Math.Min(1, t)) * 100) + "%");
             }
             if (a.Has("sas"))
             {

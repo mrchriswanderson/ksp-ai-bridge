@@ -113,6 +113,9 @@ namespace AIBridge.Api
         static object Land(Args a)
         {
             Vessel v = FlightApi.Active();
+            // FORK: R4-277 (r4) -- predict for a hop from the ground on an airless world: the spot's ground and its sun, read only
+            if (v.LandedOrSplashed && a.Bool("predict", false) && !v.mainBody.atmosphere && v.mainBody.hasSolidSurface && SurfaceApi.HasSpot(a))
+                return PredictHop(a, "The craft is on the ground, and predict plans a landing from an orbit.");
             if (v.LandedOrSplashed) throw new ApiException("The vessel is already on the surface.");
             CelestialBody body = v.mainBody;
             if (!body.hasSolidSurface) throw new ApiException(Places.Name(body) + " has no surface to land on.");
@@ -287,6 +290,14 @@ namespace AIBridge.Api
             return plan;
         }
 
+        /// <summary>FORK: R4-277 (r4) -- ksp_land predict for a hop (on the ground, or not in an orbit) on an airless world: no de-orbit
+        /// plan, but the spot's ground and the sun there (ksp_terrain's read), so a hop can tell whether it lands by day.</summary>
+        static object PredictHop(Args a, string why)
+        {
+            JObj o = (JObj)SurfaceApi.Terrain(a);
+            return o.Add("predict", why + " No de-orbit plan, then: this is the spot's ground and its sun. sunset_in_s (or sunrise_in_s) says whether it is still day when a hop gets there; ksp_terrain with in_s reads the sun at any time ahead. Read only: nothing started.");
+        }
+
         /// <summary>FORK: R4-275 (r4) -- ksp_land predict=true on an airless world with a spot: the plan the aimed landing would fly from
         /// here now (the same spot, flat-ground move and de-orbit planner), with no maneuver node made and nothing started.</summary>
         static object PredictAirless(Args a, Vessel v)
@@ -295,8 +306,9 @@ namespace AIBridge.Api
             SurfaceApi.Spot spot = AirlessSpot(a, v, out double besideLat, out double besideLon);
             JObj ground = FlatAim(a, v, body, ref spot, besideLat, besideLon, false);
             double terrain = Math.Max(0, body.TerrainAltitude(spot.Lat, spot.Lon, true));
+            // FORK: R4-277 (r4) -- not in an orbit (a hop, or coming down): the spot's ground and its sun instead of a refusal
             if (!(v.orbit.eccentricity < 1.0 && v.orbit.PeA > terrain + 4000))
-                throw new ApiException("predict on " + Places.Name(body) + " plans the de-orbit burn from an orbit: this craft is not in one above the spot's ground (periapsis "
+                return PredictHop(a, "predict on " + Places.Name(body) + " plans the de-orbit burn from an orbit: this craft is not in one above the spot's ground (periapsis "
                     + R(v.orbit.PeA, 0) + " m, ground " + R(terrain, 0) + " m). Already coming down, ksp_land steers with the braking burn only.");
             LandingPlanner.Deorbit d = LandingPlanner.Plan(v, spot.Lat, spot.Lon, OrbitMath.Clamp(a.Num("clearance_m", 2500), 800, 20000));
             JObj plan = AirlessPlan(v, d, spot.Lat, spot.Lon, out double _);
@@ -1316,7 +1328,7 @@ namespace AIBridge.Api
         /// held where it stood and the world turned forward only, once: on Venus, turning backward once in 243 days with a solar
         /// day of 117, "the sun never stands 30 degrees up there".)
         /// </summary>
-        static double SunRate(CelestialBody body)
+        internal static double SunRate(CelestialBody body)   // FORK: R4-277 (r4) -- internal: ksp_terrain's sun read
         {
             CelestialBody sun = Planetarium.fetch != null ? Planetarium.fetch.Sun : null;
             if (body == null) return 0.0;
@@ -1334,7 +1346,7 @@ namespace AIBridge.Api
         /// sky since now (SunRate: the world's turn less the sun's own way round it); the sun's height above the world's equator
         /// taken as it is now (it changes by a degree a day or less, a little more on a slow world over its long day).
         /// </summary>
-        static double SunElevation(CelestialBody body, double lat, double lon, double now, double ut)
+        internal static double SunElevation(CelestialBody body, double lat, double lon, double now, double ut)
         {
             CelestialBody sun = Planetarium.fetch.Sun;
             if (body == null || sun == null || body == sun) return double.NaN;
@@ -1349,6 +1361,34 @@ namespace AIBridge.Api
             Vector3d upThen = along + r * (p * Math.Cos(turn) + east * Math.Sin(turn));
             Vector3d toSun = (sun.position - body.position).normalized;
             return Math.Asin(Math.Max(-1.0, Math.Min(1.0, Vector3d.Dot(upThen.normalized, toSun)))) * 57.29578;
+        }
+
+        /// <summary>
+        /// FORK: R4-277 (r4) -- the sun at a spot on a world, for ksp_terrain and a hop's predict: how high it stands now, whether it is
+        /// day, the next sunset and sunrise (seconds from now), the solar day, and with inS how high it stands so long from now. Null
+        /// on the sun itself or with no planetarium. (A hop on Minmus had no way to read the sun at its target: ksp_land predict is
+        /// for a landing from orbit, and was refused on the ground and in the hop.)
+        /// </summary>
+        internal static JObj SunRead(CelestialBody body, double lat, double lon, double inS)
+        {
+            CelestialBody sun = Planetarium.fetch != null ? Planetarium.fetch.Sun : null;
+            if (body == null || sun == null || body == sun) return null;
+            double now = Planetarium.GetUniversalTime(), e = SunElevation(body, lat, lon, now, now);
+            if (double.IsNaN(e)) return null;
+            var o = new JObj().Add("sun_deg", R(e, 1)).Add("daylight", e > 0);
+            double rate = Math.Abs(SunRate(body));
+            if (rate > 1e-12) o.Add("solar_day_s", R(2.0 * Math.PI / rate, 0));
+            double set = SunAt(body, lat, lon, now, 0.0, false), rise = SunAt(body, lat, lon, now, 0.0, true);
+            if (!double.IsNaN(set)) o.Add("sunset_in_s", R(set - now, 0));
+            if (!double.IsNaN(rise)) o.Add("sunrise_in_s", R(rise - now, 0));
+            if (double.IsNaN(set) && double.IsNaN(rise))
+                o.Add("sun_note", e > 0 ? "The sun does not set here within a solar day (near a pole, or a world that does not turn)." : "The sun does not rise here within a solar day (near a pole, or a world that does not turn).");
+            if (inS > 0)
+            {
+                double then = SunElevation(body, lat, lon, now, now + inS);
+                if (!double.IsNaN(then)) o.Add("in_s", R(inS, 0)).Add("sun_deg_then", R(then, 1)).Add("daylight_then", then > 0);
+            }
+            return o.Add("horizon", "Heights over a flat horizon: a crater wall or a hill nearby can hide a low sun.");
         }
 
         /// <summary>The first time after now that the sun stands so high there, going up (or down).</summary>
