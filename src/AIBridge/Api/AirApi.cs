@@ -191,6 +191,7 @@ namespace AIBridge.Api
                 else s.Append("; estimate: none");
                 if (p.physicalSignificance == Part.PhysicalSignificance.NONE) s.Append("; physicsless");
                 if (p.DragCubes == null || p.DragCubes.None) s.Append("; no drag cubes");
+                if (!AeroEstimate.BodyDrag(p)) s.Append("; no body drag (drag model " + p.dragModel + ")");   // FORK: R4-246 (r4)
                 return s.Append("]").ToString();
             }
             catch (Exception ex) { return "[" + ex.GetType().Name + "]"; }

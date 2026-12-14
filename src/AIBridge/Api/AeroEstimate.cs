@@ -321,10 +321,11 @@ namespace AIBridge.Api
         {
             drag = Vector3.zero; lift = Vector3.zero; liftRaw = Vector3.zero;
             if (p == null || p.partTransform == null || p.ShieldedFromAirstream || p.DragCubes == null) return false;
+            bool bodyDrag = oldWay || BodyDrag(p);
             if (p.DragCubes.None)
             {
                 // (2026-12-14: was no drag at all)
-                if (oldWay || p.maximum_drag <= 0f) return false;
+                if (oldWay || !bodyDrag || p.maximum_drag <= 0f) return false;
                 drag = -way * p.maximum_drag * (float)Q * PhysicsGlobals.DragMultiplier;
                 return true;
             }
@@ -332,7 +333,7 @@ namespace AIBridge.Api
             float dragScale = (float)Q * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier * factor;
             float liftScale = (float)Q * PhysicsGlobals.BodyLiftMultiplier * PhysicsGlobals.BodyLiftCurve.liftMachCurve.Evaluate(mach);
             p.DragCubes.SetDrag(p.partTransform.InverseTransformDirection(-way), mach);
-            drag = -way * p.DragCubes.AreaDrag * dragScale;
+            if (bodyDrag) drag = -way * p.DragCubes.AreaDrag * dragScale;
             // FORK: R4-246 (r4) -- body lift only for a part without wings or fins of its own, as the game gives it (theirs is their
             // lifting surface's); was: every part with a body lift figure
             if (p.bodyLiftMultiplier > 0f && !p.hasLiftModule)
@@ -342,6 +343,21 @@ namespace AIBridge.Api
                 // whose drag cubes' lift lies along its axis then had no sideways push, where the game turns that into one)
                 lift = oldWay ? liftRaw : Vector3.ProjectOnPlane(liftRaw, way);
             }
+            return true;
+        }
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- whether the game gives this part a drag of its own body (from its drag cubes, or its maximum_drag
+        /// without cubes): not for a part whose drag model is NONE, nor for a wing or fin that works out its drag itself
+        /// (ModuleLiftingSurface useInternalDragModel; its drag is added with its lift), also in the editor, where the drag model
+        /// may not be set yet. In flight the game's drag on a Basic Fin's body was 0 where the estimate gave it 0.15-0.19 kN of
+        /// cube drag besides the fin's own (2026-12-14). The open-source KSP Trajectories mod's stock model skips them the same way.
+        /// </summary>
+        internal static bool BodyDrag(Part p)
+        {
+            if (p.dragModel == Part.DragModel.NONE) return false;
+            for (int i = 0; i < p.Modules.Count; i++)
+                if (p.Modules[i] is ModuleLiftingSurface wing && wing.useInternalDragModel) return false;
             return true;
         }
 
@@ -514,6 +530,8 @@ namespace AIBridge.Api
 //-------------------------------------------------------------------------------------/
 // 2026-12-09 - R4-90 (r4): new file. Aerodynamic stability estimate for the reply to a build: where the air's push
 //   acts against the centre of mass, stage by stage, Mach 0.5 to 2, from the game's drag cubes, body lift and wing curves.
+// 2026-12-14 - R4-246 (r4): BodyDrag: no body drag for a part whose drag model is NONE, nor for a wing or fin with its own
+//   drag model (was cube drag besides the fin's own: 0.15-0.19 kN on each Basic Fin where the game's was 0).
 // 2026-12-14 - R4-246 (r4): BodyForces, a part's drag and body lift by the game's rules as the open-source KSP Trajectories
 //   mod's stock model has them: the body lift only its part square to the airflow (was all of it: an axial share of a part's
 //   cube lift gave no sideways push here, where the game turns it into one); the drag times DRAG_PSEUDOREYNOLDS of the air's
