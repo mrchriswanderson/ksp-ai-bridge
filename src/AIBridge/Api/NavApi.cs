@@ -192,10 +192,20 @@ namespace AIBridge.Api
                     double now = Planetarium.GetUniversalTime();
                     plan = new JObj().Add("deorbit_burn_dv", R(node.DeltaV.magnitude, 1)).Add("burn_in_s", R(d.UT - now, 0)).Add("arrives_over_target_in_s", R(d.ArrivalUT - now, 0))
                         .Add("approach_altitude_m", R(d.PeriapsisAltitude, 0)).Add("target_terrain_altitude_m", R(d.TerrainAltitude, 0)).Add("predicted_track_miss_m", R(d.MissDistance, 0));
-                    double needed = node.DeltaV.magnitude + OrbitMath.CircularSpeed(body, body.Radius + d.PeriapsisAltitude) * 1.15 + Math.Sqrt(2 * body.GeeASL * 9.80665 * Math.Max(0, d.PeriapsisAltitude - d.TerrainAltitude));
+                    // FORK: R4-261 (r4) follow-up -- calibrated on 79 Mun and 21 Minmus recorded landings: the braking took about 0.92 of
+                    // the old 1.15 v_c term and the final descent about 1.5 times sqrt(2 g h); the new sum's median is 0.98 of the dv used, and
+                    // 1.15 times it covered 99 % of the Mun landings and 95 % of Minmus's
+                    double descent = OrbitMath.CircularSpeed(body, body.Radius + d.PeriapsisAltitude) * 1.05 + 1.5 * Math.Sqrt(2 * body.GeeASL * 9.80665 * Math.Max(0, d.PeriapsisAltitude - d.TerrainAltitude));
+                    double needed = node.DeltaV.magnitude + descent;
                     double have = DvAvailable(v);
-                    plan.Add("dv_needed_estimate", R(needed, 0));
-                    if (!double.IsNaN(have)) { plan.Add("dv_available", R(have, 0)); if (have < needed) plan.Add("warning", "This vessel probably does not have the delta-v for the landing."); }
+                    plan.Add("dv_needed_estimate", R(needed, 0)).Add("dv_with_margin", R(needed * 1.15, 0));
+                    p.EstimateDv = descent;
+                    if (!double.IsNaN(have))
+                    {
+                        plan.Add("dv_available", R(have, 0));
+                        if (have < needed) plan.Add("warning", "This vessel probably does not have the delta-v for the landing.");
+                        else if (have < needed * 1.15) plan.Add("warning", "Little margin: the delta-v is below 1.15 times the estimate (that covered 95-99 % of recorded landings); a long hover or a go-around may not fit.");
+                    }
                 }
                 else if (!inOrbit) plan = new JObj().Add("note", "Already on the way down: steering for the target with the braking burn only.");
             }

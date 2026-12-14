@@ -77,6 +77,9 @@ namespace AIBridge.Pilot
         public override double BurnAlarmUT => Prelude != null && !Prelude.Done ? Prelude.BurnAlarmUT : double.NaN;
         /// <summary>When the de-orbit plan expects to be over the target; NaN without a plan.</summary>
         public double PlannedArrivalUT = double.NaN;
+        /// <summary>FORK: R4-261 (r4) follow-up -- the plan's estimate for the descent after the de-orbit burn (m/s), for the finish line.</summary>
+        public double EstimateDv = double.NaN;
+        int startStage = -1;
 
         enum State { Coast, Brake, Drop, FinalDescent, Settled, Hop }   // FORK: R4-192 (r4) -- Hop
         State state = State.Brake;
@@ -495,7 +498,8 @@ namespace AIBridge.Pilot
                             + (!v.LandedOrSplashed && height >= 1.0 ? "; resting " + Math.Round(height, 1) + " m above the ground below (on parts or a rock): " + (CraftNear(body, v.GetWorldPos3D(), v, 100, out double _) ?? "no other craft within 100 m") : "");
                         string landed = Places.Name(body) + " at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
                                ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch
-                               + "; ground slope " + Math.Round(FlatGround.Slope(body, v.latitude, v.longitude), 1) + " deg";   // FORK: R4-152 (r4)
+                               + "; ground slope " + Math.Round(FlatGround.Slope(body, v.latitude, v.longitude), 1) + " deg"   // FORK: R4-152 (r4)
+                               + DvUsedNote(v);   // FORK: R4-261 (r4) follow-up
                         // FORK: R4-169 (r4) -- a craft lying more than 30 deg from upright has tipped over: a failure (a flight plan stops), not "landed"
                         double tiltNow = Vector3d.Angle((Vector3d)v.transform.up, up);
                         if (!v.Splashed && tiltNow > TippedDeg) Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + landed);
@@ -526,6 +530,19 @@ namespace AIBridge.Pilot
             }
             VesselDeltaV dv = v.VesselDeltaV;
             startDv = dv != null && dv.IsReady ? dv.TotalDeltaVActual : double.NaN;
+            startStage = v.currentStage;   // FORK: R4-261 (r4) follow-up
+        }
+
+        /// <summary>FORK: R4-261 (r4) follow-up -- the stock delta-v the descent used (from after the de-orbit burn), against the plan's
+        /// estimate. A stage dropped on the way counts as used: a test landing read 506 m/s against 263 where 233 was a stage dropped full.</summary>
+        string DvUsedNote(Vessel v)
+        {
+            VesselDeltaV dv = v.VesselDeltaV;
+            if (double.IsNaN(startDv) || dv == null || !dv.IsReady) return "";
+            double used = startDv - dv.TotalDeltaVActual;
+            return "; the descent used about " + Math.Round(used) + " m/s of stock delta-v"
+                + (double.IsNaN(EstimateDv) ? "" : " (estimate " + Math.Round(EstimateDv) + ")")
+                + (startStage >= 0 && v.currentStage != startStage ? ", a stage dropped on the way included" : "");
         }
 
         /// <summary>
