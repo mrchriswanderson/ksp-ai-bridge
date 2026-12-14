@@ -542,7 +542,7 @@ namespace AIBridge.Pilot
                             + (hoverGaveUp ? "; the final hover gave up after " + Math.Round(double.IsNaN(hoverMaxUsed) ? HoverMaxFor(gravity) : hoverMaxUsed) + " s with the drift not nulled ("   // FORK: R4-311 (r4) -- which limit
                                + Math.Round(giveUpDrift, 2) + " m/s sideways, " + DriftOk + " allowed; " + Math.Round(giveUpTilt, 1) + " deg from upright, " + TiltOk + " allowed"
                                + (double.IsNaN(bandTurnAccel) ? "" : "; the craft turns at " + Math.Round(bandTurnAccel * 180.0 / Math.PI, 1) + " deg/s² at the hover's thrust: more reaction wheel torque helps") + ")" : "")
-                            + (bandTau > DriftTau + 0.05 ? "; the craft leans slowly (" + Math.Round(bandTurnAccel * 180.0 / Math.PI, 1) + " deg/s² at the hover's thrust): the drift was taken out over " + Math.Round(bandTau, 1) + " s, not " + DriftTau : "")   // FORK: R4-311 (r4)
+                            + (bandTau > DriftTau + 0.05 ? "; the craft leans slowly (" + Math.Round(bandTurnAccel * 180.0 / Math.PI, 1) + " deg/s² at the final band's thrust): the drift was taken out over " + Math.Round(bandTau, 1) + " s, not " + DriftTau : "")   // FORK: R4-311 (r4)
                             + (firstContact != null ? "; first ground contact: " + firstContact : "")   // FORK: R4-311 (r4)
                             + (liftOffs > 0 ? "; it lifted off again " + liftOffs + " time" + (liftOffs == 1 ? "" : "s") + " after touching down" + (liftMaxH >= 0.5 ? ", at most " + Math.Round(liftMaxH, 1) + " m up" : " (under half a metre up: a slide or a bounce on the legs)") : "")   // FORK: R4-195 (r4), R4-311 (r4)
                             + (!v.LandedOrSplashed && height >= 1.0 ? "; resting " + Math.Round(height, 1) + " m above the ground below (on parts or a rock): " + (CraftNear(body, v.GetWorldPos3D(), v, 100, out double _) ?? "no other craft within 100 m") : "");
@@ -969,6 +969,9 @@ namespace AIBridge.Pilot
 #if DEV
             if (devFixedTau) { bandTau = DriftTau; return; }
 #endif
+            // (kept from the first touchdown on: read again with the engine idle after it, the rate fell to the reaction wheels' alone and
+            // the result's figures disagreed with the flight log's)
+            if (!double.IsNaN(tdDown)) return;
             try
             {
                 Vector3 torque = Autopilot.AvailableTorque(v);
