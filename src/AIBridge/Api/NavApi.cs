@@ -262,6 +262,9 @@ namespace AIBridge.Api
             double burn = nd.magnitude, inPlane = Math.Sqrt(nd.x * nd.x + nd.z * nd.z);
             JObj plan = new JObj().Add("deorbit_burn_dv", R(burn, 1)).Add("burn_in_s", R(d.UT - now, 0)).Add("arrives_over_target_in_s", R(d.ArrivalUT - now, 0))
                 .Add("approach_altitude_m", R(d.PeriapsisAltitude, 0)).Add("target_terrain_altitude_m", R(d.TerrainAltitude, 0)).Add("predicted_track_miss_m", R(d.MissDistance, 0));
+            // FORK: R4-285 (r4) -- the landing flies the last predict's burn when it may, and says so; or why not
+            if (d.FromPredict != null) plan.Add("plan_from", d.FromPredict + ": the same burn time and plane turn");
+            if (d.PredictNotUsed != null) plan.Add("predict_not_used", "Planned afresh: " + d.PredictNotUsed + ".");
             // the spot against the orbit's plane at the arrival (the ground carried round by then), and the ground's turn in one orbit
             Vector3d r0 = v.orbit.getRelativePositionAtUT(now).xzy, v0 = v.orbit.getOrbitalVelocityAtUT(now).xzy;
             Vector3d normal = Vector3d.Cross(r0, v0).normalized;
@@ -317,11 +320,13 @@ namespace AIBridge.Api
             if (!(v.orbit.eccentricity < 1.0 && v.orbit.PeA > terrain + 4000))
                 return PredictHop(a, "predict on " + Places.Name(body) + " plans the de-orbit burn from an orbit: this craft is not in one above the spot's ground (periapsis "
                     + R(v.orbit.PeA, 0) + " m, ground " + R(terrain, 0) + " m). Already coming down, ksp_land steers with the braking burn only.");
-            LandingPlanner.Deorbit d = LandingPlanner.Plan(v, spot.Lat, spot.Lon, OrbitMath.Clamp(a.Num("clearance_m", 2500), 800, 20000));
+            // FORK: R4-285 (r4) -- predict=true: the plan is kept, and a landing started while it holds flies that same burn
+            LandingPlanner.Deorbit d = LandingPlanner.Plan(v, spot.Lat, spot.Lon, OrbitMath.Clamp(a.Num("clearance_m", 2500), 800, 20000), true);
             JObj plan = AirlessPlan(v, d, spot.Lat, spot.Lon, out double _);
             return new JObj().Add("body", Places.Name(body)).Add("spot", spot.Label).Add("lat", R(spot.Lat, 4)).Add("lon", R(spot.Lon, 4))
                 .Add("plan", plan).Add("ground", ground)
-                .Add("note", "Read only: no maneuver node made, nothing started. ksp_land with the same spot (no predict) plans afresh from where the craft is then.");
+                .Add("note", "Read only: no maneuver node made, nothing started. ksp_land with the same spot and clearance_m (no predict), started while this burn is"
+                    + " still 60 s or more ahead and the orbit unchanged, flies this same burn (its plan says plan_from); otherwise it plans afresh and says why (predict_not_used).");
         }
 
         /// <summary>
