@@ -35,11 +35,13 @@ namespace AIBridge.Api
                 case "correct": case "correction": case "course_correction": yield return Correct(c, v); break;
                 case "match_planes": case "match_plane": MatchPlanes(c, v); break;
                 case "match_velocity": case "match_velocities": MatchVelocity(c, v); break;
+                case "approach": case "close_in": Approach(c, v); break;   // FORK: R4-292 (r4)
                 default: c.Result = NavApi.PlanSimple(c.Args); break;
             }
             // FORK: R4-272 (r4) -- an argument this maneuver does not read is said, not dropped in silence
             if (c.Args.Has("min_lead_s") && c.Result != null && maneuver != "transfer" && maneuver != "hohmann" && maneuver != "transfer_to_target"
-                && maneuver != "rendezvous" && maneuver != "phasing" && maneuver != "phase" && maneuver != "match_planes" && maneuver != "match_plane")
+                && maneuver != "rendezvous" && maneuver != "phasing" && maneuver != "phase" && maneuver != "match_planes" && maneuver != "match_plane"
+                && maneuver != "approach" && maneuver != "close_in")
             {
                 // (circularize and set_* may reply with the bare node list)
                 JObj reply = c.Result as JObj ?? new JObj().Add("nodes", c.Result);
@@ -2335,6 +2337,130 @@ namespace AIBridge.Api
             solver.UpdateFlightPlan();
             host.Note("planned plane match: " + Math.Round(node.DeltaV.magnitude, 1) + " m/s");
             c.Result = new JObj().Add("relative_inclination_deg", Math.Round(relative, 3)).Add("nodes", NavApi.Nodes(v));
+        }
+
+        /// <summary>
+        /// FORK: R4-292 (r4) -- approach: the last kilometre or two on the main engine. After match_velocity a craft waits 1-2 km from the
+        /// target, and docking on thrusters from there ran a test craft dry 609 m short (608 m off the port's axis: the pull between two
+        /// orbits that far apart held off for twenty minutes) where a hand-flown main-engine approach to 209 m left all 200 units for the
+        /// dock. Two burns: the first sends the craft to a point distance_m (default 150) out on the axis of the target port a docking would
+        /// use (the targeted port, else the one facing this craft; no port read: on the line toward this craft), arriving after time_s
+        /// (default a quarter of the gap in seconds, at least 60 and at most 15 % of an orbit); the second, at arrival, matches the target's
+        /// velocity. The first is solved on the two orbits (Newton's method on the arrival point, the game's own orbit prediction), so the
+        /// pull between them is in it. The path's closest pass to the target is checked.
+        /// </summary>
+        static void Approach(Call c, Vessel v)
+        {
+            PatchedConicSolver solver = Solver(v);
+            ITargetable targeted = v.targetObject;
+            if (targeted == null) throw new ApiException("Set a target first (ksp_vessels action=target): the craft, or its docking port, to approach.");
+            Vessel target = targeted.GetVessel();
+            Orbit o1 = v.orbit, o2 = targeted.GetOrbit();
+            if (o2 == null || o2.referenceBody != o1.referenceBody) throw new ApiException("The target must orbit the same body as your vessel.");
+            if (o1.eccentricity >= 1.0 || o2.eccentricity >= 1.0) throw new ApiException("Both orbits must be closed.");
+            CelestialBody body = o1.referenceBody;
+            double now = Planetarium.GetUniversalTime();
+            double t0 = now + EarliestLead(c, now, 60.0, out bool _);
+            Vector3d rc0 = o1.getRelativePositionAtUT(t0), vc0 = o1.getOrbitalVelocityAtUT(t0);
+            Vector3d rt0 = o2.getRelativePositionAtUT(t0), vt0 = o2.getOrbitalVelocityAtUT(t0);
+            double gap0 = (rc0 - rt0).magnitude;
+            if (gap0 > 20000)
+                throw new ApiException("The target is " + Math.Round(gap0 / 1000.0, 1) + " km away at the burn: approach is for the last few kilometres. Rendezvous first (ksp_plan rendezvous, then match_velocity).");
+            double dist = OrbitMath.Clamp(c.Args.Num("distance_m", 150), 20, 2000);
+            if (gap0 < dist + 20)
+                throw new ApiException("The target is " + Math.Round(gap0) + " m away, within distance_m " + Math.Round(dist) + " + 20 m: dock from here (ksp_dock action=dock), or give a smaller distance_m.");
+
+            // where to stop: on the port's axis (orbit axes are the world's with y and z swapped)
+            ModuleDockingNode mine = null;
+            ModuleDockingNode port = target != null && c.Args.Bool("on_axis", true) ? DockApi.ApproachPort(v, target, targeted, out mine) : null;
+            Vector3d aimDir;
+            string aimWords;
+            if (port != null)
+            {
+                aimDir = ((Vector3d)port.nodeTransform.forward).xzy.normalized;
+                aimWords = Math.Round(dist) + " m out on the axis of " + DockApi.PortName(port) + " of " + target.GetDisplayName() + " (the port a docking would use"
+                    + (mine != null ? ", with this craft's " + DockApi.PortName(mine) : "") + ")";
+            }
+            else
+            {
+                aimDir = (rc0 - rt0).normalized;
+                aimWords = Math.Round(dist) + " m from " + (target != null ? target.GetDisplayName() : targeted.GetName()) + " on this craft's side"
+                    + (c.Args.Bool("on_axis", true) ? " (no docking port read: the target is not loaded, or none is free and matching; target a port, or plan again within the game's loading range, about 2.5 km)" : " (on_axis=false)");
+            }
+
+            double period = Math.Min(o1.period, o2.period);
+            double tof = c.Args.Has("time_s") ? OrbitMath.Clamp(c.Args.Num("time_s"), 30, 0.5 * period) : OrbitMath.Clamp(gap0 / 4.0, 60, 0.15 * period);
+            double t1 = t0 + tof;
+            Vector3d goal = o2.getRelativePositionAtUT(t1) + aimDir * dist;
+            var probe = new Orbit();
+            Func<Vector3d, Vector3d> arrive = d =>
+            {
+                probe.UpdateFromStateVectors(rc0, vc0 + d, body, t0);
+                return probe.getRelativePositionAtUT(t1);
+            };
+            // first guess: the straight line, the relative speed it has now taken off; then Newton on the arrival point
+            Vector3d dv = (aimDir * dist - (rc0 - rt0)) / tof - (vc0 - vt0);
+            Vector3d miss = arrive(dv) - goal;
+            for (int it = 0; it < 15 && miss.magnitude > 0.2; it++)
+            {
+                const double h = 0.01;
+                Vector3d jx = (arrive(dv + new Vector3d(h, 0, 0)) - goal - miss) / h;
+                Vector3d jy = (arrive(dv + new Vector3d(0, h, 0)) - goal - miss) / h;
+                Vector3d jz = (arrive(dv + new Vector3d(0, 0, h)) - goal - miss) / h;
+                Vector3d step = Solve3(jx, jy, jz, -miss);
+                if (double.IsNaN(step.x) || step.magnitude > 100) break;
+                dv += step;
+                miss = arrive(dv) - goal;
+            }
+            if (miss.magnitude > 5)
+                throw new ApiException("No approach path found: the best arrives " + Math.Round(miss.magnitude) + " m from the point " + aimWords + " after " + Math.Round(tof) + " s. Try another time_s.");
+
+            // the path's closest pass to the target before arrival
+            probe.UpdateFromStateVectors(rc0, vc0 + dv, body, t0);
+            double nearest = double.MaxValue, nearestIn = 0;
+            for (int i = 0; i <= 60; i++)
+            {
+                double ut = t0 + tof * i / 60.0;
+                double d = (probe.getRelativePositionAtUT(ut) - o2.getRelativePositionAtUT(ut)).magnitude;
+                if (d < nearest) { nearest = d; nearestIn = ut - now; }
+            }
+            double clear = Math.Max(30.0, 0.5 * dist);
+            bool through = nearest < clear - 1.0 && nearestIn < t1 - now - 1.0;
+            if (through && !c.Args.Bool("keep", false))
+                throw new ApiException("The straight way to the point " + aimWords + " passes " + Math.Round(nearest) + " m from the target (" + Math.Round(nearestIn) + " s after the first burn): the port faces away from this craft."
+                    + " Approach on this side first (on_axis=false), and ksp_dock then flies round to the port; or target another port. keep=true plans it anyway.");
+            Vector3d vArrive = probe.getOrbitalVelocityAtUT(t1), vTargetThen = o2.getOrbitalVelocityAtUT(t1);
+            Vector3d dv2 = vTargetThen - vArrive;
+
+            ClearNodes(solver);
+            ManeuverNode n1 = solver.AddManeuverNode(t0);
+            n1.DeltaV = OrbitMath.ToNode(o1, t0, dv.xzy);
+            solver.UpdateFlightPlan();
+            Orbit after1 = n1.nextPatch ?? probe;
+            ManeuverNode n2 = solver.AddManeuverNode(t1);
+            n2.DeltaV = OrbitMath.ToNode(after1, t1, dv2.xzy);
+            solver.UpdateFlightPlan();
+            double total = dv.magnitude + dv2.magnitude;
+            host.Note("planned an approach to " + aimWords + ": " + Math.Round(dv.magnitude, 2) + " + " + Math.Round(dv2.magnitude, 2) + " m/s");
+            var res = new JObj().Add("burns", 2).Add("aim", aimWords).Add("distance_m", Math.Round(dist)).Add("gap_at_burn_m", Math.Round(gap0))
+                .Add("burn_in_s", Math.Round(t0 - now)).Add("time_s", Math.Round(tof)).Add("arrive_in_s", Math.Round(t1 - now))
+                .Add("dv_first", OrbitMath.DvRound(dv.magnitude)).Add("dv_second", OrbitMath.DvRound(dv2.magnitude)).Add("dv_total", OrbitMath.DvRound(total))
+                .Add("closing_speed_m_s", Math.Round((dv + (vc0 - vt0)).magnitude, 2))
+                .Add("arrival_miss_m", Math.Round(miss.magnitude, 1))
+                .Add("path_nearest_target_m", Math.Round(nearest)).Add("miss_if_off_0_01_m_s", Math.Round(0.01 * tof, 1));
+            if (through) res.Add("warning", "the path passes " + Math.Round(nearest) + " m from the target (kept as asked)");
+            res.Add("nodes", NavApi.Nodes(v));
+            res.Add("next_step", "execute_node (the first burn, main engine), then execute_node at arrival (the second: the craft stops about " + Math.Round(dist)
+                + " m from the port), then ksp_dock action=dock at once (two orbits a hundred metres apart pull apart again within minutes).");
+            c.Result = res;
+        }
+
+        /// <summary>FORK: R4-292 (r4) -- x with a·x.x + b·x.y + c·x.z = r (columns a, b, c), by Cramer's rule; NaN when singular.</summary>
+        static Vector3d Solve3(Vector3d a, Vector3d b, Vector3d c, Vector3d r)
+        {
+            double det = Vector3d.Dot(a, Vector3d.Cross(b, c));
+            if (Math.Abs(det) < 1e-12) return new Vector3d(double.NaN, double.NaN, double.NaN);
+            return new Vector3d(Vector3d.Dot(r, Vector3d.Cross(b, c)) / det, Vector3d.Dot(a, Vector3d.Cross(r, c)) / det, Vector3d.Dot(a, Vector3d.Cross(b, r)) / det);
         }
 
         static void MatchVelocity(Call c, Vessel v)

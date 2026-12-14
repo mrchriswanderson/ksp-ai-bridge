@@ -155,6 +155,34 @@ namespace AIBridge.Api
             throw new ApiException("No docking port matching '" + selector + "' on " + whose + ". Use ports to list them.");
         }
 
+        /// <summary>
+        /// FORK: R4-292 (r4) -- the target port a docking would choose (for ksp_plan approach): the targeted port, else the free one that
+        /// matches a free port of this craft and faces it most squarely, as Dock picks; <paramref name="mine"/> the port of this craft.
+        /// Null when the target is not loaded or has no such port.
+        /// </summary>
+        internal static ModuleDockingNode ApproachPort(Vessel v, Vessel target, ITargetable targeted, out ModuleDockingNode mine)
+        {
+            mine = null;
+            if (v == null || target == null || !target.loaded) return null;
+            ModuleDockingNode their = targeted as ModuleDockingNode, pick = null;
+            double best = double.NegativeInfinity;
+            foreach (ModuleDockingNode m in PortsOf(v))
+            {
+                if (!Free(m) || m.part.ShieldedFromAirstream) continue;
+                foreach (ModuleDockingNode t in PortsOf(target))
+                {
+                    if ((their != null && t != their) || !Free(t) || !Compatible(m, t)) continue;
+                    double facing = Vector3d.Dot(((Vector3d)t.nodeTransform.forward).normalized, ((Vector3d)m.nodeTransform.position - (Vector3d)t.nodeTransform.position).normalized);
+                    if (v.GetReferenceTransformPart() == m.part) facing += 0.5;
+                    if (facing > best) { best = facing; pick = t; mine = m; }
+                }
+            }
+            if (pick == null && their != null && Free(their)) pick = their;
+            return pick;
+        }
+
+        internal static string PortName(ModuleDockingNode n) => n == null ? null : n.part.partInfo.title + " [" + n.part.flightID + "]";
+
         static object Dock(Args a)
         {
             Vessel v = FlightApi.Active();
@@ -212,6 +240,7 @@ namespace AIBridge.Api
 
             var p2 = new DockProgram { Mine = bestMine, Theirs = bestTheirs, MaxSpeed = OrbitMath.Clamp(a.Num("speed", 2), 0.3, 5), SpeedGiven = a.Has("speed") };
             if (a.Has("roll")) p2.Roll = a.Num("roll");
+            p2.Anyway = a.Bool("anyway", false);   // FORK: R4-292 (r4) -- past the monopropellant estimate
             Autopilot.I.Start(p2);
             JObj status = Autopilot.I.Status();
             status.Add("my_port", Describe(bestMine)).Add("target_port", Describe(bestTheirs)).Add("distance_m", Math.Round(distance, 1)).Add("relative_speed", Math.Round(relative, 2));

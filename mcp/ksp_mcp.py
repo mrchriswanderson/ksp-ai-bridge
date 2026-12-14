@@ -1627,7 +1627,13 @@ def t_ascent(a):
       a polar orbit the plane lines up with the moon's motion only twice in each of its orbits: the reply's
       'window' says when, and the cheapest found); match_planes (with the target,
       at the next crossing); match_velocity (with the target at closest approach; within 2 km to the target's
-      period, so the craft circles near it rather than drifting off: 'drift'). return and correct
+      period, so the craft circles near it rather than drifting off: 'drift'); approach (after match_velocity,
+      the last kilometre or two on the MAIN engine, not the thrusters: two nodes, the first sends the craft to a
+      point distance_m (default 150) out on the axis of the target port a docking would use (the targeted port,
+      else the free one facing you; the target must be loaded, within about 2.5 km, else on the line toward you),
+      arriving after time_s (default a quarter of the gap in seconds, 60 s to 15 % of an orbit); the second, at
+      arrival, matches the target's velocity; execute both, then ksp_dock at once. A way that passes the target
+      (its port faces away) is refused: on_axis=false stops on your side and ksp_dock flies round). return and correct
       whose path comes down into air give 'landing': where the craft as it will be at entry comes down
       (lat, lon, biome, water, when, peak g, where the parachutes open and the touchdown speed, drag area;
       water_ahead_km / water_back_km along the track). A transfer to a moon
@@ -1650,7 +1656,7 @@ def t_ascent(a):
       against sphere_km, when): through a sphere the game's path does not show yet is refused; a pass
       within 30 % outside one is avoided where a later window or another burn is clear, else said in
       'pass_warning' (a burn flown a little off can take the path in: plan correct before the pass).""",
-      {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity"),
+      {"maneuver": enum("circularize", "set_apoapsis", "set_periapsis", "transfer", "rendezvous", "correct", "return", "match_planes", "match_velocity", "approach"),
        "at": desc(STR, "apoapsis or periapsis (circularize, set_*), or 'highest' for match_planes."),
        # FORK: R4-272 (r4) -- in_seconds and ut for every maneuver; transfer, rendezvous and match_planes: the earliest burn
        "altitude_km": NUM, "periapsis_km": NUM,
@@ -1681,7 +1687,11 @@ def t_ascent(a):
        # FORK: R4-272 (r4) -- transfer and match_planes too; the latest of ut, in_seconds and min_lead_s counts
        "min_lead_s": desc(NUM, "transfer, rendezvous, match_planes: the earliest burn, in seconds from now (default 90, 60, 30; time to turn the craft). With ut or in_seconds the latest counts."),
        # FORK: R4-271 (r4) follow-up -- match_velocity to the target's period
-       "same_period": desc(BOOL, "match_velocity: true = the target's period (the craft then stays within about twice the height gap of it), false = its exact velocity at the burn (drifts about 19 x the height gap per orbit); default true within 2 km.")},
+       "same_period": desc(BOOL, "match_velocity: true = the target's period (the craft then stays within about twice the height gap of it), false = its exact velocity at the burn (drifts about 19 x the height gap per orbit); default true within 2 km."),
+       # FORK: R4-292 (r4) -- approach
+       "distance_m": desc(NUM, "approach: how far from the target port (or the target) to stop, 20-2000 m (default 150)."),
+       "time_s": desc(NUM, "approach: seconds from the first burn to the arrival (default a quarter of the gap in seconds, 60 s to 15 % of an orbit)."),
+       "on_axis": desc(BOOL, "approach: false = stop on your side of the target, not on its port's axis (default true).")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1693,7 +1703,7 @@ def t_plan(a):
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
                                   "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
                                   "inclination_deg", "inclination_within_deg", "lan_deg", "lan_within_deg", "min_lead_s", "same_period",
-                                  "window", "within_s"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s; R4-296 -- window, within_s
+                                  "window", "within_s", "distance_m", "time_s", "on_axis"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s; R4-296 -- window, within_s
 
 
 @tool("ksp_node",
@@ -1952,6 +1962,11 @@ def t_fly(a):
       the rated one (thrusters off the centre of mass hold the attitude against each other: spread RCS blocks
       ahead of and behind the centre of mass), and one when monopropellant lasts under 2 minutes at the rate
       used. With only enough left to stop, the program stops short of the port and fails, at rest.
+      After the test pulses it ESTIMATES the monopropellant the way in takes (the measured push, the speed,
+      the way round to the port, and the pull between two orbits that far apart, held off all the way: it grows
+      with the distance and the time) and, when it does not fit, fails at once, at rest, saying what it needs
+      and the speed that would fit if one does; then close in on the main engine first (ksp_plan
+      maneuver=approach) or pass anyway=true.
       A Klaw (Advanced Grabbing Unit) holds on to a craft with no docking port: my_port="klaw", or by itself
       when this vessel has a Klaw and no free pair of ports fits. It is armed, turned to face a part of the
       target (target_part, or whichever part it meets first), and closes until it grabs on touching (below
@@ -1962,7 +1977,8 @@ def t_fly(a):
        "target_port": STR, "port": desc(STR, "For undock: which port to release."),
        "target_part": desc(STR, "For a Klaw: which part of the target to grab (title, name or id)."),
        "speed": desc(NUM, "Top speed at every range, m/s (default: 2 within 60 m of the target, up to 5 farther out; with a Klaw 1, at most 1). Lower wherever the measured push could not stop from it."),
-       "roll": desc(NUM, "Match roll: degrees between the ports' up marks (0 lines them up).")},
+       "roll": desc(NUM, "Match roll: degrees between the ports' up marks (0 lines them up)."),
+       "anyway": desc(BOOL, "dock: fly in even when the monopropellant estimate after the test pulses says it does not fit (default false).")},
       ["action"], title="Docking")
 def t_dock(a):
     action = a["action"]
@@ -1979,7 +1995,7 @@ def t_dock(a):
             raise BridgeError("This game's bridge is older and has no docking abort; nothing was changed. Brake by hand: "
                               "ksp_attitude target_retrograde with RCS on until the relative speed is near 0, then stop the program "
                               "(turning RCS off alone leaves a closing craft with nothing to stop it).")
-    return text(rpc("dock", clean(a, "target", "my_port", "target_port", "target_part", "speed", "roll")))
+    return text(rpc("dock", clean(a, "target", "my_port", "target_port", "target_part", "speed", "roll", "anyway")))
 
 
 @tool("ksp_eva",

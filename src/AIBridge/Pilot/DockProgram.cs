@@ -18,6 +18,8 @@ namespace AIBridge.Pilot
         public bool SpeedGiven;
         /// <summary>Degrees to turn this port's "up" mark from the target port's; null leaves roll alone unless the target is turning.</summary>
         public double? Roll;
+        /// <summary>FORK: R4-292 (r4) -- fly even when the monopropellant estimate after the test pulses says it does not reach the port.</summary>
+        public bool Anyway;
 
         enum State { Align, Pulse, Clear, Standoff, Approach, Capture }
         State state = State.Align;
@@ -220,6 +222,10 @@ namespace AIBridge.Pilot
                     }
                     state = AfterAlign();
                     wantedVelocity = Vector3d.zero;
+                    // FORK: R4-292 (r4) -- the monopropellant the way in takes, from the measured push, before it moves (a dock started
+                    // 1,214 m out on 200 units ran low 609 m from the port, 608 m off its axis: the pull between two orbits that far
+                    // apart cost more than the moving)
+                    if (MonoShort(ap, v)) return;
                     break;
                 }
 
@@ -279,6 +285,109 @@ namespace AIBridge.Pilot
             // Thruster effort: proportional to the speed error, full effort when the error is what a second and a half of the measured
             // push would fix; the commands reversed where the thrusters push the other way.
             ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v, steady);
+        }
+
+        /// <summary>
+        /// FORK: R4-292 (r4) -- the way in as this program flies it, as points in the target port's frame (along its axis, off it): round to
+        /// the front first (sideways clear of the hull when beside it, then along the axis to the standoff point's plane), across to the
+        /// point in front of the port, then in; straight in when already in front.
+        /// </summary>
+        System.Collections.Generic.List<Vector2d> Route()
+        {
+            var pts = new System.Collections.Generic.List<Vector2d> { new Vector2d(axial, lateral) };
+            if (AfterAlign() != State.Approach)
+            {
+                double lat = lateral;
+                if (axial < StandoffDistance * 0.8)
+                {
+                    if (lateral < clearRadius) { lat = clearRadius + 3; pts.Add(new Vector2d(axial, lat)); }
+                    pts.Add(new Vector2d(StandoffDistance, lat));
+                }
+                pts.Add(new Vector2d(StandoffDistance, 0));
+            }
+            pts.Add(new Vector2d(0, 0));
+            return pts;
+        }
+
+        /// <summary>
+        /// FORK: R4-292 (r4) -- the m/s the way in takes at <paramref name="top"/>: speeding up and slowing down on each leg (no faster than
+        /// the measured push stops from in half of it), the crawl in at the end, the speed it has now, and the pull between the two orbits
+        /// (the target's tide: n²(3(d·up)up - d) for a craft d metres from it, n its orbit's mean motion) held off all the way; and the seconds.
+        /// </summary>
+        double WayInDv(double top, double v0, Vessel v, out double seconds, out double pullDv)
+        {
+            seconds = 0; pullDv = 0;
+            double dv = v0, n2 = 0;
+            Orbit o = targetVessel != null ? targetVessel.orbit : null;
+            if (o != null && o.eccentricity < 1.0 && o.period > 0) n2 = Math.Pow(2.0 * Math.PI / o.period, 2);
+            Vector3d axis = Theirs.nodeTransform.forward;
+            Vector3d sideDir = lateral > 0.05 ? (((Vector3d)Mine.nodeTransform.position - (Vector3d)Theirs.nodeTransform.position) - axis * axial) / lateral
+                                              : Vector3d.Exclude(axis, (Vector3d)Theirs.nodeTransform.up).normalized;
+            Vector3d up = targetVessel != null ? (targetVessel.CoMD - targetVessel.mainBody.position).normalized : Vector3d.up;
+            Func<Vector2d, double> tide = q =>
+            {
+                Vector3d d = axis * q.x + sideDir * q.y;
+                return n2 * (3.0 * Vector3d.Dot(d, up) * up - d).magnitude;
+            };
+            var pts = Route();
+            for (int i = 0; i + 1 < pts.Count; i++)
+            {
+                Vector2d a = pts[i], b = pts[i + 1];
+                double len = (b - a).magnitude;
+                if (len < 0.5) continue;
+                bool last = i + 2 == pts.Count;   // the crawl in: about axial / 15 m/s, never over 1 m/s or the top
+                double vLeg = last ? Math.Min(Math.Min(1.0, top), Math.Max(0.07, len / 15.0)) : Math.Max(0.05, Math.Min(top, push.BrakeSpeed(len / 2.0)));
+                double t = last ? Math.Max(0, len - 15.0) + 15.0 * Math.Log(Math.Max(1.0, Math.Min(len, 15.0) / 1.05)) + 15.0 : len / vLeg + vLeg / push.Accel;
+                dv += 2.0 * vLeg;
+                double pull = (tide(a) + 4.0 * tide((a + b) / 2.0) + tide(b)) / 6.0 * t;
+                pullDv += pull; dv += pull; seconds += t;
+            }
+            return dv;
+        }
+
+        /// <summary>
+        /// FORK: R4-292 (r4) -- after the test pulses: the monopropellant the way in takes at the program's speeds (m/s from WayInDv, units
+        /// per m/s as the pulses used them). Short of what is left (5 units kept): fails here, at rest, with what it would take, a speed
+        /// that would fit if one does, and the main-engine approach; under 60 % of it: fine; between: an event. True when it failed.
+        /// </summary>
+        bool MonoShort(Autopilot ap, Vessel v)
+        {
+            if (push.UnitsPerMs <= 0) { ap.Log.Add("no monopropellant estimate for the way in: the test pulses did not read the push (it is measured on the way)"); return false; }
+            double left = push.MonoLeft;
+            double far = Math.Max(0, (Route()[0]).magnitude - 40);
+            double top = OrbitMath.Clamp(push.BrakeSpeed(far), Math.Min(MaxSpeed, 0.5), SpeedGiven ? MaxSpeed : 5.0);
+            double dv = WayInDv(top, relSpeed, v, out double secs, out double pull);
+            double units = dv * push.UnitsPerMs;
+            string sums = Math.Round(units) + " units of monopropellant (" + Math.Round(dv, 1) + " m/s at the " + Math.Round(push.UnitsPerMs, 1) + " units per m/s the test pulses used: "
+                + Math.Round(Route().Count > 2 ? PathLength() : axial) + " m to fly at up to " + Math.Round(top, 1) + " m/s for about " + Math.Round(secs / 60.0) + " min, of which "
+                + Math.Round(pull, 1) + " m/s holds off the pull between the two orbits, " + Math.Round(lateral) + " m off the port's axis and " + Math.Round(axial) + " m out along it)";
+            if (units < 0.6 * left) { ap.Log.Add("monopropellant for the way in: about " + sums + "; " + Math.Round(left, 1) + " left"); return false; }
+            if (units <= left - 5.0 || Anyway)
+            {
+                ap.Log.Add("monopropellant for the way in may be tight: about " + sums + "; " + Math.Round(left, 1) + " left" + (units > left - 5.0 ? " (anyway: flying it)" : ""));
+                return false;
+            }
+            // a speed that would fit: the pull grows with the time taken, the starts and stops with the speed
+            string faster = "";
+            double bestU = double.MaxValue, bestS = 0;
+            foreach (double s in new[] { 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0 })
+            {
+                double u = WayInDv(Math.Min(s, Math.Max(0.5, push.BrakeSpeed(far))), relSpeed, v, out double _, out double _) * push.UnitsPerMs;
+                if (u < bestU) { bestU = u; bestS = s; }
+            }
+            if (bestU <= left - 5.0 && Math.Abs(bestS - top) > 0.2) faster = " At speed=" + bestS + " it would take about " + Math.Round(bestU) + " units (dock again with that speed).";
+            Fail("not flown: the way in needs about " + sums + ", and " + Math.Round(left, 1) + " units are left." + faster
+                + " Close in with the main engine first: ksp_plan maneuver=approach (two burns that stop the craft about 150 m out on the port's axis), then dock again; anyway=true flies it regardless. "
+                + Describe());
+            return true;
+        }
+
+        double PathLength()
+        {
+            var pts = Route();
+            double len = 0;
+            for (int i = 0; i + 1 < pts.Count; i++) len += (pts[i + 1] - pts[i]).magnitude;
+            return len;
         }
 
         /// <summary>Lined up: straight in when already in front of the port, else round to the front first.</summary>

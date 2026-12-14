@@ -22,6 +22,9 @@ namespace AIBridge.Pilot
         public double Sign = 1;
         /// <summary>Monopropellant left (units), its use over the last 5 s and the highest such rate seen (units a second; -1 not yet).</summary>
         public double MonoLeft, MonoRate = -1, MonoPeak = -1;
+        /// <summary>FORK: R4-292 (r4) -- monopropellant units per m/s of speed change, from the test pulses (what they used for the speed
+        /// they gained and gave back, turning and holding the attitude meanwhile included); -1 when not read.</summary>
+        public double UnitsPerMs = -1;
 
         /// <summary>The push the speeds are sized on.</summary>
         public double Accel => Measured < 0 ? Rated : OrbitMath.Clamp(Measured, 0.005, Math.Max(Rated * 1.25, 0.02));
@@ -42,7 +45,7 @@ namespace AIBridge.Pilot
         /// <summary>The test pulses are over (done, or left out because the craft was already moving).</summary>
         public bool Pulsed;
         int pulseAxis = -1, pulseHalf;
-        double pulseStart = -1, pulseLength, pulseFirst, pulseBeganUT, pulseMono;
+        double pulseStart = -1, pulseLength, pulseFirst, pulseBeganUT, pulseMono, pulseDv;
         Vector3d pulseVelocity, pulseBeganVelocity;
         Vector3d pulseNoseFirst, pulseNoseLast;   // FORK: R4-279 (r4) -- how far the craft turned during the pulses
         string pulseNote;
@@ -77,7 +80,7 @@ namespace AIBridge.Pilot
             if (pulseAxis < 0)
             {
                 pulseNoseFirst = t.up;
-                pulseAxis = 0; pulseHalf = 0; pulseBeganUT = ut; pulseMono = MonoLeft;
+                pulseAxis = 0; pulseHalf = 0; pulseBeganUT = ut; pulseMono = MonoLeft; pulseDv = 0;
                 pulseStart = ut; pulseVelocity = pulseBeganVelocity = relative;
                 return Axis(t, 0);
             }
@@ -90,6 +93,7 @@ namespace AIBridge.Pilot
             // about 0.2 m/s and the pulses stopped early on the 0.3 m/s change; ten physics frames still read the push to about 10 %)
             bool over = pulseHalf == 0 ? elapsed >= 1.5 || (elapsed >= 0.2 && Math.Abs(gained) >= 0.06) : elapsed >= pulseLength;
             if (!over) return dir;
+            pulseDv += Math.Abs(gained);   // FORK: R4-292 (r4)
             double reading = gained / Math.Max(0.02, elapsed);
             pulseStart = ut; pulseVelocity = relative;
             if (pulseHalf == 0) { pulseFirst = reading; pulseLength = elapsed; pulseHalf = 1; return -dir; }
@@ -120,6 +124,7 @@ namespace AIBridge.Pilot
             if (weakest < double.MaxValue && early == null) Measured = weakest;
             if (reads.Count > 0) Sign = 1;   // the pulses read the raw input: each axis's sign replaces any overall reversal made before them
             double used = Math.Max(0, pulseMono - MonoLeft);
+            if (early == null && pulseDv > 0.05 && used > 0.01) UnitsPerMs = used / pulseDv;   // FORK: R4-292 (r4)
             // FORK: R4-279 (r4) -- the turn during the pulses (recorded pulses ran 0.8-1 deg/s into a turn: whether that lowers the readings is open)
             double turned = Vector3d.Angle(pulseNoseFirst, pulseNoseLast), turnRate = turned / Math.Max(0.1, ut - pulseBeganUT);
             pulseNote = (early != null ? early + "; " : "") + (reads.Count > 0 ? string.Join(", ", reads.ToArray()) + " m/s²" : "nothing read");
