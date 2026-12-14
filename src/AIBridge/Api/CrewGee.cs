@@ -27,6 +27,7 @@ namespace AIBridge.Api
         public sealed class Kerbal
         {
             public string Name, Craft;
+            public uint CraftId;   // the craft's persistent id: several craft can share a name (pads of the same design)
             public double Budget, ExcursionPeak, ExcursionPeakUt, ExcursionPeakG;
             public bool Warned, OverLoc, GameOut;
             public double LastUt;
@@ -100,6 +101,7 @@ namespace AIBridge.Api
                         if (pcm == null) continue;
                         if (!kerbals.TryGetValue(pcm.name, out Kerbal k)) kerbals[pcm.name] = k = new Kerbal { Name = pcm.name };
                         k.Craft = v.GetDisplayName();
+                        k.CraftId = v.persistentId;
                         k.LastUt = ut;
                         GameOut(k, pcm);
                         if (v.packed) { End(k, ut); k.Budget = 0; continue; }

@@ -209,13 +209,13 @@ namespace AIBridge.Api
             public readonly List<string> Ships = new List<string>();
 
             // FORK: R4-310 (r4) -- each kerbal's highest plain-kerbal g budget since the mark (CrewGee), on any loaded craft
-            public sealed class CrewPeak { public string Name, Trait, Craft; public int Level; public double Peak, PeakUt = double.NaN, PeakG, GamePeak; public bool GameOut; }
+            public sealed class CrewPeak { public string Name, Trait, Craft; public uint CraftId; public int Level; public double Peak, PeakUt = double.NaN, PeakG, GamePeak; public bool GameOut; }
             public readonly Dictionary<string, CrewPeak> CrewPeaks = new Dictionary<string, CrewPeak>();
 
             internal void Crew(ProtoCrewMember pcm, CrewGee.Kerbal k, double g, double ut)
             {
                 if (!CrewPeaks.TryGetValue(pcm.name, out CrewPeak c)) CrewPeaks[pcm.name] = c = new CrewPeak { Name = pcm.name, PeakUt = ut };
-                c.Trait = pcm.trait; c.Level = pcm.experienceLevel; c.Craft = k.Craft;
+                c.Trait = pcm.trait; c.Level = pcm.experienceLevel; c.Craft = k.Craft; c.CraftId = k.CraftId;
                 if (k.Budget > c.Peak) { c.Peak = k.Budget; c.PeakUt = ut; c.PeakG = g; }
                 if (pcm.gExperienced > c.GamePeak) c.GamePeak = pcm.gExperienced;
                 if (pcm.outDueToG) c.GameOut = true;

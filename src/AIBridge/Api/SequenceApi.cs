@@ -524,6 +524,15 @@ namespace AIBridge.Api
             if (result == null) return "";
             try
             {
+                // FORK: R4-310 (r4) -- a peak read (ksp_flight_data action=peak) as a plan step: its key numbers first; the whole reply
+                // cut at 220 characters ended before crew_g_worst
+                if (result is JObj jo && jo["since_mark"] is JObj sm)
+                {
+                    var b = new System.Text.StringBuilder("since the mark (" + sm["seconds"] + " s): peak " + sm["peak_g"] + " g " + sm["peak_g_s_after_mark"] + " s after it, max q " + sm["max_q_kpa"] + " kPa");
+                    if (sm["crew_g_worst"] is JObj w) b.Append("; crew g worst " + w["kerbal"] + " budget " + w["budget_peak"] + " of " + w["loses_consciousness_at"] + " (margin " + w["margin_pct"] + " %)");
+                    else if (sm["crew_g"] is string none) b.Append("; crew g: " + none);
+                    return b.ToString();
+                }
                 string json = Json.Write(result);
                 return json.Length > 220 ? json.Substring(0, 220) + "…" : json;
             }

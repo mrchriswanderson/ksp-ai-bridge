@@ -96,9 +96,15 @@ namespace AIBridge.Api
             double loc = CrewGee.Loc;
             var list = new List<object>();
             FlightRecorder.PeakMark.CrewPeak worst = null;
+            // FORK: R4-310 (r4) -- kerbals on another loaded craft (an earlier pod of the same design still beside the pad) that took
+            // no g are named in one line, not listed as if aboard; the craft id tells same-named craft apart
+            Vessel flown = FlightGlobals.ActiveVessel;
+            var idle = new List<string>();
             foreach (FlightRecorder.PeakMark.CrewPeak c in m.CrewPeaks.Values)
             {
-                var k = new JObj().Add("kerbal", c.Name).Add("trait", c.Trait).Add("level", c.Level).Add("craft", c.Craft)
+                bool aboard = flown != null && c.CraftId == flown.persistentId;
+                if (!aboard && c.Peak <= 0 && !c.GameOut) { idle.Add(c.Name + " (" + c.Craft + " [" + c.CraftId + "])"); continue; }
+                var k = new JObj().Add("kerbal", c.Name).Add("trait", c.Trait).Add("level", c.Level).Add("craft", c.Craft).Add("craft_id", c.CraftId).Add("on_flown_craft", aboard)
                     .Add("budget_peak", Math.Round(c.Peak)).Add("margin_pct", Math.Round((loc - c.Peak) / loc * 100, 1));
                 if (c.Peak > 0) k.Add("peak_ut", Math.Round(c.PeakUt, 2)).Add("peak_s_after_mark", Math.Round(c.PeakUt - m.Ut, 2));
                 k.Add("game_g_experienced_peak", Math.Round(c.GamePeak));
@@ -106,6 +112,8 @@ namespace AIBridge.Api
                 list.Add(k);
                 if (worst == null || c.Peak > worst.Peak) worst = c;
             }
+            if (idle.Count > 0) s.Add("crew_g_other_craft_no_g", string.Join(", ", idle.ToArray()));
+            if (worst == null) { s.Add("crew_g", "no kerbal took g since the mark (only crew of other loaded craft, at 0)"); return; }
             s.Add("crew_g_worst", new JObj().Add("kerbal", worst.Name).Add("budget_peak", Math.Round(worst.Peak)).Add("loses_consciousness_at", Math.Round(loc))
                 .Add("margin_pct", Math.Round((loc - worst.Peak) / loc * 100, 1)).Add("used_pct", Math.Round(worst.Peak / loc * 100, 1)));
             s.Add("crew_g", list).Add("crew_g_rule", CrewGee.Rule());
