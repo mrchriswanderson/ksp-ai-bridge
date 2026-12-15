@@ -159,21 +159,27 @@ namespace AIBridge.Pilot
         }
         static Kept kept;
 
+        /// <summary>FORK: R4-346 (r4) -- a landing flies a kept predict only for the same aim: within this, the coordinates a reply
+        /// gives back rounded (4 decimals: 11 m on Kerbin). Was 200 m: a landing at a spot 160 m from the predict's flew that
+        /// predict's burn, for the other spot.</summary>
+        const double SameSpotM = 25;
+
         static Vector3d PlaneNormal(Orbit o, double ut) => Vector3d.Cross(o.getRelativePositionAtUT(ut), o.getOrbitalVelocityAtUT(ut)).normalized;
 
         /// <summary>
-        /// FORK: R4-285 (r4) -- the kept predict's plan when the landing may fly it: the same craft, spot (within 200 m) and clearance,
+        /// FORK: R4-285 (r4) -- the kept predict's plan when the landing may fly it: the same craft, spot (within SameSpotM, R4-346) and clearance,
         /// the same orbit (size within 0.1 %, plane within 0.1 deg: no burn since) and its burn at least 60 s ahead. null with why
         /// otherwise (why null too when there is no predict of this craft).
         /// </summary>
-        static Kept Usable(Vessel v, double lat, double lon, double clearance, double now, out string why)
+        static Kept Usable(Vessel v, double lat, double lon, double clearance, double now, out string why, out double apart)
         {
             why = null;
+            apart = 0;
             Kept k = kept;
             if (k == null || k.Vessel != v.persistentId) return null;
             CelestialBody body = v.orbit.referenceBody;
-            double apart = Vector3d.Angle(SurfaceDirection(body, lat, lon), SurfaceDirection(body, k.Lat, k.Lon)) * Math.PI / 180.0 * body.Radius;
-            if (apart > 200) { why = "the predict " + Math.Round(now - k.MadeUT) + " s ago was for a spot " + Math.Round(apart) + " m from this one"; return null; }
+            apart = Vector3d.Angle(SurfaceDirection(body, lat, lon), SurfaceDirection(body, k.Lat, k.Lon)) * Math.PI / 180.0 * body.Radius;
+            if (apart > SameSpotM) { why = "the predict " + Math.Round(now - k.MadeUT) + " s ago was for a spot " + Math.Round(apart) + " m from this one (lat " + Math.Round(k.Lat, 4) + ", lon " + Math.Round(k.Lon, 4) + ")"; return null; }
             if (Math.Abs(clearance - k.Clearance) > 1) { why = "the predict " + Math.Round(now - k.MadeUT) + " s ago used clearance_m " + Math.Round(k.Clearance); return null; }
             double size = Math.Abs(v.orbit.semiMajorAxis - k.Sma) / k.Sma, turned = Vector3d.Angle(PlaneNormal(v.orbit, now), k.Normal);
             if (size > 1e-3 || turned > 0.1) { why = "the orbit changed since the predict " + Math.Round(now - k.MadeUT) + " s ago (size " + Math.Round(size * 100, 2) + " %, plane " + Math.Round(turned, 2) + " deg)"; return null; }
@@ -198,7 +204,8 @@ namespace AIBridge.Pilot
             if (current.PeA < periapsisAltitude + 500) periapsisAltitude = Math.Max(terrain + 800, current.PeA - 500);
 
             string notUsed = null;
-            Kept seed = predict ? null : Usable(v, lat, lon, clearance, now, out notUsed);
+            double seedApart = 0;
+            Kept seed = predict ? null : Usable(v, lat, lon, clearance, now, out notUsed, out seedApart);
             if (seed != null) periapsisAltitude = seed.PeriapsisAltitude;
             double anchor = GridAnchor(current, now);
 
@@ -288,7 +295,8 @@ namespace AIBridge.Pilot
                 double miss = Miss(descent, body, spotNow, bestUT, now, out double arrival);
                 plan = new Deorbit { UT = bestUT, ArrivalUT = arrival, PeriapsisAltitude = periapsisAltitude, MissDistance = miss, WorldDv = dv, TerrainAltitude = terrain,
                     Tilt = normalDv, PredictNotUsed = notUsed,
-                    FromPredict = seed != null ? "the predict " + Math.Round(now - seed.MadeUT) + " s ago (" + Math.Round(seed.Dv, 1) + " m/s then)" : null };
+                    FromPredict = seed != null ? "the predict " + Math.Round(now - seed.MadeUT) + " s ago (" + Math.Round(seed.Dv, 1) + " m/s then"
+                        + (seedApart >= 1 ? ", for a spot " + Math.Round(seedApart) + " m from this one" : "") + ")" : null };   // FORK: R4-346 (r4) -- its spot said
 
                 // Make sure the last stretch of the approach clears the hills before the spot.
                 double shortfall = 0;
