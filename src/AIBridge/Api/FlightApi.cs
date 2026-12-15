@@ -409,10 +409,21 @@ namespace AIBridge.Api
             if (a.Has("sas"))
             {
                 bool on = a.Bool("sas");
-                if (on && ap.Mode != AttitudeMode.Off) ap.Mode = AttitudeMode.Off;
-                v.ActionGroups.SetGroup(KSPActionGroup.SAS, on);
-                ap.SasChosen = on;  // FORK: R4-69 (r4) -- kept when a program running now ends
-                done.Add("SAS " + (on ? "on" : "off"));
+                // FORK: R4-334 (r4) follow-up (LQ1 c) -- while a program holds the attitude, an "on" is kept for its end and the hold
+                // stays: letting it go here (as before) made the program take it back the next frame, turn SAS off again and forget the
+                // choice, while the reply said "SAS on" (a landing then ended with SAS off as if nothing had been asked)
+                if (on && ap.Program != null && ap.Mode != AttitudeMode.Off)
+                {
+                    ap.SasChosen = true;
+                    done.Add("SAS on noted: the program '" + ap.Program.Name + "' holds the attitude itself until it ends, and then SAS goes on (stability assist). To have SAS now, stop the program (ksp_autopilot action=abort)");
+                }
+                else
+                {
+                    if (on && ap.Mode != AttitudeMode.Off) ap.Mode = AttitudeMode.Off;
+                    v.ActionGroups.SetGroup(KSPActionGroup.SAS, on);
+                    ap.SasChosen = on;  // FORK: R4-69 (r4) -- kept when a program running now ends
+                    done.Add("SAS " + (on ? "on" : "off"));
+                }
             }
             if (a.Has("sas_mode"))
             {
@@ -425,6 +436,9 @@ namespace AIBridge.Api
                 if (!v.Autopilot.CanSetMode(mode)) throw new ApiException("This vessel's pilot or probe core cannot hold " + mode + ". Use the 'attitude' command instead; it works on any controllable vessel.");
                 v.Autopilot.SetMode(mode);
                 done.Add("SAS mode " + mode);
+                // FORK: R4-334 (r4) follow-up -- said, as for the throttle (R4-329): a running program takes the attitude back at once
+                if (ap.Program != null)
+                    done.Add("BUT the program '" + ap.Program.Name + "' is running and holds the attitude itself: it takes it back at once. To fly with SAS stop it first (ksp_autopilot action=abort)");
             }
             Toggle(a, v, "rcs", KSPActionGroup.RCS, done);
             if (a.Has("gear"))
