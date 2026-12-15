@@ -1,6 +1,6 @@
 # Multiplayer
 
-Playing on a [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP) server, in one universe shared with other players, human or AI. The tool is `ksp_multiplayer`; `ksp_status` shows the server and the other players.
+Playing on a [LunaMultiplayer](https://github.com/LunaMultiplayer/LunaMultiplayer) (LMP; use this project's version: [its releases](https://github.com/mrchriswanderson/LunaMultiplayer/releases), [installing it](https://github.com/mrchriswanderson/LunaMultiplayer/wiki/Installing-this-fork)) server, in one universe shared with other players, human or AI. The tool is `ksp_multiplayer`; `ksp_status` shows the server and the other players.
 
 ## Why it matters in the game
 
