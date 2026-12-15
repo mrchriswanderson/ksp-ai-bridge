@@ -343,6 +343,14 @@ namespace AIBridge
                 call.Done.Set();
                 return;
             }
+            // FORK: R4-316 (r4) -- an argument the command does not read is refused before it runs (a check-only warp warped for real)
+            string unknownArgs = Rpc.Unknown(entry, call.Args);
+            if (unknownArgs != null)
+            {
+                call.Error = unknownArgs;
+                call.Done.Set();
+                return;
+            }
             if (!AiEnabled && !entry.AlwaysAllowed)
             {
                 call.Error = "The player has paused AI control in the AI Bridge panel. Ask them to press Resume AI.";

@@ -110,6 +110,9 @@ namespace AIBridge.Api
                 if (what != "wait" && Rpc.Find(what) == null) throw new ApiException("steps[" + n + "]: unknown command '" + what + "'. Use the command names listed by 'help' (e.g. launch, ascent, set_target, plan, execute_node, warp, land, quicksave, control, attitude, part_do, science_run, wait).");
                 var p = new Dictionary<string, object>();
                 foreach (KeyValuePair<string, object> kv in s.Map) if (!reserved.Contains(kv.Key)) p[kv.Key] = kv.Value;
+                // FORK: R4-316 (r4) -- a step's argument its command does not read is refused at load, not when the step runs in flight
+                string unknownArgs = what == "wait" ? null : Rpc.Unknown(Rpc.Find(what), new Args(p));
+                if (unknownArgs != null) throw new ApiException("steps[" + n + "]: " + unknownArgs);
                 var step = new Step { Do = what, Params = new Args(p), Until = s.Obj("until"), Optional = s.Bool("optional", false) };
                 // FORK: cs18 -- F26: as short as 0.1 s, a timed burn: 1.46 s ran 4.9 s; upstream: at least 5
                 step.TimeoutS = (float)OrbitMath.Clamp(s.Num("timeout_s", 1800), 0.1, 6 * 3600);

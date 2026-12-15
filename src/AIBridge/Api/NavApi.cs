@@ -25,7 +25,10 @@ namespace AIBridge.Api
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
             Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
-            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900), charge_stop (default true: ends before the battery runs down)}", WarpCmd);
+            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900), charge_stop (default true: ends before the battery runs down)}", WarpCmd)
+                // FORK: R4-316 (r4) -- every argument WarpCmd reads (stop_on_event, stop_on_chat: set by a flight plan's warp step); any other is refused
+                .Takes("To see what a jump would do without warping: warp_check {ut | seconds | days, debris} (ksp_warp check=true).",
+                       "to", "seconds", "ut", "lead_s", "rate", "timeout_s", "into_atmosphere", "air_lead_s", "charge_stop", "stop_on_event", "stop_on_chat");
             Rpc.Async("set_time", "Set the game's clock straight to a later time, without a warp: craft are held on rails for the moment it takes, as a warp holds them (landed ones stay where they stand, orbiting ones go on along their orbits). Forward only. params: {ut, seconds or hours (on from now), sun: degrees above the horizon at the craft (at the space centre outside flight), rising: true (morning, as given) or false (evening)}. On a world whose day is long (Venus's 117 days) the sun reached is a few degrees off the one asked for; the result's sun_deg says where it stands.", SetTimeCmd);
 
             Rpc.Sync("bodies", "Planets and moons with the numbers needed for planning. params: {name}", Bodies).AlwaysAllowed = true;
