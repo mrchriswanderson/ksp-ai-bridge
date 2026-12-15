@@ -218,7 +218,7 @@ namespace AIBridge.Api
                 // FORK: R4-289 (r4) -- refused, not only said: a lander aimed at a spot with an old lander on it landed ON it (1.7 m/s,
                 // 16 m up, three lift-offs) with only the warning below in its reply. allow_near names the craft to land beside anyway.
                 double refuseWithin = Math.Min(RefuseNearM, nearRadius);
-                Vessel beside = a.Has("target") ? FindVessel(a.Str("target")) : null;
+                Vessel beside = a.Has("target") ? FindVessel(a.Str("target"), body, v) : null;   // FORK: R4-345 (r4) -- the one on this world
                 List<string> inTheWay = LandProgram.CraftInTheWay(body, body.GetWorldSurfacePosition(spot.Lat, spot.Lon, terrain), v, refuseWithin, beside, a.Str("allow_near"));
                 if (inTheWay.Count > 0)
                     throw new ApiException("Not started: " + string.Join(", ", inTheWay.ToArray()) + (inTheWay.Count > 1 ? " rest" : " rests") + " within " + R(refuseWithin, 0)
@@ -1994,7 +1994,11 @@ namespace AIBridge.Api
         /// across a dock of other craft to it, where the persistent id (id) differs between games.</summary>
         public static string Guid8(Vessel v) => v.id.ToString("N").Substring(0, 8);
 
-        public static Vessel FindVessel(string name)
+        /// <summary>A craft by its persistent id, its guid (whole or the first 8 or more hex digits), its whole name, or a part of its
+        /// name. FORK: R4-345 (r4) -- a name more than one craft has is refused with each one's guid, unless exactly one of them is
+        /// at <paramref name="preferOn"/> (a landing beside a craft: the one on that world); <paramref name="skip"/> (the craft being
+        /// flown, for a landing beside another) is never taken by name.</summary>
+        public static Vessel FindVessel(string name, CelestialBody preferOn = null, Vessel skip = null)
         {
             Vessel partial = null;
             name = (name ?? "").Trim();
@@ -2011,13 +2015,43 @@ namespace AIBridge.Api
                     if (v != null && v.id.ToString("N").StartsWith(hex, StringComparison.Ordinal)) { byGuid = v; hits++; }
                 if (hits == 1) return byGuid;
             }
+            // FORK: R4-345 (r4) -- a name that more than one craft has is refused with each one's id: the first in the game's list was
+            //   taken silently (two craft of one name on a server, one in Kerbin orbit and one at Minmus). The
+            //   same for a part of a name that several craft have when none has the whole name.
+            var exact = new List<Vessel>();
+            var partials = new List<Vessel>();
             foreach (Vessel v in FlightGlobals.Vessels)
             {
-                if (v == null) continue;
-                if (v.GetDisplayName().Equals(name, StringComparison.OrdinalIgnoreCase)) return v;
-                if (partial == null && v.GetDisplayName().IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) partial = v;
+                if (v == null || (skip != null && v == skip)) continue;
+                string shown = v.GetDisplayName();
+                if (shown.Equals(name, StringComparison.OrdinalIgnoreCase)) exact.Add(v);
+                else if (name.Length > 0 && shown.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) partials.Add(v);
             }
+            if (exact.Count == 1) return exact[0];
+            if (exact.Count > 1 && preferOn != null)
+            {
+                var there = exact.FindAll(x => x.mainBody == preferOn);
+                if (there.Count == 1) return there[0];
+            }
+            if (exact.Count > 1) throw new ApiException(exact.Count + " craft are named '" + name + "': give the one you mean by its id (guid): " + ListForChoice(exact) + ".");
+            if (partials.Count == 1) partial = partials[0];
+            else if (partials.Count > 1) throw new ApiException("'" + name + "' is part of the names of " + partials.Count + " craft and no craft has that whole name: give the whole name or the id (guid): " + ListForChoice(partials) + ".");
             return partial;
+        }
+
+        /// <summary>FORK: R4-345 (r4) -- craft to choose from: name, guid (first 8 hex digits), body and situation; the active craft
+        /// marked; at most 8 named.</summary>
+        static string ListForChoice(List<Vessel> craft)
+        {
+            var parts = new List<string>();
+            foreach (Vessel v in craft)
+            {
+                if (parts.Count == 8) { parts.Add("and " + (craft.Count - 8) + " more (ksp_vessels lists them)"); break; }
+                string where = v.mainBody != null ? Places.Name(v.mainBody) : "?";
+                parts.Add("'" + v.GetDisplayName() + "' guid " + Guid8(v) + " (" + where + ", " + v.situation.ToString().ToLowerInvariant().Replace('_', ' ')
+                          + (v == FlightGlobals.ActiveVessel ? ", the craft you fly" : "") + ")");
+            }
+            return string.Join("; ", parts.ToArray());
         }
 
         static object SetTarget(Args a)

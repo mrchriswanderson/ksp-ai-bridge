@@ -45,11 +45,8 @@ namespace AIBridge.Api
                 string name = a.Str("target");
                 // FORK: R4-152 (r4) test note (check H1) -- by name, a craft on this world first: an older craft of the same name at
                 // Kerbin was taken, and the landing refused "is at Kerbin, not The Mun"
-                Vessel other = null;
-                if (!uint.TryParse((name ?? "").Trim(), out uint _))
-                    foreach (Vessel x in FlightGlobals.Vessels)
-                        if (x != null && x != v && x.mainBody == body && x.GetDisplayName().Equals((name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) { other = x; break; }
-                if (other == null) other = NavApi.FindVessel(name);
+                // FORK: R4-345 (r4) -- in FindVessel now (preferOn): two craft of that name on this world are refused with their guids
+                Vessel other = NavApi.FindVessel(name, body, v);
                 if (other == null) throw new ApiException("No vessel named '" + name + "'. Use vessels to list them.");
                 if (other == v) throw new ApiException("That is the vessel being flown.");
                 if (other.mainBody != body) throw new ApiException("'" + other.GetDisplayName() + "' (id " + other.persistentId + ") is at " + Places.Name(other.mainBody) + ", not " + Places.Name(body) + ", and no craft of that name is there: give the id of the one you mean (ksp_vessels lists them).");
