@@ -5,6 +5,7 @@ namespace AIBridge.Api
         public static void RegisterAll(BridgeHost host)
         {
             SceneWatch.Hook();
+            Pilot.GroundSettle.Hook();   // FORK: R4-336 (r4)
             GameApi.Register(host);
             DialogApi.Register(host);
             EditorApi.Register(host);

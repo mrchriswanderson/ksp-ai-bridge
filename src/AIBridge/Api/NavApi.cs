@@ -25,10 +25,10 @@ namespace AIBridge.Api
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
             Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
-            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900), charge_stop (default true: ends before the battery runs down)}", WarpCmd)
+            Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900), charge_stop (default true: ends before the battery runs down), anyway (warp although a crewed craft on the ground is still moving after its unpack)}", WarpCmd)
                 // FORK: R4-316 (r4) -- every argument WarpCmd reads (stop_on_event, stop_on_chat: set by a flight plan's warp step); any other is refused
                 .Takes("To see what a jump would do without warping: warp_check {ut | seconds | days, debris} (ksp_warp check=true).",
-                       "to", "seconds", "ut", "lead_s", "rate", "timeout_s", "into_atmosphere", "air_lead_s", "charge_stop", "stop_on_event", "stop_on_chat");
+                       "to", "seconds", "ut", "lead_s", "rate", "timeout_s", "into_atmosphere", "air_lead_s", "charge_stop", "stop_on_event", "stop_on_chat", "anyway");   // FORK: R4-336 (r4) -- anyway
             Rpc.Async("set_time", "Set the game's clock straight to a later time, without a warp: craft are held on rails for the moment it takes, as a warp holds them (landed ones stay where they stand, orbiting ones go on along their orbits). Forward only. params: {ut, seconds or hours (on from now), sun: degrees above the horizon at the craft (at the space centre outside flight), rising: true (morning, as given) or false (evening)}. On a world whose day is long (Venus's 117 days) the sun reached is a few degrees off the one asked for; the result's sun_deg says where it stands.", SetTimeCmd);
 
             Rpc.Sync("bodies", "Planets and moons with the numbers needed for planning. params: {name}", Bodies).AlwaysAllowed = true;
@@ -1478,6 +1478,18 @@ namespace AIBridge.Api
             if (!HighLogic.LoadedSceneHasPlanetarium || TimeWarp.fetch == null) throw new ApiException("Time warp is not available in this scene.");
             double now = Planetarium.GetUniversalTime();
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+
+            // FORK: R4-336 (r4) -- every loaded craft on the ground comes to rest after its unpack before a warp packs it again (a
+            // crewed lander packed 1.7 s after its unpack, still rebounding on its legs, ran through the ground on rails and was lost)
+            if (HighLogic.LoadedScene == GameScenes.FLIGHT && !(a.Has("rate") && a.Int("rate") == 0))
+            {
+                var settle = new string[2];
+                yield return Pilot.GroundSettle.Wait(a.Bool("anyway", false), settle);
+                if (settle[1] != null) throw new ApiException(settle[1]);
+                if (settle[0] != null) Pilot.Autopilot.I.Log.Add("warp: " + settle[0], true);
+                now = Planetarium.GetUniversalTime();
+                v = FlightGlobals.ActiveVessel;
+            }
 
             if (a.Has("rate"))
             {

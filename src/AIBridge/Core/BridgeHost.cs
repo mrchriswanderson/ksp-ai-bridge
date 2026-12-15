@@ -155,6 +155,7 @@ namespace AIBridge
             try { server?.Stop(); } catch { }
             try { Pilot.Autopilot.Shutdown(); } catch { }
             try { SceneWatch.Unhook(); } catch { }
+            try { Pilot.GroundSettle.Unhook(); } catch { }   // FORK: R4-336 (r4)
             try { File.Delete(DataDir + "bridge.json"); } catch { }
             lock (inbox)
             {

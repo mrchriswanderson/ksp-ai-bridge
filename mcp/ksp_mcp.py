@@ -2294,13 +2294,17 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
                            "or enters a moon's before the end, with when and who flies it. craft_low_passes (not events): low "
                            "orbits over an airless world whose ground could be looked up only part of the way (no contact found there). "
                            "Use it before any long warp of a shared career."),
+       # FORK: R4-336 (r4) -- craft on the ground come to rest after their unpack before a warp packs them
+       "anyway": desc(BOOL, "Warp although a crewed craft on the ground near you is still moving 25 s after you asked (normally the "
+                            "warp waits until every craft on the ground within physics range has rested 10 s after its unpack, and "
+                            "refuses for a crewed one still moving: packed in motion, a craft can run through the ground on rails)."),
        "days": desc(NUM, "With check=true: the jump's length in Kerbin days (6 h)."),
        "debris": desc(BOOL, "With check=true: look at debris paths too (default: only counted).")},
       title="Time warp")
 def t_warp(a):
     if a.get("check"):   # FORK: R4-314 (r4)
         return text(rpc("warp_check", clean(a, "ut", "seconds", "days", "debris"), timeout=60))
-    params = clean(a, "to", "seconds", "ut", "lead_s", "rate", "into_atmosphere", "air_lead_s", "charge_stop")
+    params = clean(a, "to", "seconds", "ut", "lead_s", "rate", "into_atmosphere", "air_lead_s", "charge_stop", "anyway")
     c = ctx()
     budget = LIMITS.budget()
     result = None
