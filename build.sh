@@ -13,6 +13,18 @@ cd "$(dirname "$0")"
 MODE="${1:-release}"
 . tools/build/common.sh
 GAMEDATA="$KSP_DIR/GameData/AIBridge"
+# FORK: R4-318 (r4) -- the git commit this build is made from, written into the DLL: the start line, ksp_status's bridge_commit and
+# KSP's own list of mod DLLs show it ("+changes": built from source files that differ from that commit; "unknown": no git checkout)
+STAMP_SRC="$TMP/stamp"; mkdir -p "$STAMP_SRC"
+COMMIT="$(git rev-parse --short=7 HEAD 2>/dev/null || true)"
+if [ -z "$COMMIT" ]; then COMMIT=unknown
+elif [ -n "$(git status --porcelain -- src 2>/dev/null || true)" ]; then COMMIT="$COMMIT+changes"; fi
+cat > "$STAMP_SRC/BuildStamp.cs" <<STAMP
+// Written by build.sh at each build: the git commit this DLL was built from (BuildInfo.Commit).
+[assembly: System.Reflection.AssemblyMetadata("commit", "$COMMIT")]
+[assembly: System.Reflection.AssemblyFileVersion(AIBridge.BuildInfo.Version + ".0")]
+[assembly: System.Reflection.AssemblyInformationalVersion(AIBridge.BuildInfo.Version + " " + AIBridge.BuildInfo.Release + " " + "$COMMIT")]
+STAMP
 # FORK: cs24 -- the bridge's parts, src/Parts/, copied with the plugin; the game reads parts only at start
 copy_parts() {  # copy_parts <GameData/AIBridge folder>: says so only when something changed
   [ -d src/Parts ] || return 0
@@ -38,13 +50,13 @@ copy_mcp() {  # copy_mcp <GameData/AIBridge folder>: a session on ksp_mcp_launch
 case "$MODE" in
   check)
     # Both variants: the development build has extra commands the release build leaves out.
-    compile "$TMP/AIBridge.dll" "" src/AIBridge
-    compile "$TMP/AIBridge.Dev.dll" "DEV" src/AIBridge
+    compile "$TMP/AIBridge.dll" "" src/AIBridge "$STAMP_SRC"
+    compile "$TMP/AIBridge.Dev.dll" "DEV" src/AIBridge "$STAMP_SRC"
     echo "ok: compiles"
     ;;
   dev)
     STAMP="$(date +%Y%m%d%H%M%S)"
-    compile "$TMP/AIBridge.Core.$STAMP.dll" "DEV" src/AIBridge
+    compile "$TMP/AIBridge.Core.$STAMP.dll" "DEV" src/AIBridge "$STAMP_SRC"
     mkdir -p "$GAMEDATA/PluginData/dev"
     rm -f "$GAMEDATA/AIBridge.dll"
     if [ ! -f "$GAMEDATA/AIBridgeDev.dll" ] || [ src/DevLoader/DevLoader.cs -nt "$GAMEDATA/AIBridgeDev.dll" ]; then
@@ -63,7 +75,7 @@ case "$MODE" in
     ;;
   release|dist)
     mkdir -p GameData/AIBridge
-    compile "GameData/AIBridge/AIBridge.dll" "" src/AIBridge
+    compile "GameData/AIBridge/AIBridge.dll" "" src/AIBridge "$STAMP_SRC"
     copy_parts GameData/AIBridge  # FORK: cs24 -- so package.sh's zip carries them
     copy_mcp GameData/AIBridge  # FORK: cs47 -- package.sh's zip carries them
     if [ "$MODE" = dist ]; then echo "ok: built into GameData/AIBridge"; exit 0; fi

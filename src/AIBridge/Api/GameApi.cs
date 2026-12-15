@@ -818,6 +818,7 @@ namespace AIBridge.Api
             o.Add("mod_version", BridgeHost.Version);
             o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1"
             o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin
+            if (BuildInfo.Commit != null) o.Add("bridge_commit", BuildInfo.Commit);  // FORK: R4-318 (r4) -- the git commit it was built from
             // FORK: R4-1 (r4) -- the loaded dll's hash; R4-8 (r4) -- the real time in UTC and when this game started
             if (BuildInfo.Sha256 != null) o.Add("bridge_sha256", BuildInfo.Sha256);
             DateTime nowUtc = DateTime.UtcNow;

@@ -106,7 +106,9 @@ namespace AIBridge
                 server = new HttpServer(this, token);
                 server.Start(DefaultPort, 10);
                 WriteInfoFile(token);
-                Log("v" + Version + " (fork " + BuildInfo.Label + ") listening on 127.0.0.1:" + server.Port);  // FORK: cs06 -- the fork's version and release
+                // FORK: cs06 -- the fork's version and release; R4-318 (r4) -- its commit and the hash of the dll, to check against the build expected
+                Log("v" + Version + " (fork " + BuildInfo.Label + ", commit " + (BuildInfo.Commit ?? "unknown") + ", sha256 "
+                    + (BuildInfo.Sha256 ?? "none: loaded from memory") + ") listening on 127.0.0.1:" + server.Port);
             }
             catch (Exception ex)
             {

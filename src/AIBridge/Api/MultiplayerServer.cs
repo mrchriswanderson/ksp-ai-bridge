@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.5.0
-// Changed: 2026-12-08 05:46:24 PM PST
+// Version: 1.6.0
+// Changed: 2026-12-14 05:13:43 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   cs33 (the AIs told they are in multiplayer: who is online, the server's chat to talk to
@@ -125,6 +125,9 @@ namespace AIBridge.Api
             Type connected = lmp?.GetType("LmpClient.Network.ConnectedServer");
             if (common != null && StaticValue(common.GetType("LmpCommon.ForkInfo"), "Version") is string release && release.Length > 0)
                 o.Add("lmp_release", release);
+            // FORK: R4-318 (r4) -- this game's LMP build line (release, change sets, when built, commit), beside the server's
+            if (common != null && StaticValue(common.GetType("LmpCommon.ForkInfo"), "Text") is string lmpBuild && lmpBuild.Length > 0)
+                o.Add("lmp_build", lmpBuild);
             if (connected != null && StaticValue(connected, "Build") is string build && build.Length > 0) o.Add("server_build", build);
             if (connected != null && StaticValue(connected, "VersionNote") is string note && note.Length > 0) o.Add("version_warning", note);
             bool? control = ModControl();
@@ -482,4 +485,6 @@ namespace AIBridge.Api
 //                     fork version, "0.30.0r4-pre"), server_build (the server's build line)
 //                     and version_warning (LMP's note when the game's release or build is not
 //                     the server's), each when LMP has it.
+// 2026-12-14 - 1.6.0: R4-318 (r4): the server block gives lmp_build, this game's LMP build line
+//                     with its commit, for the version check after every restart.
 //-------------------------------------------------------------------------------------/

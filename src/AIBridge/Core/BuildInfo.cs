@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Core/BuildInfo.cs
-// Version: 1.8.0
-// Changed: 2026-12-08 12:59:14 PM PST
+// Version: 1.9.0
+// Changed: 2026-12-14 05:13:43 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The fork's version, shown small at the left of the panel's title bar ("v0.11.1"), and
@@ -53,6 +53,30 @@ namespace AIBridge
         /// bridge_build, so a session can tell which build the game loaded. Null when it cannot be told.
         /// </summary>
         public static string Stamp { get { Look(); return stamp; } }
+
+        // FORK: R4-318 (r4) -- the git commit build.sh stamps into the DLL
+        static bool committed;
+        static string commit;
+
+        /// <summary>
+        /// The git commit this build was made from, as build.sh stamps it: "c451ff7", "c451ff7+changes" when built from source files
+        /// that differ from it, "unknown" when not built from a git checkout; null for a build made without the stamp.
+        /// </summary>
+        public static string Commit
+        {
+            get
+            {
+                if (committed) return commit;
+                committed = true;
+                try
+                {
+                    foreach (object attribute in typeof(BuildInfo).Assembly.GetCustomAttributes(typeof(AssemblyMetadataAttribute), false))
+                        if (attribute is AssemblyMetadataAttribute meta && meta.Key == "commit") commit = meta.Value;
+                }
+                catch (Exception ex) { BridgeHost.LogWarn("build commit: " + ex.Message); }
+                return commit;
+            }
+        }
 
         // FORK: R4-1 (r4) -- the build's bytes, not its file time: a copy keeps the hash and changes the time
         static bool hashed;
@@ -142,4 +166,6 @@ namespace AIBridge
 // 2026-12-08 - 1.7.0: Release "r4-pre": branch r4 begun from r3.
 // 2026-12-08 - 1.8.0: Sha256, the loaded dll's hash for ksp_status's bridge_sha256 (R4-1: a copied file has a
 //                     new time and the same bytes).
+// 2026-12-14 - 1.9.0: Commit, the git commit build.sh stamps into the DLL, for the start line and ksp_status's
+//                     bridge_commit (R4-318: the version check after every restart).
 //-------------------------------------------------------------------------------------/

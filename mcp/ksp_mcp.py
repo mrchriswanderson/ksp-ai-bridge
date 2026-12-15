@@ -662,8 +662,9 @@ def desc(schema, description):
       and what a powered start would still wait for. multiplayer: a summary line (time: in step, BEHIND by N s,
       SYNC PENDING and why) and what needs acting on. all=true also gives,
       in the same reply, the whole multiplayer block, the flown vessel's telemetry (as ksp_vessel) and the
-      whole weather report (as ksp_weather): everything at once. mcp_release, mcp_hash, mcp_loaded, mcp_from:
-      the MCP tool script this session runs (in the first reply, and with all=true). simulation: true while
+      whole weather report (as ksp_weather): everything at once. mcp_hash: the MCP tool script this session runs
+      (in every reply); mcp_release, mcp_loaded, mcp_from: more on it (in the first reply, and with all=true).
+      bridge_commit: the git commit the bridge was built from. simulation: true while
       Simulation mode is on (ksp_sim): craft placed and the clock set by hand, in a game of your own.""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
@@ -681,6 +682,8 @@ def t_status(a):
         if a.get("all") or not _MCP_TOLD:
             status = dict(status, **MCP_LOADED)  # FORK: cs47
             _MCP_TOLD = True
+        else:   # FORK: R4-318 (r4) -- the script's hash in every reply, so the version check works at any time
+            status["mcp_hash"] = MCP_LOADED.get("mcp_hash")
         status["oversight"] = OVERSIGHT  # FORK: cs52
         if MP_DIRECTOR_TEXT:  # FORK: cs65
             status["mp_director"] = {"session": MP_DIRECTOR, "servers": MP_SERVERS}

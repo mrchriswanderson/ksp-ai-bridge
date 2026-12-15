@@ -5,6 +5,7 @@ describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for compar
 
 ## r4 (in work)
 
+- Each build carries the git commit it was made from, so you can check which build a game runs: the start line in KSP.log reads `[AIBridge] v0.11.0 (fork v0.11.1 r4-pre, commit 6926b56, sha256 90727f78a5de) listening ...`, KSP's own list of mod DLLs shows `v0.11.1 r4-pre 6926b56`, and `ksp_status` gives `bridge_commit` ("+changes" when built from source files that differ from the commit). `ksp_status` now gives `mcp_hash`, the tool script's hash, in every reply (its other details only in the first and with `all=true`), and `ksp_multiplayer status` gives `lmp_build`, this game's LunaMultiplayer build line with its commit, beside the server's `server_build`.
 - `ksp_dock action=abort` stops a running docking or Klaw grab with a brake: the craft brakes to rest against the target on
   its RCS, still facing it, and the program ends at rest ("aborted as asked: at rest N m from the port"). Before, the only way
   out was to turn RCS off, which left a closing craft with nothing to stop it.
