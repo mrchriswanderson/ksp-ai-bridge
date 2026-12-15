@@ -97,6 +97,39 @@ namespace AIBridge.Pilot
         readonly AlignGate brakeGate = new AlignGate { What = "the braking direction", FullDeg = 8, Proportional = true };
         /// <summary>FORK: R4-169 (r4) -- beyond this tilt a landed craft has tipped over.</summary>
         public const double TippedDeg = 30;
+
+        /// <summary>
+        /// FORK: R4-331 (r4) -- tipped over: more than TippedDeg from upright AND more than TippedDeg off square to the ground under
+        /// it. A wide-legged Minmus hopper stood on its six legs 30.5 deg from upright on 21.7 deg ground (square to it within a few
+        /// degrees) and the upright bar alone failed the landing and its flight plan; a craft on its side is far off both.
+        /// </summary>
+        public static bool TippedOver(Vessel v, out double tilt, out double offGround)
+        {
+            Vector3d axis = Guidance.ThrustAxis(v);
+            tilt = Vector3d.Angle(axis, Guidance.Up(v));
+            offGround = Vector3d.Angle(axis, FlatGround.GroundNormal(v.mainBody, v.latitude, v.longitude));
+            return !v.Splashed && tilt > TippedDeg && offGround > TippedDeg;
+        }
+
+#if DEV
+        /// <summary>Dev probe (R4-331): the flown craft's tilt, how far off square to the ground, the slope, and the verdict.</summary>
+        public static string DevTipProbe(string _)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null) return "no craft flown";
+            bool tipped = TippedOver(v, out double tilt, out double offGround);
+            return v.GetDisplayName() + ": tilt " + Math.Round(tilt, 1) + " deg, off square to the ground " + Math.Round(offGround, 1) + " deg, slope "
+                + Math.Round(FlatGround.Slope(v.mainBody, v.latitude, v.longitude), 1) + " deg (4 m: normal-to-up " + Math.Round(Vector3d.Angle(FlatGround.GroundNormal(v.mainBody, v.latitude, v.longitude), Guidance.Up(v)), 1)
+                + "), situation " + v.situation + ", speed " + Math.Round(v.srfSpeed, 2) + " -> " + (tipped ? "TIPPED" : "standing") + SteepStanding(v, tilt, offGround);
+        }
+#endif
+
+        /// <summary>FORK: R4-331 (r4) -- said in the result when a craft stands steep but square to the ground (not tipped over).</summary>
+        public static string SteepStanding(Vessel v, double tilt, double offGround)
+        {
+            if (v.Splashed || tilt <= TippedDeg) return "";
+            return "; it stands " + Math.Round(tilt, 1) + " deg from upright, " + Math.Round(offGround, 1) + " deg off square to the ground (on steep ground, not tipped over)";
+        }
         bool brakeGateTold;
 
         // FORK: R4-195 (r4) -- lift-offs after a touchdown. A lander aimed 16 m from a wreck of the crew's own craft came down with legs on
@@ -550,10 +583,11 @@ namespace AIBridge.Pilot
                                ", altitude " + Math.Round(v.altitude) + " m" + (HasTarget ? ", " + Math.Round(distance) + " m from " + TargetLabel : "") + "; " + RemainingDv(v) + " m/s of delta-v left" + touch
                                + "; ground slope " + Math.Round(FlatGround.Slope(body, v.latitude, v.longitude), 1) + " deg"   // FORK: R4-152 (r4)
                                + DvUsedNote(v);   // FORK: R4-261 (r4) follow-up
-                        // FORK: R4-169 (r4) -- a craft lying more than 30 deg from upright has tipped over: a failure (a flight plan stops), not "landed"
-                        double tiltNow = Vector3d.Angle(Guidance.ThrustAxis(v), up);
-                        if (!v.Splashed && tiltNow > TippedDeg) Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright after coming down on " + landed);
-                        else Finish((v.Splashed ? "splashed down on " : "landed on ") + landed);
+                        // FORK: R4-169 (r4) -- a craft that has tipped over: a failure (a flight plan stops), not "landed"
+                        // FORK: R4-331 (r4) -- from upright AND from square to the ground (a craft standing on steep ground is not tipped)
+                        if (TippedOver(v, out double tiltNow, out double offGround))
+                            Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright and " + Math.Round(offGround) + " deg off square to the ground after coming down on " + landed);
+                        else Finish((v.Splashed ? "splashed down on " : "landed on ") + landed + SteepStanding(v, tiltNow, offGround));
                     }
                     break;
             }

@@ -21,6 +21,25 @@ namespace AIBridge.Pilot
             return Math.Max(SlopeOver(b, lat, lon, 4.0), SlopeOver(b, lat, lon, 15.0));
         }
 
+        /// <summary>
+        /// FORK: R4-331 (r4) -- the ground's perpendicular at a spot (world space, pointing away from the body), from four samples
+        /// half metres north, south, east and west (as Slope reads it over a lander's footprint).
+        /// </summary>
+        public static Vector3d GroundNormal(CelestialBody b, double lat, double lon, double half = 4.0)
+        {
+            double step = half / b.Radius * 180.0 / Math.PI;
+            double cosLat = Math.Max(0.05, Math.Cos(lat * Math.PI / 180.0));
+            Vector3d ns = Surface(b, lat + step, lon) - Surface(b, lat - step, lon);
+            Vector3d ew = Surface(b, lat, lon + step / cosLat) - Surface(b, lat, lon - step / cosLat);
+            Vector3d up = (b.GetWorldSurfacePosition(lat, lon, 0) - b.position).normalized;
+            Vector3d n = Vector3d.Cross(ns, ew);
+            if (n.sqrMagnitude < 1e-9) return up;
+            n = n.normalized;
+            return Vector3d.Dot(n, up) < 0 ? -n : n;
+        }
+
+        static Vector3d Surface(CelestialBody b, double lat, double lon) => b.GetWorldSurfacePosition(lat, lon, b.TerrainAltitude(lat, lon, true));
+
         static double SlopeOver(CelestialBody b, double lat, double lon, double half)
         {
             double step = half / b.Radius * 180.0 / Math.PI;

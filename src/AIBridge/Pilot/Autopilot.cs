@@ -694,10 +694,28 @@ namespace AIBridge.Pilot
             return null;
         }
 
+        /// <summary>
+        /// FORK: R4-331 (r4) -- what keeps the autopilot engaged: a FAILED ksp_land left status reading "engaged" until a release,
+        /// and nobody could tell which hold it was.
+        /// </summary>
+        public List<string> EngagedBy()
+        {
+            var l = new List<string>();
+            if (Program != null) l.Add("program " + Program.Name);
+            if (Mode != AttitudeMode.Off) l.Add("attitude hold (" + Mode + ")");
+            if (Throttle.HasValue) l.Add("throttle hold " + Math.Round(Throttle.Value, 2));
+            if (Stager.Enabled) l.Add("auto-staging");
+            if (Plane.Enabled) l.Add("aircraft hold");
+            if (Translation.HasValue) l.Add("translation (RCS) hold");
+            if (Time.realtimeSinceStartup < inputUntil) l.Add("timed control input");
+            return l;
+        }
+
         public JObj Status()
         {
             var o = new JObj();
             o.Add("engaged", IsEngaged);
+            if (IsEngaged) o.Add("engaged_by", EngagedBy());   // FORK: R4-331 (r4)
             if (Program != null)
             {
                 o.Add("program", Program.Name);
