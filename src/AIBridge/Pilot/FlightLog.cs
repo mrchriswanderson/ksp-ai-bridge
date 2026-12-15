@@ -11,7 +11,8 @@ namespace AIBridge.Pilot
     /// </summary>
     public sealed class FlightLog
     {
-        struct Entry { public int Id; public double UT, MET; public string Text; }
+        // FORK: R4-340 (r4) -- Loud and Contract kept per entry: the event that ended a wait is named in its reply
+        struct Entry { public int Id; public double UT, MET; public string Text; public bool Loud, Contract; }
 
         readonly List<Entry> entries = new List<Entry>();
         int nextId = 1;
@@ -36,15 +37,25 @@ namespace AIBridge.Pilot
         int lastLoudId;
         public int LastLoudId => lastLoudId;
 
+        // FORK: R4-340 (r4) -- the last loud entry that is not contract news (ContractWatch: an objective's first "now met", a contract
+        // accepted, completed, failed ...). A wait with an until ends only on these unless asked (stop_on_contract): an outpost
+        // contract's "Maintain stability" first met at lift-off ended a wait for speed_above 190 after 0.1 s, the throttle was cut at
+        // 79 m and an uncrewed lob fell back on the pad (test-12, 2026-12-15).
+        int lastLoudNotContractId;
+        public int LastLoudNotContractId => lastLoudNotContractId;
+
         public void Add(string text) => Add(text, false);
 
-        public void Add(string text, bool quiet)
+        public void Add(string text, bool quiet) => Add(text, quiet, false);
+
+        // FORK: R4-340 (r4) -- contract: contract news (ContractWatch)
+        public void Add(string text, bool quiet, bool contract)
         {
             double ut = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
             Vessel v = FlightGlobals.ActiveVessel;
             int id = nextId++;
-            if (!quiet) lastLoudId = id;
-            entries.Add(new Entry { Id = id, UT = ut, MET = v != null ? v.missionTime : 0, Text = text });
+            if (!quiet) { lastLoudId = id; if (!contract) lastLoudNotContractId = id; }
+            entries.Add(new Entry { Id = id, UT = ut, MET = v != null ? v.missionTime : 0, Text = text, Loud = !quiet, Contract = contract });
             if (entries.Count > 500) entries.RemoveRange(0, entries.Count - 500);
             Autopilot.I?.Narrator.OnLog(text);
         }
@@ -62,6 +73,14 @@ namespace AIBridge.Pilot
         public void ForEachSince(int id, Action<double, double, string> each)
         {
             foreach (Entry e in entries) if (e.Id > id) each(e.UT, e.MET, e.Text);
+        }
+
+        /// <summary>FORK: R4-340 (r4) -- the first loud entry after id (contract news only when withContract), or null.</summary>
+        public string FirstLoudSince(int id, bool withContract)
+        {
+            foreach (Entry e in entries)
+                if (e.Id > id && e.Loud && (withContract || !e.Contract)) return e.Text;
+            return null;
         }
 
         public List<object> Since(int id, int max)

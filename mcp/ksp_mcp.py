@@ -454,7 +454,7 @@ def finish_watched(w, most=120):
     return w
 
 
-def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None):
+def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None, stop_on_contract=None):
     """Wait for conditions in slices short enough for any client, up to total_s, honouring cancellation."""
     c = ctx()
     deadline = time.time() + total_s
@@ -472,6 +472,9 @@ def wait_in_game(until, total_s, stop_on_event=True, watch=None, every_s=None):
         params = {"timeout_s": slice_s, "stop_on_event": stop_on_event}
         if until:
             params["until"] = until
+        # FORK: R4-340 (r4) -- unset: the game's default (true without an until, false with one)
+        if stop_on_contract is not None:
+            params["stop_on_contract"] = bool(stop_on_contract)
         if watch:
             params["watch"] = watch
             # (the spacing for the whole wait, not for each slice of it)
@@ -2193,7 +2196,10 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       'until' holds, a flight event occurs (staging, explosion, SOI change, a program or flight-plan step
       ending), or timeout_s passes; the reply says which, with brief telemetry and every event since your
       last call. A contract objective's "no longer met", and any later change of one already reported
-      ("again"), is listed but ends no wait. Conditions: """ + WAIT_CONDITIONS + """
+      ("again"), is listed but ends no wait; with an until, no contract news ends it (an objective first met,
+      a contract accepted or completed) unless stop_on_contract=true. A wait with an until that an event ends
+      first says so: stopped_because starts "ENDED EARLY, THE UNTIL IS NOT MET" and until_met is false; then
+      what you waited for has NOT happened (do not cut the throttle or stage as if it had). Conditions: """ + WAIT_CONDITIONS + """
       Example: {"until": {"program_done": true}, "timeout_s": 600}. "for_s": N beside the conditions makes them
       count only once they have held N game seconds without a break (a one-frame jolt does not end the wait).
       Ask for as long as you like (up to an
@@ -2208,6 +2214,7 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       {"until": {"type": "object", "description": "Conditions, any of which ends the wait; \"all\": {...} holds only when every condition inside it does; \"for_s\": N, only once they have held N game seconds."},
        "timeout_s": desc(NUM, "Real seconds to wait at most (default 120). The reply's call_budget_s tells you how long one call can currently last."),
        "stop_on_event": desc(BOOL, "Return early on a new flight event (default true); a contract objective that comes and goes does not count."),
+       "stop_on_contract": desc(BOOL, "Return early on contract news too (an objective first met, a contract accepted or completed); default true without an until, false with one."),
        "watch": {"type": "array", "items": STR, "description": "Values to sample through the wait, e.g. [\"altitude\", \"apoapsis\", \"pitch\"]."},
        "every_s": desc(NUM, "Real seconds between samples (default: the wait over 40).")},
       read_only=True, title="Wait")
@@ -2217,7 +2224,8 @@ def t_wait(a):
     budget = LIMITS.budget(explore=True)
     allowed = max(1.0, min(wanted, budget - c.elapsed() - 4))
     c.exploring = allowed > LIMITS.proven()
-    result = wait_in_game(a.get("until"), allowed, a.get("stop_on_event", True) is not False, a.get("watch"), a.get("every_s"))
+    result = wait_in_game(a.get("until"), allowed, a.get("stop_on_event", True) is not False, a.get("watch"), a.get("every_s"),
+                          a.get("stop_on_contract"))   # FORK: R4-340 (r4)
     if result.get("stopped_because") == "timeout" and allowed < wanted - 1:
         result["call_budget_s"] = round(budget)
         result["note"] = "Returned at this client's current call budget, not at your timeout. Call again to keep waiting."
@@ -2297,7 +2305,8 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
        # FORK: R4-336 (r4) -- craft on the ground come to rest after their unpack before a warp packs them
        "anyway": desc(BOOL, "Warp although a crewed craft on the ground near you is still moving 25 s after you asked (normally the "
                             "warp waits until every craft on the ground within physics range has rested 10 s after its unpack, and "
-                            "refuses for a crewed one still moving: packed in motion, a craft can run through the ground on rails)."),
+                            "refuses for a crewed one still moving: packed in motion, a craft can run through the ground on rails; the reply's "
+                            "ground_settle says how long it waited)."),
        "days": desc(NUM, "With check=true: the jump's length in Kerbin days (6 h)."),
        "debris": desc(BOOL, "With check=true: look at debris paths too (default: only counted).")},
       title="Time warp")

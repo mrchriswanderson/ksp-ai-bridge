@@ -24,7 +24,7 @@ namespace AIBridge.Api
             Rpc.Sync("edit_node", "Change a maneuver node. params: {index, prograde, normal, radial, ut, in_seconds, shift_seconds, add_prograde, add_normal, add_radial}", EditNode);
             Rpc.Sync("remove_nodes", "Delete maneuver nodes. params: {index} (omit for all)", RemoveNodes);
 
-            Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
+            Rpc.Async("wait", "Block until something happens. params: {timeout_s, until: {...}, stop_on_event, stop_on_contract (default: true without an until, false with one), watch: [names of values sampled through the wait and given back as series], every_s}", Wait).AlwaysAllowed = true;
             Rpc.Async("warp", "Time warp. params: {to: apoapsis|periapsis|node|soi, seconds, ut, lead_s, rate, timeout_s, into_atmosphere (a warp stops 180 s before an atmosphere entry unless true), air_lead_s (that lead, 10 to 900), charge_stop (default true: ends before the battery runs down), anyway (warp although a crewed craft on the ground is still moving after its unpack)}", WarpCmd)
                 // FORK: R4-316 (r4) -- every argument WarpCmd reads (stop_on_event, stop_on_chat: set by a flight plan's warp step); any other is refused
                 .Takes("To see what a jump would do without warping: warp_check {ut | seconds | days, debris} (ksp_warp check=true).",
@@ -997,6 +997,14 @@ namespace AIBridge.Api
             return Watcher.Value(v, name, pitch, heading, roll);
         }
 
+        // FORK: R4-340 (r4) -- the until as asked, for a reply that says it was not met
+        static string UntilText(Args u)
+        {
+            string t;
+            try { t = Json.Write(u.Map); } catch (Exception) { t = string.Join(", ", new List<string>(u.Map.Keys).ToArray()); }
+            return t.Length > 160 ? t.Substring(0, 157) + "..." : t;
+        }
+
         // FORK: cs23 -- F34: a wait that needs a target, on its own or in an "all" group
         static bool WantsTarget(Args u) => u != null && (u.Has("distance_to_target_below") || (u.Obj("all") != null && u.Obj("all").Has("distance_to_target_below")));
 
@@ -1071,6 +1079,9 @@ namespace AIBridge.Api
             if (until != null) CheckConditions(until);
             float timeout = (float)OrbitMath.Clamp(c.Args.Num("timeout_s", 30), 0.2, 600);
             bool stopOnEvent = c.Args.Bool("stop_on_event", true);
+            // FORK: R4-340 (r4) -- a wait with an until goes on through contract news (an objective first met, a contract accepted or
+            // completed) unless asked; without an until it ends on it as before
+            bool stopOnContract = c.Args.Bool("stop_on_contract", until == null);
             int firstEvent = c.Args.Has("since_event") ? c.Args.Int("since_event") : Autopilot.I.Log.LastId;
             float started = Time.realtimeSinceStartup;
             double startUT = Planetarium.fetch != null ? Planetarium.GetUniversalTime() : 0;
@@ -1093,7 +1104,7 @@ namespace AIBridge.Api
                 if (reason == null && TakeControls.Taken != takenAtStart) reason = "the player took the controls (Take controls): the autopilot let go";
                 if (reason == null && inFlightAtStart && HighLogic.LoadedScene != GameScenes.FLIGHT) reason = "the flight scene was left (another scene, a quickload or a revert; now " + GameApi.SceneName(HighLogic.LoadedScene) + ")";
                 // FORK: R4-145 (r4) -- a quiet event (a contract objective that comes and goes) ends no wait; upstream: Log.LastId
-                if (reason == null && stopOnEvent && Autopilot.I.Log.LastLoudId > firstEvent) reason = "flight event";
+                if (reason == null && stopOnEvent && (stopOnContract ? Autopilot.I.Log.LastLoudId : Autopilot.I.Log.LastLoudNotContractId) > firstEvent) reason = "flight event";   // FORK: R4-340 (r4) -- stopOnContract
                 // FORK: cs23 -- F34: with no target, distance_to_target_below can never hold, so the wait ends and says so; upstream: it ran to its timeout. Here only, not in Met: a flight plan's step would take it as met
                 if (reason == null && v != null && WantsTarget(until) && (v.targetObject == null || v.targetObject.GetTransform() == null))
                     reason = "the target is gone (no target is set now: a dock, a decouple, a crash, a recovery or LunaMultiplayer rebuilding the craft drops it): set it again with ksp_vessels target";
@@ -1112,9 +1123,28 @@ namespace AIBridge.Api
             if (until != null && reason != null && WarpWatch.RateArmed && Met(until, HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null) != null)
                 warpStopped = WarpWatch.StopRate("the wait's until was met: " + reason);
             // FORK: cs18 -- a guard's safe stop is logged in the frame it acts: two physics steps first, at most 0.5 s of real time, so the snapshot shows the throttle and thrust it left; T1c and T3, 2026-12-03
-            if (reason == "flight event") yield return FlightFixes.PhysicsSteps(2, 0.5f);
+            bool onEvent = reason == "flight event";
+            if (onEvent) yield return FlightFixes.PhysicsSteps(2, 0.5f);
+            // FORK: R4-340 (r4) -- a wait ended by an event says which, and, with an until, first and loudly that the until is NOT met:
+            // the AI acting on the reply as if it were (cutting the throttle) lost a craft. Upstream: "flight event" alone.
+            bool untilNotMet = false;
+            if (onEvent)
+            {
+                string what = Autopilot.I.Log.FirstLoudSince(firstEvent, stopOnContract);
+                if (what != null) reason = "flight event: " + what;
+                if (until != null)
+                {
+                    Vessel vNow = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
+                    string metNow = Met(until, vNow);
+                    if (metNow != null) reason += " (the until is met too now: " + metNow + ")";
+                    else { untilNotMet = true; reason = "ENDED EARLY, THE UNTIL IS NOT MET (" + UntilText(until) + "): " + reason; }
+                }
+            }
             var o = new JObj();
             o.Add("stopped_because", reason);
+            if (untilNotMet)
+                o.Add("until_met", false).Add("until_note", "This wait ended on the event above, before its until: what you waited for has NOT happened. "
+                    + "Do not act as if it had (a throttle cut, a staging); wait again with the same until, or use a flight plan for a timed sequence.");
             if (warpStopped != null) o.Add("warp", warpStopped);   // FORK: R4-170 (r4)
             o.Add("waited_real_s", R(Time.realtimeSinceStartup - started, 1));
             if (Planetarium.fetch != null) o.Add("game_time_passed_s", R(Planetarium.GetUniversalTime() - startUT, 1));
@@ -1478,6 +1508,7 @@ namespace AIBridge.Api
             if (!HighLogic.LoadedSceneHasPlanetarium || TimeWarp.fetch == null) throw new ApiException("Time warp is not available in this scene.");
             double now = Planetarium.GetUniversalTime();
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
+            string settleNote = null;   // FORK: R4-336 (r4) follow-up
 
             // FORK: R4-336 (r4) -- every loaded craft on the ground comes to rest after its unpack before a warp packs it again (a
             // crewed lander packed 1.7 s after its unpack, still rebounding on its legs, ran through the ground on rails and was lost)
@@ -1487,6 +1518,7 @@ namespace AIBridge.Api
                 yield return Pilot.GroundSettle.Wait(a.Bool("anyway", false), settle);
                 if (settle[1] != null) throw new ApiException(settle[1]);
                 if (settle[0] != null) Pilot.Autopilot.I.Log.Add("warp: " + settle[0], true);
+                settleNote = settle[0];   // FORK: R4-336 (r4) follow-up -- in the reply too (RS1: only in the flight log)
                 now = Planetarium.GetUniversalTime();
                 v = FlightGlobals.ActiveVessel;
             }
@@ -1530,6 +1562,7 @@ namespace AIBridge.Api
                     rated.Add("stops", (double.IsNaN(rateEnd) ? "" : "at UT " + R(rateEnd, 0) + " (slowing down to it); ")
                         + "30 s before the ground (on rails)" + (a.Bool("into_atmosphere", false) ? "" : ", " + WarpWatch.AirLeadOf(a) + " s before the atmosphere") + ", at a sphere-of-influence change, and when a ksp_wait's until is met; each stop is a flight event");
                 }
+                if (settleNote != null) rated.Add("ground_settle", settleNote);   // FORK: R4-336 (r4) follow-up
                 c.Result = rated;
                 yield break;
             }
@@ -1605,7 +1638,9 @@ namespace AIBridge.Api
             }
             if (target - now < 1.0)
             {
-                c.Result = new JObj().Add("warped_s", 0).Add("note", groundWhat != null ? "nothing to warp: " + groundWhat + ", and a warp ends 30 s before that" : "already at or past that time");
+                var nothing = new JObj().Add("warped_s", 0).Add("note", groundWhat != null ? "nothing to warp: " + groundWhat + ", and a warp ends 30 s before that" : "already at or past that time");
+                if (settleNote != null) nothing.Add("ground_settle", settleNote);   // FORK: R4-336 (r4) follow-up
+                c.Result = nothing;
                 yield break;
             }
 
@@ -1810,6 +1845,7 @@ namespace AIBridge.Api
             if (airStop != null) o.Add("atmosphere", airStop);  // FORK: R4-72 (r4)
             if (alarmStop != null) o.Add("alarm", alarmStop);    // FORK: cs70 (r4) phase 2 test fix
             if (groundStop != null) o.Add("ground", groundStop);  // FORK: R4-159 (r4)
+            if (settleNote != null) o.Add("ground_settle", settleNote);   // FORK: R4-336 (r4) follow-up -- the wait before the warp
             // FORK: R4-153 (r4) -- with the charge at the stop (check H2: the text said 5 % where the warp had stopped at 1 %)
             if (chargeStop != null)
             {

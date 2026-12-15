@@ -592,11 +592,22 @@ namespace AIBridge.Api
         void OnCancelled(Contract c) { Flush(c); Note("contract cancelled" + By() + ": " + ContractApi.Plain(c?.Title)); }
         void OnDeclined(Contract c) => Note("contract declined" + By() + ": " + ContractApi.Plain(c?.Title));
 
-        // FORK: R4-145 (r4) -- quiet: listed, but it ends no wait or warp
+#if DEV
+        /// <summary>Dev probe (R4-340): "contract:TEXT" adds TEXT as contract news, "loud:TEXT" as an ordinary loud flight event.</summary>
+        public static string DevNote(string arg)
+        {
+            arg = arg ?? "";
+            if (arg.StartsWith("contract:")) { Note(arg.Substring(9)); return "contract news added"; }
+            if (arg.StartsWith("loud:")) { Autopilot.I?.Log?.Add(arg.Substring(5)); return "loud event added"; }
+            return "arg: contract:TEXT or loud:TEXT";
+        }
+#endif
+
+        // FORK: R4-145 (r4) -- quiet: listed, but it ends no wait or warp; R4-340 (r4) -- contract news: a wait with an until goes on through it
         static void Note(string text, bool quiet = false)
         {
             BridgeHost.Log(text);
-            try { Autopilot.I?.Log?.Add(text, quiet); }
+            try { Autopilot.I?.Log?.Add(text, quiet, true); }
             catch (Exception ex) { BridgeHost.LogWarn("contracts: " + ex.Message); }
         }
     }
@@ -628,4 +639,8 @@ namespace AIBridge.Api
 //                     warp and burn of another craft). The first "now met", "failed" and
 //                     the contract's own news are as before; an ending contract's held-back
 //                     objectives are told before its news.
+// 2026-12-15 - 1.6.0: R4-340: every line here is contract news in the flight log: a
+//                     ksp_wait with an until goes on through it unless stop_on_contract
+//                     (an outpost contract's "Maintain stability" first met at lift-off
+//                     ended a wait for speed_above 190 after 0.1 s on a server).
 //-------------------------------------------------------------------------------------/
