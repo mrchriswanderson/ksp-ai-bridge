@@ -1686,6 +1686,24 @@ namespace AIBridge.Api
                 clockStep();
                 double ut = Planetarium.GetUniversalTime();
                 if (ut >= target - 0.5) { stopped = "arrived"; break; }
+                // FORK: R4-347 (r4) -- a shared alarm set while this warp runs (another game's burn): the end cut to 60 s before it, as
+                // at the start. This loop owns the warp, so the watch's own re-cut waited, and LunaMultiplayer's stop lost to the warp-to:
+                // a warp ran 50,888 s past such a stop, across a sphere change, and the server set the clock back
+                if (Multiplayer.Connected)
+                {
+                    double cutTo = target;
+                    double alarmAt = Multiplayer.AlarmCut(ut, ref cutTo, out string alarmWho);
+                    if (!double.IsNaN(alarmAt) && cutTo < target - 0.5)
+                    {
+                        target = cutTo;
+                        baseTarget = Math.Min(baseTarget, target);
+                        alarmStop = "cut to UT " + Math.Round(target) + ", 60 s before " + alarmWho + ", set while this warp ran: every warp stops there; warp on once it has passed (status warp_gate.alarms)";
+                        Autopilot.I?.Log.Add("warp cut to UT " + Math.Round(target) + ": " + alarmWho + " was set while the warp ran (every warp stops 60 s before a shared alarm)", true);   // (quiet: a loud line would end this warp at once)
+                        if (target <= ut + 1) { stopped = "alarm"; break; }
+                        WarpWatch.WarpTo(target);
+                        continue;
+                    }
+                }
                 if (Time.realtimeSinceStartup - started > timeout) { stopped = "still warping"; break; }
                 if (c.Abandoned) { stopped = "abandoned"; break; }
                 // FORK: R4-145 (r4) -- nor a warp; upstream: Log.LastId
