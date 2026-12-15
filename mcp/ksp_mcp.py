@@ -650,6 +650,7 @@ def desc(schema, description):
 # FORK: cs06 -- bridge_build in the description; upstream's has no build
 # FORK: R4-38 (r4) -- clock (the game-time rate) in the description
 # FORK: cs67 (r4) -- simulation in the description
+# FORK: R4-325 (r4) -- memory in the description
 @tool("ksp_status",
       """Start here. Reports whether KSP is running and where the game is: scene (main_menu, space_center, vab,
       sph, flight, tracking_station), current save, game time, the active vessel or the craft in the editor,
@@ -665,7 +666,11 @@ def desc(schema, description):
       whole weather report (as ksp_weather): everything at once. mcp_hash: the MCP tool script this session runs
       (in every reply); mcp_release, mcp_loaded, mcp_from: more on it (in the first reply, and with all=true).
       bridge_commit: the git commit the bridge was built from. simulation: true while
-      Simulation mode is on (ksp_sim): craft placed and the clock set by hand, in a game of your own.""",
+      Simulation mode is on (ksp_sim): craft placed and the clock set by hand, in a game of your own. memory:
+      the game's own memory (used_gib) against what it may use (limit_gib: its container's limit, else the
+      machine's), used_pct, craft_in_game, swapped_out_gib; from 75 % a warning (also in ksp_sim's place and
+      spawn replies): at the limit the system kills the game, so remove test craft no longer needed (ksp_vessels
+      terminate) and load the game again.""",
       {"all": BOOL}, read_only=True, title="KSP status")
 def t_status(a):
     if not game_running():

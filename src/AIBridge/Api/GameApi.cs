@@ -845,6 +845,9 @@ namespace AIBridge.Api
             if (dialogs.Count > 0) o.Add("open_dialogs", dialogs);
             // FORK: R4-38 (r4) -- how fast game time runs (game s per real s), the frame cap and the physics limit
             if (HighLogic.LoadedSceneIsGame) o.Add("clock", GameClock.Status());
+            // FORK: R4-325 (r4) -- the game's memory against its limit (a game was killed for memory with 224 craft in the scene)
+            JObj memory = MemoryWatch.Status();
+            if (memory != null) o.Add("memory", memory);
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null)
             {
                 Vessel v = FlightGlobals.ActiveVessel;

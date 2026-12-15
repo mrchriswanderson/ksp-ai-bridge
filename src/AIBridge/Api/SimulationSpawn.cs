@@ -269,6 +269,7 @@ namespace AIBridge.Api
                     o.Add("orbit", OrbitNow(nv));
                     if (target != null) o.Add("near", NearNow(nv, target)).Add("asked", asked);
                 }
+                if (MemoryWatch.Warning() is string mw1) o.Add("memory_warning", mw1);  // FORK: R4-325 (r4)
                 c.Result = o.Add("flown", "'" + active.GetDisplayName() + "', as before (switch=true flies the new craft)")
                     .Add("last_event_id", Autopilot.I.Log.LastId);
                 yield break;
@@ -315,6 +316,7 @@ namespace AIBridge.Api
             {
                 res.Add("spawned", made).AddIf(beside != null, "near", beside).Add("flown", "the new craft '" + flown.GetDisplayName() + "' ('" + active.GetDisplayName() + "' is left where it was)");
                 if (light) res.Add("engines_lit", ActivateEngines(FlightApi.Active()));
+                if (!res.Contains("memory_warning") && MemoryWatch.Warning() is string mw2) res.Add("memory_warning", mw2);  // FORK: R4-325 (r4)
                 res.Remove("last_event_id");
                 res.Add("last_event_id", Autopilot.I.Log.LastId);
             }
@@ -439,6 +441,7 @@ namespace AIBridge.Api
             if (switchFailed != null || flown == null || flown.id != newId)
                 o2.Add("switch_failed", switchFailed ?? "the game flies '" + (flown != null ? flown.GetDisplayName() : "?") + "', not the copy");
             else o2.Add("flown", "the copy '" + flown.GetDisplayName() + "' ('" + active.GetDisplayName() + "' is left where it was)");
+            if (MemoryWatch.Warning() is string mw3) o2.Add("memory_warning", mw3);  // FORK: R4-325 (r4)
             c.Result = o2.Add("last_event_id", Autopilot.I.Log.LastId);
         }
 

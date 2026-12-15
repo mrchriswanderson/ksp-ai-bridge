@@ -1212,6 +1212,9 @@ namespace AIBridge.Api
         {
             var o = new JObj().Add("done", words);
             if (released != null) o.Add("released", "the autopilot let go first (" + released + ")");
+            // FORK: R4-325 (r4) -- placed craft pile up: a game was killed for memory with 224 craft in the scene
+            string memory = MemoryWatch.Warning();
+            if (memory != null) o.Add("memory_warning", memory);
             return o;
         }
 
