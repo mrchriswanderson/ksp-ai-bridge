@@ -128,6 +128,19 @@ namespace AIBridge.Pilot
                     double frac = OrbitMath.Clamp((alt - turnStartAltitude) / Math.Max(1.0, TurnEndAltitude - turnStartAltitude), 0, 1);
                     double pitch = 90.0 * (1.0 - Math.Pow(frac, TurnShape));
                     Phase = "gravity turn, pitch " + Math.Round(pitch) + "°";
+                    // FORK: R4-343 (r4) -- keep climbing inside the air: the pitch comes from the altitude alone, so a weak upper stage
+                    // burnt at 4-5 deg at full throttle from 45.6 km while it sank (to 32 m/s down), reached its apoapsis going down and
+                    // had to climb back out. Below 5 m/s up inside the air the nose comes up 0.6 deg per m/s short (25 deg more at most,
+                    // 45 deg in all; the air's limit below still applies). A normal ascent climbs far faster there and never sees it.
+                    if (hasAir && alt < body.atmosphereDepth && v.verticalSpeed < 5.0 && pitch < 45.0)
+                    {
+                        double lift = OrbitMath.Clamp((5.0 - v.verticalSpeed) * 0.6, 0.0, 25.0);
+                        if (lift >= 0.5)
+                        {
+                            pitch = Math.Min(pitch + lift, 45.0);
+                            Phase = "gravity turn, pitch " + Math.Round(pitch) + "° (" + Math.Round(lift) + "° up to keep climbing in the air, going " + (v.verticalSpeed < 0 ? "down " : "up ") + Math.Round(Math.Abs(v.verticalSpeed)) + " m/s)";
+                        }
+                    }
                     Vector3d wanted = Guidance.FromPitchHeading(v, pitch, heading);
                     if (hasAir && v.srfSpeed > 40 && v.dynamicPressurekPa > 0.5)
                     {
@@ -216,10 +229,23 @@ namespace AIBridge.Pilot
                 {
                     double vs = v.verticalSpeed;
                     const double theta = 1.4;   // 80 deg
-                    ap.FixedDirection = (HorizontalPrograde(v) * Math.Cos(theta) + Guidance.Up(v) * Math.Sin(theta)).normalized;
+                    Vector3d wanted = (HorizontalPrograde(v) * Math.Cos(theta) + Guidance.Up(v) * Math.Sin(theta)).normalized;
+                    // FORK: R4-343 (r4) -- the nose goes only as far from the flight path as the air lets it: 80 deg above the horizon
+                    // at Mach 7 and 6 kPa was a turn a 20 t tug could not make (the air held its nose near prograde), and with the
+                    // throttle held at 0 until it got there, its engine gave no turning force either: it sank 36 s at throttle 0, heat
+                    // 50 %, until the AI took over. Now the aim is at most aoaMax from the flight path (8 deg at 5 kPa and more, 80 deg in
+                    // thin air), and the engine burns while it turns (below).
+                    double q = v.dynamicPressurekPa;
+                    double aoaMax = OrbitMath.Clamp(80.0 - 14.4 * q, 8.0, 80.0);
+                    Vector3d flightPath = v.srfSpeed > 50 ? (Vector3d)v.srf_velocity.normalized : HorizontalPrograde(v);
+                    double offPath = Vector3d.Angle(flightPath, wanted);
+                    ap.FixedDirection = offPath <= aoaMax ? wanted
+                        : (Vector3d)Vector3.Slerp((Vector3)flightPath, (Vector3)wanted, (float)(aoaMax / Math.Max(offPath, 1e-3))).normalized;
                     ap.SetAttitude(AttitudeMode.Fixed);
+                    double aimUp = 90.0 - Vector3d.Angle(ap.FixedDirection, Guidance.Up(v));
                     Phase = "climbing back out of the air at " + Math.Round(alt / 1000, 1) + " km, going " + (vs < 0 ? "down " : "up ") + Math.Round(Math.Abs(vs)) + " m/s, nose "
-                            + Math.Round(theta * 180 / Math.PI) + "° up (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)";
+                            + Math.Round(aimUp) + "° up" + (offPath > aoaMax ? " (the air allows " + Math.Round(aoaMax) + "° off the flight path at " + Math.Round(q, 1) + " kPa)" : "")
+                            + " (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)";
                     if (alt >= body.atmosphereDepth || (vs > 15 && orbit.ApA >= body.atmosphereDepth + 5000))
                     {
                         ap.SetThrottle(0);
@@ -236,7 +262,10 @@ namespace AIBridge.Pilot
                     }
                     Guidance.EngineStats(v, out double climbThrust, out double _, out double _, out int lit, out int _);
                     double climbThrottle = climbThrust > 0 ? OrbitMath.Clamp(1.5 * Guidance.LocalGravity(v) * v.totalMass / climbThrust, 0.1, 1.0) : 1.0;
-                    ap.SetThrottle(ap.AngleError < 15 ? climbThrottle : 0);
+                    // FORK: R4-343 (r4) -- the engine burns while the craft turns (its gimbal is turning force too); less while far off,
+                    // nothing only when the nose points more than 90 deg from the aim. Upstream of this fix: throttle 0 until within 15 deg.
+                    double offAim = ap.AngleError;
+                    ap.SetThrottle(offAim < 15 ? climbThrottle : offAim < 45 ? Math.Max(0.1, 0.5 * climbThrottle) : offAim < 90 ? Math.Max(0.1, 0.25 * climbThrottle) : 0);
                     if (lit == 0)
                     {
                         if (noThrustSince < 0) noThrustSince = ut;
