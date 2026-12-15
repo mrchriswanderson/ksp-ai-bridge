@@ -1700,6 +1700,9 @@ namespace AIBridge.Api
                         alarmStop = "cut to UT " + Math.Round(target) + ", 60 s before " + alarmWho + ", set while this warp ran: every warp stops there; warp on once it has passed (status warp_gate.alarms)";
                         Autopilot.I?.Log.Add("warp cut to UT " + Math.Round(target) + ": " + alarmWho + " was set while the warp ran (every warp stops 60 s before a shared alarm)", true);   // (quiet: a loud line would end this warp at once)
                         if (target <= ut + 1) { stopped = "alarm"; break; }
+                        // (KSP ignores a warp-to while another runs: the running one stopped first, as F17)
+                        yield return FlightFixes.StopAutoWarp();
+                        PreferRails();
                         WarpWatch.WarpTo(target);
                         continue;
                     }
