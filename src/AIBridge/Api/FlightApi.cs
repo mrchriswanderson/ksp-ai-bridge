@@ -553,6 +553,11 @@ namespace AIBridge.Api
             if (string.IsNullOrEmpty(modeName)) modeName = a.Has("pitch") || a.Has("heading") ? "pitch_heading" : null;
             if (modeName == null) throw new ApiException("Give 'mode' (e.g. prograde, retrograde, maneuver, target, up, pitch_heading, off).");
             AttitudeMode mode = Autopilot.ParseMode(modeName);
+            // FORK: R4-137 (r4) -- while a program holds the attitude, a hand attitude was set, replied as taken and replaced by the
+            // program the next frame (only an abort stopped it): refused now, with the program named, as the throttle says (R4-329)
+            if (ap.Program != null && ap.Mode != AttitudeMode.Off)
+                throw new ApiException("Not done: the program '" + ap.Program.Name + "' is running and holds the attitude itself, so it would take this back at once. "
+                    + "Stop it first (ksp_autopilot action=abort), or wait for it to end (ksp_wait until {\"program_done\": true}).");
             if (!v.IsControllable && mode != AttitudeMode.Off) throw new ApiException("The vessel is not controllable (no crew, no powered probe core, or no signal).");
             if (a.Has("max_turn_rate")) ap.MaxTurnRate = Math.Max(0.02, Math.Min(1.5, a.Num("max_turn_rate") * Math.PI / 180.0));
             ap.RollTarget = a.Has("roll") ? a.Num("roll") : (double?)null;

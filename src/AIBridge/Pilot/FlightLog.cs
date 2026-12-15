@@ -27,7 +27,12 @@ namespace AIBridge.Pilot
         // rate changed or the craft changed sphere of influence within 3 s either side, when it went with no force (taken apart, not
         // pulled apart), or when the part has an autostrut again; told otherwise.
         double lastSettleUT = -100;
-        sealed class HeldBreak { public PartJoint Joint; public Part Host, Target; public float Force; public double UT; public int Frames; public string Text; }
+        sealed class HeldBreak { public PartJoint Joint; public Part Host, Target; public float Force; public double UT; public int Frames; public string Text; public bool ComesOff; }
+
+        // FORK: R4-256 (r4) -- when the flown craft (or a craft it touched) last undocked: the game rebuilds the joints around the ports,
+        // which a joint break reads as a part coming off (a probe kept all its parts; the event named the other craft)
+        double lastUndockUT = -100;
+        const double UndockWindowS = 60;
         readonly List<HeldBreak> held = new List<HeldBreak>();
 
         public int LastId => nextId - 1;
@@ -107,6 +112,7 @@ namespace AIBridge.Pilot
             GameEvents.onVesselSituationChange.Add(OnSituation);
             GameEvents.onVesselSOIChanged.Add(OnSoi);
             GameEvents.onPartCouple.Add(OnCouple);
+            GameEvents.onPartUndock.Add(OnUndock);   // FORK: R4-256 (r4) -- an instance method (EventData.Add throws on a static handler)
             GameEvents.onPartJointBreak.Add(OnJointBreak);
             GameEvents.onVesselChange.Add(OnVesselChange);
             GameEvents.onLaunch.Add(OnLaunch);
@@ -132,6 +138,7 @@ namespace AIBridge.Pilot
             GameEvents.onVesselSituationChange.Remove(OnSituation);
             GameEvents.onVesselSOIChanged.Remove(OnSoi);
             GameEvents.onPartCouple.Remove(OnCouple);
+            GameEvents.onPartUndock.Remove(OnUndock);   // FORK: R4-256 (r4)
             GameEvents.onPartJointBreak.Remove(OnJointBreak);
             GameEvents.onVesselChange.Remove(OnVesselChange);
             GameEvents.onLaunch.Remove(OnLaunch);
@@ -447,6 +454,12 @@ namespace AIBridge.Pilot
             }
         }
 
+        // FORK: R4-256 (r4) -- an undock of a port on the flown craft (or on a craft docked to it until now)
+        void OnUndock(Part port)
+        {
+            if (port != null && port.vessel != null && IsActive(port.vessel) && Planetarium.fetch != null) lastUndockUT = Planetarium.GetUniversalTime();
+        }
+
         void OnJointBreak(PartJoint joint, float force)
         {
             if (joint == null || joint.Host == null || !IsActive(joint.Host.vessel)) return;
@@ -466,7 +479,13 @@ namespace AIBridge.Pilot
             // debris breaking up; upstream: "structural failure at <part>" for every joint
             string craft = " on '" + joint.Host.vessel.GetDisplayName() + "'";
             bool comesOff = joint == joint.Host.attachJoint || (joint.Target != null && joint == joint.Target.attachJoint);
-            if (comesOff)
+            if (comesOff && joint.Target != null && ut - lastUndockUT >= 0 && ut - lastUndockUT <= UndockWindowS)
+            {
+                // FORK: R4-256 (r4) -- after an undock it is held 2 s and told only if the two parts are on different craft by then
+                held.Add(new HeldBreak { Joint = joint, Host = joint.Host, Target = joint.Target, Force = force, UT = ut, ComesOff = true,
+                    Text = "structural failure at " + joint.Host.partInfo.title + " (it came off " + joint.Target.partInfo.title + ")" });
+            }
+            else if (comesOff)
             {
                 PartsLostTotal++; LastPartLost = "structural failure at " + joint.Host.partInfo.title;   // FORK: R4-252 (r4)
                 Add("structural failure at " + joint.Host.partInfo.title + craft + (joint.Target != null ? " (it came off " + joint.Target.partInfo.title + ")" : ""));
@@ -496,6 +515,19 @@ namespace AIBridge.Pilot
                 if (ut - b.UT < 2.0 || b.Frames < 25) continue;
                 held.RemoveAt(n);
                 string why = null;
+                if (b.ComesOff)
+                {
+                    // FORK: R4-256 (r4) -- a part that "came off" just after an undock: told only if it is no longer on the craft of the part
+                    // it sat on (the game rebuilt the joints around the ports otherwise); the craft named as it is now
+                    bool apart = b.Host == null || b.Target == null || b.Host.vessel == null || b.Target.vessel == null || b.Host.vessel != b.Target.vessel;
+                    BridgeHost.Log("flight log: " + (apart ? "told: " : "not told (both parts still on one craft after an undock: the joints around the ports were rebuilt): ") + b.Text);
+                    if (apart && b.Host != null && b.Host.vessel != null && IsActive(b.Host.vessel))
+                    {
+                        PartsLostTotal++; LastPartLost = "structural failure at " + (b.Host.partInfo != null ? b.Host.partInfo.title : "a part");
+                        Add(b.Text.Replace(" (it came off", " on '" + b.Host.vessel.GetDisplayName() + "' (it came off"));
+                    }
+                    continue;
+                }
                 if (Math.Abs(lastSettleUT - b.UT) <= 3.0 || Math.Abs(lastOffRailsUT - b.UT) <= 3.0) why = "the craft had just come off rails, changed warp or changed sphere of influence";
                 else if (b.Force <= 0f) why = "it went with no force (taken apart by the game, not pulled apart)";
                 else if (StrutBack(b)) why = "the part has an autostrut again";

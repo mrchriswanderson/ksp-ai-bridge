@@ -1207,11 +1207,13 @@ ballast; a decoupler's part test counts only when it is staged). ksp_part_info g
        "theme": desc(STR, "A look for the whole craft: every part that comes in this look gets it (e.g. Dark, White, Orange; ksp_parts with no arguments lists them)."),
        "facility": desc(enum("VAB", "SPH"), "VAB builds upright rockets (default), SPH builds horizontally for the runway."),
        "show": desc(BOOL, "The player watches the craft being put together part by part, in the order of your list (default true; it takes a few seconds). false opens it whole at once: use that only when rebuilding the same design repeatedly."),
-       "show_s": desc(NUM, "How many seconds the putting together is shown for (default about 0.4 a step, 14 at most).")},
+       "show_s": desc(NUM, "How many seconds the putting together is shown for (default about 0.4 a step, 14 at most)."),
+       # FORK: R4-247 (r4) -- the craft-wide autostrut the description offers (the builder read it; the tool dropped it)
+       "autostrut": desc(enum("off", "root", "heaviest", "grandparent"), "Autostrut for every part that has none of its own (a part's own 'autostrut' wins; the root part never has one).")},
       ["name", "parts"], title="Build craft")
 def t_build(a):
     guard_cargo("build_craft", a)   # FORK: R4-284 (r4)
-    return text(slow_rpc("build_craft", clean(a, "name", "parts", "stages", "unstaged", "description", "facility", "theme", "show", "show_s")))
+    return text(slow_rpc("build_craft", clean(a, "name", "parts", "stages", "unstaged", "description", "facility", "theme", "show", "show_s", "autostrut")))
 
 
 # FORK: cs11 -- info: the pre-flight checks
