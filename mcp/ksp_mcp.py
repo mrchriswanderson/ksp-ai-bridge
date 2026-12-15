@@ -2282,11 +2282,13 @@ WARP_TRAPS = """ A warp by rate runs on while you think: say where it ends (seco
        # FORK: R4-153 (r4) -- the charge stop can be turned off for one warp
        "charge_stop": desc(BOOL, "End the warp before the electric charge falls to 5 % (default true). false: warp on regardless "
                                  "(say, to sunrise with the panels out and the battery low)."),
-       # FORK: R4-314 (r4) -- the pre-jump check
+       # FORK: R4-314 (r4) -- the pre-jump check; R4-314 follow-up (r4) -- craft_low_passes
        "check": desc(BOOL, "true: warp NOT; instead list what a jump to ut (or seconds, or days) does by itself: the active contracts "
                            "whose deadline falls inside it (they fail; on a server for everyone) and every craft not landed, uncrewed "
                            "too, whose present path (no burns) enters the air, meets the ground, leaves its world's sphere of influence "
-                           "or enters a moon's before the end, with when and who flies it. Use it before any long warp of a shared career."),
+                           "or enters a moon's before the end, with when and who flies it. craft_low_passes (not events): low "
+                           "orbits over an airless world whose ground could be looked up only part of the way (no contact found there). "
+                           "Use it before any long warp of a shared career."),
        "days": desc(NUM, "With check=true: the jump's length in Kerbin days (6 h)."),
        "debris": desc(BOOL, "With check=true: look at debris paths too (default: only counted).")},
       title="Time warp")

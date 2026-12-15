@@ -44,9 +44,18 @@ namespace AIBridge.Pilot
         /// height and place there. Stepped by a share of the clearance over the speed, so a slope cannot be stepped over; the ground is
         /// looked up only below the body's highest terrain.
         /// </summary>
-        public static double ImpactUT(Orbit o, double from, double to, out double ground, out double lat, out double lon)
+        public static double ImpactUT(Orbit o, double from, double to, out double ground, out double lat, out double lon) =>
+            ImpactUT(o, from, to, 3000, out ground, out lat, out lon, out double _);
+
+        /// <summary>
+        /// FORK: R4-314 follow-up (r4) -- the same with a step budget, and how far it looked: checkedTo is the end asked for when
+        /// the whole span was looked at, else the time the steps ran out (a low orbit over a long jump: 3,000 steps are a few
+        /// orbits). A NaN result with checkedTo short of the end means "not met so far", not "never".
+        /// </summary>
+        public static double ImpactUT(Orbit o, double from, double to, int maxSteps, out double ground, out double lat, out double lon, out double checkedTo)
         {
             ground = lat = lon = double.NaN;
+            checkedTo = to;
             CelestialBody b = o != null ? o.referenceBody : null;
             if (b == null || !b.hasSolidSurface) return double.NaN;
             if (o.patchEndTransition != Orbit.PatchTransitionType.FINAL && o.EndUT < to) to = o.EndUT;
@@ -56,8 +65,9 @@ namespace AIBridge.Pilot
             double now = Planetarium.GetUniversalTime();
             double turn = b.rotates && b.rotationPeriod > 0 ? 360.0 / b.rotationPeriod : 0;
             double t = from;
-            for (int n = 0; n < 3000 && t <= to; n++)
+            for (int n = 0; t <= to; n++)
             {
+                if (n >= maxSteps) { checkedTo = t; return double.NaN; }
                 Vector3d rel = o.getRelativePositionAtUT(t).xzy;
                 double r = rel.magnitude, clearance;
                 if (r > top) clearance = r - top + 50;

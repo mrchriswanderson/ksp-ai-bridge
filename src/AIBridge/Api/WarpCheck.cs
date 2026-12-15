@@ -57,6 +57,7 @@ namespace AIBridge.Api
 
             // craft
             var events = new List<object>();
+            var lowPasses = new List<object>();   // FORK: R4-314 follow-up (r4) -- not met so far, not looked at to the end
             int looked = 0, ground = 0, debris = 0, other = 0;
             Vessel[] all = FlightGlobals.Vessels != null ? FlightGlobals.Vessels.ToArray() : new Vessel[0];
             foreach (Vessel v in all)
@@ -66,20 +67,41 @@ namespace AIBridge.Api
                 if (v.LandedOrSplashed || v.situation == Vessel.Situations.PRELAUNCH || v.situation == Vessel.Situations.LANDED || v.situation == Vessel.Situations.SPLASHED) { ground++; continue; }
                 if (v.vesselType == VesselType.Debris && !withDebris) { debris++; continue; }
                 looked++;
+                // FORK: R4-314 follow-up (r4) -- the ground under a low orbit over an airless world, looked up along the whole jump in
+                // slices of 5,000 steps a frame (a slice takes about 0.2 s; one 40,000-step look froze the game 1.5 s and covered
+                // 2.65 of 11.6 days of an 8.3 x 26.5 km Mun orbit), 400,000 steps at most
+                double groundHit = double.NaN, groundChecked = double.NaN;
+                CelestialBody gb = v.orbit.referenceBody;
+                if (gb != null && !gb.atmosphere && gb.hasSolidSurface && v.orbit.PeR <= gb.Radius + Pilot.WarpWatch.MaxTerrain(gb) + 50)
+                {
+                    groundChecked = now;
+                    for (int slice = 0; slice < 80; slice++)
+                    {
+                        double reached = to, h = double.NaN;
+                        try { h = Pilot.WarpWatch.ImpactUT(v.orbit, groundChecked, to, 5000, out double _, out double _, out double _, out reached); } catch (Exception) { break; }
+                        if (!double.IsNaN(h)) { groundHit = h; groundChecked = h; break; }
+                        groundChecked = reached;
+                        if (reached >= to) break;
+                        yield return null;
+                        if (v == null || v.orbit == null || v.state == Vessel.State.DEAD) break;
+                    }
+                }
                 JObj e = null;
-                try { e = Look(v, now, to, day); }
+                try { e = Look(v, now, to, day, groundHit, groundChecked); }
                 catch (Exception ex) { e = Entry(v, now, day).Add("event", "not checked: " + ex.Message); }
-                if (e != null) events.Add(e);
+                if (e != null && e.Contains("low_pass")) lowPasses.Add(e);
+                else if (e != null) events.Add(e);
                 yield return null;
             }
             events.Sort((x, y) => Num(x, "at_ut").CompareTo(Num(y, "at_ut")));
             r.Add("craft_looked_at", looked).Add("craft_events", events)
              .Add("not_looked_at", "on the ground " + ground + ", debris " + debris + (withDebris ? "" : " (debris=true looks at them too)") + ", asteroids, comets and flags " + other);
+            if (lowPasses.Count > 0) r.Add("craft_low_passes", lowPasses);
             r.Add("verdict", failing.Count == 0 && events.Count == 0
                 ? "nothing happens by itself before UT " + Math.Round(to) + ": no active contract's deadline and no craft's path event"
                 : failing.Count + " contract" + (failing.Count == 1 ? "" : "s") + " fail" + (failing.Count == 1 ? "s" : "") + " and " + events.Count + " craft " + (events.Count == 1 ? "has" : "have") + " a path event before UT " + Math.Round(to)
                   + ": deal with them first (a burn, a landing, a recovery), or accept them");
-            r.Add("note", "Paths are the present orbits with no burns; a craft that changes its orbit (a program, a player) needs a new check. Moon encounters are found by sampling (sample_s per craft): a very short pass between samples can be missed.");
+            r.Add("note", "Paths are the present orbits with no burns; a craft that changes its orbit (a program, a player) needs a new check. Moon encounters are found by sampling (sample_s per craft): a very short pass between samples can be missed." + (lowPasses.Count > 0 ? " craft_low_passes: low orbits over an airless world whose ground was looked up only part of the jump (no contact found there); not path events." : ""));
             c.Result = r;
         }
 
@@ -96,7 +118,7 @@ namespace AIBridge.Api
         }
 
         /// <summary>The craft's first path event in [now, to] on its present orbit, or null.</summary>
-        static JObj Look(Vessel v, double now, double to, double day)
+        static JObj Look(Vessel v, double now, double to, double day, double groundHit, double groundChecked)
         {
             Orbit o = v.orbit;
             CelestialBody b = o.referenceBody;
@@ -113,7 +135,7 @@ namespace AIBridge.Api
             }
             // the air or the ground first
             double hit = double.NaN;
-            string hitWhat;
+            string hitWhat, lowPass = null;
             if (b.atmosphere)
             {
                 hit = Multiplayer.DownToUT(o, b.Radius + b.atmosphereDepth, now, end);
@@ -121,9 +143,19 @@ namespace AIBridge.Api
             }
             else
             {
-                try { hit = Pilot.WarpWatch.ImpactUT(o, now, end, out double _, out double _, out double _); } catch (Exception) { hit = double.NaN; }
-                if (double.IsNaN(hit) && o.PeR < b.Radius + Pilot.WarpWatch.MaxTerrain(b)) hit = Multiplayer.DownToUT(o, b.Radius + Pilot.WarpWatch.MaxTerrain(b), now, end);
+                // FORK: R4-314 follow-up (r4) -- the ground looked up along the whole jump (up to 400,000 steps); where even those run
+                // out, a low pass that has not met the ground so far is said as such. Before, 3,000 steps (a few orbits) ran out and
+                // the fallback "the path dips below the highest ground's radius" was reported as "meets the ground": a Mun probe at
+                // 8.3 x 26.5 km (the Mun's highest ground about 7 km; its terrain ceiling above 8.3) read "meets the ground in 0.03 d"
+                // and survived a 60,895 s jump.
+                // (looked up by the caller over several frames; NaN groundChecked: the orbit never comes down to the highest ground)
+                hit = groundHit;
+                double checkedTo = double.IsNaN(groundChecked) ? end : groundChecked;
                 hitWhat = "meets the ground on " + Places.Name(b);
+                if (double.IsNaN(hit) && checkedTo < end && o.PeR < b.Radius + Pilot.WarpWatch.MaxTerrain(b))
+                    lowPass = "passes as low as " + Math.Round(o.PeA / 1000.0, 1) + " km over " + Places.Name(b) + "'s ground (its highest ground can reach "
+                              + Math.Round(Pilot.WarpWatch.MaxTerrain(b) / 1000.0, 1) + " km): no contact found in the first " + Math.Round((checkedTo - now) / day, 2) + " d of " + Math.Round((end - now) / day, 2)
+                              + " d looked at; the rest not checked";
             }
             if (!double.IsNaN(hit) && hit <= end) { end = hit; endWhat = hitWhat; }
             // a moon's sphere of influence on the way
@@ -145,7 +177,7 @@ namespace AIBridge.Api
                 end = o.EndUT;
                 endWhat = "its orbit ends (" + o.patchEndTransition + ", by the game's own path)";
             }
-            if (endWhat == null) return null;
+            if (endWhat == null) return lowPass != null ? Entry(v, now, day).Add("low_pass", lowPass).Add("orbit", Shape(o, now)) : null;
             JObj e = Entry(v, now, day).Add("event", endWhat).Add("at_ut", Math.Round(end)).Add("days_into_jump", Math.Round((end - now) / day, 2)).Add("orbit", Shape(o, now));
             if (!double.IsNaN(step)) e.Add("sample_s", Math.Round(step));
             return e;
