@@ -2033,7 +2033,10 @@ def t_dock(a):
         takes the id from ksp_eva parts or ksp_vessel_parts, or a title; one that matches nothing is refused.
         To a part with no hatch the kerbal stops within reach of its EVA buttons and HOLDS there (up to 10 min,
         or until the next movement, stop or repair); wait with ksp_wait until={"program_done": true} only for
-        hatches, and check status's program "holding ..." for parts.
+        hatches, and check status's program "holding ..." for parts. Where the straight way runs through a
+        craft (the one the kerbal leaves included) it flies round it by turn points (program "going round
+        ..."; the result says how many); with no clear way round within 25 m it stops and says so: dock and
+        move the crew inside instead. Board flies the same way.
       parts - the EVA-only buttons (Repair and others) on parts of other craft within 50 m (target: one
         craft; radius_m), each with the part's id and state, the distance and the button's range, and ready
         or what is missing (too far, needs an engineer, needs N repair kits).

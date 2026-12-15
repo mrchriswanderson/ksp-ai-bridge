@@ -320,7 +320,8 @@ namespace AIBridge.Pilot
             if (!forBoarding && !Hold && ((distance <= Math.Max(0.3, Radius) && velocity.magnitude < 0.15) || (atHatch && velocity.magnitude < 0.3)))
             {
                 ctl.Stop();
-                Finish((atHatch ? "at the hatch of " + Goal.vessel.GetDisplayName() : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left");
+                Finish((atHatch ? "at the hatch of " + Goal.vessel.GetDisplayName() : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left"
+                       + (turns > 0 ? "; went round " + roundName + " (" + turns + (turns == 1 ? " turn point)" : " turn points)") : ""));
                 return true;
             }
 
@@ -337,7 +338,15 @@ namespace AIBridge.Pilot
                 if (front < 1.0 && distance > 1.0) aim = goal + outward * 3.0 + sideDir * Math.Max(off, 3.5) - here;
                 else if (off > 0.4 + 0.3 * Math.Max(0, front)) aim = goal + outward * Math.Max(front, 2.0) - here;
             }
-            double cap = Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
+            Vector3d? turn = TurnPoint(here, here + aim, up, surface, ut, out string noWay);
+            if (noWay != null) { ctl.Stop(); Fail(noWay); return false; }
+            if (turn.HasValue)
+            {
+                aim = turn.Value - here;
+                Phase = "going round " + roundName + ": " + Math.Round(aim.magnitude, 1) + " m to the turn point, " + Math.Round(distance, 1) + " m from " + Label + " at " + Math.Round(velocity.magnitude, 2) + " m/s";
+            }
+            // Towards a turn point: slow at the turn, where the next leg starts (inside the corner is the craft).
+            double cap = turn.HasValue ? Math.Min(MaxSpeed, 0.3 * aim.magnitude + 0.4) : Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
             // FORK: cs40 -- sec. 6.0, a test flight: a jetpack bump breaks a deployed
             // panel, so the last 5 m to a part are flown at 0.3 m/s at most
             if (Hold && ((Vector3d)Goal.transform.position - here).magnitude < 5.0 + StandOff) cap = Math.Min(cap, 0.3);
@@ -362,6 +371,126 @@ namespace AIBridge.Pilot
             if (distance < bestDistance - 0.2) { bestDistance = distance; bestUT = ut; }
             if (ut - bestUT > 120) { Fail("not getting closer than " + Math.Round(bestDistance, 1) + " m to " + Label + " (something is in the way of the hatch)"); return false; }
             return distance < 0.8;
+        }
+
+        // FORK: R4-327 (r4) -- the only detour above is at the target's hatch; nothing kept the kerbal from flying into the
+        // craft it LEAVES. Leaving a station's hatch for a ferry on the far side, the kerbal pushed against the hull 1 m from
+        // the hatch for half a minute with the jetpack burning. Now, while the straight way to the next aim point runs through
+        // a part (of any craft but the kerbal's goal part itself), the kerbal flies to a turn point first: the shortest
+        // two-leg way of the 182 tried (26 directions round the line x 7 distances up to 25 m) along which a 0.5 m sphere
+        // passes clear of every part; never back into the hull the kerbal is next to; on the ground also clear of the
+        // terrain and never lower. The turn point moves with the craft it goes round, and the straight way is tried again
+        // every second.
+        const float ClearRadius = 0.5f;
+        static readonly double[] TurnDistances = { 2.5, 4, 6, 9, 13, 18, 25 };
+        Vessel turnRef;
+        Vector3 turnLocal;
+        double nextRoute = -1;
+        int turns;
+        string roundName = "";
+
+        Vector3d? TurnPoint(Vector3d here, Vector3d target, Vector3d up, bool surface, double ut, out string noWay)
+        {
+            noWay = null;
+            if (turnRef != null && (turnRef.rootPart == null || !turnRef.loaded)) turnRef = null;
+            Vector3d? turn = null;
+            if (turnRef != null)
+            {
+                turn = (Vector3d)turnRef.rootPart.transform.TransformPoint(turnLocal);
+                if ((turn.Value - here).magnitude < 1.0) { turn = null; turnRef = null; nextRoute = -1; bestUT = ut; }
+            }
+            if (ut < nextRoute) return turn;
+            nextRoute = ut + 1.0;
+            if ((target - here).magnitude < 2.5 || !Blocked(here, target, 1.5, false, out Part by, out RaycastHit first)) { turnRef = null; return null; }
+            if (turn.HasValue && !Blocked(here, turn.Value, 0, surface, out _, out _)) return turn;
+            string what = by != null && by.vessel != null ? by.vessel.GetDisplayName() : "the ground";
+            if (turns >= 8) { noWay = "went round " + what + " " + turns + " times and the way to " + Label + " is still blocked; stopped to spare the jetpack propellant"; return null; }
+            Vector3d f = (target - here).normalized;
+            Vector3d s1 = Vector3d.Cross(f, up);
+            if (s1.magnitude < 0.1) s1 = Vector3d.Cross(f, Math.Abs(f.x) < 0.9 ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0));
+            s1 = s1.normalized;
+            Vector3d s2 = Vector3d.Cross(f, s1);
+            Vector3d hull = (Vector3d)first.normal;
+            bool atHull = first.distance < 2.0f;
+            double best = double.MaxValue;
+            Vector3d pick = Vector3d.zero;
+            for (int a = -1; a <= 1; a++)
+                for (int b = -1; b <= 1; b++)
+                    for (int c = -1; c <= 1; c++)
+                    {
+                        if (a == 0 && b == 0 && c == 0) continue;
+                        Vector3d dir = (f * a + s1 * b + s2 * c).normalized;
+                        if (surface && Vector3d.Dot(dir, up) < -0.05) continue;
+                        if (atHull && Vector3d.Dot(dir, hull) < -0.1) continue;
+                        foreach (double d in TurnDistances)
+                        {
+                            Vector3d w = here + dir * d;
+                            double cost = d + (target - w).magnitude;
+                            if (cost >= best) continue;
+                            // Blocked this far out along a direction is blocked farther out too.
+                            if (Blocked(here, w, 0, surface, out _, out _)) break;
+                            if (Blocked(w, target, 1.5, surface, out _, out _)) continue;
+                            best = cost;
+                            pick = w;
+                        }
+                    }
+            if (best == double.MaxValue)
+            {
+                noWay = "the straight way to " + Label + " runs through " + what + " and no clear way round it was found within " + TurnDistances[TurnDistances.Length - 1]
+                        + " m; dock and move the crew inside, or start from a hatch with a clear line";
+                return null;
+            }
+#if DEV
+            Debug.Log("[AIBridge] R4-327 turn: blocked by " + (by != null ? by.partInfo.name + "@" + by.vessel.GetDisplayName() : "ground") + " collider " + (first.collider != null ? first.collider.name : "?")
+                      + " at " + first.distance.ToString("F2") + " m of " + (target - here).magnitude.ToString("F2") + ", hit-from-kerbal " + ((Vector3d)first.point - here).magnitude.ToString("F2")
+                      + " m, normal.dir " + Vector3d.Dot((Vector3d)first.normal, f).ToString("F2") + "; turn " + (pick - here).magnitude.ToString("F2") + " m, dir.f " + Vector3d.Dot((pick - here).normalized, f).ToString("F2")
+                      + ", cost " + best.ToString("F1") + ", on ladder " + Eva.OnALadder + ", state " + ctl.State);
+#endif
+            Vessel frame = by != null && by.vessel != null && by.vessel.rootPart != null ? by.vessel : Goal.vessel;
+            turnRef = frame;
+            turnLocal = frame.rootPart.transform.InverseTransformPoint((Vector3)pick);
+            turns++;
+            roundName = what;
+            return pick;
+        }
+
+        /// <summary>Whether a 0.5 m sphere from one point to the other (less the last skipEnd metres) meets a part other than
+        /// the kerbal's own and the goal part; with terrain, the ground too. The first thing met comes back.</summary>
+        bool Blocked(Vector3d from, Vector3d to, double skipEnd, bool terrain, out Part by, out RaycastHit first)
+        {
+            by = null;
+            first = default(RaycastHit);
+            Vector3d d = to - from;
+            double len = d.magnitude - skipEnd;
+            if (len <= 0.05) return false;
+            Vector3 dir = (Vector3)(d / d.magnitude);
+            bool blocked = false;
+            float nearest = float.MaxValue;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                // A thin ray first: the sphere does not see a hull it already overlaps at the start (a kerbal next to the hatch).
+                RaycastHit[] hits = pass == 0 ? Physics.RaycastAll((Vector3)from, dir, (float)len, ~0, QueryTriggerInteraction.Ignore)
+                                              : Physics.SphereCastAll((Vector3)from, ClearRadius, dir, (float)len, ~0, QueryTriggerInteraction.Ignore);
+                foreach (RaycastHit h in hits)
+                {
+                    if (h.collider == null || h.distance >= nearest) continue;
+                    if (pass == 1 && h.distance <= 0f) continue;
+                    // Within the first metre, a hull the sphere only brushes (the tank under the hatch the kerbal leaves)
+                    // is slid past, not flown into; only a surface facing the way of travel stops the kerbal there.
+                    if (pass == 1 && h.distance < 1.0f && Vector3.Dot(h.normal, dir) > -0.3f) continue;
+                    Part p = FlightGlobals.GetPartUpwardsCached(h.collider.gameObject);
+                    if (p == null)
+                    {
+                        if (!terrain || h.collider.gameObject.layer != 15) continue;
+                    }
+                    else if (p.vessel == null || p.vessel == Eva.vessel || p == Goal) continue;
+                    blocked = true;
+                    nearest = h.distance;
+                    by = p;
+                    first = h;
+                }
+            }
+            return blocked;
         }
 
         void Board(Vessel v, double ut)
@@ -440,6 +569,7 @@ namespace AIBridge.Pilot
             if (dbg != null) d.Add("dbg", dbg);
 #endif
             if (Hold && Goal != null && Eva != null) d.Add("distance_to_part_m", Math.Round(((Vector3d)Goal.transform.position - (Vector3d)Eva.transform.position).magnitude, 2)).Add("holding", holdSince >= 0);
+            if (turns > 0) d.Add("turn_points", turns).Add("going_round", turnRef != null ? roundName : "no (straight on)");
             return d;
         }
 
