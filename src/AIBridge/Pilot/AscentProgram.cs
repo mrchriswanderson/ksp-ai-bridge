@@ -128,17 +128,24 @@ namespace AIBridge.Pilot
                     double frac = OrbitMath.Clamp((alt - turnStartAltitude) / Math.Max(1.0, TurnEndAltitude - turnStartAltitude), 0, 1);
                     double pitch = 90.0 * (1.0 - Math.Pow(frac, TurnShape));
                     Phase = "gravity turn, pitch " + Math.Round(pitch) + "°";
-                    // FORK: R4-343 (r4) -- keep climbing inside the air: the pitch comes from the altitude alone, so a weak upper stage
+                    // FORK: R4-343 (r4) -- keep climbing until in orbit: the pitch comes from the altitude alone, so a weak upper stage
                     // burnt at 4-5 deg at full throttle from 45.6 km while it sank (to 32 m/s down), reached its apoapsis going down and
-                    // had to climb back out. Below 5 m/s up inside the air the nose comes up 0.6 deg per m/s short (25 deg more at most,
-                    // 45 deg in all; the air's limit below still applies). A normal ascent climbs far faster there and never sees it.
-                    if (hasAir && alt < body.atmosphereDepth && v.verticalSpeed < 5.0 && pitch < 45.0)
+                    // had to climb back out. Below 5 m/s up, the nose comes up to what holding the height needs: gravity less what the
+                    // speed along the orbit carries, plus taking the shortfall out over 10 s, as a share of the thrust (53 deg at most;
+                    // the air's angle limit below still applies). A normal ascent climbs far faster and never sees it.
+                    if (v.verticalSpeed < 5.0 && orbit.PeA < (body.atmosphere ? body.atmosphereDepth : 0.0) && pitch < 53.0)
                     {
-                        double lift = OrbitMath.Clamp((5.0 - v.verticalSpeed) * 0.6, 0.0, 25.0);
-                        if (lift >= 0.5)
+                        Guidance.EngineStats(v, out double holdThrust, out double _, out double _, out int _, out int _);
+                        double holdAccel = holdThrust / Math.Max(1e-6, v.totalMass);
+                        double rHold = (v.CoMD - body.position).magnitude;
+                        double along = Vector3d.Exclude(Guidance.Up(v), v.obt_velocity).magnitude;
+                        double needUp = body.gravParameter / (rHold * rHold) - along * along / rHold + (5.0 - v.verticalSpeed) / 10.0;
+                        double holdPitch = holdAccel > 0.1 ? Math.Asin(OrbitMath.Clamp(needUp / holdAccel, 0.0, 0.8)) * 180.0 / Math.PI : pitch;
+                        if (holdPitch > pitch + 0.5)
                         {
-                            pitch = Math.Min(pitch + lift, 45.0);
-                            Phase = "gravity turn, pitch " + Math.Round(pitch) + "° (" + Math.Round(lift) + "° up to keep climbing in the air, going " + (v.verticalSpeed < 0 ? "down " : "up ") + Math.Round(Math.Abs(v.verticalSpeed)) + " m/s)";
+                            pitch = holdPitch;
+                            Phase = "gravity turn, pitch " + Math.Round(pitch) + "° (up to keep climbing: going " + (v.verticalSpeed < 0 ? "down " : "up ") + Math.Round(Math.Abs(v.verticalSpeed)) + " m/s, "
+                                    + Math.Round(along) + " of " + Math.Round(OrbitMath.CircularSpeed(body, rHold)) + " m/s along the orbit)";
                         }
                     }
                     Vector3d wanted = Guidance.FromPitchHeading(v, pitch, heading);
@@ -346,13 +353,19 @@ namespace AIBridge.Pilot
                         break;
                     }
                     Phase = "circularising, " + Math.Round(Math.Max(0, remaining)) + " m/s to go";
-                    // Lean against any climb or sink so the orbit ends up round rather than tilted.
-                    double lean = OrbitMath.Clamp(-v.verticalSpeed / 60.0, -0.3, 0.3);
-                    ap.FixedDirection = (burnDir + up * lean).normalized;
-                    ap.SetAttitude(AttitudeMode.Fixed);
-
                     Guidance.EngineStats(v, out double maxThrust, out double _, out double _, out int burning, out int _);
                     double accel = maxThrust / Math.Max(1e-6, v.totalMass);
+                    // Lean against any climb or sink so the orbit ends up round rather than tilted.
+                    // FORK: R4-343 (r4) follow-up -- far below orbital speed a weak stage must also hold its height: the push up has to
+                    // carry gravity less what the speed along the orbit carries, plus take a sink out over 10 s. Upstream: a lean of at
+                    // most 0.3 (17 deg); a tug circularising from 70 km at 765 m/s on a Poodle (1.2 g) sank to 38 km into the air.
+                    double gHere = body.gravParameter / (r * r);
+                    double needUp = gHere - horizontalSpeed * horizontalSpeed / r - v.verticalSpeed / 10.0;
+                    double upShare = accel > 0.1 ? OrbitMath.Clamp(needUp / accel, -0.3, 0.8) : OrbitMath.Clamp(-v.verticalSpeed / 60.0, -0.3, 0.3);
+                    double leanAngle = Math.Asin(upShare);
+                    ap.FixedDirection = (burnDir * Math.Cos(leanAngle) + up * Math.Sin(leanAngle)).normalized;
+                    ap.SetAttitude(AttitudeMode.Fixed);
+                    if (leanAngle > 0.35) Phase += "; nose " + Math.Round(leanAngle * 180 / Math.PI) + "° up to hold the height (" + Math.Round(horizontalSpeed) + " of " + Math.Round(OrbitMath.CircularSpeed(body, r)) + " m/s along the orbit)";
                     // FORK: R4-161 (r4) -- the gate: upstream held the throttle at 0 beyond 12 deg with no limit, and a craft that turns only
                     // under thrust never came back (88 s stuck at 36 deg while it fell)
                     circGate.LimitS = WaitLimit;
