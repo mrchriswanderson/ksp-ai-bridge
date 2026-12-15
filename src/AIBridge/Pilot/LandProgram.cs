@@ -90,6 +90,10 @@ namespace AIBridge.Pilot
         State state = State.Brake;
         bool started, stagerWasOn, warping, gearCommanded, railsWarping, nearWarping;
         double bottomOffset, bottomAge = 1e9, settledSince = -1, noThrustSince = -1, startDv, targetAltitude, distance = double.NaN, coastSince = -1;
+        // FORK: R4-334 (r4) -- the quiet end: once settled, the hold and SAS let go and the craft is watched QuietS more at rest
+        double quietSince = -1, quietTilt;
+        bool quietSasChosenOff;
+        const double QuietS = 3.0, QuietLeanDeg = 3.0;
         Vector3d toTarget;
         // FORK: R4-167 (r4) -- the untargeted braking through the alignment gate: thrust by the cosine of the error beyond 8 deg
         // (upstream: 0 for as long as the turn took), a steering throttle when the craft does not turn back; past the wait limit it is
@@ -553,7 +557,7 @@ namespace AIBridge.Pilot
                         else if ((liftOffs >= BounceLimit || heldUp) && height < 10.0 && v.srfSpeed < 3.0 && v.verticalSpeed > -3.0) Phase = "touchdown, resting " + Math.Round(height, 1) + " m above the ground below";
                         else
                         {
-                            state = State.FinalDescent; settledSince = -1;
+                            state = State.FinalDescent; settledSince = -1; quietSince = -1;   // FORK: R4-334 (r4) -- quietSince
                             // FORK: R4-195 (r4) -- counted, and said once at the limit with the craft nearby
                             liftOffs++;
                             if (firstLiftUT < 0) firstLiftUT = ut;
@@ -587,7 +591,38 @@ namespace AIBridge.Pilot
                         // FORK: R4-331 (r4) -- from upright AND from square to the ground (a craft standing on steep ground is not tipped)
                         if (TippedOver(v, out double tiltNow, out double offGround))
                             Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright and " + Math.Round(offGround) + " deg off square to the ground after coming down on " + landed);
-                        else Finish((v.Splashed ? "splashed down on " : "landed on ") + landed + SteepStanding(v, tiltNow, offGround));
+                        else
+                        {
+                            // FORK: R4-334 (r4) -- a quiet end: the hold and SAS let go (stock SAS kept a landed lander's engine gimbal
+                            // hunting on the ground) and the craft watched QuietS at rest. Leaning more than QuietLeanDeg meanwhile: SAS
+                            // back on, and said (it stood only while held). SAS switched on by ksp_control during the program stays on.
+                            string quiet = null;
+                            if (ap.SasChosen != true && !v.Splashed)
+                            {
+                                if (quietSince < 0)
+                                {
+                                    quietSince = ut; quietTilt = tiltNow;
+                                    quietSasChosenOff = ap.SasChosen == false;   // (the hand-back below forgets it)
+                                    ap.SetAttitude(AttitudeMode.Off);
+                                    v.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
+                                    Phase = "touchdown, at rest with SAS off";
+                                    break;
+                                }
+                                if (ut - quietSince < QuietS && tiltNow - quietTilt <= QuietLeanDeg) break;
+                                if (tiltNow - quietTilt > QuietLeanDeg && quietSasChosenOff)
+                                    quiet = "; SAS left off as ksp_control set it, BUT the craft leaned " + Math.Round(tiltNow - quietTilt, 1) + " deg in " + Math.Round(ut - quietSince, 1)
+                                          + " s with nothing holding it (ground too steep or the stance too narrow): it may tip";
+                                else if (tiltNow - quietTilt > QuietLeanDeg)
+                                {
+                                    v.ActionGroups.SetGroup(KSPActionGroup.SAS, true);
+                                    try { v.Autopilot?.SetMode(VesselAutopilot.AutopilotMode.StabilityAssist); } catch { }
+                                    quiet = "; SAS left ON: with it off the craft leaned " + Math.Round(tiltNow - quietTilt, 1) + " deg in " + Math.Round(ut - quietSince, 1)
+                                          + " s (ground too steep or the stance too narrow for it to stand unheld; it stands only while SAS and the charge hold it)";
+                                }
+                                else quiet = "; SAS off and the craft at rest " + Math.Round(QuietS) + " s unheld (ksp_control sas=true turns it on)";
+                            }
+                            Finish((v.Splashed ? "splashed down on " : "landed on ") + landed + SteepStanding(v, tiltNow, offGround) + (quiet ?? ""));
+                        }
                     }
                     break;
             }
