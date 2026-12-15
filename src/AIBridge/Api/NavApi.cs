@@ -103,6 +103,20 @@ namespace AIBridge.Api
             if (a.Has("late_limit_s")) p.LateLimitS = OrbitMath.Clamp(a.Num("late_limit_s"), 0, 3600);
             string late = NodeProgram.LateProblem(v, v.patchedConicSolver.maneuverNodes[0], Planetarium.GetUniversalTime(), p.LateLimitS);
             if (late != null) throw new ApiException(late);
+            // FORK: R4-322 (r4) -- the burn a node takes NOW against the one it was made with. The node keeps the orbit it aims at;
+            // when the orbit under it changes (a server's forced sync moved the clock and the craft, a burn, a docking), its burn
+            // changes too: a Mun transfer planned at 856.9 m/s took 902.4 after a forced sync and gave the Kerbin apoapsis 73 km
+            // short and a Mun periapsis of 1,135 km for 187. Grown past 2 m/s and 2 %: refused, nothing burned. (Less than planned
+            // is a burn begun before and is not refused.)
+            {
+                ManeuverNode first = v.patchedConicSolver.maneuverNodes[0];
+                double planned = first.DeltaV.magnitude, takes = double.NaN;
+                try { takes = first.GetBurnVector(v.orbit).magnitude; } catch (Exception) { }   // not readable: not checked
+                if (!double.IsNaN(takes) && takes > planned + Math.Max(2.0, planned * 0.02) && !a.Bool("anyway", false))
+                    throw new ApiException("The node now takes " + OrbitMath.DvRound(takes) + " m/s, " + OrbitMath.DvRound(takes - planned) + " more than the " + OrbitMath.DvRound(planned)
+                        + " m/s it was made with: the orbit under it changed since it was planned (a server's forced sync or clock jump, a burn, a docking), so flown now it would not give the orbit the plan showed."
+                        + " Nothing was burned. Remove the node and plan it again (ksp_node action=remove, then ksp_plan), or give anyway=true to fly it as it is.");
+            }
             // FORK: R4-228 (r4) -- a node stacked on the one to fly, said in the reply (the program's flight log says it too)
             string stacked = NodeProgram.StackedText(v);
             Autopilot.I.Start(p);
@@ -116,6 +130,18 @@ namespace AIBridge.Api
             }
             return status;
         }
+
+#if DEV
+        /// <summary>Dev probe (R4-322): scale the first node's DeltaV without updating the flight plan; the planned and burn dv now.</summary>
+        public static string DevStaleNode(string arg)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null || v.patchedConicSolver == null || v.patchedConicSolver.maneuverNodes.Count == 0) return "no node";
+            ManeuverNode n = v.patchedConicSolver.maneuverNodes[0];
+            if (!string.IsNullOrEmpty(arg)) n.DeltaV = n.DeltaV * double.Parse(arg, System.Globalization.CultureInfo.InvariantCulture);
+            return "planned " + n.DeltaV.magnitude.ToString("F2") + ", burn now " + n.GetBurnVector(v.orbit).magnitude.ToString("F2");
+        }
+#endif
 
         static object Land(Args a)
         {

@@ -1749,12 +1749,15 @@ def t_node(a):
 
 
 # FORK: R4-75 (r4) -- a burn across stages, timed per stage
+# FORK: R4-322 (r4) -- a node whose burn grew is refused; anyway
 @tool("ksp_execute_node",
       """Autopilot: fly the next maneuver node. Turns to the burn direction, time-warps to the start, burns
       (staging if a stage runs dry; a burn across stages is timed for each stage's thrust and mass, half its
       delta-v before the node) and removes the node. Returns at once; follow it with ksp_wait
       until={"program_done": true}. It refuses a node beyond an SOI change, the ground or the atmosphere
       (in its reply, nothing burned), fails rather than burn a node that moved, and stops at the node's dv plus a margin: plan again then.
+      It refuses a node whose burn now takes more than it was made with (over 2 m/s and 2 %): the orbit under it
+      changed (a server's forced sync or clock jump, a burn, a docking); remove it and plan again (anyway=true flies it).
       It refuses a node more than late_limit_s in the past (default 30 s). The warp
       ends early enough for the craft to turn round. The throttle opens once the craft points within 5° of
       the burn (then 20°, 45° for the last 20 m/s), late rather than off the burn. """ + ALIGN_GATE_TEXT + """
@@ -1767,9 +1770,11 @@ def t_node(a):
        "late_limit_s": desc(NUM, "Refuse a node more than this many seconds in the past (default 30)."),
        # FORK: R4-271 (r4)
        "tolerance": desc(NUM, "m/s of the burn left at which it ends (default: 0.002 for a node under 10 m/s, such as a rendezvous burn or a correction, 0.02 above; 0.001 to 5)."),
+       # FORK: R4-322 (r4)
+       "anyway": desc(BOOL, "Fly a node whose burn grew since it was made (refused by default: plan it again instead)."),
        **LIMIT_PARAMS, **SETTLE_PARAM}, title="Execute node")
 def t_execute(a):
-    return text(rpc("execute_node", clean(a, "warp", "autostage", "late_limit_s", "tolerance", "wait_limit_s", "time_limit_s", "settle")))
+    return text(rpc("execute_node", clean(a, "warp", "autostage", "late_limit_s", "tolerance", "wait_limit_s", "time_limit_s", "settle", "anyway")))
 
 
 @tool("ksp_land",
