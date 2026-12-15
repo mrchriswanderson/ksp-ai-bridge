@@ -2214,7 +2214,7 @@ WAIT_ENDS = """ It also ends when you can no longer act: the player paused the A
       {"until": {"type": "object", "description": "Conditions, any of which ends the wait; \"all\": {...} holds only when every condition inside it does; \"for_s\": N, only once they have held N game seconds."},
        "timeout_s": desc(NUM, "Real seconds to wait at most (default 120). The reply's call_budget_s tells you how long one call can currently last."),
        "stop_on_event": desc(BOOL, "Return early on a new flight event (default true); a contract objective that comes and goes does not count."),
-       "stop_on_contract": desc(BOOL, "Return early on contract news too (an objective first met, a contract accepted or completed); default true without an until, false with one."),
+       "stop_on_contract": desc(BOOL, "Default FALSE for a wait with an until, TRUE for one without. true: return early on contract news too (an objective first met, a contract accepted or completed)."),
        "watch": {"type": "array", "items": STR, "description": "Values to sample through the wait, e.g. [\"altitude\", \"apoapsis\", \"pitch\"]."},
        "every_s": desc(NUM, "Real seconds between samples (default: the wait over 40).")},
       read_only=True, title="Wait")
@@ -3789,7 +3789,11 @@ def describe_changes(old_tools):
     def arg(props, name):
         d = (props.get(name) or {}).get("description") or ""
         d = " ".join(d.split())
-        return "`%s` (%s)" % (name, d[:110]) if d else "`%s`" % name
+        # FORK: R4-340 (r4) follow-up -- cut at a word with "...", not mid-word at 110 (a reload note read "default true wit" for
+        # "default true without an until, false with one", and a crew session took the default as true for every wait)
+        if len(d) > 200:
+            d = d[:200].rsplit(" ", 1)[0] + " ..."
+        return "`%s` (%s)" % (name, d) if d else "`%s`" % name
 
     old, new = table(old_tools), table(TOOLS)
     lines = []
