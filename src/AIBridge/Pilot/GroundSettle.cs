@@ -48,6 +48,35 @@ namespace AIBridge.Pilot
             listener = null;
         }
 
+#if DEV
+        /// <summary>
+        /// Dev probe (R4-337): for every loaded craft, how far each part's stored offset (orgPos, orgRot: what a craft on rails and
+        /// LunaMultiplayer's positioner place parts by) is from where the part really is, relative to the craft's own transform.
+        /// </summary>
+        public static string DevOrgProbe(string _)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (Vessel v in FlightGlobals.Vessels)
+            {
+                if (v == null || !v.loaded || v.parts == null || v.parts.Count == 0) continue;
+                Transform t = v.transform;
+                double worstPos = 0, worstRot = 0; string worstPart = "";
+                foreach (Part p in v.parts)
+                {
+                    Vector3 actualPos = Quaternion.Inverse(t.rotation) * (p.transform.position - t.position);
+                    Quaternion actualRot = Quaternion.Inverse(t.rotation) * p.transform.rotation;
+                    double dp = (actualPos - p.orgPos).magnitude, dr = Quaternion.Angle(actualRot, p.orgRot);
+                    if (dp > worstPos) { worstPos = dp; worstPart = p.partInfo != null ? p.partInfo.name : p.name; }
+                    if (dr > worstRot) worstRot = dr;
+                }
+                sb.Append(v.GetDisplayName() + ": " + v.parts.Count + " parts, packed=" + v.packed + ", root=" + (v.rootPart != null && v.rootPart.partInfo != null ? v.rootPart.partInfo.name : "?")
+                    + ", root at transform=" + (v.rootPart != null && v.rootPart.transform == t) + ", worst offset error " + Math.Round(worstPos, 3) + " m (" + worstPart + "), "
+                    + Math.Round(worstRot, 2) + " deg\n");
+            }
+            return sb.ToString();
+        }
+#endif
+
         static bool OnGround(Vessel x) => x.LandedOrSplashed || x.situation == Vessel.Situations.PRELAUNCH
             || (x.heightFromTerrain >= 0f && x.heightFromTerrain < 3f && x.srfSpeed < 3.0);
 
