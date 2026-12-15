@@ -29,7 +29,7 @@ namespace AIBridge.Pilot
         public bool JettisonFairing = true;
         bool fairingSeen;
 
-        enum State { Prelaunch, Vertical, Turn, CoastInAtmosphere, CoastToApoapsis, Circularize }
+        enum State { Prelaunch, Vertical, Turn, CoastInAtmosphere, CoastToApoapsis, Circularize, ClimbBack }
         State state = State.Prelaunch;
 
         double heading = 90, turnStartAltitude, stateSince, startedAt = -1, lastAp, lastApUT, apRate, startMass;
@@ -189,6 +189,61 @@ namespace AIBridge.Pilot
                     }
                     else if (v.verticalSpeed < 0 && orbit.ApA < body.atmosphereDepth)
                         Fail("fell back before reaching space (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km)");
+                    // FORK: R4-329 (r4) -- going down inside the air with the apoapsis above it: the craft is already PAST its apoapsis
+                    // (a long, weak upper-stage burn raised the apoapsis behind it), so there is nothing to coast up to. A 90 t bus cut
+                    // at 100 x 32 km with 1,270 s to the apoapsis fell back to 47 km at 2,180 m/s and burnt its probe core at 43 km,
+                    // with 2,741 m/s of its next stage untouched. A periapsis above the air cannot be had from inside it (the craft is
+                    // always between its periapsis and apoapsis), so the craft first climbs back out (ClimbBack), then coasts and
+                    // circularises as usual.
+                    else if (v.verticalSpeed < -2.0 && orbit.ApA >= body.atmosphereDepth && orbit.PeA < body.atmosphereDepth)
+                    {
+                        SetPhysicsWarp(false);
+                        ap.Log.Add("ascent: past the apoapsis inside the air (" + Math.Round(alt / 1000, 1) + " km, going down " + Math.Round(-v.verticalSpeed) + " m/s; apoapsis "
+                            + Math.Round(orbit.ApA / 1000, 1) + " km, " + Math.Round(orbit.timeToAp) + " s away; periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km): no coast, climbing back out under power", false);
+                        Enter(State.ClimbBack, ut);
+                    }
+                    break;
+                }
+
+                // FORK: R4-329 (r4) -- see CoastInAtmosphere: past the apoapsis inside the air. Thrust of 1.5 g at most, nose 80 deg
+                // above the horizon: near orbital speed, what the burn adds along the orbit raises the apoapsis fast (dev test, aimed
+                // at 100 km from 55 km sinking 80 m/s with the apoapsis at 123 km: full thrust of a TWR 4 stage at 18 deg left a 437 km
+                // orbit; 1.5 g at 34-79 deg an apoapsis of 195 km), while a push straight up only stops the fall; the coast and the
+                // circularisation at the apoapsis add the rest as usual. The next stage is lit when the one burning is spent; once it climbs at 15 m/s with the apoapsis 5 km above
+                // the air (or is above the air), the coast goes on as usual. Below 45 % of the air's depth and still going down:
+                // given up.
+                case State.ClimbBack:
+                {
+                    double vs = v.verticalSpeed;
+                    const double theta = 1.4;   // 80 deg
+                    ap.FixedDirection = (HorizontalPrograde(v) * Math.Cos(theta) + Guidance.Up(v) * Math.Sin(theta)).normalized;
+                    ap.SetAttitude(AttitudeMode.Fixed);
+                    Phase = "climbing back out of the air at " + Math.Round(alt / 1000, 1) + " km, going " + (vs < 0 ? "down " : "up ") + Math.Round(Math.Abs(vs)) + " m/s, nose "
+                            + Math.Round(theta * 180 / Math.PI) + "° up (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)";
+                    if (alt >= body.atmosphereDepth || (vs > 15 && orbit.ApA >= body.atmosphereDepth + 5000))
+                    {
+                        ap.SetThrottle(0);
+                        ap.Log.Add("ascent: climbing again at " + Math.Round(alt / 1000, 1) + " km (apoapsis " + Math.Round(orbit.ApA / 1000, 1) + " km): coasting up to it", false);
+                        Enter(alt >= body.atmosphereDepth ? State.CoastToApoapsis : State.CoastInAtmosphere, ut);
+                        break;
+                    }
+                    if (vs < 0 && alt < body.atmosphereDepth * 0.45)
+                    {
+                        ap.SetThrottle(0);
+                        Fail("fell back into the air past the apoapsis and could not climb out again: " + Math.Round(alt / 1000, 1) + " km, going down " + Math.Round(-vs) + " m/s (apoapsis "
+                             + Math.Round(orbit.ApA / 1000, 1) + " km, periapsis " + Math.Round(orbit.PeA / 1000, 1) + " km)");
+                        break;
+                    }
+                    Guidance.EngineStats(v, out double climbThrust, out double _, out double _, out int lit, out int _);
+                    double climbThrottle = climbThrust > 0 ? OrbitMath.Clamp(1.5 * Guidance.LocalGravity(v) * v.totalMass / climbThrust, 0.1, 1.0) : 1.0;
+                    ap.SetThrottle(ap.AngleError < 15 ? climbThrottle : 0);
+                    if (lit == 0)
+                    {
+                        if (noThrustSince < 0) noThrustSince = ut;
+                        if (ut - noThrustSince > 1.5 && StageManager.CanSeparate && v.currentStage > 0 && !AutoStager.NextStageHoldsParachute(v) && !ap.Stager.Pending)
+                            ap.Stager.Fire(ap, "ignite the next stage to climb back out of the air");
+                    }
+                    CheckPropulsion(ap, v, ut, "climbing back out of the air");
                     break;
                 }
 

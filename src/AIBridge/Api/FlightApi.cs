@@ -401,6 +401,10 @@ namespace AIBridge.Api
                     done.Add("throttle " + Math.Round(Math.Max(0, Math.Min(1, t)) * 100) + "% for " + Math.Round(forS, 1) + " s of game time, then shut by itself (a flight event says so; a new throttle or a program replaces it)");
                 }
                 else done.Add("throttle " + Math.Round(Math.Max(0, Math.Min(1, t)) * 100) + "%");
+                // FORK: R4-329 (r4) -- a running program sets the throttle itself every frame: a hand throttle then did nothing, and said
+                // nothing (a test's AI burnt its upper stage "by hand" at 100 % during ksp_ascent; the program held 8-13 %)
+                if (ap.Program != null)
+                    done.Add("BUT the program '" + ap.Program.Name + "' is running and sets the throttle itself: it replaces this at once. To fly by hand stop it first (ksp_autopilot action=abort)");
             }
             if (a.Has("sas"))
             {

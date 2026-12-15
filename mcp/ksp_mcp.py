@@ -1573,6 +1573,7 @@ ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a bra
       ("throttle 0 while turning: 34° off the burn for 12 s"), a flight event says it after 5 s, and wait_limit_s bounds it."""
 
 
+# FORK: R4-329 (r4) -- the climb back out of the air past the apoapsis; the program holds the throttle
 @tool("ksp_ascent",
       """Autopilot: fly from the launch pad (or the surface of any body) to a circular orbit. Handles
       ignition, the gravity turn, staging, coasting and the circularisation burn. Returns at once; follow
@@ -1586,7 +1587,11 @@ ALIGN_GATE_TEXT = """While the craft turns onto a burn the throttle waits (a bra
       more before the turn. The coast out of the air points into the airflow while the air still pushes, and
       when the craft turns away with the engine off, the engine runs at 20% to steer it back (its gimbal); if
       the craft cannot hold that (more than 25° off for 3 s) a "coast:" event says so with the apoapsis,
-      warp stays off, and the apoapsis is topped up once it points again (another event).
+      warp stays off, and the apoapsis is topped up once it points again (another event). A craft going down
+      inside the air with its apoapsis above it is past the apoapsis (a long, weak upper-stage burn): it does
+      not coast but climbs back out under power (nose 80° up, 1.5 g at most, the next stage lit if needed;
+      an "ascent:" event says so), then coasts and circularises as usual, so the orbit may end above the target.
+      While the program runs it sets the throttle itself: ksp_autopilot action=abort before flying by hand.
       The circularisation burn opens within 12° of its direction. """ + ALIGN_GATE_TEXT + """
       Past the limit the ascent fails, saying why and where the orbit is. """ + SETTLE_TEXT,
       {"altitude_km": desc(NUM, "Orbit altitude; default is just above the atmosphere (80 km for Kerbin)."),
