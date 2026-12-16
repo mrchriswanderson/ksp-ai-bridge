@@ -555,7 +555,9 @@ namespace AIBridge.Api
             AttitudeMode mode = Autopilot.ParseMode(modeName);
             // FORK: R4-137 (r4) -- while a program holds the attitude, a hand attitude was set, replied as taken and replaced by the
             // program the next frame (only an abort stopped it): refused now, with the program named, as the throttle says (R4-329)
-            if (ap.Program != null && ap.Mode != AttitudeMode.Off)
+            // FORK: R4-349 (r4) -- also while a powered start settles (its gate open): the program holds nothing yet, but takes the
+            // attitude at its burn; a stray attitude call was taken in ksp_land's first seconds
+            if (ap.Program != null && (ap.Mode != AttitudeMode.Off || (ap.Program.Gate != null && !ap.Program.Gate.Done)))
                 throw new ApiException("Not done: the program '" + ap.Program.Name + "' is running and holds the attitude itself, so it would take this back at once. "
                     + "Stop it first (ksp_autopilot action=abort), or wait for it to end (ksp_wait until {\"program_done\": true}).");
             if (!v.IsControllable && mode != AttitudeMode.Off) throw new ApiException("The vessel is not controllable (no crew, no powered probe core, or no signal).");
