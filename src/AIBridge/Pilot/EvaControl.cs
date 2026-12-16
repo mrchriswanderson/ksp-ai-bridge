@@ -170,6 +170,7 @@ namespace AIBridge.Pilot
 
         EvaControl ctl;
         bool started, boarded, packWasOn;
+        bool askedToBoard;   // FORK: R4-378 (r4) -- BoardPart was called: KSP may now be asking about the experiments
         float walkSpeedWas, boundSpeedWas;
         double startUT, bestDistance = double.MaxValue, bestUT, duty, distance, arrivedSince = -1, climbSince = -1, endSince = -1;
         string shipName = "";
@@ -496,6 +497,21 @@ namespace AIBridge.Pilot
         void Board(Vessel v, double ut)
         {
             if (Goal == null || Goal.vessel == null) { Fail("the ship is gone"); return; }
+            // FORK: R4-378 (r4) -- the part cannot store an experiment the kerbal carries (it already holds one of
+            // the same subject): KSP asks first and the kerbal stays outside. Stop here and say so; trying again
+            // only opens the question again (and a kerbal left to drift used up its jetpack in a test).
+            if (askedToBoard)
+            {
+                string question = DialogApi.BoardingQuestion();
+                if (question != null)
+                {
+                    ctl.Stop();
+                    Fail("KSP asks before " + Eva.vessel.vesselName + " boards: " + question + ". The part already holds an experiment of the same subject as one the kerbal carries, so it cannot take that one. "
+                        + "To board and LOSE the kerbal's copy: ksp_ui action=click_dialog label=\"Board Anyway\". To keep it: press the other button, then store or transfer the data first (or take it to another part), and board again. "
+                        + "The kerbal waits at the hatch; the question stays open until it is answered");
+                    return;
+                }
+            }
             Part hatch = ctl.HatchInReach;
             if (hatch != null && hatch.vessel == Goal.vessel && hatch.protoModuleCrew.Count < hatch.CrewCapacity)
             {
@@ -506,6 +522,7 @@ namespace AIBridge.Pilot
                 {
                     Phase = "climbing in";
                     Eva.BoardPart(hatch);
+                    askedToBoard = true;   // FORK: R4-378 (r4)
                 }
                 else Phase = "at the hatch (" + ctl.State + ")";
                 return;

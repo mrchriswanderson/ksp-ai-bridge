@@ -46,6 +46,28 @@ namespace AIBridge.Api
             if (item.children != null) foreach (DialogGUIBase child in item.children) Walk(child, buttons, text);
         }
 
+        // FORK: R4-378 (r4) -- KSP asks before a kerbal boards a part that cannot store the experiments it carries
+        // ("... Board Anyway (Dump Experiments)"): the boarding program stops at that question and names it,
+        // instead of trying again and failing as if the hatch were blocked. Null when no such dialog is open.
+        internal static string BoardingQuestion()
+        {
+            foreach (Popup p in Popups())
+            {
+                bool dump = p.Title.IndexOf("Cannot store", StringComparison.OrdinalIgnoreCase) >= 0;
+                var labels = new List<string>();
+                foreach (DialogGUIButton b in p.Buttons)
+                {
+                    string l = ButtonLabel(b) ?? "";
+                    labels.Add("'" + l + "'");
+                    if (l.IndexOf("Dump Experiments", StringComparison.OrdinalIgnoreCase) >= 0) dump = true;
+                }
+                if (!dump) continue;
+                string msg = p.Message.Length > 200 ? p.Message.Substring(0, 200) + "…" : p.Message;
+                return "'" + p.Title + "'" + (msg.Length > 0 ? " (" + msg + ")" : "") + ", buttons " + string.Join(", ", labels.ToArray());
+            }
+            return null;
+        }
+
         static string ButtonLabel(DialogGUIButton b)
         {
             string label = null;
