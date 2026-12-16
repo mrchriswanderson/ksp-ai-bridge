@@ -78,6 +78,8 @@ Four columns at the end of each row since build `20261204190321`, for flying thr
 
 Six more after them, in missions recorded since 2026-12-10, name the hottest part, the one `heat_pct` is read from (since r4). <!-- r4 -->
 
+Ten more at the end since 2026-12-16 give the whole orbit and the next part of the predicted path (since r4). <!-- r4 -->
+
 | Column | What |
 | --- | --- |
 | `aoa_deg` | The angle of attack, as the attitude hold measures it (against the air, the wind taken off): positive with the nose above the airflow, as `ksp_attitude`'s `aoa`. Empty below 12 m/s through the air |
@@ -91,6 +93,8 @@ Six more after them, in missions recorded since 2026-12-10, name the hottest par
 | `hottest_convection_kw` | The heat the air flow puts into it, in kW | <!-- r4 -->
 | `air_margin_game_m`, `air_margin_estimate_m` | How far behind the centre of mass the air pushes on the craft, in metres, by the game's own forces and by the reckoning `ksp_build`'s aero estimate uses, for the same airflow and Mach number; negative is ahead of it: the air turns the nose further off and the craft tumbles unless its steering holds it. Empty under 2 kPa or with the nose within 0.3° of the airflow. The first time in a mission the game has the craft unstable where the estimate says stable, an `aero_check` event names the three parts the two reckon most differently | <!-- r4 -->
 | `nose_off_airflow_deg` | The whole angle between the nose and the airflow, both parts together (`aoa_deg` and `sideslip_deg` are its parts), never negative: the value the `nose_off_airflow_above` condition reads. Empty below 12 m/s | <!-- r4 -->
+| `lan_deg`, `argpe_deg`, `inc_fine_deg`, `ecc_fine`, `sma_m`, `mean_anomaly_deg` | The whole orbit, fine enough to work out where the craft is at any time: the longitude of the ascending node, the argument of periapsis and the inclination in degrees to 6 places, the eccentricity to 9, the semi-major axis in metres (negative on an escape path) and the mean anomaly at the row's time (in degrees; on an escape path it is not wrapped and can be large). `inc_deg` and `ecc` above are rounded, and the node and the periapsis angle were not recorded before. Empty on the ground | <!-- r4 -->
+| `next_patch`, `next_body`, `next_pe_m`, `next_in_s` | How the game's predicted path goes on from this orbit: the change at its end (`encounter`, `escape`, `maneuver`), the body of the next part of the path, that part's periapsis in metres, and the seconds until the change. An encounter's periapsis on every row shows when the prediction moved. Empty when the path does not change (and the body and periapsis when the game has not worked the next part out) | <!-- r4 -->
 
 A mission flown on through the build that added them keeps its file: its header gets the new names once, and its rows from before read as empty in them. Read the columns by their names in the header, not by place.
 

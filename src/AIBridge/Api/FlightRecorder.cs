@@ -854,7 +854,12 @@ namespace AIBridge.Api
             "air_margin_game_m", "air_margin_estimate_m",
             // FORK: R4-252 v2 (r4) -- the whole angle between the nose and the airflow, the one nose_off_airflow_above reads (aoa_deg and
             // sideslip_deg are its two parts)
-            "nose_off_airflow_deg"
+            "nose_off_airflow_deg",
+            // FORK: R4-356 (r4) -- the whole orbit, finely enough to rebuild where the craft is at any time (inc_deg and ecc above are
+            // rounded, and the node and periapsis angles were missing: a turn of the orbit round the planet's axis showed in no column),
+            // and the next patch the game predicts (an encounter's periapsis, read on every row, shows when that reading moved)
+            "lan_deg", "argpe_deg", "inc_fine_deg", "ecc_fine", "sma_m", "mean_anomaly_deg",
+            "next_patch", "next_body", "next_pe_m", "next_in_s"
         };
 
         static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
@@ -929,6 +934,7 @@ namespace AIBridge.Api
             try { AirApi.Margins(v, false, out mg, out me, out string _); } catch (Exception) { }
             c.Add(double.IsNaN(mg) ? "" : Num(mg, 2)); c.Add(double.IsNaN(me) ? "" : Num(me, 2));
             c.Add(offAir);   // FORK: R4-252 v2 (r4)
+            OrbitColumns(c, orbit ? o : null);   // FORK: R4-356 (r4)
             // FORK: R4-246 (r4) -- the first time in a mission the two differ by over 0.3 m in pressing air, every part's share goes to
             // KSP.log (aeroplanes read 0.6 m apart with no event: elevons' trim, or the wings' own figures)
             // FORK: R4-246 (r4) -- also when only the estimate as it was before 2026-12-14 differs (body lift not square to the airflow, no
@@ -1313,6 +1319,32 @@ namespace AIBridge.Api
 
         static string Local() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         static string Num(double d, int places) => double.IsNaN(d) || double.IsInfinity(d) ? "" : Math.Round(d, places).ToString(CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// FORK: R4-356 (r4) -- lan_deg .. mean_anomaly_deg (the orbit in full, the mean anomaly at this row's time) and next_patch ..
+        /// next_in_s (how the game's predicted path goes on: the kind of change at the end of this patch, the body of the next one, its
+        /// periapsis and how long until the change). Empty when landed, splashed or with no orbit; the next_* columns also when the
+        /// path ends in no change.
+        /// </summary>
+        static void OrbitColumns(List<string> c, Orbit o)
+        {
+            if (o == null || o.referenceBody == null) { for (int i = 0; i < 10; i++) c.Add(""); return; }
+            double ut = Planetarium.GetUniversalTime();
+            double a = Math.Abs(o.semiMajorAxis);
+            double n = a > 0 ? Math.Sqrt(o.referenceBody.gravParameter / (a * a * a)) : double.NaN;
+            double ma = o.meanAnomalyAtEpoch + n * (ut - o.epoch);
+            if (o.eccentricity < 1.0) { ma %= 2.0 * Math.PI; if (ma < 0) ma += 2.0 * Math.PI; }
+            c.Add(Num(o.LAN, 6)); c.Add(Num(o.argumentOfPeriapsis, 6)); c.Add(Num(o.inclination, 6)); c.Add(Num(o.eccentricity, 9));
+            c.Add(Num(o.semiMajorAxis, 1)); c.Add(Num(ma * 180.0 / Math.PI, 6));
+            Orbit next = o.nextPatch;
+            bool goesOn = o.patchEndTransition != Orbit.PatchTransitionType.FINAL && o.patchEndTransition != Orbit.PatchTransitionType.INITIAL;
+            if (!goesOn) { for (int i = 0; i < 4; i++) c.Add(""); return; }
+            c.Add(o.patchEndTransition.ToString().ToLowerInvariant());
+            bool known = next != null && next.activePatch && next.referenceBody != null;
+            c.Add(known ? Places.Name(next.referenceBody) : "");
+            c.Add(known ? Num(next.PeA, 0) : "");
+            c.Add(Num(o.EndUT - ut, 1));
+        }
         static string Signed(double d, int places) => (d >= 0 ? "+" : "") + Math.Round(d, places).ToString("N" + places, CultureInfo.InvariantCulture);
         static object N(double d) => double.IsNaN(d) ? null : (object)Math.Round(d, 1);
 
