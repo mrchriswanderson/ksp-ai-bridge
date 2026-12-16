@@ -60,7 +60,7 @@ namespace AIBridge.Pilot
         {
             atUT = fromUT;
             if (span <= 0 || double.IsNaN(span) || double.IsInfinity(span)) return (a.getRelativePositionAtUT(fromUT) - b.getRelativePositionAtUT(fromUT)).magnitude;
-            const int samples = 180;
+            int samples = span > 864000.0 ? 1440 : 180;   // FORK: R4-372 (r4) -- finer over a leg round the Sun (days, not minutes)
             double best = double.MaxValue;
             for (int n = 0; n <= samples; n++)
             {

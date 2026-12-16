@@ -793,6 +793,17 @@ namespace AIBridge.Api
                     if (p.patchEndTransition == Orbit.PatchTransitionType.FINAL) break;
                 }
             }
+            // FORK: R4-372 (r4) -- the closest pass looked for on the leg that circles the target's own parent: a burn out of a Kerbin
+            // orbit toward Eve leaves Kerbin first, and only the leg after (round the Sun) can pass Eve. Only the first leg was read, so
+            // a plan that missed Eve said nothing at all, and a crew departing late could not tell how far off each try was
+            string leg = null;
+            while (planned.referenceBody != targetOrbit.referenceBody && planned.patchEndTransition != Orbit.PatchTransitionType.FINAL
+                && planned.nextPatch != null && planned.nextPatch.activePatch)
+            {
+                planned = planned.nextPatch;
+                fromUT = Math.Max(fromUT, planned.StartUT);
+                leg = "round " + Places.Name(planned.referenceBody);
+            }
             if (targetOrbit.referenceBody != planned.referenceBody) return null;
             double span = planned.eccentricity < 1.0 ? planned.period : 6.0 * 3600.0;
             if (planned.patchEndTransition != Orbit.PatchTransitionType.FINAL) span = Math.Min(span, planned.EndUT - fromUT);
@@ -800,6 +811,7 @@ namespace AIBridge.Api
             double best = OrbitMath.ClosestApproach(planned, targetOrbit, fromUT, span, out double bestUT);
             double relSpeed = (planned.getOrbitalVelocityAtUT(bestUT) - targetOrbit.getOrbitalVelocityAtUT(bestUT)).magnitude;
             var o = new JObj().Add("target", target.GetName()).Add("closest_distance_m", R(best, 0)).Add("in_s", R(bestUT - Planetarium.GetUniversalTime(), 0)).Add("relative_speed", R(relSpeed, 1));
+            if (leg != null) o.Add("on_leg", leg + " (after leaving " + Places.Name(v.mainBody) + "), within one orbit of that leg");   // FORK: R4-372 (r4)
             if (target is CelestialBody tb) o.Add("note", best < tb.sphereOfInfluence ? "passes inside its sphere of influence" : "misses its sphere of influence (" + R(tb.sphereOfInfluence, 0) + " m)");
             return o;
         }
