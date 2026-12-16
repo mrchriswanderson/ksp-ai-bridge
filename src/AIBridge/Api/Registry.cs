@@ -30,6 +30,7 @@ namespace AIBridge.Api
             TrackingApi.Register(host);
             // FORK: cs48
             VesselRemoveApi.Register(host);
+            SpaceObjectApi.Register(host);   // FORK: R4-366 (r4)
             WarpCheck.Register(host);   // FORK: R4-314 (r4)
             // FORK: cs13
             ScienceArchiveApi.Register(host);

@@ -2400,8 +2400,15 @@ def t_bodies(a):
       Always ask the player before crew_ok. recover brings a craft landed or splashed down on Kerbin home with
       its crew (the one flown: ksp_flight_save recover). Both refuse a craft another player controls.
       list with include_debris=true gives {vessels, destroyed}: destroyed is the last 10 craft destroyed in
-      this run of the game (name, id, ut, why where known), a spent stage too.""",
-      {"action": enum("list", "target", "switch", "show", "rename", "terminate", "recover"), "name": STR, "include_debris": BOOL,
+      this run of the game (name, id, ut, why where known), a spent stage too.
+      Asteroids and comets: action=asteroids lists them (name, guid, kind, size class, tracked, for an
+      untracked one fades_in_s/fades_in_days: it then VANISHES from the game, body, orbit; name filters,
+      tracked=true/false); action=track (name) tracks one as the tracking station's Track Object button does,
+      so it stays in the game (under LunaMultiplayer it is shared with every player); untrack stops it. The
+      tracking station's level limits how many are tracked (tracked_limit). Target one with action=target.""",
+      # FORK: R4-366 (r4) -- asteroids, track, untrack; tracked
+      {"action": enum("list", "target", "switch", "show", "rename", "terminate", "recover", "asteroids", "track", "untrack"), "name": STR, "include_debris": BOOL,
+       "tracked": desc(BOOL, "For asteroids: only the tracked (true) or untracked (false) ones."),
        "crew_ok": desc(BOOL, "For terminate: the player agrees that the crew aboard go missing (or are lost when respawn is off)."),
        "anyway": desc(BOOL, "For switch: switch even while a program or hold of yours flies a craft that is coming down (sub-orbital or flying); it is left unflown."),
        "new_name": desc(STR, "For rename: the new name (leave out to keep it)."),
@@ -2413,6 +2420,13 @@ def t_vessels(a):
         return text(rpc("vessels", clean(a, "include_debris")))
     if action == "rename":
         return text(rpc("rename_vessel", clean(a, "name", "new_name", "type")))
+    # FORK: R4-366 (r4) -- asteroids and comets: the list, track, untrack
+    if action == "asteroids":
+        return text(rpc("space_objects", clean(a, "name", "tracked")))
+    if action in ("track", "untrack"):
+        if not a.get("name"):
+            raise BridgeError("Give 'name': the asteroid's or comet's name (from action=asteroids).")
+        return text(rpc("space_object_track", {"name": a["name"], "track": action == "track"}))
     if not a.get("name"):
         raise BridgeError("Give 'name'.")
     if action == "target":
@@ -2428,7 +2442,7 @@ def t_vessels(a):
         return text(note_events(slow_rpc("vessel_terminate", clean(a, "name", "crew_ok"))))
     if action == "recover":
         return text(note_events(slow_rpc("vessel_recover", {"name": a["name"]})))
-    raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename, terminate, recover." % action)
+    raise BridgeError("Unknown action '%s'. It takes: list, target, switch, show, rename, terminate, recover, asteroids, track, untrack." % action)
 
 
 # FORK: cs42 -- everything in the game, snapshots, what changed
