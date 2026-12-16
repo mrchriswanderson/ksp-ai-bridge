@@ -2867,6 +2867,9 @@ def sim_copy_params(a, params):
       ground, or the sea) or altitude_m (above sea level), speed (horizontal speed over the ground, m/s,
       default 0), heading (its direction, and the way the craft faces; default 0) and vertical_speed (m/s,
       + up, default 0): the top of a hop, the start of a landing at 13 km, an entry at 70 km and 3,000 m/s.
+      Speed and heading are over the ground, which turns with the body (at any height: where=flight works
+      high above the air too): for an orbital speed take the ground's eastward speed away first (Kerbin
+      175 m/s at sea level; Eve 13,683 km up 1,122 m/s), and read the reply's now.orbit back.
       The craft is set upright (nose up; pitch to change it); the game runs on at once and it falls from there, so have your
       next command ready (ksp_land, ksp_attitude). Every placement reply has stages_warning when the craft
       still has engines in stages not fired yet: a program that stages (ksp_land, the auto stager) fires
@@ -2979,7 +2982,7 @@ def sim_copy_params(a, params):
        "pitch": desc(NUM, "place landed / flight: the nose of the part you control from, degrees above the horizon (default 90: straight up, as a rocket or lander stands; 0: level, a plane on its wheels or in level flight). The reply gives the nose's pitch measured after the placement."),
        "height_m": desc(NUM, "place landed: the centre of mass above the ground to lower it from (default: just over the craft's size); flight: above the ground, or the sea."),
        "altitude_m": desc(NUM, "place flight: above sea level (instead of height_m)."),
-       "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0)."),
+       "speed": desc(NUM, "place flight: horizontal speed over the ground, m/s (default 0); the ground turns with the body, so an orbital speed less its eastward speed."),
        "vertical_speed": desc(NUM, "place flight: m/s, + up, - down (default 0)."),
        "settle_s": desc(NUM, "place landed: game seconds after touchdown before the settle report, which then also waits until the craft has stopped (default 30; 0: no report)."),
        "allow_near": desc(STR, "place/spawn landed or near a craft on the ground: craft on the ground (names or ids, comma-separated, or \"all\") the craft may be set down beside although the two would touch; otherwise such a spot is refused."),
