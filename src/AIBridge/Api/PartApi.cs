@@ -910,36 +910,74 @@ namespace AIBridge.Api
             object value = a.Raw("value");
             if (value == null) throw new ApiException("Give 'value'.");
             // FORK: R4-140 (r4) -- a number kept inside the field's range (the menu's slider, or an axis field's own), said when moved
+            // FORK: R4-359 (r4) -- each part's own range: one field name can live on parts with different ranges (part=all over hinges
+            // and docking ports kept a hinge's 88 to the port's 15, the first part's range)
+            double asked = 0.0;
+            bool numeric = !(value is bool) && double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out asked);
             List<object> range = null;
-            string clampedNote = null;
+            var clamped = new List<string>();
+            int changed = 0;
+            // FORK: R4-359 (r4) -- which kinds of part took the value: one field name can live on parts that use it for different
+            // things (part=all set a hinge angle and the docking ports' alignment angle together, and the reply only said the count)
+            var kinds = new List<KeyValuePair<string, int>>();
             foreach (Part p in parts)
             {
+                string kind = p.partInfo != null ? p.partInfo.title : p.name;
+                object v = value;
                 BaseField f = FindField(p, field, out PartModule _);
-                if (f != null) { range = Range(f); break; }
+                List<object> r = f != null ? Range(f) : null;
+                if (r != null && range == null) range = r;
+                if (r != null && numeric)
+                {
+                    double lo = Convert.ToDouble(r[0]), hi = Convert.ToDouble(r[1]);
+                    double kept = Math.Max(lo, Math.Min(hi, asked));
+                    if (kept != asked)
+                    {
+                        v = kept;
+                        string note = kind + ": asked " + asked + ", kept to the range " + lo + " to " + hi;
+                        if (!clamped.Contains(note)) clamped.Add(note);
+                    }
+                }
+                if (!EditorApi.SetField(p, field, v)) continue;
+                changed++;
+                int at = kinds.FindIndex(k => k.Key == kind);
+                if (at < 0) kinds.Add(new KeyValuePair<string, int>(kind, 1)); else kinds[at] = new KeyValuePair<string, int>(kind, kinds[at].Value + 1);
             }
-            if (range != null && !(value is bool) && double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double asked))
-            {
-                double lo = Convert.ToDouble(range[0]), hi = Convert.ToDouble(range[1]);
-                double kept = Math.Max(lo, Math.Min(hi, asked));
-                if (kept != asked) { clampedNote = "asked " + asked + ", kept to the range " + lo + " to " + hi; value = kept; }
-            }
-            int changed = 0;
-            foreach (Part p in parts) if (EditorApi.SetField(p, field, value)) changed++;
+            string clampedNote = clamped.Count == 0 ? null
+                : kinds.Count <= 1 ? clamped[0].Substring(clamped[0].IndexOf(": ", StringComparison.Ordinal) + 2)
+                : string.Join("; ", clamped.ToArray());
             if (changed == 0) throw new ApiException("No selected part has a field named '" + field + "'. Field names appear in [brackets] in part_menu readouts.");
             EditorChanged();
             host.Note("set " + field + " = " + value + " on " + changed + " part(s)");
             var reply = new JObj().Add("parts_changed", changed);
+            var byKind = new JObj();
+            foreach (KeyValuePair<string, int> k in kinds) byKind.Add(k.Key, k.Value);
+            reply.Add("changed_by_kind", byKind);
+            if (kinds.Count > 1)
+                reply.Add("warning", "'" + field + "' was set on " + kinds.Count + " kinds of part: "
+                    + string.Join(", ", kinds.ConvertAll(k => k.Value + " x " + k.Key).ToArray())
+                    + ". One field name can mean different things on different parts; if you meant one kind, set it back on the others and name the part (part=\"<its name>\") next time.");
             // FORK: R4-140 (r4) -- the value as the part now holds it (read back from the first part that has the field)
+            // FORK: R4-359 (r4) -- and, when parts of more than one kind took it, as the first part of each kind holds it, with its range
+            var nowByKind = new JObj();
+            var seen = new List<string>();
+            bool first = true;
             foreach (Part p in parts)
             {
                 BaseField f = FindField(p, field, out PartModule m);
                 if (f == null) continue;
+                string kind = p.partInfo != null ? p.partInfo.title : p.name;
+                if (seen.Contains(kind)) continue;
+                seen.Add(kind);
                 object now = null;
                 try { now = f.GetValue(m); } catch { }
                 if (now is float fl) now = Math.Round(fl, 3); else if (now is double db) now = Math.Round(db, 3); else if (now != null && !(now is bool) && !(now is int)) now = now.ToString();
-                reply.Add("value_now", now);
-                break;
+                if (first) reply.Add("value_now", now);
+                first = false;
+                List<object> r = Range(f);
+                nowByKind.Add(kind, r != null ? (object)new JObj().Add("value_now", now).Add("range", r) : now);
             }
+            if (kinds.Count > 1) reply.Add("value_now_by_kind", nowByKind);
             if (range != null) reply.Add("range", range);
             if (clampedNote != null) reply.Add("note", clampedNote);
             return reply;
