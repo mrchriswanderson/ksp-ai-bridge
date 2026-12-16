@@ -167,6 +167,10 @@ namespace AIBridge.Api
             ApplyTweaks(builder, ship, c.Args.Str("theme"));
             // FORK: R4-66 (r4) -- the feet, while the legs are still out as the catalog gives them (before they are folded for launch)
             LandingStance.Feet feet = LandingStance.Measure(ship);
+            // FORK: R4-375 (r4) -- robotic parts turned to their targets now, the parts on them with them, as the editor's own menu
+            // does: the file then says where the joints really are, and an editor reload or a revert keeps the pose (the feet above
+            // are measured first, at the built pose)
+            ServoPose.Apply(ship.parts);
             yield return StowLegs(builder, ship);
             GameEvents.onEditorShipModified.Fire(ship);
             yield return null;
@@ -360,9 +364,8 @@ namespace AIBridge.Api
                 if (fields != null)
                     foreach (KeyValuePair<string, object> kv in fields.Map)
                         if (!SetField(part, kv.Key, kv.Value)) builder.Warnings.Add("'" + placed.Id + "' has no tweakable field '" + kv.Key + "'.");
-                // FORK: R4-355 (r4) -- a robotic part built locked away from its built position: it would fly where it was built
-                string held = LockedAway(part);
-                if (held != null && noSuch.Add("locked " + placed.Id)) builder.Warnings.Add("'" + placed.Id + "' " + held);
+                // (R4-355's warning for a robotic part built locked away from its built position is gone with R4-375: every robotic part
+                // is now posed at its target in the editor, locked or not, and flies there)
                 // FORK: R4-215 (r4) -- 'actions': the part's actions in the craft's action groups, as the editor's Action Groups screen sets them
                 Args actions = placed.Spec.Obj("actions");
                 if (actions != null) ActionGroups.Apply(part, placed.Id, actions, builder.Warnings);
@@ -383,41 +386,6 @@ namespace AIBridge.Api
                 else builder.Notes.Add("theme '" + theme + "': " + themed + " of the " + themeable + " parts that come in more than one look have it");
             }
         }
-
-        /// <summary>
-        /// FORK: R4-355 (r4) -- for a robotic part (hinge, piston, rotation servo) built with servoIsLocked true and a launchPosition or
-        /// target other than 0: what happens to it, for a warning; else null. The builder makes every servo at its built position (0);
-        /// only an unlocked servo moves to its launchPosition when the craft is put on the pad, a locked one stays where it was built
-        /// (seen 2026-12-16: six hinges built locked at launchPosition 88 flew with their arms straight out, through a fairing shell).
-        /// </summary>
-        static string LockedAway(Part part)
-        {
-            foreach (PartModule m in part.Modules)
-            {
-                if (m == null || !m.moduleName.StartsWith("ModuleRobotic", StringComparison.Ordinal)) continue;
-                if (!(Value(m, "servoIsLocked") is bool locked) || !locked) continue;
-                string target = m.Fields["targetAngle"] != null ? "targetAngle" : m.Fields["targetExtension"] != null ? "targetExtension" : null;
-                double launch = Number(Value(m, "launchPosition")), aim = target != null ? Number(Value(m, target)) : 0;
-                if (Math.Abs(launch) < 0.01 && Math.Abs(aim) < 0.01) continue;
-                return "is built locked (servoIsLocked true) with launchPosition " + Num(launch) + (target != null ? " and " + target + " " + Num(aim) : "")
-                    + ": a robotic part built locked stays at the position the builder makes it in (0) when the craft is launched; only an unlocked "
-                    + "one moves to its launchPosition. Build it unlocked and lock it a few seconds after the craft is on the pad (Engage Servo Lock, "
-                    + "again for any that answers NOT DONE), or in orbit; check where its parts are with ksp_vessel_parts before lift-off.";
-            }
-            return null;
-        }
-
-        static object Value(PartModule m, string field)
-        {
-            try { return m.Fields[field] != null ? m.Fields[field].GetValue(m) : null; } catch (Exception) { return null; }
-        }
-
-        static double Number(object value)
-        {
-            try { return value == null ? 0 : Convert.ToDouble(value, CultureInfo.InvariantCulture); } catch (Exception) { return 0; }
-        }
-
-        static string Num(double x) => x.ToString("0.##", CultureInfo.InvariantCulture);
 
         /// <summary>Set a module field by "Module.field" or just "field" (first module that has it).</summary>
         public static bool SetField(Part part, string key, object value)
@@ -601,6 +569,8 @@ namespace AIBridge.Api
             var w = new List<string>();
             // FORK: R4-213 (r4) -- a part in front of a crew hatch (said at the build, not at the hatch after landing)
             try { w.AddRange(HatchCheck.Warnings(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("hatch check: " + ex.Message); }
+            // FORK: R4-375 (r4) -- a robotic part whose joint and the part on it disagree (an older build's file, saved again by the editor)
+            try { w.AddRange(ServoPose.Mismatch(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("servo pose check: " + ex.Message); }
             bool command = false, chute = false, crewed = false, power = false, engine = false;
             foreach (Part p in ship.parts)
             {

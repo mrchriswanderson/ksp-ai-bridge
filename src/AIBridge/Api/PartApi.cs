@@ -828,9 +828,9 @@ namespace AIBridge.Api
                 {
                     if (already) return "done (" + robotic + " was already " + wanted + ")";
                     kind = 0;
-                    // FORK: R4-355 (r4) -- the advice no longer says 'build it locked': a servo built locked stays at its built angle (0),
-                    // its launchPosition unused (six hinges built locked at launchPosition 88 flew with their arms out through a fairing)
-                    return "NOT DONE: " + robotic + " stays " + !wanted + (wanted ? " (a servo holding a load often cannot lock until it is still: press it again once it has stopped, or lock it in orbit; building it locked does not help, as a servo built locked stays at the angle it was built at, not its launchPosition)" : "");
+                    // FORK: R4-355 (r4) -- the advice no longer said 'build it locked': a servo built locked stayed at its built angle (0)
+                    // FORK: R4-375 (r4) -- now ksp_build poses every servo at its target (locked or not), so building it locked holds it there
+                    return "NOT DONE: " + robotic + " stays " + !wanted + (wanted ? " (a servo holding a load often cannot lock until it is still: press it again once it has stopped, or lock it in orbit. ksp_build builds each servo at its target already, so a craft built with servoIsLocked true holds that pose from the launch)" : "");
                 }
                 kind = -1;
                 return "not checked (what it does cannot be read from the part)";
