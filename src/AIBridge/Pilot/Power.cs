@@ -325,6 +325,7 @@ namespace AIBridge.Pilot
         public static string UnlitEnginesText(Vessel v)
         {
             var names = new List<string>();
+            var unstaged = new List<string>();
             string charge = null;
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
@@ -332,11 +333,15 @@ namespace AIBridge.Pilot
                     if (!(m is ModuleEngines e)) continue;
                     string name = p.partInfo != null ? p.partInfo.title : p.name;
                     if (e.EngineIgnited && e.flameout && EngineDraw(e) > 0) { charge = charge ?? OutOfChargeText(v); continue; }
+                    // FORK: R4-368 (r4) -- an engine with staging switched off is lit by hand only: said apart
+                    if (!e.EngineIgnited && !e.stagingEnabled) { if (!unstaged.Contains(name)) unstaged.Add(name); continue; }
                     if (!e.EngineIgnited && p.inverseStage >= v.currentStage && !names.Contains(name)) names.Add(name + " (stage " + p.inverseStage + ")");
                 }
             string s = "";
             if (names.Count > 0)
                 s += ". Not lit, though its stage has fired: " + string.Join(", ", names.ToArray()) + ". Light it with ksp_part_action do=\"Activate Engine\" (after ksp_sim place, activate_engines=true lights the fired stages' engines)";
+            if (unstaged.Count > 0)
+                s += ". Not lit, staging switched off (no stage lights it): " + string.Join(", ", unstaged.ToArray()) + ". Light it with ksp_part_action do=\"Activate Engine\"";
             if (charge != null) s += ". " + charge;
             return s;
         }

@@ -30,6 +30,9 @@ namespace AIBridge.Pilot
             if (Time.realtimeSinceStartup - lastStagedAt < DelayAfter) return;
 
             if (!ShouldStage(v, current, out string reason)) { wantSince = -1f; return; }
+            // FORK: R4-368 (r4) -- never a stage that throws away an engine that could still burn: the reason is logged and kept for the program
+            if (refused != null && Time.realtimeSinceStartup - refusedAt < 1f) { wantSince = -1f; return; }   // (read again once a second)
+            if (Refuse(ap, v)) { wantSince = -1f; return; }
             if (wantSince < 0f) { wantSince = Time.realtimeSinceStartup; return; }
             // In thick air give the pilot a moment longer to line up with the airflow before dropping anything.
             float delay = v.dynamicPressurekPa > 3.0 ? Mathf.Max(DelayBefore, 0.8f) : DelayBefore;
@@ -84,14 +87,89 @@ namespace AIBridge.Pilot
 
         /// <summary>R4-53, shared by R4-56: the next stage lights an engine and holds no parachute.</summary>
         public static bool NextStageLightsEngine(Vessel v) =>
-            !NextStageHoldsParachute(v) && NextStageHas(v, p => p.FindModuleImplementing<ModuleEngines>() != null);
+            !NextStageHoldsParachute(v) && NextStageHas(v, p => p.FindModuleImplementing<ModuleEngines>() is ModuleEngines e && e.stagingEnabled);   // FORK: R4-368 (r4) -- staging on
 
-        public void Fire(Autopilot ap, string why)
+        /// <summary>Fires the next stage for a program. False when it was refused (R4-368: it would drop an engine that can still burn;
+        /// the reason is in the flight log, and <see cref="WouldDropLiveEngine"/> gives it).</summary>
+        public bool Fire(Autopilot ap, string why)
         {
             wantSince = -1f;
             lastStagedAt = Time.realtimeSinceStartup;
-            if (RelightShutdown(ap, FlightGlobals.ActiveVessel, why)) return;   // FORK: R4-221 (r4)
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (RelightShutdown(ap, v, why)) return true;   // FORK: R4-221 (r4)
+            if (Refuse(ap, v)) return false;   // FORK: R4-368 (r4)
             ActivateNextStage(ap, why);
+            return true;
+        }
+
+        // FORK: R4-368 (r4) -- the auto-stager (and every program that stages by itself) never fires a stage that throws away an engine
+        // that could still burn. An Eve capsule's service-stage Terrier, staging switched off (to be lit by hand) and not lit yet: execute_node
+        // for a 0.25 m/s trim read "no engine burns and an engine waits in a later stage" (the Terrier counted as waiting) and fired the
+        // decoupler above it, leaving the capsule with no engine and its periapsis out of the entry window. The AI's own staging (ksp_control stage, a
+        // plan's stage step) and the programs' deliberate drops (the landing's drop before the entry) are not touched.
+
+        // (the last refusal, logged once while it holds)
+        string refused;
+        int refusedStage = -1;
+        float refusedAt = -100f;
+
+        bool Refuse(Autopilot ap, Vessel v)
+        {
+            string no = v != null ? WouldDropLiveEngine(v) : null;
+            if (no == null) { refused = null; refusedStage = -1; return false; }
+            if (no != refused || v.currentStage != refusedStage)
+                ap?.Log.Add("did not stage: " + no);
+            refused = no;
+            refusedStage = v.currentStage;
+            refusedAt = Time.realtimeSinceStartup;
+            return true;
+        }
+
+        /// <summary>R4-368: null when firing the next stage throws away no engine that could still burn; else what it would drop and what to do.
+        /// An engine counts when it burns now, or is not dry (its propellant reachable); not when the same stage lights it (a separatron, an
+        /// escape tower), nor when it has flamed out for want of propellant.</summary>
+        public static string WouldDropLiveEngine(Vessel v)
+        {
+            int next = v.currentStage - 1;
+            if (next < 0) return null;
+            var dropped = new HashSet<Part>();
+            foreach (Part p in v.parts)
+            {
+                if (p.inverseStage != next) continue;
+                ModuleDecouplerBase d = p.FindModuleImplementing<ModuleDecouplerBase>();
+                if (d == null || d.isDecoupled || !d.stagingEnabled) continue;
+                Collect(DetachRoot(p, d), dropped);
+            }
+            if (dropped.Count == 0) return null;
+            var live = new List<Part>();
+            bool unlit = false, unstaged = false;
+            foreach (Part p in dropped)
+            {
+                bool litByNext = false, canBurn = false, isLit = false, staged = true;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e)) continue;
+                    if (p.inverseStage == next && e.stagingEnabled) { litByNext = true; break; }
+                    if (!e.stagingEnabled) staged = false;
+                    if (e.EngineIgnited && !e.flameout) { canBurn = isLit = true; continue; }
+                    if (Guidance.DryPropellant(e) == null) canBurn = true;
+                }
+                if (litByNext || !canBurn) continue;
+                live.Add(p);
+                unlit |= !isLit;
+                unstaged |= !staged;
+            }
+            if (live.Count == 0) return null;
+            return "stage " + next + " would throw away " + Titles(live) + ", which " + (live.Count == 1 ? "has" : "have") + " propellant"
+                + (unlit ? (unstaged ? " (not lit; staging is switched off on it, so only ksp_part_action do=\"Activate Engine\" lights it)" : " (not lit)") : "")
+                + "; stage by hand (ksp_control stage) if it is meant to go";
+        }
+
+        // (the part that leaves with what hangs below it: the side away from the decoupler's own parent, or the decoupler itself)
+        static Part DetachRoot(Part p, ModuleDecouplerBase d)
+        {
+            AttachNode node = d.ExplosiveNode;
+            return node != null && node.attachedPart != null && node.attachedPart != p.parent ? node.attachedPart : p;
         }
 
         // FORK: R4-221 (r4) -- an engine of a stage already fired that is off (shut down by hand: ksp_part_action "Shutdown Engine") is lit
@@ -176,7 +254,8 @@ namespace AIBridge.Pilot
                 // FORK: R4-53 (r4) -- a stage holding a parachute is never auto-staged, whatever else it holds: it is the pilot's
                 // (or the AI's) to fire at a safe speed
                 if (p.FindModuleImplementing<ModuleParachute>() != null) return false;
-                bool engine = p.FindModuleImplementing<ModuleEngines>() != null;
+                ModuleEngines en = p.FindModuleImplementing<ModuleEngines>();
+                bool engine = en != null && en.stagingEnabled;   // FORK: R4-368 (r4) -- an engine with staging switched off is not lit by the stage
                 bool separator = p.FindModuleImplementing<ModuleDecouplerBase>() != null || p.FindModuleImplementing<LaunchClamp>() != null;
                 if (!engine && !separator) continue;
                 next.Add(p);
@@ -192,7 +271,8 @@ namespace AIBridge.Pilot
             {
                 if (p.inverseStage >= current) continue;
                 ModuleEngines e = p.FindModuleImplementing<ModuleEngines>();
-                if (e != null && !e.EngineIgnited) { engineWaiting = true; break; }
+                // FORK: R4-368 (r4) -- only an engine a stage will light (staging switched on); upstream: any engine not lit
+                if (e != null && !e.EngineIgnited && e.stagingEnabled) { engineWaiting = true; break; }
             }
             // FORK: R4-85 (r4) -- with nothing burning, staging only helps to light a waiting engine (as upstream); but dry boosters
             // beside a burning core are dead weight whether or not an engine waits: a Swivel core with two Hammers under a probe
@@ -211,10 +291,7 @@ namespace AIBridge.Pilot
             {
                 ModuleDecouplerBase d = p.FindModuleImplementing<ModuleDecouplerBase>();
                 if (d == null) continue;
-                Part detachRoot = p;
-                AttachNode node = d.ExplosiveNode;
-                if (node != null && node.attachedPart != null && node.attachedPart != p.parent) detachRoot = node.attachedPart;
-                Collect(detachRoot, dropped);
+                Collect(DetachRoot(p, d), dropped);
             }
             bool dropsSpent = false;
             foreach (Part p in spent) if (dropped.Contains(p)) { dropsSpent = true; break; }

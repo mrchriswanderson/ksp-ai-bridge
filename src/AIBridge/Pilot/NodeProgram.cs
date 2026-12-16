@@ -273,14 +273,17 @@ namespace AIBridge.Pilot
                 // FORK: R4-53 (r4) -- only a next stage that lights an engine and holds no parachute is fired; before, any stage was
                 // fired every second (a decoupler, then drogues, then mains at 3,000 m/s once the engine had broken off in the air)
                 bool nextLights = AutoStager.NextStageLightsEngine(v);
-                if (AutoStage && nextLights && ut - noThrustSince > 1.0 && KSP.UI.Screens.StageManager.CanSeparate && v.currentStage > 0 && state != State.Burn)
+                // FORK: R4-368 (r4) -- nor a stage that would throw away an engine that can still burn (the auto-stager refuses it too)
+                string dropsLive = AutoStage && v.currentStage > 0 ? AutoStager.WouldDropLiveEngine(v) : null;
+                if (AutoStage && nextLights && dropsLive == null && ut - noThrustSince > 1.0 && KSP.UI.Screens.StageManager.CanSeparate && v.currentStage > 0 && state != State.Burn)
                 {
                     ap.Stager.Fire(ap, "ignite for maneuver");
                     noThrustSince = ut;
                 }
-                if (ut - noThrustSince > 8.0 && (v.currentStage <= 0 || !AutoStage || !nextLights))
+                if (ut - noThrustSince > 8.0 && (v.currentStage <= 0 || !AutoStage || !nextLights || dropsLive != null))
                 {
-                    Fail("no engine is running (none lit, out of fuel, shut down or lost) and " + (nextLights && AutoStage ? "no stage is left" : "the next stage lights no engine, so nothing was staged")
+                    Fail("no engine is running (none lit, out of fuel, shut down or lost) and "
+                        + (dropsLive != null ? "nothing was staged: " + dropsLive : nextLights && AutoStage ? "no stage is left" : "the next stage lights no engine, so nothing was staged")
                         + "; " + Math.Round(remaining, 1) + " m/s of the burn remain" + Power.UnlitEnginesText(v));   // FORK: R4-176, R4-174 (r4)
                     return;
                 }

@@ -299,7 +299,11 @@ namespace AIBridge.Pilot
                 Phase = "no engine running, waiting for staging";
                 ap.SetAttitude(AttitudeMode.SurfaceRetrograde);
                 if (ut - noThrustSince > 6.0 || (!AutoStage && ut - noThrustSince > 1.0))
-                    Fail("no working engine with fuel at " + Math.Round(height) + " m above the ground, descending at " + Math.Round(descentRate, 1) + " m/s");
+                {
+                    string refused = AutoStage && v.currentStage > 0 ? AutoStager.WouldDropLiveEngine(v) : null;   // FORK: R4-368 (r4) -- why nothing was staged
+                    Fail("no working engine with fuel at " + Math.Round(height) + " m above the ground, descending at " + Math.Round(descentRate, 1) + " m/s"
+                        + (refused != null ? "; nothing staged: " + refused : "") + Power.UnlitEnginesText(v));
+                }
                 return;
             }
             noThrustSince = -1;

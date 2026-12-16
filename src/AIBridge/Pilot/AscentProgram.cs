@@ -100,7 +100,7 @@ namespace AIBridge.Pilot
                         Guidance.EngineStats(v, out double thrust, out double _, out double _, out int burning, out int _);
                         string noStaging = AutoStager.NextStageHoldsParachute(v) ? "the next stage holds a parachute"
                             : burning > 0 && !AutoStager.NextStageReleasesClamps(v) ? burning + " engine(s) already running and the next stage releases no launch clamp (it would drop a stage, maybe with fuel)"
-                            : null;
+                            : AutoStager.WouldDropLiveEngine(v);   // FORK: R4-368 (r4)
                         if (liftoffStagings >= 4 || v.currentStage <= 0 || (noStaging != null && ut - stateSince > 5.0))
                         {
                             Fail("could not lift off (thrust " + Math.Round(thrust) + " kN for " + Math.Round(v.totalMass, 1) + " t; TWR " + Math.Round(thrust / (v.totalMass * Guidance.LocalGravity(v)), 2) + ")"
@@ -674,7 +674,9 @@ namespace AIBridge.Pilot
                 : flamed > 0 ? flamed + " engine" + (flamed == 1 ? "" : "s") + " flamed out" + (lost != null ? "; " + lost : "")
                 : dry > 0 ? "out of propellant"
                 : "no engine lit (" + engines + " aboard, none in the stages fired)";
-            Fail(what + " " + when + ": apoapsis " + Math.Round(o.ApA / 1000, 1) + " km, periapsis " + Math.Round(o.PeA / 1000, 1) + " km, stage " + v.currentStage);
+            string refused = v.currentStage > 0 ? AutoStager.WouldDropLiveEngine(v) : null;   // FORK: R4-368 (r4) -- why nothing was staged
+            Fail(what + " " + when + ": apoapsis " + Math.Round(o.ApA / 1000, 1) + " km, periapsis " + Math.Round(o.PeA / 1000, 1) + " km, stage " + v.currentStage
+                + (refused != null ? "; nothing staged: " + refused : ""));
         }
 
         void SetPhysicsWarp(bool on)
