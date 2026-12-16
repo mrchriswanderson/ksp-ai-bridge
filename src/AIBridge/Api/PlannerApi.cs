@@ -421,6 +421,14 @@ namespace AIBridge.Api
                 yield return Interplanetary(c, v, targetBody);
                 yield break;
             }
+            // FORK: R4-367 (r4) -- a craft or asteroid round the parent of the body orbited (an asteroid round the Sun from a Kerbin orbit):
+            // the interplanetary burn aimed at its closest pass (was refused: 'orbits The Sun, not Kerbin')
+            var targetCraft = target as Vessel;
+            if (o2 != null && o2.referenceBody != body && targetCraft != null && body.orbit != null && o2.referenceBody == body.referenceBody)
+            {
+                yield return InterplanetaryToCraft(c, v, targetCraft);
+                yield break;
+            }
             if (o2 == null || o2.referenceBody != body)
             {
                 string where = o2 != null ? Places.Name(o2.referenceBody) : "something else";
@@ -1124,6 +1132,142 @@ namespace AIBridge.Api
             c.Result = o;
         }
 
+        /// <summary>
+        /// FORK: R4-367 (r4) -- from a parking orbit to a craft or asteroid that orbits the parent of the body orbited (an asteroid round
+        /// the Sun from a Kerbin orbit): the window and the ejection burn as for a planet, aimed at the target's closest pass (it has
+        /// no sphere of influence to enter). The reply says the pass (distance, when, relative speed); the rest is correct on the way,
+        /// then match_velocity at the pass and approach.
+        /// </summary>
+        static IEnumerator InterplanetaryToCraft(Call c, Vessel v, Vessel target)
+        {
+            PatchedConicSolver solver = Solver(v);
+            Orbit park = v.orbit;
+            CelestialBody home = park.referenceBody;
+            CelestialBody sun = home.referenceBody;
+            string name = target.GetDisplayName();
+            if (park.eccentricity >= 1.0) throw new ApiException("Get into a closed parking orbit around " + Places.Name(home) + " first.");
+            Orbit oh = home.orbit, ot = target.GetOrbit();
+            if (ot.eccentricity >= 1.0) throw new ApiException(name + " is on an open path out of " + Places.Name(sun) + "'s reach: no transfer to it.");
+
+            double now = Planetarium.GetUniversalTime();
+            double mu = sun.gravParameter;
+            double r1 = oh.semiMajorAxis, r2 = ot.semiMajorAxis;
+            double transferTime = Math.PI * Math.Sqrt(Math.Pow((r1 + r2) / 2.0, 3) / mu);
+            double n1 = 2.0 * Math.PI / oh.period, n2 = 2.0 * Math.PI / ot.period;
+            double synodic = Math.Abs(n1 - n2) > 1e-15 ? 2.0 * Math.PI / Math.Abs(n1 - n2) : double.PositiveInfinity;
+
+            Vector3d normal = oh.GetOrbitNormal().normalized;
+            Vector3d p1 = oh.getRelativePositionAtUT(now), vel1 = oh.getOrbitalVelocityAtUT(now);
+            Vector3d p2 = ot.getRelativePositionAtUT(now);
+            p2 -= normal * Vector3d.Dot(p2, normal);
+            double lead = Vector3d.Angle(p1, p2) * Math.PI / 180.0;
+            if (Vector3d.Dot(p2, vel1) < 0) lead = 2.0 * Math.PI - lead;
+            double required = Math.PI - n2 * transferTime;
+            double wait = double.IsInfinity(synodic) ? 0 : n1 > n2 ? Mod(lead - required, 2.0 * Math.PI) / (n1 - n2) : Mod(required - lead, 2.0 * Math.PI) / (n2 - n1);
+            double leadS = EarliestLead(c, now, 600.0, out bool askedTime);
+            if (!double.IsInfinity(synodic)) wait = StepTo(wait, leadS, synodic);
+            else wait = Math.Max(wait, leadS);
+
+            double excess = Math.Abs(OrbitMath.SpeedAt(sun, r1, (r1 + r2) / 2.0) - OrbitMath.CircularSpeed(sun, r1));
+            double rPark = park.semiMajorAxis;
+            double dvGuess = Math.Sqrt(excess * excess + 2.0 * home.gravParameter / rPark) - OrbitMath.CircularSpeed(home, rPark);
+            double span = transferTime * 1.4;
+
+            ClearNodes(solver);
+            double ut0 = now + wait;
+            ManeuverNode node = solver.AddManeuverNode(ut0);
+            Func<double[], double> cost = x =>
+            {
+                node.UT = x[0];
+                node.DeltaV = new Vector3d(0, x.Length > 2 ? x[2] : 0, x[1]);
+                solver.UpdateFlightPlan();
+                Orbit cruise = PatchAround(node, sun);
+                if (cruise == null) return 1e16;
+                return OrbitMath.ClosestApproach(cruise, ot, cruise.StartUT, span, out double _);
+            };
+            double bestUT = ut0, bestCost = double.MaxValue;
+            const int slots = 48;
+            for (int n = 0; n < slots; n++)
+            {
+                double ut = ut0 + park.period * n / slots;
+                double value = cost(new[] { ut, dvGuess });
+                if (value < bestCost) { bestCost = value; bestUT = ut; }
+                if ((n & 3) == 0) yield return null;
+            }
+            double[] x0 = { bestUT, dvGuess, 0.0 };
+            yield return Search(x0, new[] { park.period / 300.0, 6.0, 4.0 }, new[] { 0.002, 0.0002, 0.0002 }, askedTime ? NotBefore(cost, now + leadS) : cost, 3000);
+            cost(x0);
+
+            host.Note("planned transfer to " + name + ": " + Math.Round(node.DeltaV.magnitude, 1) + " m/s in " + Span(node.UT - now));
+            var o = new JObj().Add("nodes", NavApi.Nodes(v));
+            o.Add("departure_in", Span(node.UT - now));
+            if (!double.IsInfinity(synodic)) o.Add("windows_every", Span(synodic));
+            var problems = new List<string>();
+            Orbit leg = PatchAround(node, sun);
+            if (leg == null) problems.Add("the burn does not take the craft out of " + Places.Name(home) + "'s reach");
+            else
+            {
+                double miss = OrbitMath.ClosestApproach(leg, ot, leg.StartUT, span, out double atUT);
+                Vector3d rel = leg.getOrbitalVelocityAtUT(atUT) - ot.getOrbitalVelocityAtUT(atUT);
+                o.Add("closest_approach", new JObj().Add("distance_m", Math.Round(miss)).Add("in", Span(atUT - now)).Add("ut", Math.Round(atUT))
+                    .Add("relative_speed_ms", Math.Round(rel.magnitude, 1)));
+                // (a pass further than a hundredth of the target's distance from the Sun is no window: a correction cannot make it up cheaply)
+                if (miss > 0.01 * r2) problems.Add("the closest pass is " + Math.Round(miss / 1e6) + " thousand km from " + name);
+            }
+            o.Add("next_step", "execute_node, warp out of " + Places.Name(home) + "'s reach (warp to=soi), then plan correct with " + name
+                + " still the target (it shrinks the pass to a few km), warp near the pass, match_velocity (it burns at the closest approach), then approach.");
+            Verdict(c, solver, node, o, problems, now, "Plan again for a later window (ut or in_seconds), or keep this burn (keep=true) and plan correct on the way.");
+            c.Result = o;
+        }
+
+        /// <summary>
+        /// FORK: R4-367 (r4) -- a correction toward a target craft round the same body (an asteroid, on the way out to it): the least
+        /// burn that brings the closest pass within the coming orbit nearest, at in_seconds / ut or two minutes from now.
+        /// </summary>
+        static IEnumerator CorrectToCraft(Call c, Vessel v, Vessel target)
+        {
+            PatchedConicSolver solver = Solver(v);
+            string name = target.GetDisplayName();
+            Orbit o1 = v.orbit, o2 = target.GetOrbit();
+            double now = Planetarium.GetUniversalTime();
+            double leadS = EarliestLead(c, now, 120.0, out bool _);
+            double burnUT = now + leadS;
+            double span = o1.eccentricity < 1.0 ? o1.period : 6 * 3600.0;
+            double before = OrbitMath.ClosestApproach(o1, o2, burnUT, span, out double beforeUT);
+            ClearNodes(solver);
+            ManeuverNode node = solver.AddManeuverNode(burnUT);
+            // x: prograde, normal, radial (m/s); a metre per second counts as 10 m of the miss, so the least burn wins among near misses
+            Func<double[], double> miss = x =>
+            {
+                node.DeltaV = new Vector3d(x[2], x[1], x[0]);
+                solver.UpdateFlightPlan();
+                Orbit after = node.nextPatch;
+                if (after == null) return 1e16;
+                double sp = after.eccentricity < 1.0 ? Math.Min(after.period, span * 1.5) : span;
+                return OrbitMath.ClosestApproach(after, o2, burnUT, sp, out double _);
+            };
+            Func<double[], double> cost = x => miss(x) + 10.0 * Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+            double[] x0 = { 0.0, 0.0, 0.0 };
+            yield return Search(x0, new[] { 2.0, 2.0, 2.0 }, new[] { 0.0005, 0.0005, 0.0005 }, cost, 4000);
+            double after0 = miss(x0);
+            Orbit post = node.nextPatch;
+            double sp0 = post != null && post.eccentricity < 1.0 ? Math.Min(post.period, span * 1.5) : span;
+            double atUT = beforeUT;
+            if (post != null) OrbitMath.ClosestApproach(post, o2, burnUT, sp0, out atUT);
+            var o = new JObj().Add("nodes", NavApi.Nodes(v)).Add("target", name).Add("burn_in", Span(burnUT - now))
+                .Add("dv_m_s", Math.Round(node.DeltaV.magnitude, 2))
+                .Add("closest_approach_before_m", Math.Round(before)).Add("closest_approach_m", Math.Round(after0)).Add("closest_approach_in", Span(atUT - now))
+                .Add("closest_approach_ut", Math.Round(atUT));
+            if (post != null)
+                o.Add("relative_speed_ms", Math.Round((post.getOrbitalVelocityAtUT(atUT) - o2.getOrbitalVelocityAtUT(atUT)).magnitude, 1));
+            var problems = new List<string>();
+            if (after0 >= before - 1) problems.Add("no burn brings the pass nearer than " + Math.Round(before / 1000.0, 1) + " km");
+            o.Add("next_step", "execute_node, warp to a few minutes before the closest approach, then match_velocity (it burns at the pass) and approach; plan correct again on the way if the pass has grown.");
+            host.Note("planned a correction toward " + name + ": " + Math.Round(node.DeltaV.magnitude, 2) + " m/s, pass " + Math.Round(after0 / 1000.0, 1) + " km");
+            Verdict(c, solver, node, o, problems, now, "Plan it later (in_seconds) or from nearer.");
+            c.Result = o;
+        }
+
         // ---------------------------------------------------------------- mid-course correction
 
         /// <summary>
@@ -1135,6 +1279,12 @@ namespace AIBridge.Api
             PatchedConicSolver solver = Solver(v);
             CelestialBody body;
             string bodyName = c.Args.Str("body");
+            // FORK: R4-367 (r4) -- a target craft (an asteroid) round the same body: the burn that brings its closest pass nearest
+            if (string.IsNullOrEmpty(bodyName) && v.targetObject is Vessel tv && tv.GetOrbit() != null && tv.GetOrbit().referenceBody == v.orbit.referenceBody)
+            {
+                yield return CorrectToCraft(c, v, tv);
+                yield break;
+            }
             if (!string.IsNullOrEmpty(bodyName))
             {
                 body = Places.Body(bodyName);

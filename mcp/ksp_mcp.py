@@ -1624,7 +1624,9 @@ def t_ascent(a):
       circularize (at apoapsis or periapsis); set_apoapsis / set_periapsis (altitude_km, burning at the
       opposite apsis); transfer (to the current target: a moon of the body you orbit such as the Mun,
       another vessel in the same orbit system, or another planet when you are in a parking orbit; waits
-      for the right departure time and tunes the burn for an encounter with periapsis_km at the target);
+      for the right departure time and tunes the burn for an encounter with periapsis_km at the target;
+      an asteroid or craft round your body's parent from a parking orbit (an asteroid round the Sun from
+      Kerbin): aimed at its closest pass, the reply's closest_approach and windows_every);
       rendezvous (with a target craft on nearly the same orbit, a few km away: a phasing burn so that
       it is met after one to eight orbits; the result's meet_in_s says when: plan
       match_velocity with in_seconds then; transfer would wait days for the phase to come round;
@@ -1635,7 +1637,8 @@ def t_ascent(a):
       phasing burn is half an orbit on (one burn alone missed by the height gap, 2.6 km); execute both,
       then match_velocity);
       correct (a small mid-course burn that restores periapsis_km at the target body, or at 'body' such
-      as Kerbin on the way home; use it after any long transfer burn; on the way out to a moon with no
+      as Kerbin on the way home; use it after any long transfer burn; with a craft or asteroid as the
+      target round the same body: the least burn that brings its closest pass nearest, then match_velocity; on the way out to a moon with no
       in_seconds or ut it tries 600 s from now and the coast's cheap point, at each the least burn that
       gives the periapsis, keeps the cheapest that passes, and says so in 'tried' and 'when'; inclination_deg sets the arrival's inclination there too
       (90 = over the poles), both in one burn. With lat and lon, place or target on a world with air it
