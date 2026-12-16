@@ -659,7 +659,11 @@ namespace AIBridge.Api
                     {
                         notDone++;
                         List<string> reasons = WhyNot(x, v);
-                        if (said.Count > 0) reasons.Insert(0, "the game said: " + string.Join(" / ", said.ToArray()));   // FORK: R4-217 (r4)
+                        if (said.Count > 0)
+                        {
+                            reasons.Remove("nothing changed (reason unknown)");   // FORK: R4-353 (r4) -- the game's own words are the reason
+                            reasons.Insert(0, "the game said: " + string.Join(" / ", said.ToArray()));   // FORK: R4-217 (r4)
+                        }
                         string likely = string.Join("; ", reasons.ToArray());
                         outcome += "; likely: " + likely;
                         if (why == null) why = likely;
@@ -722,6 +726,7 @@ namespace AIBridge.Api
             public readonly List<string> Offered = new List<string>();
             public readonly List<string> Readouts = new List<string>();
             public readonly Dictionary<string, string> Values = new Dictionary<string, string>();
+            public readonly Dictionary<string, bool> Flags = new Dictionary<string, bool>();   // FORK: R4-353 (r4) -- on/off fields by their field name
         }
 
         /// <summary>One button pressed or action run: the line of the reply that says it (At), and its module as it was before.</summary>
@@ -778,6 +783,7 @@ namespace AIBridge.Api
                 object value;
                 try { value = f.GetValue(m); } catch { continue; }
                 if (value is float || value is double) continue;
+                if (value is bool flag) s.Flags[f.name] = flag;   // FORK: R4-353 (r4)
                 string name = Loc(f.guiName);
                 s.Readouts.Add(name);
                 s.Values[name] = value == null ? "" : Loc(value.ToString());
@@ -804,11 +810,43 @@ namespace AIBridge.Api
             {
                 foreach (string name in now.Readouts)
                     if (x.Before.Values.TryGetValue(name, out string was) && was != now.Values[name]) return "done (" + name + ": " + was + " -> " + now.Values[name] + ")";
+                // FORK: R4-353 (r4) -- a robotic part's lock switch that left its flag as it was: 'not checked' read as success
+                // (six hinges locked on the pad: one line 'Locked: False -> True', five 'not checked', three of them still unlocked: the
+                // game refused, 'Cannot Lock Robotic part, Servo is moving')
+                string pressed = x.Action != null ? Loc(x.Action.guiName) : x.Event != null ? Loc(x.Event.guiName) : null;
+                string robotic = RoboticSwitch(m, pressed, x.Before, out bool wanted, out bool already);
+                if (robotic != null)
+                {
+                    if (already) return "done (" + robotic + " was already " + wanted + ")";
+                    kind = 0;
+                    return "NOT DONE: " + robotic + " stays " + !wanted + (wanted ? " (a servo holding a load often cannot lock until it is still: lock it in orbit, or build it locked with servoIsLocked)" : "");
+                }
                 kind = -1;
                 return "not checked (what it does cannot be read from the part)";
             }
             kind = 0;
             return "NOT DONE: nothing changed (" + x.Before.Look + ")";
+        }
+
+        /// <summary>
+        /// FORK: R4-353 (r4) -- for a robotic part (hinge, piston, rotation servo, rotor) pressed with a lock switch ("Engage Servo Lock",
+        /// "Disengage Servo Lock", "Toggle Locked"): the flag it works on (servoIsLocked), the value it asks for, and whether the flag was
+        /// at it already before the press; null for any other part or button. (Not the motor switches: "Disengage Motor Drive" turns
+        /// servoMotorIsEngaged off only after the 1 s the check waits, so a NOT DONE there would be false.)
+        /// </summary>
+        static string RoboticSwitch(PartModule m, string pressed, Seen before, out bool wanted, out bool already)
+        {
+            wanted = false; already = false;
+            if (m == null || before == null || string.IsNullOrEmpty(pressed) || !m.moduleName.StartsWith("ModuleRobotic", StringComparison.Ordinal)) return null;
+            string text = pressed.ToLowerInvariant();
+            string field = text.Contains("lock") ? "servoIsLocked" : null;
+            if (field == null || !before.Flags.TryGetValue(field, out bool was)) return null;
+            if (text.StartsWith("disengage")) wanted = false;
+            else if (text.StartsWith("engage")) wanted = true;
+            else if (text.StartsWith("toggle")) wanted = !was;
+            else return null;
+            already = was == wanted && !text.StartsWith("toggle");
+            return "Locked";
         }
 
         static string Missing(List<string> these, List<string> from)
