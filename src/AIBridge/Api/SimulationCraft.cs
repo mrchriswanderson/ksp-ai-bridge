@@ -583,6 +583,11 @@ namespace AIBridge.Api
             if (v.loaded) where.Add("height_above_ground_m", Round(v.radarAltitude, 1));
             o.Add("position", where);
             if (!v.LandedOrSplashed && v.situation != Vessel.Situations.PRELAUNCH) o.Add("orbit", OrbitNow(v));
+            // FORK: R4-362 (r4) -- a craft whose last part is gone read only "parts 0, mass 0": a capsule placed nose first into
+            // Eve's air burnt up in 15 s (its parts' 'part destroyed' events said so) and was taken for a craft spawned empty
+            if (v.loaded && v.parts.Count == 0)
+                o.Add("destroyed", "'" + v.GetDisplayName() + "' has no parts left: it was destroyed (burnt, broken up or crashed; ksp_events "
+                    + "has each 'part destroyed' and 'structural failure' with the reason). Fly another craft (ksp_vessels switch) or ksp_sim spawn a new one.");
             if (v.loaded)
             {
                 Vector3d flat = Vector3d.Exclude(Guidance.Up(v), v.srf_velocity);
@@ -639,4 +644,6 @@ namespace AIBridge.Api
 //                     motor (four kept separation motors lifted a lander being lowered); the
 //                     parts drop_stages_to takes off named before they go (the list was
 //                     empty); their joints quiet in the flight log for two frames more.
+// 2026-12-16 - 1.0.3: R4-362 (r4): state says when the craft has no parts left (destroyed,
+//                     with where to read why) instead of only parts 0 and mass 0.
 //-------------------------------------------------------------------------------------/
