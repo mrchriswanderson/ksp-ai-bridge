@@ -1978,8 +1978,11 @@ def t_fly(a):
       2 km, ideally 200 m, and nearly at rest relative to you.
       Needs RCS thrusters, monopropellant and a free port of the same size on each vessel. A target that is
       turning slowly is followed round (up to about 12 degrees a second; steadier is cheaper), and roll is
-      matched then, or whenever you give roll (degrees between the two ports' "up" marks). Returns at
-      once; ksp_wait until={"program_done": true}. action=undock releases a docked port (the vessel becomes
+      matched then, or whenever you give roll (degrees between the two ports' "up" marks). The TARGET holds
+      an attitude (ksp_attitude anti_target or any other hold) only while it is the active vessel: after you
+      switch to the docking craft it turns slowly (0.07-0.1 degrees a second in a test), so dock soon after
+      the switch; a quick approach to about 100 m and then the docking costs less monopropellant than a slow
+      one that keeps following the turning port. Returns at once; ksp_wait until={"program_done": true}. action=undock releases a docked port (the vessel becomes
       two; the reply names the other half). action=abort stops a running docking (or Klaw grab) with a BRAKE:
       it brakes to rest against the target on RCS, still facing it, then ends ("aborted as asked: at rest
       N m from the port"); ksp_wait until={"program_done": true}. Do not stop a closing craft by turning RCS
