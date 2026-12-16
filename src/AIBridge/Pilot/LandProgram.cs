@@ -43,6 +43,11 @@ namespace AIBridge.Pilot
         // FORK: R4-360 (r4) -- the creep's turn-round time from how fast this craft turns (read once a second), and since when the
         // braking first came within 50 m of the spot (the chase limit)
         double turnRound = 4.0, turnRoundUt = -1, creepSince = -1;
+        // FORK: R4-360 (r4) -- after a drop by the chase limit the walk back is faster (WalkVelocity): up to WalkBack m/s, the distance
+        // over walkTau s. At the normal walk (0.25 m/s) a test drop 40 m out at 3 m/s away from the spot drifted to 98 m while the slow
+        // craft took its drift out and landed 52 m off
+        const double WalkBack = 2.0;
+        double walkMax = Walk, walkTau = 20.0;
 #if DEV
         static bool devOldCreep;
         /// <summary>Dev (R4-360): "on" flies the braking's creep the old way (4 s turn-round, no chase limit, no thrust while turning
@@ -854,9 +859,10 @@ namespace AIBridge.Pilot
             {
                 ap.SetThrottle(0);
                 state = State.Drop;
+                walkMax = WalkBack; walkTau = Math.Max(30.0, 3.0 * turnRound);
                 ap.Log.Add("landing: stopping over " + TargetLabel + " has taken " + Math.Round(chase) + " s since it first came within 50 m (the craft takes about " + Math.Round(turnRound, 1)
                     + " s to turn round" + (turnRound > 4.05 ? ": it turns slowly" : "") + "); descending from here, " + Math.Round(distance) + " m from it at " + Math.Round(horizontalSpeed, 1) + " m/s across the ground, "
-                    + Math.Round(height) + " m up: the drift comes out on the way down and the final descent steers the rest");
+                    + Math.Round(height) + " m up: the drift comes out on the way down and it walks back toward the spot at up to " + WalkBack + " m/s (the distance over " + Math.Round(walkTau) + " s)");
                 return true;
             }
             // FORK: R4-91 v3 (r4) -- still away from the spot (200 m or more): the final descent only below 100 m; else 300 m as before
@@ -1146,9 +1152,9 @@ namespace AIBridge.Pilot
 
         /// <summary>
         /// (R4-151) The speed across the ground wanted from the end of the braking down: toward the spot at a walk, slowing over its
-        /// last 5 m; none without a spot.
+        /// last 5 m; none without a spot. (R4-360) After a drop by the chase limit, faster: up to WalkBack m/s, the distance over walkTau s.
         /// </summary>
-        Vector3d WalkVelocity() => HasTarget && !double.IsNaN(distance) && distance > 0.5 ? toTarget * Math.Min(Walk, distance / 20.0) : Vector3d.zero;
+        Vector3d WalkVelocity() => HasTarget && !double.IsNaN(distance) && distance > 0.5 ? toTarget * Math.Min(walkMax, distance / walkTau) : Vector3d.zero;
 
         /// <summary>
         /// (R4-151) The share of the engines' thrust the final descent is flown at: a thrust-to-weight of FinalTwr here, all of it when
