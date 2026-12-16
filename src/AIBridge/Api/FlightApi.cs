@@ -513,7 +513,7 @@ namespace AIBridge.Api
                 // FORK: R4-148 (r4) -- the craft taken before the stage fires, to say afterwards what it did; the stage is the one the
                 // game fires (its stage manager's current stage less one, which v.currentStage follows); upstream: "activated stage " + (v.currentStage - 1)
                 staging = new StageReport(v);
-                ap.Stager.Fire(ap, "ksp_control stage=true");   // FORK: R4-173 (r4) -- the reason in the stage event (was "commanded")
+                ap.Stager.Fire(ap, "ksp_control stage=true", asked: true);   // FORK: R4-173 (r4) -- the reason in the stage event (was "commanded"); R4-368 v2: never refused
             }
 
             if (done.Count == 0 && staging == null) throw new ApiException("Nothing to do. Give at least one of: throttle, stage, sas, sas_mode, rcs, gear, lights, brakes, abort, action_group, pitch/yaw/roll/x/y/z.");

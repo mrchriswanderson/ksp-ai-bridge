@@ -90,14 +90,22 @@ namespace AIBridge.Pilot
             !NextStageHoldsParachute(v) && NextStageHas(v, p => p.FindModuleImplementing<ModuleEngines>() is ModuleEngines e && e.stagingEnabled);   // FORK: R4-368 (r4) -- staging on
 
         /// <summary>Fires the next stage for a program. False when it was refused (R4-368: it would drop an engine that can still burn;
-        /// the reason is in the flight log, and <see cref="WouldDropLiveEngine"/> gives it).</summary>
-        public bool Fire(Autopilot ap, string why)
+        /// the reason is in the flight log, and <see cref="WouldDropLiveEngine"/> gives it). asked: the AI's own staging (ksp_control
+        /// stage, a plan's stage step), never refused: what it drops that still had propellant is only logged.</summary>
+        public bool Fire(Autopilot ap, string why, bool asked = false)
         {
             wantSince = -1f;
             lastStagedAt = Time.realtimeSinceStartup;
             Vessel v = FlightGlobals.ActiveVessel;
             if (RelightShutdown(ap, v, why)) return true;   // FORK: R4-221 (r4)
-            if (Refuse(ap, v)) return false;   // FORK: R4-368 (r4)
+            // FORK: R4-368 v2 (r4) -- the AI's own staging went through the refusal too: "ksp_control stage" (which the refusal itself
+            // advised) did nothing twice under a flamed-out Mainsail, and the AI had to decouple by hand
+            if (asked)
+            {
+                string drops = v != null ? WouldDropLiveEngine(v) : null;
+                if (drops != null) ap?.Log.Add("staged as asked (" + why + "), though " + drops.Substring(0, drops.IndexOf(';') > 0 ? drops.IndexOf(';') : drops.Length));
+            }
+            else if (Refuse(ap, v)) return false;   // FORK: R4-368 (r4)
             ActivateNextStage(ap, why);
             return true;
         }
@@ -127,7 +135,7 @@ namespace AIBridge.Pilot
 
         /// <summary>R4-368: null when firing the next stage throws away no engine that could still burn; else what it would drop and what to do.
         /// An engine counts when it burns now, or is not dry (its propellant reachable); not when the same stage lights it (a separatron, an
-        /// escape tower), nor when it has flamed out for want of propellant.</summary>
+        /// escape tower), nor when it has flamed out (v2: a lit engine that has flamed out, whatever its tanks still read).</summary>
         public static string WouldDropLiveEngine(Vessel v)
         {
             int next = v.currentStage - 1;
@@ -152,6 +160,10 @@ namespace AIBridge.Pilot
                     if (p.inverseStage == next && e.stagingEnabled) { litByNext = true; break; }
                     if (!e.stagingEnabled) staged = false;
                     if (e.EngineIgnited && !e.flameout) { canBurn = isLit = true; continue; }
+                    // FORK: R4-368 v2 (r4) -- a lit engine that has flamed out cannot burn: a Mainsail whose Jumbo ran out of fuel with a
+                    // little oxidizer left (and a trace of fuel the game cannot draw) read "has propellant (not lit)", and every booster
+                    // stage on round 12 was refused; the engine's own flame-out is the game's word that it can get no more
+                    if (e.EngineIgnited && e.flameout) continue;
                     if (Guidance.DryPropellant(e) == null) canBurn = true;
                 }
                 if (litByNext || !canBurn) continue;
