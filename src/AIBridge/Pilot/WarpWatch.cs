@@ -340,6 +340,14 @@ namespace AIBridge.Pilot
         {
             why = null;
             v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out double ec, out double max);
+            // FORK: R4-354 (r4) -- the readings so far are no use when the clock moved more since the last call than one frame at this
+            // warp can move it (a jump: ksp_sim time, a forced sync, a quickload) or the watch did not run for a while (between warps).
+            // A craft's 'one frame' was taken as the time since its last reading: after a ksp_sim time jump of 294.6 days a landing's
+            // warp to its burn stopped at 210 of 210 EC, 'one frame at this warp is about 294.6 days'
+            float rateNow = Math.Max(1f, TimeWarp.CurrentRate);
+            double frameMax = Math.Max(rateNow, ecLastRate) * Math.Max(UnityEngine.Time.maximumDeltaTime, 0.02f) * 1.5 + 1.0;
+            bool jumped = !double.IsNaN(ecLastCallUT) && (Math.Abs(now - ecLastCallUT) > frameMax || real - ecLastCallReal > 2f);
+            ecLastCallUT = now; ecLastCallReal = real; ecLastRate = rateNow;
             if (max <= 0) return double.NaN;
             double floor = 0.05 * max;
             // (told once at the floor: no stop again until the charge is back above 10 %, so a warp to sunrise can be made; per craft)
@@ -365,7 +373,7 @@ namespace AIBridge.Pilot
             // EC/s" with nothing drawing (three times in one crewed flight)
             bool panels = PanelsOut(v);
             bool shade = panels && Shadowed(v);   // FORK: R4-242 (r4)
-            if (last < 0 || now < ecUTs[last] || v.id != ecVessel || Math.Abs(max - ecMaxSeen) > 1e-3 * Math.Max(1.0, max))
+            if (last < 0 || now < ecUTs[last] || v.id != ecVessel || Math.Abs(max - ecMaxSeen) > 1e-3 * Math.Max(1.0, max) || jumped)
             {
                 ecVessel = v.id; belowTold = false; ecMaxSeen = max; ecShade = shade;
                 steepestFall = 0; longestFrame = 0; coarseCut = false;
@@ -488,6 +496,9 @@ namespace AIBridge.Pilot
         static bool ecShade;   // FORK: R4-242 (r4) -- (and, with panels out, whether it was in a world's shadow then)
         static double steepestFall, longestFrame;   // FORK: R4-242 v2 (r4) -- (coarse warp, panels out: the worst fall per game second and the longest frame seen)
         static bool coarseCut;   // (and whether the stop standing came from that rule)
+        // FORK: R4-354 (r4) -- the game and real clocks and the warp rate at the last call, to tell a frame from a jump
+        static double ecLastCallUT = double.NaN;
+        static float ecLastCallReal, ecLastRate = 1f;
 
         /// <summary>
         /// R4-153 (review): solar panels out and none of them making charge, in a shadow or at night: the sun comes back.
