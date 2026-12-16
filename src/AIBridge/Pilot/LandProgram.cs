@@ -40,6 +40,15 @@ namespace AIBridge.Pilot
         // FORK: R4-142 v2 (r4) -- the seconds the braking curve allows for turning the engine round at its end, now on airless bodies too
         // (upstream: a constant inside BrakeToTarget, used through thin air only); Coast starts the braking on the same curve
         const double Swing = 2.0;
+        // FORK: R4-360 (r4) -- the creep's turn-round time from how fast this craft turns (read once a second), and since when the
+        // braking first came within 50 m of the spot (the chase limit)
+        double turnRound = 4.0, turnRoundUt = -1, creepSince = -1;
+#if DEV
+        static bool devOldCreep;
+        /// <summary>Dev (R4-360): "on" flies the braking's creep the old way (4 s turn-round, no chase limit, no thrust while turning
+        /// above 30 m/s), for a before/after on one craft.</summary>
+        public static string DevOldCreep(string arg) { devOldCreep = arg == "on"; return "old creep " + (devOldCreep ? "on (old)" : "off (new)"); }
+#endif
         // FORK: R4-91 v2 (r4) -- the arrival is steep (a hop's arc): braked against the direction of travel, as through thin air
         bool steepArrival;
         // FORK: R4-192 (r4) -- ballistic hops flown toward a far spot instead of a hover-and-creep, when the hop burn began
@@ -826,6 +835,30 @@ namespace AIBridge.Pilot
                 ap.Log.Add("stopped " + Math.Round(distance) + " m from " + TargetLabel + ", " + Math.Round(height) + " m up; descending");
                 return true;
             }
+            // FORK: R4-360 (r4) -- a limit on stopping over the spot. The braking holds the height while it creeps to within 25 m at under
+            // 1.5 m/s; a craft that turns slowly overshot on every pass (a 42.6 t stack on two Terriers, about 1.2 deg/s²: 332 s within 200 m
+            // of the spot, 2-60 m off at 1-6 m/s, hovering 3 km up until the oxidizer ran out). Counted from the first time it comes within
+            // 50 m (it has arrived; a creep in from 200 m takes a light Minmus lander 45-60 s): after four turn-round times (45 s at least) it
+            // descends from under 100 m at under 3 m/s, after twice that from under 200 m at under 5 m/s. The drop walks toward the spot and
+            // the final descent steers the rest of the way (up to 8 m/s across the ground).
+            double now = Planetarium.GetUniversalTime();
+            if (now - turnRoundUt > 1.0 || turnRoundUt < 0) { turnRoundUt = now; turnRound = TurnRoundTime(v); }
+            bool oldCreep = false;
+#if DEV
+            oldCreep = devOldCreep;
+            if (oldCreep) turnRound = 4.0;
+#endif
+            if (distance < 50 && creepSince < 0) creepSince = now;
+            double chase = creepSince < 0 ? 0 : now - creepSince, chaseLimit = Math.Max(45.0, 4.0 * turnRound);
+            if (!oldCreep && ((chase > chaseLimit && distance < 100 && horizontalSpeed < 3.0) || (chase > 2.0 * chaseLimit && distance < 200 && horizontalSpeed < 5.0)))
+            {
+                ap.SetThrottle(0);
+                state = State.Drop;
+                ap.Log.Add("landing: stopping over " + TargetLabel + " has taken " + Math.Round(chase) + " s since it first came within 50 m (the craft takes about " + Math.Round(turnRound, 1)
+                    + " s to turn round" + (turnRound > 4.05 ? ": it turns slowly" : "") + "); descending from here, " + Math.Round(distance) + " m from it at " + Math.Round(horizontalSpeed, 1) + " m/s across the ground, "
+                    + Math.Round(height) + " m up: the drift comes out on the way down and the final descent steers the rest");
+                return true;
+            }
             // FORK: R4-91 v3 (r4) -- still away from the spot (200 m or more): the final descent only below 100 m; else 300 m as before
             // (ground rising toward the spot took a walking lander under 300 m 440 m short, and the final descent cannot steer there)
             if (height < (distance >= 200 ? 100 : 300) && descentRate > 5) { state = State.FinalDescent; return true; }
@@ -885,7 +918,7 @@ namespace AIBridge.Pilot
                 }
                 double creep = Math.Min(Math.Min(2.0, usable), Math.Max(0.3, 0.6 * gravity));
                 double creepDecel = 0.5 * creep;
-                const double turnRound = 4.0;
+                // FORK: R4-360 (r4) -- turnRound: this craft's (TurnRoundTime, 4 s at least; was a constant 4 s)
                 double creepSpeed = Math.Min(25.0, Math.Sqrt(creepDecel * creepDecel * turnRound * turnRound + 2.0 * creepDecel * room) - creepDecel * turnRound);
                 alongAccel = OrbitMath.Clamp((creepSpeed - along) / 2.0, -usable, Math.Min(usable, creep + Math.Max(0, -along) / 2.0));
             }
@@ -909,7 +942,14 @@ namespace AIBridge.Pilot
             // FORK: R4-142 v2 (r4) -- slow (under 30 m/s across the ground) and still turning: the share of the push that goes where it
             // should (the cosine of the error), not 0. With the throttle at 0 the engine's gimbal gives no turning force: that lander
             // turned on its reaction wheel alone at about 1 deg/s² and fell at up to 1.5 m/s more each second while it turned
-            double share = aligned ? 1.0 : horizontalSpeed < 30.0 && !double.IsNaN(ap.AngleError) ? Math.Max(0.0, Math.Cos(ap.AngleError * Math.PI / 180.0)) : 0.0;
+            // FORK: R4-360 (r4) -- at any speed (R4-142 v2: under 30 m/s only). Above it the throttle went to 0 while the error was over 45
+            // degrees: a slow-turning stack whose pointing wandered 30-57 degrees at 31-41 m/s came back on its small reaction wheel alone,
+            // 12 s with no braking, and passed the spot at 25 m/s
+            bool shareFast = true;
+#if DEV
+            if (devOldCreep) shareFast = false;
+#endif
+            double share = aligned ? 1.0 : (horizontalSpeed < 30.0 || shareFast) && !double.IsNaN(ap.AngleError) ? Math.Max(0.0, Math.Cos(ap.AngleError * Math.PI / 180.0)) : 0.0;
             ap.SetThrottle(OrbitMath.Clamp(thrust.magnitude / thrustAccel, 0.0, 1.0) * share);
             return true;
         }
@@ -1058,6 +1098,24 @@ namespace AIBridge.Pilot
                 }
             }
             catch (Exception) { }
+        }
+
+        /// <summary>
+        /// FORK: R4-360 (r4) -- the seconds the braking's creep allows for turning round: a 45 degree turn from rest to rest at the turning
+        /// force the craft has now (reaction wheels, and the gimbals at this thrust: the creep holds the height, so about the hover's),
+        /// 4 s at least (the old fixed figure, which light landers keep) and 15 s at most.
+        /// </summary>
+        static double TurnRoundTime(Vessel v)
+        {
+            try
+            {
+                Vector3 torque = Autopilot.AvailableTorque(v);
+                Vector3 moi = v.MOI;
+                double a = Math.Min(torque.x / Math.Max(moi.x, 1e-3f), torque.z / Math.Max(moi.z, 1e-3f));   // rad/s², pitch and yaw
+                if (!(a > 1e-4)) return 15.0;
+                return OrbitMath.Clamp(2.0 * Math.Sqrt(45.0 * Math.PI / 180.0 / a), 4.0, 15.0);
+            }
+            catch (Exception) { return 4.0; }
         }
 
         /// <summary>FORK: R4-311 (r4) -- the parts touching the ground at the first touchdown, each with its bearing from the craft's

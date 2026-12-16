@@ -859,7 +859,10 @@ namespace AIBridge.Api
             // rounded, and the node and periapsis angles were missing: a turn of the orbit round the planet's axis showed in no column),
             // and the next patch the game predicts (an encounter's periapsis, read on every row, shows when that reading moved)
             "lan_deg", "argpe_deg", "inc_fine_deg", "ecc_fine", "sma_m", "mean_anomaly_deg",
-            "next_patch", "next_body", "next_pe_m", "next_in_s"
+            "next_patch", "next_body", "next_pe_m", "next_in_s",
+            // FORK: R4-360 (r4) -- under any attitude hold (a program's too): how far the nose is from where the hold points it, and where
+            // that is (hold_deg above is the set angle of two holds only; a landing's braking showed no pointing in any column)
+            "point_err_deg", "point_to_pitch_deg", "point_to_heading_deg"
         };
 
         static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
@@ -935,6 +938,7 @@ namespace AIBridge.Api
             c.Add(double.IsNaN(mg) ? "" : Num(mg, 2)); c.Add(double.IsNaN(me) ? "" : Num(me, 2));
             c.Add(offAir);   // FORK: R4-252 v2 (r4)
             OrbitColumns(c, orbit ? o : null);   // FORK: R4-356 (r4)
+            PointColumns(c, v);   // FORK: R4-360 (r4)
             // FORK: R4-246 (r4) -- the first time in a mission the two differ by over 0.3 m in pressing air, every part's share goes to
             // KSP.log (aeroplanes read 0.6 m apart with no event: elevons' trim, or the wings' own figures)
             // FORK: R4-246 (r4) -- also when only the estimate as it was before 2026-12-14 differs (body lift not square to the airflow, no
@@ -1321,6 +1325,35 @@ namespace AIBridge.Api
         static string Num(double d, int places) => double.IsNaN(d) || double.IsInfinity(d) ? "" : Math.Round(d, places).ToString(CultureInfo.InvariantCulture);
 
         /// <summary>
+        /// FORK: R4-360 (r4) -- point_err_deg (the angle between the nose and where the attitude hold points it, as the autopilot steers
+        /// by it), point_to_pitch_deg and point_to_heading_deg (that direction above the horizon and its compass heading). Empty with no
+        /// hold on this craft.
+        /// </summary>
+        static void PointColumns(List<string> c, Vessel v)
+        {
+            try
+            {
+                Autopilot ap = Autopilot.I;
+                if (ap != null && ap.Mode != AttitudeMode.Off && ap.Vessel == v)
+                {
+                    Vector3d d = Guidance.Direction(v, ap);
+                    if (d.sqrMagnitude > 1e-12)
+                    {
+                        d = d.normalized;
+                        Vector3d up = Guidance.Up(v);
+                        double pitch = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Vector3d.Dot(d, up)))) * 180.0 / Math.PI;
+                        double heading = Math.Atan2(Vector3d.Dot(d, Guidance.East(v)), Vector3d.Dot(d, Guidance.North(v))) * 180.0 / Math.PI;
+                        if (heading < 0) heading += 360.0;
+                        c.Add(Num(ap.AngleError, 1)); c.Add(Num(pitch, 1)); c.Add(pitch > 89.5 ? "" : Num(heading, 0));
+                        return;
+                    }
+                }
+            }
+            catch (Exception) { }
+            c.Add(""); c.Add(""); c.Add("");
+        }
+
+        /// <summary>
         /// FORK: R4-356 (r4) -- lan_deg .. mean_anomaly_deg (the orbit in full, the mean anomaly at this row's time) and next_patch ..
         /// next_in_s (how the game's predicted path goes on: the kind of change at the end of this patch, the body of the next one, its
         /// periapsis and how long until the change). Empty when landed, splashed or with no orbit; the next_* columns also when the
@@ -1435,6 +1468,8 @@ namespace AIBridge.Api
 // 2026-12-10 - 1.10.0: cs67 Release 2 (r4): MarkSimulated takes a craft that is not loaded
 //                     (its mission from its stored root part) or a mission id (a craft just
 //                     spawned or copied by Simulation mode).
+// 2026-12-16 - R4-360 (r4): point_err_deg, point_to_pitch_deg, point_to_heading_deg in samples.csv (PointColumns): under any
+//   attitude hold, a program's included, the angle between the nose and where the hold points it, and that direction.
 // 2026-12-14 - R4-246 (r4): the aero check line gives the air's density times the speed, the estimate as it was before
 //   (the old way), and for the 8 most different parts each one's drag and body lift in both reckonings (AirApi.Detail); it
 //   also fires when only the old way differs, so a closed gap still shows.

@@ -727,6 +727,7 @@ namespace AIBridge.Api
             public readonly List<string> Readouts = new List<string>();
             public readonly Dictionary<string, string> Values = new Dictionary<string, string>();
             public readonly Dictionary<string, bool> Flags = new Dictionary<string, bool>();   // FORK: R4-353 (r4) -- on/off fields by their field name
+            public bool ControlHere;   // FORK: R4-361 (r4) -- the craft is controlled from this part (its 'Control from Here')
         }
 
         /// <summary>One button pressed or action run: the line of the reply that says it (At), and its module as it was before.</summary>
@@ -776,6 +777,7 @@ namespace AIBridge.Api
         static Seen See(PartModule m)
         {
             var s = new Seen { Look = PartChanges.Look(m, true), Vessel = m.part != null ? m.part.vessel : null };
+            try { s.ControlHere = s.Vessel != null && s.Vessel.GetReferenceTransformPart() == m.part; } catch (Exception) { }   // FORK: R4-361 (r4)
             foreach (BaseEvent e in m.Events) if (Usable(e)) s.Offered.Add(Loc(e.guiName));
             foreach (BaseField f in m.Fields)
             {
@@ -802,6 +804,13 @@ namespace AIBridge.Api
             if (x.Before == null) { kind = -1; return "not checked"; }
             if (x.Before.Vessel != null && p.vessel != x.Before.Vessel) return "done (the part is now on " + p.vessel.GetDisplayName() + ")";
             Seen now = See(m);
+            // FORK: R4-361 (r4) -- 'Control from Here' changes the craft, not the part's own state or menu: it read 'NOT DONE: nothing
+            // changed' (with a wrong 'only to a kerbal on EVA' reason) while the control point had moved, and a landing's check of the
+            // nose passed right after
+            if (now.ControlHere && !x.Before.ControlHere) return "done (the craft is now controlled from this part)";
+            string pressedText = x.Action != null ? Loc(x.Action.guiName) : x.Event != null ? Loc(x.Event.guiName) : "";
+            if (now.ControlHere && x.Before.ControlHere && pressedText.IndexOf("control from here", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "done (the craft was already controlled from this part)";
             if (now.Look != null && x.Before.Look != null && now.Look != x.Before.Look) return "done (" + PartChanges.Said(m, x.Before.Look, now.Look) + ")";
             string added = Missing(now.Offered, x.Before.Offered), gone = Missing(x.Before.Offered, now.Offered);
             if (added != null) return "done (its menu now offers " + added + ")";
@@ -878,8 +887,10 @@ namespace AIBridge.Api
                     + ": the game may ask for a particular kind of kerbal for this button (its own message, when it shows one, is given above)");
                 return why;
             }
-            if (e != null && e.externalToEVAOnly) why.Add("the game offers this button only to a kerbal on EVA beside the part");
-            if (e != null && !e.guiActive && e.guiActiveUnfocused) why.Add("the game offers this button only from outside the craft flown (a kerbal or another craft near the part)");
+            // FORK: R4-361 (r4) -- only for a button offered from outside the craft: the game marks most buttons EVA-only by default, a
+            // flag it reads only for buttons shown to a craft not flown ('Control from Here' got this reason from the craft flown)
+            if (e != null && e.externalToEVAOnly && !e.guiActive && e.guiActiveUnfocused) why.Add("the game offers this button only to a kerbal on EVA beside the part");
+            else if (e != null && !e.guiActive && e.guiActiveUnfocused) why.Add("the game offers this button only from outside the craft flown (a kerbal or another craft near the part)");
             if (v != null)
             {
                 Charge(v, out double ec, out double ecMax);
