@@ -17,6 +17,13 @@ namespace AIBridge.Pilot
         public string Label;
         public double Speed = 8;
         public double StopDistance = 12;
+        // FORK: R4-380 (r4) -- the vessel named as the target (null when driving to a spot): followed where it stands, not an obstacle,
+        // the distance to it the gap between the two craft. Before: the look-ahead counted its parts as an obstacle at least 14 m out,
+        // so a stop distance under about 15 m went round it ('going round <target>', a Klaw rover circling an outpost at 15 m)
+        public Vessel TargetVessel;
+        bool targetIsVessel;
+        HashSet<uint> targetParts;
+        double gapUT = -1, gapNow = double.NaN;
 
         enum State { FindForward, FindSteering, Drive, Reverse, Stop }
         State state = State.FindForward;
@@ -63,6 +70,13 @@ namespace AIBridge.Pilot
                 started = true;
                 startUT = stateSince = lastMovingUT = ut;
                 startDistance = TargetVector(v).magnitude;
+                // FORK: R4-380 (r4)
+                if (TargetVessel != null)
+                {
+                    targetIsVessel = true;
+                    targetParts = new HashSet<uint>();
+                    foreach (Part p in TargetVessel.parts) if (p != null) targetParts.Add(p.persistentId);
+                }
                 v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
                 if (v.ActionGroups[KSPActionGroup.SAS]) v.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
                 // FORK: R4-113 (r4)
@@ -105,10 +119,32 @@ namespace AIBridge.Pilot
                 }
             }
 
+            // FORK: R4-380 (r4) -- the target vessel joined to this craft (a Klaw or a port took hold on touch), or gone
+            if (targetIsVessel && (TargetVessel == null || TargetVessel.state == Vessel.State.DEAD || TargetVessel == v))
+            {
+                ap.WheelThrottle = 0; ap.WheelSteer = 0;
+                v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
+                int joined = 0;
+                foreach (Part p in v.parts) if (p != null && targetParts.Contains(p.persistentId)) joined++;
+                if (joined > 0) Finish("touched " + Label + " and it is now part of this craft (" + joined + " of its " + targetParts.Count + " parts joined, " + v.parts.Count + " parts in all), after " + Math.Round(ut - startUT) + " s; brakes are on. Read the craft (ksp_vessel_parts) before driving on");
+                else Fail("the target " + Label + " is gone (destroyed or recovered). Brakes are on");
+                return;
+            }
+            if (targetIsVessel && TargetVessel.loaded) { TargetLat = TargetVessel.latitude; TargetLon = TargetVessel.longitude; }
+
             Vector3d up = Guidance.Up(v);
             Vector3d toFinal = TargetVector(v);
             Vector3d toTarget = detouring ? VectorTo(v, detourLat, detourLon) : toFinal;
             double distance = toFinal.magnitude;
+            // FORK: R4-380 (r4) -- to a vessel: the gap between the two craft once it is near (read every 0.1 s)
+            if (targetIsVessel)
+            {
+                if (ut - gapUT >= 0.1 || ut < gapUT) { gapNow = Gap(v); gapUT = ut; }
+                if (!double.IsNaN(gapNow)) distance = gapNow;
+            }
+            // FORK: R4-380 (r4) -- a small stop distance at a vessel: the last 10 m at 0.5 m/s falling to 0.3 at the stop, braked
+            // closely, and creeping counts as moving
+            bool creep = targetIsVessel && StopDistance < 10;
             Vector3d groundVelocity = Vector3d.Exclude(up, v.srf_velocity);
 
             // Wheels only work on the ground; ease off while airborne after a bump.
@@ -176,7 +212,7 @@ namespace AIBridge.Pilot
                     double forwardSpeed = Vector3d.Dot(groundVelocity, Forward(v));
                     Phase = (detouring ? "going round " + (lastObstacle ?? "an obstacle") + ", " : "driving, ") + Math.Round(distance) + " m to go at " + Math.Round(forwardSpeed, 1) + " m/s";
 
-                    if (distance <= StopDistance) { state = State.Stop; stateSince = ut; break; }
+                    if (distance <= StopDistance + (creep ? 0.05 : 0.0)) { state = State.Stop; stateSince = ut; break; }
                     if (detouring && toTarget.magnitude < 6.0) detouring = false;      // reached the way-point: try for the target again
 
                     // Look along the way to the aim point, and straight ahead once actually heading that way.
@@ -219,18 +255,20 @@ namespace AIBridge.Pilot
                     // Slow down for sharp turns and for the approach; fast, hard steering flips rovers.
                     double wanted = Speed * OrbitMath.Clamp(1.0 - Math.Abs(error) / 80.0, 0.25, 1.0);
                     if (detouring) wanted = Math.Min(wanted, Math.Abs(error) > 25 ? 2.5 : 5.0);
-                    wanted = Math.Min(wanted, Math.Sqrt(2.0 * 1.2 * Math.Max(0, distance - StopDistance)) + 1.5);
+                    double left = Math.Max(0, distance - StopDistance);
+                    if (creep) wanted = Math.Min(wanted, left <= 10 ? 0.3 + 0.02 * left : Math.Sqrt(2.0 * 0.5 * (left - 10)) + 0.5);   // FORK: R4-380 (r4)
+                    else wanted = Math.Min(wanted, Math.Sqrt(2.0 * 1.2 * left) + 1.5);
                     double speedError = wanted - forwardSpeed;
                     integral = OrbitMath.Clamp(integral + speedError * TimeWarp.fixedDeltaTime * 0.15, -0.5, 0.5);
                     ap.WheelThrottle = (float)OrbitMath.Clamp(0.35 * speedError + integral, -1, 1);
-                    bool tooFast = forwardSpeed > wanted + 2.5;
+                    bool tooFast = forwardSpeed > wanted + (creep && left < 15 ? 0.15 : 2.5);
                     if (v.ActionGroups[KSPActionGroup.Brakes] != tooFast) v.ActionGroups.SetGroup(KSPActionGroup.Brakes, tooFast);
 
                     double authority = OrbitMath.Clamp(6.0 / Math.Max(1.0, Math.Abs(forwardSpeed)), 0.12, 1.0);
                     ap.WheelSteer = (float)(steerSign * -OrbitMath.Clamp(error / 25.0, -1, 1) * authority);
                     CheckSteering(ap, ut, error, forwardSpeed);   // FORK: R4-110 (r4)
 
-                    if (Math.Abs(forwardSpeed) > 0.3) lastMovingUT = ut;
+                    if (Math.Abs(forwardSpeed) > (creep ? Math.Min(0.3, 0.5 * wanted) : 0.3)) lastMovingUT = ut;   // FORK: R4-380 (r4)
                     if (ut - lastMovingUT > 20) { Fail("stuck: not moving for 20 s with " + Math.Round(distance) + " m to go (" + Power(v) + ")" + DamagedText(v)); return; }   // FORK: R4-113 (r4)
                     // FORK: R4-172 (r4) -- tipped over for 1.5 s, not one sample (a bump read as a tip-over)
                     float tilt = Vector3.Angle((Vector3)up, v.ReferenceTransform.rotation * UpAxisGuess());
@@ -271,6 +309,9 @@ namespace AIBridge.Pilot
                         if (blockedBy != null)
                             Fail("stopped " + Math.Round(distance) + " m short of the target at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) + ": " + blockedBy +
                                  ". Brakes are on");
+                        else if (targetIsVessel && !double.IsNaN(gapNow))   // FORK: R4-380 (r4)
+                            Finish("arrived with a gap of " + Math.Round(gapNow, 2) + " m to " + Label + " (stop distance " + Math.Round(StopDistance, 2) + " m) at latitude " + Math.Round(v.latitude, 5) + ", longitude " + Math.Round(v.longitude, 5) +
+                                   " after " + Math.Round(ut - startUT) + " s, " + Math.Round(v.srfSpeed, 2) + " m/s at the stop; brakes are on");
                         else
                             Finish("arrived " + Math.Round(distance) + " m from the target at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
                                    " after " + Math.Round(ut - startUT) + " s" + (detours > 0 ? ", going round " + detours + " obstacle" + (detours > 1 ? "s" : "") : "") + "; brakes are on");
@@ -366,6 +407,44 @@ namespace AIBridge.Pilot
         }
 
         /// <summary>
+        /// FORK: R4-380 (r4) -- the gap between this craft and the target vessel: the target's point nearest this craft's centre, this
+        /// craft's point nearest that, and the target's nearest to that again (box, sphere, capsule and convex mesh colliders exactly,
+        /// others by their bounds; wheel colliders left out). NaN when the target is not loaded or over 150 m away (then the distance to
+        /// where it stands counts, as before).
+        /// </summary>
+        double Gap(Vessel v)
+        {
+            if (TargetVessel == null || !TargetVessel.loaded) return double.NaN;
+            if ((TargetVessel.CoMD - v.CoMD).magnitude > 150) return double.NaN;
+            Vector3 onTarget = Nearest(TargetVessel, (Vector3)v.CoMD, out bool found);
+            if (!found) return double.NaN;
+            Vector3 onMe = Nearest(v, onTarget, out bool mine);
+            if (!mine) return (onTarget - (Vector3)v.CoMD).magnitude;
+            onTarget = Nearest(TargetVessel, onMe, out found);
+            return (onTarget - onMe).magnitude;
+        }
+
+        static Vector3 Nearest(Vessel vessel, Vector3 point, out bool found)
+        {
+            found = false;
+            float best = float.MaxValue;
+            Vector3 at = point;
+            foreach (Part p in vessel.parts)
+            {
+                if (p == null) continue;
+                foreach (Collider c in p.GetComponentsInChildren<Collider>())
+                {
+                    if (c == null || !c.enabled || c.isTrigger || !c.gameObject.activeInHierarchy || c is WheelCollider) continue;
+                    bool exact = c is BoxCollider || c is SphereCollider || c is CapsuleCollider || (c is MeshCollider mc && mc.convex);
+                    Vector3 q = exact ? c.ClosestPoint(point) : c.bounds.ClosestPoint(point);
+                    float d = (q - point).sqrMagnitude;
+                    if (d < best) { best = d; at = q; found = true; }
+                }
+            }
+            return at;
+        }
+
+        /// <summary>
         /// Feel along a direction for a wall, another vessel or a drop. With a speed it looks as far as the
         /// rover needs to stop; with a fixed reach it checks a whole stretch of ground. Returns a
         /// description of what is in the way, or null when the path is clear.
@@ -388,6 +467,7 @@ namespace AIBridge.Pilot
                 {
                     Part part = hit.collider.GetComponentInParent<Part>();
                     if (part != null && part.vessel == v) continue;
+                    if (part != null && targetIsVessel && part.vessel == TargetVessel) continue;   // FORK: R4-380 (r4) -- the target is the goal
                     // Ground that rises gently is not an obstacle; a wall or a steep bank is.
                     if (part == null && Vector3.Angle(hit.normal, upward) < 40f) continue;
                     if (hit.distance >= nearest) continue;

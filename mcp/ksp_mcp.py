@@ -1898,12 +1898,16 @@ def t_terrain(a):   # FORK: R4-277 (r4) -- the sun, in_s
       fast), and finds its own way round buildings, other vessels, steep banks and drops, backing up when
       it has to. If it ends up boxed in it stops and says what is in the way. If the target keeps falling
       further off the nose with the steering hard over it steers the other way (said in a flight event);
-      a wheel damaged on the way stops it with the brakes on and names the wheel. Returns at once; ksp_wait
+      a wheel damaged on the way stops it with the brakes on and names the wheel. A vessel given as target is
+      the goal, not an obstacle: it is followed where it stands and stop_distance_m is the gap to its nearest
+      part; under 10 m the last 10 m are driven at 0.5 m/s or less, 0.3 at the stop, and 0 drives on until
+      touching it (a Klaw that grabs on touch ends the drive, the two craft one). Start such a drive 15 m or
+      more away: it first nudges the wheels a few metres to learn forward and steering. Returns at once; ksp_wait
       until={"program_done": true}. Needs powered wheels and electric charge: a flight event says when a quarter
       is left, and the drive stops (brakes on) at a tenth. To stop a drive yourself: ksp_autopilot action=abort
       (the brakes go on).""",
       {"lat": NUM, "lon": NUM, "target": STR, "place": STR, "heading": NUM, "distance_m": NUM,
-       "speed": desc(NUM, "m/s, default 8."), "stop_distance_m": desc(NUM, "How close counts as arrived (default 5; 25 for a vessel)."),
+       "speed": desc(NUM, "m/s, default 8."), "stop_distance_m": desc(NUM, "How close counts as arrived (default 5; 25 for a vessel). To a vessel: the gap between the two craft, 0 to 500 (0: until touching it); to a spot: 2 to 500."),   # FORK: R4-380 (r4)
        # FORK: R4-172 (r4) -- a limit on the whole drive
        "time_limit_s": desc(NUM, "Stop the drive (failed, brakes on) after this many game seconds (default: three times the straight "
                                  "drive at 'speed' plus 180 s, 300 at least; 0: no limit).")},

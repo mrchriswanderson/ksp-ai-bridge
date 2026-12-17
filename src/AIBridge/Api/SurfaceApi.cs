@@ -13,7 +13,7 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m, time_limit_s (default 3x the straight drive + 180 s, 300 at least; 0: none)}", Drive);
+            Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m (to a vessel: the gap to its nearest part, 0 = until touching it), time_limit_s (default 3x the straight drive + 180 s, 300 at least; 0: none)}", Drive);
             Rpc.Sync("fly", "Aircraft autopilot. params: {mode: takeoff|cruise|goto|land|off, heading, altitude_m, speed, throttle, lat, lon, target, place, runway, approach_speed, glideslope, final_km, rotate_speed, pitch, bank_limit, radius_m, terrain_clearance_m}", Fly);
             Rpc.Sync("terrain", "The ground at a spot: height, slope, biome, what is standing there and the sun there. params: {lat, lon | target | place | heading, distance_m, in_s (the sun so many seconds from now too)}", Terrain).AlwaysAllowed = true;   // FORK: R4-277 (r4) -- the sun, in_s
         }
@@ -23,6 +23,7 @@ namespace AIBridge.Api
         {
             public double Lat, Lon;
             public string Label;
+            public Vessel Vessel;   // FORK: R4-380 (r4) -- the vessel given as target (null for any other spot)
         }
 
         public static bool HasSpot(Args a) => a.Has("lat") || a.Has("lon") || a.Has("target") || a.Has("place") || a.Has("distance_m");
@@ -51,7 +52,7 @@ namespace AIBridge.Api
                 if (other == v) throw new ApiException("That is the vessel being flown.");
                 if (other.mainBody != body) throw new ApiException("'" + other.GetDisplayName() + "' (id " + other.persistentId + ") is at " + Places.Name(other.mainBody) + ", not " + Places.Name(body) + ", and no craft of that name is there: give the id of the one you mean (ksp_vessels lists them).");
                 if (!other.LandedOrSplashed) throw new ApiException("'" + other.GetDisplayName() + "' is not on the ground (" + other.situation + ").");
-                return new Spot { Lat = other.latitude, Lon = NormLon(other.longitude), Label = other.GetDisplayName() };
+                return new Spot { Lat = other.latitude, Lon = NormLon(other.longitude), Label = other.GetDisplayName(), Vessel = other };
             }
             if (a.Has("place"))
             {
@@ -399,7 +400,9 @@ namespace AIBridge.Api
             {
                 TargetLat = spot.Lat, TargetLon = spot.Lon, Label = spot.Label,
                 Speed = OrbitMath.Clamp(a.Num("speed", 8), 1, 40),
-                StopDistance = OrbitMath.Clamp(a.Num("stop_distance_m", a.Has("target") ? 25 : 5), 2, 500)
+                // FORK: R4-380 (r4) -- to a vessel: the gap to its nearest part, 0 (drive on until touching it) to 500
+                StopDistance = OrbitMath.Clamp(a.Num("stop_distance_m", a.Has("target") ? 25 : 5), spot.Vessel != null ? 0 : 2, 500),
+                TargetVessel = spot.Vessel
             };
             // FORK: R4-172 (r4) -- a limit on the whole drive (a rover going round and round obstacles drove on for ever): time_limit_s,
             // else three times the straight drive at the speed asked plus 3 minutes, 5 minutes at least
