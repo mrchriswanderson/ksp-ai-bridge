@@ -3,7 +3,7 @@
 What this fork adds to [KSP AI Bridge](https://github.com/IshiakiZ/ksp-ai-bridge), by release. The wiki (`wiki/`)
 describes how to use each tool; `wiki-orig/` is upstream's wiki, kept for comparison.
 
-## r4 (in work)
+## r4 (2026-12-22)
 
 - `ksp_drive` to a vessel arrives. A drive with a vessel as its target counted that vessel as an obstacle from 14 m out and went round it for ever; now the target is the goal, and `stop_distance_m` (0 to 500) is the gap between the two craft. Under 10 m the last 10 m are driven at 0.25 m/s (brakes over 0.3). With 0 the rover drives on until it touches, the last metre at 0.4 m/s: an armed Klaw or a port that takes hold ends the drive as arrived ("touched ... at 0.43 m/s and the two are now one craft", with the count of joined parts), also when the game then flies the joined craft and that craft has no control of its own. A Klaw that is not armed is said in a flight event at the start, and a rover that stands against the target for 5 s with no hold ends as arrived and says so. On the Mun an armed Klaw took hold at 0.43 and 0.47 m/s and not at 0.25.
 - `ksp_drive` without a speed holds 8 m/s x the square root of surface gravity, within 2 to 8 m/s (Kerbin 8, the Mun about 3.3, Minmus 2). At a fixed 8 m/s a rover bounced over the Mun's ground, lost a part and tipped over.

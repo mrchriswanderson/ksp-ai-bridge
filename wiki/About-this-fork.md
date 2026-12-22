@@ -5,7 +5,7 @@ This wiki belongs to a fork of [KSP AI Bridge](https://github.com/IshiakiZ/ksp-a
 ## The base
 
 - **Upstream:** KSP AI Bridge 0.11.0 by Ishiaki, commit `1e730cd` (2026-11-22). The fork started from that commit and has taken nothing from upstream since.
-- **Versions:** the plugin keeps upstream's version number (0.11.0); the fork's own version is 0.11.1, followed by its release: `r1`, `r2`, `r3`, `r4-pre` for a test build. `ksp_status` gives it as `bridge_release`, and the panel's title shows it ("v0.11.1 r4-pre").
+- **Versions:** the plugin keeps upstream's version number (0.11.0); the fork's own version is 0.11.1, followed by its release: `r1`, `r2`, `r3`, `r4` (`r4-pre` on a test build). `ksp_status` gives it as `bridge_release`, and the panel's title shows it ("v0.11.1 r4-pre").
 - **Branches:** `r3` is the release branch (this wiki is published from it), `r4` the work branch; each release has its own branch. Builds handed out for testing are pre-releases on the repository's [Releases](https://github.com/mrchriswanderson/ksp-ai-bridge/releases) page.
 - **Multiplayer:** the multiplayer parts work with this project's [LunaMultiplayer fork](https://github.com/mrchriswanderson/LunaMultiplayer), released under the same names (r1, r2 ...).
 

@@ -37,7 +37,7 @@ namespace AIBridge
         /// The project's release, "r1", "r2" ...: the same tag in this repository and the LunaMultiplayer fork, shown beside
         /// the version ("v0.11.1 r1"), in the start line and as ksp_status's bridge_release.
         /// </summary>
-        public const string Release = "r4-pre";
+        public const string Release = "r4";
 
         /// <summary>"v0.11.1 r1": the fork's version and the release.</summary>
         public static string Label => "v" + Version + " " + Release;
@@ -164,6 +164,7 @@ namespace AIBridge
 // 2026-12-06 - 1.5.0: Release "r2-pre" while r2 is being built and tested.
 // 2026-12-07 - 1.6.0: Release "r3-pre": the bridge's r3 changes (cs51, cs52, cs17 1.4.0) are in (N16).
 // 2026-12-08 - 1.7.0: Release "r4-pre": branch r4 begun from r3.
+// 2026-12-22 - 1.8.0: Release "r4".
 // 2026-12-08 - 1.8.0: Sha256, the loaded dll's hash for ksp_status's bridge_sha256 (R4-1: a copied file has a
 //                     new time and the same bytes).
 // 2026-12-14 - 1.9.0: Commit, the git commit build.sh stamps into the DLL, for the start line and ksp_status's

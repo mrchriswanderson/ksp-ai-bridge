@@ -65,7 +65,7 @@ There are two zips in each release. Most people want **KSP-AI-Bridge**: the mod 
 
    If the file already has other servers, add `"ksp": {...}` beside them inside `mcpServers`, with a comma between entries. The MCP project's guide shows the same steps with pictures: [Connect to local MCP servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
 8. **Quit Claude completely and open it again** (closing the window is not enough). Its tools list now includes `ksp`.
-9. **Check that it works:** with KSP running, ask Claude in a new chat: "Call ksp_status and tell me the bridge release." The answer names the release (for example `r4-pre`) and where the game is. Then ask it to fly something.
+9. **Check that it works:** with KSP running, ask Claude in a new chat: "Call ksp_status and tell me the bridge release." The answer names the release (for example `r4`) and where the game is. Then ask it to fly something.
 
 **With Claude Code** instead of the desktop app, step 7 is one command (Mac or Linux; on Windows use your paths): `claude mcp add --scope user --env KSP_DIR="/path/to/Kerbal Space Program" ksp -- python3 "/path/to/Kerbal Space Program/GameData/AIBridge/mcp/ksp_mcp_launcher.py"`. A server added this way has no time limit of its own; `MCP_TOOL_TIMEOUT` (milliseconds) sets one for all servers. Then open a **new** Claude Code session.
 

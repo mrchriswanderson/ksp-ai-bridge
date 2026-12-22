@@ -31,7 +31,7 @@ SERVER_NAME = "ksp-ai-bridge"
 SERVER_VERSION = "0.11.0"
 PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 # FORK: cs47 -- this script's release, as BuildInfo.Release; what is loaded
-MCP_RELEASE = "r4-pre"
+MCP_RELEASE = "r4"
 
 
 def _loaded_info():
