@@ -11,7 +11,7 @@
 //   itself, not as one of the game's dialogs, which the AI can press with its dialog
 //   command (DialogApi). The question goes away by itself after 15 seconds, and when
 //   nothing of the AI's flies the ship any more (its program done, say).
-//   FORK: cs16 -- CustomCodeDoc/change-sets/cs16-take-controls-confirm.md
+//   FORK: cs16
 //-------------------------------------------------------------------------------------/
 using UnityEngine;
 
@@ -67,8 +67,7 @@ namespace AIBridge
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs16 (the owner: "When someone pushes the Take
-//                     Control, have a prompt of Yes / Not to confim they want to take
-//                     control").
+// 2026-12-02 - 1.0.0: First version, change set cs16: Take controls asks Yes / No first, to
+//                     confirm the player wants to take control.
 // 2026-12-02 - 1.1.0: Asked and Taken, counted, for the flight recorder (cs17).
 //-------------------------------------------------------------------------------------/

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using UnityEngine;
 
@@ -396,7 +397,7 @@ namespace AIBridge.Api
             });
             Rpc.Sync("dev_timescale", "Development build only: slow the game down or speed it up (1 is normal). params: {scale}", a =>
             {
-                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (slowing refused while Realtime AI is on, as ksp_time's slow motion; upstream: any scale)
+                // FORK: cs15 -- slowing refused while Realtime AI is on, as ksp_time's slow motion; upstream: any scale
                 if (a.Num("scale", 1) < 1) RealtimeAi.RefuseWhileOn("slow motion (dev_timescale)");
                 Time.timeScale = (float)Pilot.OrbitMath.Clamp(a.Num("scale", 1), 0.01, 4);
                 return new JObj().Add("time_scale", Time.timeScale);
@@ -533,7 +534,7 @@ namespace AIBridge.Api
             Rpc.Sync("activity", "Recent AI Bridge activity log. params: {count}", Activity).AlwaysAllowed = true;
             Rpc.Sync("list_saves", "List save games.", ListSaves).AlwaysAllowed = true;
             Rpc.Async("load_save", "Load a save game. params: {name}", LoadSave);
-            Rpc.Async("new_save", "Create and start a new save. params: {name, mode: sandbox|science|career}", NewSave);
+            Rpc.Async("new_save", "Create and start a new save (stock Normal difficulty, but Kerbal and part G-limits on). params: {name, mode: sandbox|science|career, kerbal_g_limits: bool (true; false = the stock Normal setting, off), part_g_limits: bool (true; false = stock, off)}", NewSave);
             Rpc.Async("goto", "Change scene. params: {scene: space_center|vab|sph|tracking_station|main_menu}", Goto);
             Rpc.Sync("navball", "Minimise the navball (the tab that folds it away at the bottom of the flight screen) and keep it minimised, at every new flight and after the map, until told otherwise or the game is closed; or bring it back. params: {down: bool (default true)}. With no params it only says how it is.", a =>
             {
@@ -545,7 +546,8 @@ namespace AIBridge.Api
                 }
                 return new JObj().Add("down", BridgeHost.NavballDown);
             }).AlwaysAllowed = true;
-            Rpc.Async("screenshot", "Capture the game view as a JPEG, optionally moving the camera first. params: {max_width, quality, hide_ui: bool (without the game's interface; where it is put away already, by F2 or a mod, it is left so), view, distance, pitch, heading, height, focus, fit}", Screenshot).AlwaysAllowed = true;
+            // FORK: R4-5 (r4) -- save (the full-size PNG kept in Screenshots/, its name in file)
+            Rpc.Async("screenshot", "Capture the game view as a JPEG, optionally moving the camera first; the full-size frame is kept as a PNG in the game's Screenshots folder (file: its name). params: {max_width, quality, hide_ui: bool (without the game's interface; where it is put away already, by F2 or a mod, it is left so), save: bool (default true; false keeps nothing), view, distance, pitch, heading, height, focus, fit}", Screenshot).AlwaysAllowed = true;
             Rpc.Sync("message", "Show a message on the player's screen. params: {text, duration}", Message);
             Rpc.Sync("pause", "Pause or resume the flight simulation. params: {on}", Pause);
             Rpc.Sync("panel", "Show the in-game AI Bridge panel or put it away into its toolbar button. params: {shown: bool (left out: only say whether it is showing)}", a =>
@@ -814,12 +816,21 @@ namespace AIBridge.Api
         {
             var o = new JObj();
             o.Add("mod_version", BridgeHost.Version);
-            o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1" (CustomCodeDoc/change-sets/cs06-version-in-the-panel.md)
-            o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin)
+            o.Add("bridge_release", BuildInfo.Release);  // FORK: cs06 -- the project's release, "r1"
+            o.Add("bridge_build", BuildInfo.Stamp);  // FORK: cs06 -- the build the game loaded, as its file is named: AIBridge.Core.<stamp>.bin
+            if (BuildInfo.Commit != null) o.Add("bridge_commit", BuildInfo.Commit);  // FORK: R4-318 (r4) -- the git commit it was built from
+            // FORK: R4-1 (r4) -- the loaded dll's hash; R4-8 (r4) -- the real time in UTC and when this game started
+            if (BuildInfo.Sha256 != null) o.Add("bridge_sha256", BuildInfo.Sha256);
+            DateTime nowUtc = DateTime.UtcNow;
+            o.Add("utc_now", nowUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
+            o.Add("game_started", nowUtc.AddSeconds(-Time.realtimeSinceStartup).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
             o.Add("ksp_version", Versioning.version_major + "." + Versioning.version_minor + "." + Versioning.Revision);
             o.Add("scene", SceneName(HighLogic.LoadedScene));
-            o.Add("scene_ready", SceneWatch.Ready);
+            string notReady = SceneWatch.NotReadyWhy;
+            o.Add("scene_ready", notReady == null);
+            if (notReady != null) o.Add("scene_not_ready", notReady);  // FORK: R4-201 (r4)
             o.Add("ai_control_enabled", host.AiEnabled);
+            o.Add("simulation", SimulationApi.On);  // FORK: cs67 (r4) -- Simulation mode on (ksp_sim): craft placed and the clock set by hand
             if (HighLogic.LoadedSceneIsGame && HighLogic.CurrentGame != null)
             {
                 o.Add("save", HighLogic.SaveFolder);
@@ -832,10 +843,18 @@ namespace AIBridge.Api
             }
             List<string> dialogs = DialogApi.Titles();
             if (dialogs.Count > 0) o.Add("open_dialogs", dialogs);
+            // FORK: R4-38 (r4) -- how fast game time runs (game s per real s), the frame cap and the physics limit
+            if (HighLogic.LoadedSceneIsGame) o.Add("clock", GameClock.Status());
+            // FORK: R4-325 (r4) -- the game's memory against its limit (a game was killed for memory with 224 craft in the scene)
+            JObj memory = MemoryWatch.Status();
+            if (memory != null) o.Add("memory", memory);
             if (HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && FlightGlobals.ActiveVessel != null)
             {
                 Vessel v = FlightGlobals.ActiveVessel;
                 o.Add("vessel", new JObj().Add("name", v.GetDisplayName()).Add("situation", v.situation.ToString()).Add("body", Places.Name(v.mainBody)).Add("altitude_m", Math.Round(v.altitude)));
+                // FORK: cs72 (r4) -- how settled the craft is, and what a powered start would wait for
+                string settle = Pilot.SettleGate.StatusLine(v);
+                if (settle != null) o.Add("settle", settle);
             }
             else if (HighLogic.LoadedScene == GameScenes.EDITOR && EditorLogic.fetch != null && EditorLogic.fetch.ship != null)
                 o.Add("editor_craft", new JObj().Add("name", EditorLogic.fetch.ship.shipName).Add("parts", EditorLogic.fetch.ship.parts.Count));
@@ -845,8 +864,8 @@ namespace AIBridge.Api
                 string weather = WeatherApi.Brief();
                 if (!string.IsNullOrEmpty(weather)) o.Add("weather", weather);
             }
-            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (where LunaMultiplayer is installed: connected or not, and what is not supported then)
-            JObj multiplayer = Multiplayer.Status();
+            // FORK: cs27 -- where LunaMultiplayer is installed: connected or not, and what is not supported then
+            JObj multiplayer = Multiplayer.Status(a != null && a.Bool("all")); // FORK: R4-46 (r4) -- one line unless all=true
             if (multiplayer != null) o.Add("multiplayer", multiplayer);
             return o;
         }
@@ -891,6 +910,32 @@ namespace AIBridge.Api
             }
             names.Sort(StringComparer.OrdinalIgnoreCase);
             return names;
+        }
+
+        // FORK: R4-4 (r4) -- the save whose craft files ksp_craft list reads at the main menu
+        /// <summary>
+        /// The save last loaded in this run (HighLogic.SaveFolder keeps it at the main menu; under LunaMultiplayer it is
+        /// "LunaMultiplayer"), or, before any (the game's first value, "default"), the save written to last (its
+        /// persistent.sfs or a craft file); null where there is none. lastLoaded says which of the two it is.
+        /// </summary>
+        internal static string LastSave(out bool lastLoaded)
+        {
+            lastLoaded = false;
+            List<string> names = SaveNames();
+            string folder = HighLogic.SaveFolder;
+            string match = string.IsNullOrEmpty(folder) || folder == "default" ? null : names.Find(s => string.Equals(s, folder, StringComparison.OrdinalIgnoreCase));
+            if (match != null) { lastLoaded = true; return match; }
+            string newest = null;
+            DateTime newestAt = DateTime.MinValue;
+            foreach (string name in names)
+            {
+                string dir = SavesRoot + name;
+                DateTime at = File.GetLastWriteTimeUtc(dir + "/persistent.sfs");
+                foreach (string ships in new[] { dir + "/Ships/VAB", dir + "/Ships/SPH" })
+                    if (Directory.Exists(ships)) { DateTime d = Directory.GetLastWriteTimeUtc(ships); if (d > at) at = d; }
+                if (at > newestAt) { newestAt = at; newest = name; }
+            }
+            return newest;
         }
 
         static object ListSaves(Args a)
@@ -972,9 +1017,17 @@ namespace AIBridge.Api
                 default: throw new ApiException("mode must be sandbox, science or career");
             }
             GameParameters parameters = GameParameters.GetDefaultParameters(mode, GameParameters.Preset.Normal);
+            // FORK: R4-312 (r4) -- Kerbal and part G-limits ON in a new save, our standard game settings (stock Normal has both
+            // off): kerbal_g_limits=false / part_g_limits=false keep the stock setting
+            bool gLimits = c.Args.Bool("kerbal_g_limits", true);
+            bool partLimits = c.Args.Bool("part_g_limits", true);
+            GameParameters.AdvancedParams advanced = parameters.CustomParams<GameParameters.AdvancedParams>();
+            advanced.GKerbalLimits = gLimits;
+            advanced.KerbalGToleranceMult = 1f;
+            advanced.GPartLimits = partLimits;
             HighLogic.CurrentGame = GamePersistence.CreateNewGame(name, mode, parameters, "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.None);
             GameEvents.onGameNewStart.Fire();
-            host.Note("created " + mode.ToString().ToLowerInvariant() + " save '" + name + "'");
+            host.Note("created " + mode.ToString().ToLowerInvariant() + " save '" + name + "', Kerbal G-limits " + (gLimits ? "on" : "off") + ", part G-limits " + (partLimits ? "on" : "off"));
             HighLogic.CurrentGame.Start();
             yield return SceneWatch.WaitFor(GameScenes.SPACECENTER, 180f);
             if (c.Args.Bool("skip_intro", true))
@@ -1074,6 +1127,10 @@ namespace AIBridge.Api
             if (!HighLogic.LoadedSceneIsGame || HighLogic.CurrentGame == null) return;
             if (HighLogic.LoadedScene == GameScenes.FLIGHT)
             {
+                // FORK: R4-203 (r4) -- watching a craft another player flies (spectating): its moving does not hold the leave (a spectator
+                // could not leave a rover's flight, even with the rover stopped: the copy's 0.2 m/s read as moving), and nothing is saved
+                // from this flight (the save would write the other player's craft mid-move; the server keeps it)
+                if (Multiplayer.WatchingOther) { BridgeHost.Log("leaving a watched flight (spectating): no save from it"); return; }
                 ClearToSaveStatus clear = FlightGlobals.ClearToSave();
                 if (clear != ClearToSaveStatus.CLEAR)
                     throw new ApiException("KSP will not save and leave this flight right now (" + clear + "). Stabilise the vessel (landed or in a steady orbit, engines off), or revert/recover it.");
@@ -1091,8 +1148,10 @@ namespace AIBridge.Api
         {
             int maxWidth = Math.Max(160, Math.Min(1920, c.Args.Int("max_width", 960)));
             int quality = Math.Max(20, Math.Min(95, c.Args.Int("quality", 70)));
+            bool save = c.Args.Bool("save", true);   // FORK: R4-5 (r4) -- the full-size picture kept in Screenshots/ unless save=false
             // Optional camera move first, then give it a few frames to settle before capturing.
-            if (CameraApi.Apply(c.Args)) for (int n = 0; n < 20; n++) yield return null;
+            // FORK: R4-6 (r4) -- and in the map until its camera has arrived, 3 s at most (upstream: 20 frames)
+            if (CameraApi.Apply(c.Args)) yield return CameraApi.Settle(20);
             // (the picture without the game's interface, as F2 does it: put back straight after. Where it is put away already, by the
             // player or by a mod such as Cinema Camera's viewfinder, it is left so: bringing it back would be taken for the player's F2)
             bool clean = c.Args.Bool("hide_ui", false) && !BridgeHost.InterfaceIsHidden;
@@ -1121,13 +1180,76 @@ namespace AIBridge.Api
                 output.Apply(false);
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(rt);
-                UnityEngine.Object.Destroy(full);
             }
             if (clean) try { GameEvents.onShowUI.Fire(); } catch { }
+            // FORK: R4-5 (r4) -- the full-size frame kept as a PNG in the game's Screenshots folder, named in the reply (upstream: nothing kept)
+            string file = null, notSaved = null;
+            if (save)
+            {
+                try { file = SaveShot(full); }
+                catch (Exception ex) { notSaved = ex.Message; BridgeHost.LogWarn("screenshot not saved: " + ex.Message); }
+            }
+            if (output != full) UnityEngine.Object.Destroy(full);
             byte[] jpg = output.EncodeToJPG(quality);
             int ow = output.width, oh = output.height;
             UnityEngine.Object.Destroy(output);
-            c.Result = new JObj().Add("mime", "image/jpeg").Add("width", ow).Add("height", oh).Add("base64", Convert.ToBase64String(jpg));
+            JObj result = new JObj().Add("mime", "image/jpeg").Add("width", ow).Add("height", oh);
+            if (file != null) result.Add("file", file).Add("file_size", sw + "x" + sh);
+            else if (notSaved != null) result.Add("file_error", notSaved);
+            c.Result = result.Add("base64", Convert.ToBase64String(jpg));
+        }
+
+        // FORK: R4-5 (r4) -- a screenshot kept: Screenshots/ beside the game's own F1 pictures, named by the time (UTC) and what it shows,
+        // e.g. 2026-12-08_21-14-05Z_flight_Kerbal-X.png; never over another file (a number is added)
+        static string SaveShot(Texture2D full)
+        {
+            string dir = KSPUtil.ApplicationRootPath + "Screenshots/";
+            Directory.CreateDirectory(dir);
+            string name = DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "Z_" + ShotLabel();
+            string path = dir + name + ".png";
+            for (int n = 2; File.Exists(path) && n < 100; n++) path = dir + name + "-" + n + ".png";
+            File.WriteAllBytes(path, full.EncodeToPNG());
+            return SaveData.Shown(path);
+        }
+
+        /// <summary>What a screenshot shows, for its file name: the scene (map for a flight's map view) and the craft or world the camera is on.</summary>
+        static string ShotLabel()
+        {
+            string scene = SceneName(HighLogic.LoadedScene), subject = null;
+            try
+            {
+                if (HighLogic.LoadedScene == GameScenes.EDITOR)
+                {
+                    if (EditorLogic.fetch != null && EditorLogic.fetch.ship != null) subject = EditorLogic.fetch.ship.shipName;
+                }
+                else if (HighLogic.LoadedScene == GameScenes.FLIGHT && !MapView.MapIsEnabled)
+                {
+                    Vessel v = FlightCamera.fetch != null && FlightCamera.fetch.vesselTarget != null ? FlightCamera.fetch.vesselTarget : FlightGlobals.ActiveVessel;
+                    if (v != null) subject = v.GetDisplayName();
+                }
+                else if (HighLogic.LoadedScene == GameScenes.FLIGHT || HighLogic.LoadedScene == GameScenes.TRACKSTATION)
+                {
+                    if (HighLogic.LoadedScene == GameScenes.FLIGHT) scene = "map";
+                    MapObject target = PlanetariumCamera.fetch != null ? PlanetariumCamera.fetch.target : null;
+                    if (target != null) subject = target.vessel != null ? target.vessel.GetDisplayName() : target.celestialBody != null ? Places.Name(target.celestialBody) : null;
+                }
+            }
+            catch (Exception) { }
+            string word = FileWord(subject, 40);
+            return word.Length > 0 ? scene + "_" + word : scene;
+        }
+
+        /// <summary>A name made safe for a file on any system: ASCII letters and digits, anything else one dash.</summary>
+        static string FileWord(string text, int max)
+        {
+            var b = new System.Text.StringBuilder();
+            foreach (char ch in text ?? "")
+            {
+                if (b.Length >= max) break;
+                if (ch < 128 && char.IsLetterOrDigit(ch)) b.Append(ch);
+                else if (b.Length > 0 && b[b.Length - 1] != '-') b.Append('-');
+            }
+            return b.ToString().Trim('-');
         }
 
         static object Message(Args a)
@@ -1144,7 +1266,7 @@ namespace AIBridge.Api
         {
             if (HighLogic.LoadedScene != GameScenes.FLIGHT) throw new ApiException("Pause only applies in flight.");
             bool on = a.Bool("on", !FlightDriver.Pause);
-            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (refused while Realtime AI is on, as ksp_time's pause; going on always allowed; upstream: any time)
+            // FORK: cs15 -- refused while Realtime AI is on, as ksp_time's pause; going on always allowed; upstream: any time
             if (on) RealtimeAi.RefuseWhileOn("pause (the pause command)");
             FlightDriver.SetPause(on, true);
             return new JObj().Add("paused", FlightDriver.Pause);

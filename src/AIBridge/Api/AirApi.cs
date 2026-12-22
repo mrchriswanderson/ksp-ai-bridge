@@ -80,27 +80,121 @@ namespace AIBridge.Api
             force = Vector3.zero; turning = Vector3.zero;
             Vector3 centre = v.CoM;
             List<Part> parts = v.parts;
-            for (int n = 0; n < parts.Count; n++)
+            for (int n = 0; n < parts.Count; n++) PartSum(parts[n], centre, ref force, ref turning);
+        }
+
+        /// <summary>One part's share of <see cref="Sum"/>, added to force and turning (FORK: R4-246 (r4), split out for Margins).</summary>
+        static void PartSum(Part p, Vector3 centre, ref Vector3 force, ref Vector3 turning)
+        {
+            if (p == null || p.partTransform == null) return;
+            if (p.dragScalar > 0f)
             {
-                Part p = parts[n];
-                if (p == null || p.partTransform == null) continue;
-                if (p.dragScalar > 0f)
-                {
-                    Vector3 f = -p.dragVectorDir * p.dragScalar;
-                    force += f; turning += Vector3.Cross(p.partTransform.TransformPoint(p.CoPOffset) - centre, f);
-                }
-                if (p.bodyLiftScalar != 0f)
-                {
-                    Vector3 f = p.partTransform.TransformDirection(p.bodyLiftLocalVector);
-                    force += f; turning += Vector3.Cross(p.partTransform.TransformPoint(p.bodyLiftLocalPosition) - centre, f);
-                }
-                for (int m = 0; m < p.Modules.Count; m++)
-                {
-                    if (!(p.Modules[m] is ModuleLiftingSurface wing)) continue;
-                    force += wing.liftForce; turning += Vector3.Cross(p.partTransform.TransformPoint(p.CoLOffset) - centre, wing.liftForce);
-                    if (wing.useInternalDragModel) { force += wing.dragForce; turning += Vector3.Cross(p.partTransform.TransformPoint(p.CoPOffset) - centre, wing.dragForce); }
-                }
+                Vector3 f = -p.dragVectorDir * p.dragScalar;
+                force += f; turning += Vector3.Cross(p.partTransform.TransformPoint(p.CoPOffset) - centre, f);
             }
+            if (p.bodyLiftScalar != 0f)
+            {
+                Vector3 f = p.partTransform.TransformDirection(p.bodyLiftLocalVector);
+                force += f; turning += Vector3.Cross(p.partTransform.TransformPoint(p.bodyLiftLocalPosition) - centre, f);
+            }
+            for (int m = 0; m < p.Modules.Count; m++)
+            {
+                if (!(p.Modules[m] is ModuleLiftingSurface wing)) continue;
+                force += wing.liftForce; turning += Vector3.Cross(p.partTransform.TransformPoint(p.CoLOffset) - centre, wing.liftForce);
+                if (wing.useInternalDragModel) { force += wing.dragForce; turning += Vector3.Cross(p.partTransform.TransformPoint(p.CoPOffset) - centre, wing.dragForce); }
+            }
+        }
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- how far behind the centre of mass the air's push acts on the craft as it flies now (metres; negative:
+        /// ahead of it, so the air turns the nose further off), as ksp_build's estimate (AeroEstimate) measures it: the turning about
+        /// the line square to the nose and the airflow, over the push square to the nose. Twice: by the game's own forces of its last
+        /// physics step, and by the estimate's reckoning for the same parts, airflow and Mach number, so that the estimate can be
+        /// checked against the game on every flight (a squat stack the estimate called stable, 0.3 m, turned over at Mach 0.97 from
+        /// under a degree off the airflow). False when the air presses under 2 kPa or the nose is within 0.3 degrees of the airflow.
+        /// With name: the three parts whose share the two reckon most differently ("differs").
+        /// </summary>
+        internal static bool Margins(Vessel v, bool name, out double game, out double estimate, out string differs) => Margins(v, name ? 3 : 0, out game, out estimate, out differs);
+
+        /// <summary>FORK: R4-246 (r4) -- <see cref="Margins(Vessel, bool, out double, out double, out string)"/> naming up to "top" parts
+        /// (0: none); a control surface is marked, since the game's figure includes its deflection (a trimmed aeroplane's elevons
+        /// hold the turning near nought) and the estimate takes it straight. FORK: R4-246 (r4) -- "oldWay": the estimate as before
+        /// 2026-12-14 (AeroEstimate.BodyForces); "detail": for that many of the named parts, their drag and body lift in each reckoning
+        /// (<see cref="Detail"/>); "ownAir": the estimate at each part's own airflow as the game had it (the craft's turning adds to
+        /// it: 0.4-1.2 degrees at the front parts of a rocket pitching over), not the craft's: the same forces' model on the same
+        /// airflow, so what is left between the two is the model.</summary>
+        internal static bool Margins(Vessel v, int top, out double game, out double estimate, out string differs, bool oldWay = false, int detail = 0, bool ownAir = false)
+        {
+            bool name = top > 0;
+            game = double.NaN; estimate = double.NaN; differs = null;
+            if (v == null || !v.loaded || v.packed || v.isEVA || v.ReferenceTransform == null) return false;
+            if (v.dynamicPressurekPa < 2.0 || v.srfSpeed < 5.0) return false;
+            Vector3 way = ((Vector3)v.srf_velocity).normalized, nose = v.ReferenceTransform.up;
+            if (Vector3.Angle(nose, way) < 0.3f) return false;
+            Vector3 k = Vector3.Cross(nose, way).normalized, centre = v.CoM;
+            float mach = (float)v.mach;
+            float reynolds = (float)(v.atmDensity * v.srfSpeed);   // FORK: R4-246 (r4) -- for the game's drag factor on it
+            Vector3 gf = Vector3.zero, gt = Vector3.zero, ef = Vector3.zero, et = Vector3.zero;
+            var shares = name ? new List<KeyValuePair<Part, Vector2>>() : null;
+            foreach (Part p in v.parts)
+            {
+                Vector3 pf = Vector3.zero, pt = Vector3.zero, qf = Vector3.zero, qt = Vector3.zero;
+                PartSum(p, centre, ref pf, ref pt);
+                Vector3 air = ownAir && p.dragVectorDir.sqrMagnitude > 0.5f ? p.dragVectorDir : way;   // FORK: R4-246 (r4)
+                AeroEstimate.PartTurning(p, centre, air, mach, ref qf, ref qt, reynolds, oldWay);
+                gf += pf; gt += pt; ef += qf; et += qt;
+                if (shares != null) shares.Add(new KeyValuePair<Part, Vector2>(p, new Vector2(Vector3.Dot(pt, k), Vector3.Dot(qt, k))));
+            }
+            float gn = (gf - Vector3.Dot(gf, nose) * nose).magnitude, en = (ef - Vector3.Dot(ef, nose) * nose).magnitude;
+            if (gn < 1e-4f || en < 1e-4f) return false;
+            game = Vector3.Dot(gt, k) / gn;
+            estimate = Vector3.Dot(et, k) / en;
+            if (shares != null)
+            {
+                // (each part's share in metres of the margin: its turning over the whole push square to the nose, in each reckoning)
+                shares.Sort((x, y) => Math.Abs(y.Value.x / gn - y.Value.y / en).CompareTo(Math.Abs(x.Value.x / gn - x.Value.y / en)));
+                var said = new List<string>();
+                for (int n = 0; n < shares.Count && n < top; n++)
+                {
+                    Part p = shares[n].Key;
+                    said.Add((p.partInfo != null ? p.partInfo.title : p.name) + (p.FindModuleImplementing<ModuleControlSurface>() != null ? " (control surface)" : "")
+                        + ": game " + R(shares[n].Value.x / gn, 2) + " m, estimate " + R(shares[n].Value.y / en, 2) + " m"
+                        + (n < detail ? " " + Detail(p, way, mach, reynolds, v.dynamicPressurekPa) : ""));
+                }
+                differs = string.Join("; ", said.ToArray());
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// FORK: R4-246 (r4) -- one part's drag and body lift as the game applied them in its last physics step and as the estimate
+        /// works them out for the craft's airflow at the real pressure (kN), for the aero check in KSP.log: where the two reckon a
+        /// part's share differently, this says whether it is the drag or the lift, and how. The game's airflow at the part is the
+        /// part's own (the craft's turning adds to it); the angle of each lift to the airflow shows whether it is square to it; the
+        /// lift point is the game's against the part's centre of lift, which the estimate uses.
+        /// </summary>
+        static string Detail(Part p, Vector3 way, float mach, float reynolds, double qkPa)
+        {
+            try
+            {
+                double scale = qkPa / AeroEstimate.QkPa;
+                Vector3 gl = p.partTransform.TransformDirection(p.bodyLiftLocalVector);
+                var s = new System.Text.StringBuilder("[game: drag " + R(p.dragScalar, 3) + " kN");
+                if (p.dragVectorDir.sqrMagnitude > 0.5f) s.Append(" (its airflow " + R(Vector3.Angle(p.dragVectorDir, way), 2) + " deg off the craft's)");
+                s.Append(", lift " + R(gl.magnitude, 3) + " kN");
+                if (gl.sqrMagnitude > 1e-12f) s.Append(" at " + R(Vector3.Angle(gl, way), 1) + " deg to the airflow, its point " + R((p.bodyLiftLocalPosition - p.CoLOffset).magnitude, 2) + " m from the centre of lift");
+                if (AeroEstimate.BodyForces(p, way, mach, reynolds, false, out Vector3 drag, out Vector3 lift, out Vector3 raw))
+                {
+                    s.Append("; estimate: drag " + R(drag.magnitude * scale, 3) + ", lift " + R(lift.magnitude * scale, 3));
+                    if (raw.sqrMagnitude > 1e-12f) s.Append(" (before square to the airflow " + R(raw.magnitude * scale, 3) + " at " + R(Vector3.Angle(raw, way), 1) + " deg)");
+                }
+                else s.Append("; estimate: none");
+                if (p.physicalSignificance == Part.PhysicalSignificance.NONE) s.Append("; physicsless");
+                if (p.DragCubes == null || p.DragCubes.None) s.Append("; no drag cubes");
+                if (!AeroEstimate.BodyDrag(p)) s.Append("; no body drag (drag model " + p.dragModel + ")");   // FORK: R4-246 (r4)
+                return s.Append("]").ToString();
+            }
+            catch (Exception ex) { return "[" + ex.GetType().Name + "]"; }
         }
 
         /// <summary>What the craft has to turn itself with, about its centre of mass (kN m): reaction wheels, and engines that swivel.</summary>
@@ -191,6 +285,16 @@ namespace AIBridge.Api
                         }
                     }
                     else o.Add("air_is", "not turning it: the nose is on the way it flies");
+                    // FORK: R4-246 (r4) -- the push point by the game's forces and by the build estimate's reckoning, side by side
+                    double mg = double.NaN, me = double.NaN;
+                    string differs = null;
+                    bool margins = false;
+                    try { margins = Margins(v, true, out mg, out me, out differs); } catch (Exception) { }
+                    if (margins)
+                    {
+                        o.Add("push_behind_centre_of_mass_m", new JObj().Add("game", R(mg, 2)).Add("build_estimate", R(me, 2)));
+                        if (mg < 0 && me > 0) notes.Add("The air pushes " + R(-mg, 2) + " m AHEAD of the centre of mass here (the craft is unstable at this speed), where ksp_build's estimate reckons " + R(me, 2) + " m behind: the estimate is wrong for this craft (parts reckoned most differently: " + differs + ").");
+                    }
                     o.Add("steering", steer);
                     if (q > 20.0 && off > 8.0) notes.Add("The nose is " + R(off) + " degrees off the way it flies at " + R(q) + " kPa: that bends a tall craft and can break it (see structure). Turn more gently, or later, when the air is thinner.");
                     try
@@ -467,7 +571,13 @@ namespace AIBridge.Api
                         if (home > 0) now.Add("of_its_reach_to_the_tracking_station", R(away / home, 2));
                     }
                     o.Add("now", now);
-                    if (needed && !link.IsConnected) notes.Add(link.ControlState == VesselControlState.KerbalNone || link.ControlState == VesselControlState.Kerbal ? "No signal: the crew can still fly it, but science cannot be sent." : "No signal: a probe cannot be steered until it is back in reach or a relay is in sight.");
+                    if (needed && !link.IsConnected && !FlightApi.HasControlSource(v)) notes.Add(FlightApi.NoControlSourceNote);   // FORK: R4-23 (r4) -- not the signal's fault
+                    else if (needed && !link.IsConnected)
+                    {
+                        notes.Add(link.ControlState == VesselControlState.KerbalNone || link.ControlState == VesselControlState.Kerbal ? "No signal: the crew can still fly it, but science cannot be sent." : "No signal: a probe cannot be steered until it is back in reach or a relay is in sight.");
+                        string folded = FlightApi.AerialsNotOut(v);   // FORK: R4-116 (r4)
+                        if (folded != null) notes.Add("No signal, and " + folded + ".");
+                    }
                 }
             }
             if (notes.Count > 0) o.Add("notes", notes);

@@ -19,6 +19,8 @@ namespace AIBridge.Api
         public bool HasMesh => tris.Length >= 3;
         /// <summary>Every corner of the part's shape, in the part's own space (none where the part has no shape to read).</summary>
         public Vector3[] Corners => verts;
+        // FORK: cs68 (r4) -- the triangles of that shape (three corners each), for how far a point is from its surface (AttachCheck)
+        public int[] Triangles => tris;
 
         public static PartGeometry For(AvailablePart ap)
         {
@@ -294,6 +296,87 @@ namespace AIBridge.Api
             normal = -flat.normalized;
             point = new Vector3(Bounds.center.x, origin.y, Bounds.center.z) + normal * radius;
             return true;
+        }
+
+        // FORK: R4-100 (r4) -- a stack node's size does not always say how wide the part is there: Making History's FL-A151L and FL-A151S
+        // adapters give both their ends size 2 (one end is 1.875 m across, the other 1.25 m), so a taper read by node size was no taper at
+        // all, and a 1.25 m tank under one was "a different diameter". The width at a node is measured from the drawn shape instead, and
+        // used where it comes out at one of the usual widths; elsewhere the node's size counts, as before.
+        static readonly float[] usualWidths = { 0.625f, 1.25f, 1.875f, 2.5f, 3.75f, 5f };
+        static readonly Dictionary<string, float> measuredEnds = new Dictionary<string, float>();
+
+        /// <summary>The width a node's size stands for, in metres (0 = 0.625 m, 1 = 1.25 m, 2 = 2.5 m, 3 = 3.75 m, 4 = 5 m).</summary>
+        public static float SizeWidth(int size) => size <= 0 ? 0.625f : size == 1 ? 1.25f : size == 2 ? 2.5f : size == 3 ? 3.75f : size == 4 ? 5f : 1.25f * size;
+
+        /// <summary>A width in words: "1.875 m".</summary>
+        public static string Across(float width) => width.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " m";
+
+        /// <summary>
+        /// How wide a part is where something stacks on this node, in metres: the drawn shape measured across just inside the node, when
+        /// that comes out within 10 percent of a usual width (0.625, 1.25, 1.875, 2.5, 3.75 or 5 m); else the width of the node's size.
+        /// An engine keeps its node sizes (its bottom node is the stage's width; the bell there is narrower).
+        /// </summary>
+        public static float NodeWidth(AvailablePart ap, AttachNode n)
+        {
+            if (n == null) return 0f;
+            bool engine = ap != null && ap.partPrefab != null && ap.partPrefab.FindModuleImplementing<ModuleEngines>() != null;
+            float measured = ap != null && n.id != null && !engine ? MeasuredWidth(ap, n.id) : 0f;
+            if (measured > 0f)
+                foreach (float usual in usualWidths)
+                    if (Mathf.Abs(measured - usual) <= 0.1f * usual) return usual;
+            return SizeWidth(n.size);
+        }
+
+        /// <summary>
+        /// The drawn shape's width 2 cm inside a stack node, across the node's axis: rays from eight sides toward the axis, the middle of
+        /// what they meet (a ladder, a hatch or a pipe on one side does not count). 0 when it cannot be measured: no readable shape, a
+        /// node off the part's middle line (a coupler's lower nodes: their size counts), fewer than six rays meeting the shape, or an end
+        /// that narrows fast (a dome, a point: the width a little further in, up to 8 cm, differs by more than 8 percent).
+        /// </summary>
+        public static float MeasuredWidth(AvailablePart ap, string nodeId)
+        {
+            string key = ap.name + "|" + nodeId;
+            if (measuredEnds.TryGetValue(key, out float width)) return width;
+            width = 0f;
+            try
+            {
+                AttachNode n = ap.partPrefab != null ? ap.partPrefab.FindAttachNode(nodeId) : null;
+                PartGeometry g = For(ap);
+                Vector3 axis = n != null ? n.orientation : Vector3.zero;
+                if (n != null && n.nodeType == AttachNode.NodeType.Stack && g.HasMesh && axis.sqrMagnitude > 1e-6f)
+                {
+                    axis.Normalize();
+                    Vector3 offAxis = n.position - Vector3.Dot(n.position, axis) * axis;
+                    if (offAxis.magnitude <= 0.05f)
+                    {
+                        Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized, w = Vector3.Cross(axis, u);
+                        float reach = g.Bounds.extents.magnitude + n.position.magnitude + 1f;
+                        // (the middle of eight rays' radii, at a depth inside the node; -1 when fewer than six meet the shape)
+                        float RadiusAt(float depth)
+                        {
+                            Vector3 centre = n.position - axis * depth;
+                            var radii = new List<float>();
+                            for (int k = 0; k < 8; k++)
+                            {
+                                float angle = k * Mathf.PI / 4f;
+                                Vector3 side = u * Mathf.Cos(angle) + w * Mathf.Sin(angle);
+                                if (g.Raycast(centre + side * reach, -side, out Vector3 hit, out Vector3 _))
+                                    radii.Add(Vector3.Dot(hit - centre, side));
+                            }
+                            if (radii.Count < 6) return -1f;
+                            radii.Sort();
+                            return radii.Count % 2 == 1 ? radii[radii.Count / 2] : 0.5f * (radii[radii.Count / 2 - 1] + radii[radii.Count / 2]);
+                        }
+                        Vector3 size = g.Bounds.size;
+                        float length = Mathf.Abs(axis.x) * size.x + Mathf.Abs(axis.y) * size.y + Mathf.Abs(axis.z) * size.z;
+                        float near = RadiusAt(0.02f), further = RadiusAt(Mathf.Clamp(0.3f * length, 0.03f, 0.08f));
+                        if (near > 0.05f && further > 0.05f && Mathf.Abs(near - further) <= 0.08f * Mathf.Max(near, further)) width = 2f * near;
+                    }
+                }
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("could not measure " + ap.name + " at node " + nodeId + ": " + ex.Message); }
+            measuredEnds[key] = width;
+            return width;
         }
     }
 }

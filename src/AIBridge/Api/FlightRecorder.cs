@@ -1,16 +1,15 @@
-//=====================================================================================\
+﻿//=====================================================================================\
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/FlightRecorder.cs
-// Version: 1.3.1
-// Changed: 2026-12-05 03:48:41 AM PST
+// Version: 1.11.0
+// Changed: 2026-12-13 10:26:09 AM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The flight recorder: every mission recorded all through its flight, whether or not the
-//   AI is waiting on it, and its AI Freeze % (the owner: "The stat for each flight would be called
-//   "AI Freeze %" ... So 100 minutes / 120 minutes is AI Freeze 83%"; "We would track this by
-//   each mission"; "Can we have a dump API documented so the data can be extracted if
-//   needed?"). A mission is the active craft's root part's missionID (the game gives every
+//   AI is waiting on it, and its AI Freeze % (flight time over real time: 100 minutes of
+//   flight in 120 minutes is AI Freeze 83%), tracked by mission, with a documented dump API to
+//   take the data out. A mission is the active craft's root part's missionID (the game gives every
 //   part of a launch the same one, and an EVA kerbal its craft's); a revert to launch keeps
 //   it, so the flight after one is the launch's next try ("12-2"). Each frame in flight after
 //   lift-off adds
@@ -20,13 +19,19 @@
 //   time it covered too (AI Warp: any warp). A row of about 65 data
 //   points each real second while the game runs (one as a pause begins and one as it ends),
 //   a row at each event, every event (the autopilot's flight log, funds, science, reputation,
-//   contracts, Realtime AI, Take controls, Pause AI, warps, quickloads, reverts, recovery) and
+//   contracts, Realtime AI, Take controls, Pause AI, warps, quickloads, reverts, recovery,
+//   each parachute's state change) and
 //   the game's errors and warnings. Kept in the save's own folder (SaveData):
 //   KSP/saves/<save>/AIBridge/flights.json (every mission's summary) and flights/<launch id>
 //   <ship>/samples.csv, events.jsonl, game-log.txt, summary.json, appended as the flight goes.
 //   A component on the bridge's object, so a hot-swap's teardown unhooks it. Read and exported
 //   by FlightDataApi (flight_data). The panel's line (PanelStatus) asks PanelLine.
-//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md
+//   cs67 (r4): a mission whose craft Simulation mode placed, or whose clock it set, is marked
+//   "simulated" (MarkSimulated, from SimulationApi), for good, in flights.json and flight_data.
+//   cs68 (r4): a mission launched offline with allow_gap, its craft having parts that do not touch
+//   what they are attached to, is marked "launched_with_gaps" (how many; MarkGaps, from
+//   EditorApi's launch), for good, in flights.json and flight_data.
+//   FORK: cs17
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -45,7 +50,9 @@ namespace AIBridge.Api
         // ------------------------------------------------------------------ a mission
 
         public static readonly string[] ClockStates = { "normal", "rails", "physics", "slowed", "paused_ai", "paused" };
-        public static readonly string[] ByStates = { "ai", "plan", "player", "ai_paused" };
+        // (1.6.0, N42: "none", nothing flying it -- a coast, a fall under a parachute, the gap between two AI programs; "player"
+        // only while the player's own controls move. At the end, so a flights.json from before reads 0 there)
+        public static readonly string[] ByStates = { "ai", "plan", "player", "ai_paused", "none" };
         public static readonly string[] AiStates = { "working", "thinking", "idle", "away" };
 
         /// <summary>One mission: what is kept of it in flights.json.</summary>
@@ -57,26 +64,36 @@ namespace AIBridge.Api
             /// <summary>Which try of its launch: a revert to launch puts the craft back as it was at launch, its ids with it, and the
             /// flight after it is the launch's next try (Flight 14: the flight after a revert was added to the reverted one).</summary>
             public int Try = 1;
+            // FORK: cs17 1.4.0 -- N13: under LunaMultiplayer each game counts its launches from 1 and craft from other games keep
+            // theirs, so two missions can share a launch ID; the second is "1.2", the third "1.3" (by mission ID)
+            /// <summary>Which mission of this launch ID: 1, or 2, 3 ... for another craft with the same launch ID (LMP).</summary>
+            public int Dup = 1;
             /// <summary>The key of the try this one followed by a revert ("12", "12-2"), or empty.</summary>
             public string RevertedFrom = "";
             /// <summary>Its name in flight_data: the launch ID, and "-2", "-3" for a later try ("12", "12-2").</summary>
-            public string Key => Try > 1 ? LaunchId.ToString(CultureInfo.InvariantCulture) + "-" + Try.ToString(CultureInfo.InvariantCulture) : LaunchId.ToString(CultureInfo.InvariantCulture);
+            public string Key => LaunchId.ToString(CultureInfo.InvariantCulture) + (Dup > 1 ? "." + Dup.ToString(CultureInfo.InvariantCulture) : "")
+                + (Try > 1 ? "-" + Try.ToString(CultureInfo.InvariantCulture) : "");
             public double RealS, FlightS, PadRealS, GameS;
             /// <summary>AI Warp: the game time covered in time warp (any warp, faster than 1x), and the highest rate. Its real time is
-            /// Clock[1] + Clock[2] (the owner: "the amount of time the AI doex greater than 1x the time"; "Any warp of time we can record
-            /// as AI Warp").</summary>
+            /// Clock[1] + Clock[2] (the time the AI spends faster than 1x: any warp counts as AI Warp).</summary>
             public double WarpGameS, WarpMaxRate;
             public double WarpRealS => Clock[1] + Clock[2];
-            public double[] Clock = new double[6], By = new double[4], Ai = new double[4];
+            public double[] Clock = new double[6], By = new double[5], Ai = new double[4];
             public int Holds, RunOns, TakeAsked, TakeYes, PauseAi, Quickloads, Warps, Rows, Events, LogLines, GameErrors;
             public double HoldLongestS, MaxAltM, MaxSpeedMs, MaxG, MaxQKpa;
+            public double MaxCrewG;  // FORK: R4-310 (r4) -- the highest plain-kerbal g budget of the crew (CrewGee)
             public JObj Start, End;
             public List<string> Crew = new List<string>();
+            // FORK: cs67 (r4) -- placed or re-timed by Simulation mode (SimulationApi): a simulated flight, and how many such actions
+            public bool Simulated;
+            public int SimActions;
+            // FORK: cs68 (r4) -- launched with allow_gap (offline): how many parts did not touch what they were attached to
+            public int Gaps;
 
             /// <summary>
-            /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: the owner, "during the planning on the
-            /// lauch pad the AI does not need to pause the system"), the player's own pauses (the Esc menu) left out of both (the owner:
-            /// "Only the AI's freezes"), one decimal; 100 before any time.
+            /// AI Freeze %: flight time over real time, from lift-off (the pad's time apart, PadRealS: the AI needs no pause while it
+            /// plans on the pad), the player's own pauses (the Esc menu) left out of both (only the AI's freezes count), one decimal;
+            /// 100 before any time.
             /// </summary>
             public double Pct => Freeze(RealS, FlightS, Clock[5]);
         }
@@ -106,6 +123,7 @@ namespace AIBridge.Api
         readonly object logGate = new object();
         readonly Queue<string[]> logQueue = new Queue<string[]>();
         float nextRowAt, flushAt, summaryAt;
+        bool summaryDirty;   // FORK: R4-18 (r4) -- summary.json rewritten only when something was recorded (it was rewritten every 30 s after the flight)
         double lastUT = double.NaN;
         int lastLogId, lastTaken, lastAsked, lastRate, errors;
         bool lastPaused, lastHolding, lastAiEnabled = true, leavingScene, reverting, lostCheck;
@@ -176,12 +194,76 @@ namespace AIBridge.Api
             catch (Exception ex) { if (errors++ < 5) BridgeHost.LogWarn("flight recorder: " + ex); }
         }
 
+        // ------------------------------------------------------------------ peaks since a mark
+
+        /// <summary>FORK: R4-216 (r4) -- the highest g and dynamic pressure since a mark (ksp_flight_data mark=true), read every physics
+        /// frame of the craft flown while it is off rails. The mission's max g is one figure for the whole flight, and a reading is one
+        /// moment (5.38 g read during a launch escape burn, the peak unknown); a mark set before an abort or a burn gives its peak.
+        /// The first half second after the craft comes off rails (a load, the end of a warp, a switch) is left out: the game's g
+        /// jumps there for a frame or two.</summary>
+        public sealed class PeakMark
+        {
+            public double Ut, PeakG, PeakGUt = double.NaN, PeakQ, PeakQUt = double.NaN;
+            public string Ship;
+            public int Frames, PackedFrames, Settling;
+            public readonly List<string> Ships = new List<string>();
+
+            // FORK: R4-310 (r4) -- each kerbal's highest plain-kerbal g budget since the mark (CrewGee), on any loaded craft
+            public sealed class CrewPeak { public string Name, Trait, Craft; public uint CraftId; public int Level; public double Peak, PeakUt = double.NaN, PeakG, GamePeak; public bool GameOut; }
+            public readonly Dictionary<string, CrewPeak> CrewPeaks = new Dictionary<string, CrewPeak>();
+
+            internal void Crew(ProtoCrewMember pcm, CrewGee.Kerbal k, double g, double ut)
+            {
+                if (!CrewPeaks.TryGetValue(pcm.name, out CrewPeak c)) CrewPeaks[pcm.name] = c = new CrewPeak { Name = pcm.name, PeakUt = ut };
+                c.Trait = pcm.trait; c.Level = pcm.experienceLevel; c.Craft = k.Craft; c.CraftId = k.CraftId;
+                if (k.Budget > c.Peak) { c.Peak = k.Budget; c.PeakUt = ut; c.PeakG = g; }
+                if (pcm.gExperienced > c.GamePeak) c.GamePeak = pcm.gExperienced;
+                if (pcm.outDueToG) c.GameOut = true;
+            }
+        }
+
+        static PeakMark mark;
+        public static PeakMark Mark => mark;
+        const int SettleFrames = 25;
+
+        /// <summary>Start a new mark on the craft flown now; the old one is handed back (null if there was none).</summary>
+        public static PeakMark SetMark(Vessel v)
+        {
+            PeakMark old = mark;
+            mark = new PeakMark { Ut = Planetarium.GetUniversalTime(), Ship = v != null ? v.vesselName : null, Settling = SettleFrames };
+            if (v != null) mark.Ships.Add(v.vesselName);
+            if (Instance != null && inFlight) Instance.Event("mark", "mark set: peak g and q counted from here (ksp_flight_data mark=true)", null);
+            return old;
+        }
+
+        void FixedUpdate()
+        {
+            PeakMark m = mark;
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || !FlightGlobals.ready || SceneWatch.Loading) return;
+            double crewG = CrewGee.Frame(m);  // FORK: R4-310 (r4)
+            if (cur != null && inFlight && crewG > cur.MaxCrewG) cur.MaxCrewG = crewG;
+            if (m == null) return;
+            try
+            {
+                Vessel v = FlightGlobals.ActiveVessel;
+                if (v == null) return;
+                if (v.packed) { m.PackedFrames++; m.Settling = SettleFrames; return; }
+                if (m.Settling > 0) { m.Settling--; return; }
+                if (!m.Ships.Contains(v.vesselName)) m.Ships.Add(v.vesselName);
+                double ut = Planetarium.GetUniversalTime();
+                m.Frames++;
+                if (v.geeForce > m.PeakG) { m.PeakG = v.geeForce; m.PeakGUt = ut; }
+                if (v.dynamicPressurekPa > m.PeakQ) { m.PeakQ = v.dynamicPressurekPa; m.PeakQUt = ut; }
+            }
+            catch (Exception ex) { if (errors++ < 5) BridgeHost.LogWarn("flight recorder (mark): " + ex); }
+        }
+
         // ------------------------------------------------------------------ each frame
 
         void Tick()
         {
             string save = SaveData.Save;
-            if (save != loadedSave) { Flush(true); LoadGame(save); }
+            if (save != loadedSave) { Flush(true); LoadGame(save); CrewGee.Clear(); }  // FORK: R4-310 (r4) -- Clear
             if (save == null) return;
             DrainLog();
             if (lostCheck) CheckLost();
@@ -190,6 +272,9 @@ namespace AIBridge.Api
             bool flying = HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready && v != null && v.rootPart != null && !SceneWatch.Loading && !reverting;
             if (!flying)
             {
+                // FORK: R4-19 (r4) -- the flight log's lines from outside the flight scene (LunaMultiplayer's clock jumps at a join or
+                // rejoin, at the Space Center) belong to no mission: they were replayed into the next mission's first events
+                if (HighLogic.LoadedScene != GameScenes.FLIGHT) lastLogId = Autopilot.I.Log.LastId;
                 // (the flight left for another scene: told once; a quickload's loading frames are only skipped)
                 if (inFlight && HighLogic.LoadedScene != GameScenes.FLIGHT && !SceneWatch.Loading) LeftFlight();
                 if (Time.realtimeSinceStartup >= flushAt) Flush(false);
@@ -225,7 +310,26 @@ namespace AIBridge.Api
             if (host != null && !host.AiEnabled) return 3;
             if (SequenceApi.Running) return 1;
             if (Autopilot.Engaged) return 0;
-            return 2;
+            return PlayerFlying() ? 2 : 4;
+        }
+
+        float playerInputAt = -100f;
+
+        /// <summary>FORK: cs17 1.6.0 (N42) -- the player's own controls (keys or a stick: pitch, yaw, roll, throttle) moved in
+        /// the last 2 s. The AI's ksp_control sets the craft's controls directly, never these, so it is not counted.</summary>
+        bool PlayerFlying()
+        {
+            try
+            {
+                if (GameSettings.PITCH_DOWN.GetKey() || GameSettings.PITCH_UP.GetKey() || GameSettings.YAW_LEFT.GetKey() || GameSettings.YAW_RIGHT.GetKey()
+                    || GameSettings.ROLL_LEFT.GetKey() || GameSettings.ROLL_RIGHT.GetKey() || GameSettings.THROTTLE_UP.GetKey() || GameSettings.THROTTLE_DOWN.GetKey()
+                    || GameSettings.THROTTLE_FULL.GetKey() || GameSettings.THROTTLE_CUTOFF.GetKey()
+                    || Math.Abs(GameSettings.AXIS_PITCH.GetAxis()) > 0.05f || Math.Abs(GameSettings.AXIS_YAW.GetAxis()) > 0.05f
+                    || Math.Abs(GameSettings.AXIS_ROLL.GetAxis()) > 0.05f)
+                    playerInputAt = Time.realtimeSinceStartup;
+            }
+            catch (Exception) { }
+            return Time.realtimeSinceStartup - playerInputAt < 2f;
         }
 
         static int AiState()
@@ -272,6 +376,90 @@ namespace AIBridge.Api
             return rates != null && index >= 0 && index < rates.Length ? rates[index] : TimeWarp.CurrentRate;
         }
 
+        // FORK: cs17 1.5.0 -- N34 (r3 Test 3 C5e: an 8 g opening at 173 m/s after a fins-up flip showed only in the samples
+        //   afterwards): each parachute's state change is an event, with the speed, heights and g of that moment.
+        readonly Dictionary<uint, string> chuteStates = new Dictionary<uint, string>();
+        Guid chuteVessel;
+        // FORK: R4-190 (r4) -- since when each parachute is fully open (game time), and those whose drag area has been told
+        readonly Dictionary<uint, double> chuteOpenSince = new Dictionary<uint, double>();
+        readonly HashSet<uint> chuteAreaTold = new HashSet<uint>();
+
+        /// <summary>Each parachute of the active craft whose state changed since the last frame: a "parachute" event. A craft
+        /// switched to has its parachutes' states taken without events.</summary>
+        void Chutes(Vessel v)
+        {
+            bool seed = v.id != chuteVessel;
+            if (seed) { chuteStates.Clear(); chuteVessel = v.id; chuteOpenSince.Clear(); chuteAreaTold.Clear(); }
+            double ut = Planetarium.GetUniversalTime();
+            for (int i = 0; i < v.parts.Count; i++)
+            {
+                Part p = v.parts[i];
+                for (int j = 0; j < p.Modules.Count; j++)
+                {
+                    if (!(p.Modules[j] is ModuleParachute chute)) continue;
+                    string st = ChuteState(chute.deploymentState);
+                    // FORK: R4-190 (r4) -- fully open 8 s (past its opening animation) and in the air: the drag area the game gives it now
+                    // against the entry model's, once per parachute (a check of the model: a test came down at 3.5 m/s against 2.7 modelled)
+                    if (chute.deploymentState == ModuleParachute.deploymentStates.DEPLOYED && !v.LandedOrSplashed)
+                    {
+                        if (!chuteOpenSince.ContainsKey(p.persistentId)) chuteOpenSince[p.persistentId] = ut;
+                        else if (ut - chuteOpenSince[p.persistentId] >= 8.0 && chuteAreaTold.Add(p.persistentId) && p.DragCubes != null)
+                        {
+                            double flown = p.DragCubes.AreaDrag, modelled = Pilot.EntryModel.ModelledOpenArea(p, (float)v.mach);
+                            Autopilot.I?.Log?.Add("parachute " + p.partInfo.title + ": open, drag area " + Num(flown, 2) + " as the game flies it, "
+                                + (double.IsNaN(modelled) ? "not modelled" : Num(modelled, 2) + " in the entry model (x" + Num(modelled / Math.Max(1e-6, flown), 2) + ")")
+                                + " at Mach " + Num(v.mach, 3) + ", " + Num(v.srfSpeed, 1) + " m/s");
+                        }
+                    }
+                    if (chuteStates.TryGetValue(p.persistentId, out string was) && was == st) continue;
+                    chuteStates[p.persistentId] = st;
+                    if (seed || was == null) continue;
+                    // (1.5.1: into the flight log, where ksp_events and ksp_wait read it; the recorder takes it from there as a
+                    // "parachute" event, as the other flight-log lines)
+                    Autopilot.I?.Log?.Add("parachute " + p.partInfo.title + ": " + was + " -> " + st + " at " + Num(v.srfSpeed, 0) + " m/s, alt "
+                        + Num(v.altitude, 0) + " m, height " + Num(v.radarAltitude, 0) + " m, " + Num(v.geeForce, 1) + " g" + KerbalNote(v));
+                }
+            }
+        }
+
+        // FORK: R4-259 (r4) -- a kerbal's parachute: the kerbal's state and the nearest craft with each change, and a line when a
+        // kerbal in the air starts or stops tumbling (a bail-out's canopy was cut with the pod 3.6 m away and a tumble no line showed)
+        static KerbalEVA EvaOf(Vessel v) => v != null && v.isEVA && v.rootPart != null ? v.rootPart.FindModuleImplementing<KerbalEVA>() : null;
+
+        static string KerbalNote(Vessel v)
+        {
+            KerbalEVA eva = EvaOf(v);
+            if (eva == null || eva.fsm == null || !eva.fsm.Started) return "";
+            double d = EvaApi.NearestCraft(v, out Vessel o);
+            return " (kerbal: " + eva.fsm.currentStateName + (o != null && d < 200 ? ", " + Num(d, 1) + " m from " + o.GetDisplayName() : "") + ")";
+        }
+
+        Guid tumbleVessel;
+        bool tumbling;
+
+        void Tumble(Vessel v)
+        {
+            KerbalEVA eva = EvaOf(v);
+            if (eva == null || eva.fsm == null || !eva.fsm.Started) { tumbleVessel = Guid.Empty; return; }
+            bool now = eva.isRagdoll || eva.fsm.CurrentState == eva.st_ragdoll;
+            if (v.id != tumbleVessel) { tumbleVessel = v.id; tumbling = now; return; }
+            if (now == tumbling) return;
+            tumbling = now;
+            if (v.LandedOrSplashed && now) return;
+            double d = EvaApi.NearestCraft(v, out Vessel o);
+            Autopilot.I?.Log?.Add(v.GetDisplayName() + (now ? ": tumbling (" + eva.fsm.currentStateName + ")" : ": no longer tumbling (" + eva.fsm.currentStateName + ")")
+                + " at " + Num(v.srfSpeed, 0) + " m/s, height " + Num(v.radarAltitude, 0) + " m" + (o != null && d < 200 ? ", " + Num(d, 1) + " m from " + o.GetDisplayName() : ""));
+        }
+
+        static string ChuteState(ModuleParachute.deploymentStates s)
+        {
+            switch (s.ToString())
+            {
+                case "SEMIDEPLOYED": return "semi-deployed";
+                default: return s.ToString().ToLowerInvariant();
+            }
+        }
+
         /// <summary>The changes polled each frame: Realtime AI's holds, Take controls, Pause AI, warps, flight plans, the flight log.</summary>
         void Edges(Vessel v)
         {
@@ -297,6 +485,8 @@ namespace AIBridge.Api
                 Event("warp", "time warp ended: " + Span(real) + " real, " + Span(game) + " of game time" + (real > 0.5 ? " (" + Num(game / real, 1) + "x on average)" : ""), null);
             }
             lastRate = rate;
+            Chutes(v);
+            Tumble(v);
             string plan = SequenceApi.Summary();
             if (plan != lastPlan) { if (plan != null && SequenceApi.Running) Event("plan_step", plan, null); lastPlan = plan; }
             int last = Autopilot.I.Log.LastId;
@@ -304,7 +494,14 @@ namespace AIBridge.Api
             {
                 // (F40: each line with the game time and mission time it happened at; before, all with the time they were read,
                 // so lines from before the flight was ready, such as LunaMultiplayer's clock jumps at the join, carried its start)
-                Autopilot.I.Log.ForEachSince(lastLogId, (ut, met, text) => Event(KindOf(text), text, null, ut, met));
+                Autopilot.I.Log.ForEachSince(lastLogId, (ut, met, text) =>
+                {
+                    // FORK: R4-19 (r4) -- a clock jump logged while the save loads (game time ~0: LunaMultiplayer setting the server's time) is no event of the flight
+                    if (ut < 1 && text.StartsWith("the game's clock jumped", StringComparison.Ordinal)) return;
+                    // FORK: R4-178 (r4) retest J2 -- AI Freeze lines come in through RealtimeAi.Recorded (kind realtime_ai): not twice
+                    if (text.StartsWith("AI Freeze:", StringComparison.Ordinal) || text.StartsWith("Realtime AI:", StringComparison.Ordinal)) return;
+                    Event(KindOf(text), text, null, ut, met);
+                });
                 lastLogId = last;
             }
         }
@@ -312,6 +509,7 @@ namespace AIBridge.Api
         static string KindOf(string text)
         {
             if (text.StartsWith("stage ", StringComparison.Ordinal)) return "staging";
+            if (text.StartsWith("parachute ", StringComparison.Ordinal)) return "parachute";
             if (text.StartsWith("part destroyed", StringComparison.Ordinal) || text.StartsWith("crash", StringComparison.Ordinal) || text.StartsWith("structural failure", StringComparison.Ordinal) || text.StartsWith("crew member killed", StringComparison.Ordinal)) return "part_lost";
             if (text.StartsWith("situation changed", StringComparison.Ordinal) || text == "lift-off") return "situation";
             if (text.StartsWith("entered the sphere", StringComparison.Ordinal)) return "soi";
@@ -319,6 +517,8 @@ namespace AIBridge.Api
             if (text.StartsWith("program", StringComparison.Ordinal) || text.StartsWith("autopilot", StringComparison.Ordinal)) return "autopilot";
             if (text.StartsWith("now controlling", StringComparison.Ordinal) || text.StartsWith("active vessel", StringComparison.Ordinal)) return "switch";
             if (text.StartsWith("docked", StringComparison.Ordinal)) return "docking";
+            if (text.StartsWith("simulation:", StringComparison.Ordinal)) return "simulation";  // FORK: cs67 (r4)
+            if (text.StartsWith("crew g:", StringComparison.Ordinal)) return "crew_g";  // FORK: R4-310 (r4)
             return "flight_log";
         }
 
@@ -337,16 +537,21 @@ namespace AIBridge.Api
                     MissionId = root.missionID, LaunchId = root.launchID, Ship = v.GetDisplayName(),
                     BeganLocal = Local(), BeganUT = Planetarium.GetUniversalTime(), Start = Snapshot(v)
                 };
-                if (before != null) { m.Try = before.Try + 1; m.RevertedFrom = before.Key; pendingRevertedFrom = ""; }
+                if (before != null) { m.Try = before.Try + 1; m.Dup = before.Dup; m.RevertedFrom = before.Key; pendingRevertedFrom = ""; }
                 else if (pendingRevertedFrom.Length > 0) { m.RevertedFrom = pendingRevertedFrom; pendingRevertedFrom = ""; }
+                if (before == null) m.Dup = NextDup(m.LaunchId, m.MissionId);
                 m.Folder = (m.LaunchId > 0 ? m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) : m.MissionId.ToString(CultureInfo.InvariantCulture))
-                    + (m.Try > 1 ? "-" + m.Try.ToString(CultureInfo.InvariantCulture) : "") + " " + Safe(m.Ship);
+                    + (m.Dup > 1 ? "." + m.Dup.ToString(CultureInfo.InvariantCulture) : "") + (m.Try > 1 ? "-" + m.Try.ToString(CultureInfo.InvariantCulture) : "") + " " + Safe(m.Ship);
                 foreach (ProtoCrewMember c in v.GetVesselCrew()) m.Crew.Add(c.name);
                 missions.Add(m);
             }
             if (cur != null && cur != m) Flush(true);
             bool resumed = cur == m && !inFlight;
             cur = m;
+            // FORK: cs67 (r4) -- a simulation action taken before the mission was entered
+            if (simPending.Remove(m.MissionId)) { m.Simulated = true; m.SimActions++; }
+            // FORK: cs68 (r4) -- launched with gaps before the mission was entered
+            if (gapsPending.TryGetValue(m.MissionId, out int gaps)) { m.Gaps = Math.Max(m.Gaps, gaps); gapsPending.Remove(m.MissionId); }
             // (back to a mission that had ended, by a quickload: flying again)
             if (cur.Outcome != "flying") { cur.Outcome = "flying"; cur.EndedLocal = ""; cur.EndedUT = double.NaN; }
             lastUT = Planetarium.GetUniversalTime();
@@ -361,6 +566,40 @@ namespace AIBridge.Api
         }
 
         static string pendingRevertedFrom = "";
+
+        // FORK: cs67 (r4) -- the missions placed or re-timed by Simulation mode before the recorder had entered them
+        static readonly HashSet<uint> simPending = new HashSet<uint>();
+
+        /// <summary>FORK: cs67 (r4) -- the craft's mission marked simulated (Simulation mode placed it or set the clock): kept for good.</summary>
+        public static void MarkSimulated(Vessel v)
+        {
+            // FORK: cs67 (r4) R2 -- a craft not loaded (placed by name, spawned, copied): its mission from its stored root part
+            if (v == null) return;
+            uint id = MissionOf(v);
+            if (id != 0) MarkSimulated(id);
+        }
+
+        /// <summary>FORK: cs67 (r4) R2 -- a mission marked simulated by its id (a craft just spawned or copied, before anything flies it).</summary>
+        public static void MarkSimulated(uint id)
+        {
+            Mission m = Find(id);
+            if (m == null) { simPending.Add(id); return; }
+            m.Simulated = true;
+            m.SimActions++;
+        }
+
+        // FORK: cs68 (r4) -- the missions launched with gaps before the recorder had entered them
+        static readonly Dictionary<uint, int> gapsPending = new Dictionary<uint, int>();
+
+        /// <summary>FORK: cs68 (r4) -- the craft's mission marked launched with gaps (allow_gap, offline; how many parts): kept for good.</summary>
+        public static void MarkGaps(Vessel v, int gaps)
+        {
+            if (v == null || v.rootPart == null || gaps <= 0) return;
+            uint id = v.rootPart.missionID;
+            Mission m = Find(id);
+            if (m == null) { gapsPending[id] = gaps; return; }
+            m.Gaps = Math.Max(m.Gaps, gaps);
+        }
 
         void LeftFlight()
         {
@@ -471,28 +710,43 @@ namespace AIBridge.Api
             lastRep = Reputation.Instance != null ? Reputation.CurrentRep : double.NaN;
         }
 
+        // FORK: R4-18 (r4) -- Under LunaMultiplayer a change with no reason
+        // (TransactionReasons.None) is the server setting the total: another game's change, or this game's own sent back. In
+        // flight it is marked so; after the mission has ended it is left out (one test game's record logged another game's
+        // rollout, -1,400, two minutes after its own recovery; a third game's records ended with an echoed -2.4/+2.4 science).
+        static bool FromServer(TransactionReasons why) => why == TransactionReasons.None && Multiplayer.Connected;
+
+        static string Why(TransactionReasons why) => FromServer(why) ? "from the server: another game's change or this game's sent back" : why.ToString();
+
+        Mission MoneyMissionFor(TransactionReasons why)
+        {
+            Mission m = MoneyMission;
+            if (m != null && FromServer(why) && (!inFlight || m.Outcome != "flying")) return null;
+            return m;
+        }
+
         void OnFunds(double funds, TransactionReasons why)
         {
             double was = lastFunds; lastFunds = funds;
-            Mission m = MoneyMission;
+            Mission m = MoneyMissionFor(why);
             if (m == null || double.IsNaN(was) || Math.Abs(funds - was) < 0.5) return;
-            Event("funds", "funds " + Signed(funds - was, 0) + " (" + why + ") = " + Num(funds, 0), m);
+            Event("funds", "funds " + Signed(funds - was, 0) + " (" + Why(why) + ") = " + Num(funds, 0), m);
         }
 
         void OnScience(float science, TransactionReasons why)
         {
             double was = lastScience; lastScience = science;
-            Mission m = MoneyMission;
+            Mission m = MoneyMissionFor(why);
             if (m == null || double.IsNaN(was) || Math.Abs(science - was) < 0.05) return;
-            Event("science", "science " + Signed(science - was, 1) + " (" + why + ") = " + Num(science, 1), m);
+            Event("science", "science " + Signed(science - was, 1) + " (" + Why(why) + ") = " + Num(science, 1), m);
         }
 
         void OnReputation(float rep, TransactionReasons why)
         {
             double was = lastRep; lastRep = rep;
-            Mission m = MoneyMission;
+            Mission m = MoneyMissionFor(why);
             if (m == null || double.IsNaN(was) || Math.Abs(rep - was) < 0.05) return;
-            Event("reputation", "reputation " + Signed(rep - was, 1) + " (" + why + ") = " + Num(rep, 1), m);
+            Event("reputation", "reputation " + Signed(rep - was, 1) + " (" + Why(why) + ") = " + Num(rep, 1), m);
         }
 
         void OnContractAccepted(Contract c) => ContractEvent("accepted", c);
@@ -574,6 +828,7 @@ namespace AIBridge.Api
             if (to != cur) { AppendTo(to, "events.jsonl", Json.Write(e) + "\n"); to.Events++; return; }
             eventsBuf.Append(Json.Write(e)).Append('\n');
             to.Events++;
+            summaryDirty = true;
             if (inFlight && !frameEvents.Contains(kind)) frameEvents.Add(kind);
         }
 
@@ -590,8 +845,31 @@ namespace AIBridge.Api
             "crew", "control", "signal_pct", "event",
             // (new columns go after "event", at the end: a samples.csv begun by an older build keeps its columns in place, and
             // UpdateHeader names the new ones in its header; its older rows read as empty in them)
-            "aoa_deg", "sideslip_deg", "hold_deg", "rho_kgm3"
+            "aoa_deg", "sideslip_deg", "hold_deg", "rho_kgm3",
+            // FORK: R4-129 (r4) -- the part heat_pct is read from, its two shares, and whether the game has it out of the airstream
+            "hottest_part", "hottest_skin_pct", "hottest_inside_pct", "hottest_shielded",
+            // FORK: R4-129 v2 (r4) -- the hottest part's skin share in the air flow (a heat shield's wake) and its convective heating
+            "hottest_exposed_pct", "hottest_convection_kw",
+            // FORK: R4-246 (r4) -- how far behind the centre of mass the air pushes: by the game's forces, and by ksp_build's estimate for the same airflow
+            "air_margin_game_m", "air_margin_estimate_m",
+            // FORK: R4-252 v2 (r4) -- the whole angle between the nose and the airflow, the one nose_off_airflow_above reads (aoa_deg and
+            // sideslip_deg are its two parts)
+            "nose_off_airflow_deg",
+            // FORK: R4-356 (r4) -- the whole orbit, finely enough to rebuild where the craft is at any time (inc_deg and ecc above are
+            // rounded, and the node and periapsis angles were missing: a turn of the orbit round the planet's axis showed in no column),
+            // and the next patch the game predicts (an encounter's periapsis, read on every row, shows when that reading moved)
+            "lan_deg", "argpe_deg", "inc_fine_deg", "ecc_fine", "sma_m", "mean_anomaly_deg",
+            "next_patch", "next_body", "next_pe_m", "next_in_s",
+            // FORK: R4-360 (r4) -- under any attitude hold (a program's too): how far the nose is from where the hold points it, and where
+            // that is (hold_deg above is the set angle of two holds only; a landing's braking showed no pointing in any column)
+            "point_err_deg", "point_to_pitch_deg", "point_to_heading_deg"
         };
+
+        static Mission aeroTold;   // FORK: R4-246 (r4) -- the mission whose aero_check event is written (one per mission)
+        static Mission aeroLogged; // FORK: R4-246 (r4) -- the mission whose parts' shares went to KSP.log (one per mission)
+        static Mission wingsLogged; // FORK: R4-246 (r4) -- the mission whose wing check went to KSP.log (one per mission)
+        static Mission wingsLoggedFast; // FORK: R4-246 (r4) -- the mission whose wing check from Mach 0.85 went to KSP.log
+        static Mission aeroLoggedFast; // FORK: R4-246 (r4) -- the mission whose aero check from Mach 0.85 went to KSP.log
 
         static readonly string[] ResourceNames = { "LiquidFuel", "Oxidizer", "MonoPropellant", "SolidFuel", "XenonGas", "ElectricCharge", "Ablator" };
 
@@ -638,17 +916,77 @@ namespace AIBridge.Api
             bool commNet = HighLogic.CurrentGame != null && HighLogic.CurrentGame.Parameters.Difficulty.EnableCommNet;
             c.Add(commNet && v.connection != null ? Num(v.connection.SignalStrength * 100.0, 0) : "");
             c.Add(evt);
-            AirAngles(v, out string aoa, out string slip);
+            AirAngles(v, out string aoa, out string slip, out string offAir);
             c.Add(aoa); c.Add(slip);
             // (the angle the attitude hold is set to: the angle of attack for angle_of_attack, the pitch for pitch_heading)
             AttitudeMode hold = Autopilot.I.Mode;
             c.Add(hold == AttitudeMode.AngleOfAttack ? Num(Autopilot.I.Aoa, 1) : hold == AttitudeMode.PitchHeading ? Num(Autopilot.I.Pitch, 1) : "");
             // (4 significant figures: about 3e-5 kg/m3 at 68 km, where a fixed number of places would read 0)
             c.Add(v.atmDensity > 0 ? v.atmDensity.ToString("G4", CultureInfo.InvariantCulture) : "0");
+            StructureApi.Hottest(v, out Part hottest);
+            if (hottest != null)
+            {
+                StructureApi.Shares(hottest, out double skin, out double inside);
+                c.Add(hottest.partInfo != null ? hottest.partInfo.title : hottest.name); c.Add(Num(skin * 100.0, 1)); c.Add(Num(inside * 100.0, 1)); c.Add(hottest.ShieldedFromAirstream ? "1" : "0");
+                c.Add(Num(hottest.skinExposedAreaFrac * 100.0, 1)); c.Add(Num(hottest.thermalConvectionFlux, 1));
+            }
+            else { c.Add(""); c.Add(""); c.Add(""); c.Add(""); c.Add(""); c.Add(""); }
+            // FORK: R4-246 (r4) -- the air's push point by the game and by the build estimate; the first time in a mission the game has
+            // the craft unstable where the estimate says stable, an event names the parts the two reckon most differently
+            double mg = double.NaN, me = double.NaN;
+            try { AirApi.Margins(v, false, out mg, out me, out string _); } catch (Exception) { }
+            c.Add(double.IsNaN(mg) ? "" : Num(mg, 2)); c.Add(double.IsNaN(me) ? "" : Num(me, 2));
+            c.Add(offAir);   // FORK: R4-252 v2 (r4)
+            OrbitColumns(c, orbit ? o : null);   // FORK: R4-356 (r4)
+            PointColumns(c, v);   // FORK: R4-360 (r4)
+            // FORK: R4-246 (r4) -- the first time in a mission the two differ by over 0.3 m in pressing air, every part's share goes to
+            // KSP.log (aeroplanes read 0.6 m apart with no event: elevons' trim, or the wings' own figures)
+            // FORK: R4-246 (r4) -- also when only the estimate as it was before 2026-12-14 differs (body lift not square to the airflow, no
+            // drag factor on the air's density times the speed, no drag for parts without drag cubes), to show what that change did
+            double old = double.NaN;
+            // FORK: R4-246 (r4) -- once more from Mach 0.85 (the first comes at the pitch-over, the craft turning; near the speed of
+            // sound is where a rocket turns over)
+            bool fastAero = v.mach >= 0.85 && aeroLoggedFast != cur;
+            if ((aeroLogged != cur || fastAero) && !double.IsNaN(mg) && v.dynamicPressurekPa >= 5.0)
+                try { AirApi.Margins(v, 0, out double _, out old, out string _, true); } catch (Exception) { }
+            if ((aeroLogged != cur || fastAero) && (Math.Abs(me - mg) > 0.3 || Math.Abs(old - mg) > 0.3) && v.dynamicPressurekPa >= 5.0)
+            {
+                aeroLogged = cur;
+                if (v.mach >= 0.85) aeroLoggedFast = cur;
+                string all = null;
+                try { AirApi.Margins(v, 60, out double g2, out double e2, out all, false, 8); } catch (Exception) { }
+                // FORK: R4-246 (r4) -- and the estimate at each part's own airflow (the craft's turning in it, as the game has it)
+                double own = double.NaN;
+                try { AirApi.Margins(v, 0, out double _, out own, out string _, false, 0, true); } catch (Exception) { }
+                BridgeHost.Log("aero check (" + v.vesselName + ", Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1) + " kPa, density x speed " + Num(v.atmDensity * v.srfSpeed, 1) + "): push behind the centre of mass, game " + Num(mg, 2) + " m, estimate " + Num(me, 2) + " m (the old way " + Num(old, 2) + " m, at each part's own airflow " + Num(own, 2) + " m); parts, most different first: " + (all ?? "?"));
+            }
+            // FORK: R4-246 (r4) -- once per mission, in pressing air with the nose off the airflow, up to 8 wings' and fins' lift, the
+            // game's beside the estimate's at the real pressure (the estimate had given them 1/1000 of it)
+            // FORK: R4-246 (r4) -- and once more from Mach 0.85 (a finned rocket's estimate and game margin parted by 1.6-1.7 m at
+            // Mach 0.85-1.56; with control surfaces the line now gives each flap's angle and pieces)
+            bool fastWings = v.mach >= 0.85 && wingsLoggedFast != cur;
+            if ((wingsLogged != cur || fastWings) && !double.IsNaN(mg) && v.dynamicPressurekPa >= 5.0)
+            {
+                wingsLogged = cur;
+                if (v.mach >= 0.85) wingsLoggedFast = cur;
+                string wings = null;
+                try { wings = AeroEstimate.WingCheck(v, 8); } catch (Exception ex) { wings = ex.GetType().Name; }
+                BridgeHost.Log("wing check (" + v.vesselName + ", Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1) + " kPa, push behind the centre of mass game " + Num(mg, 2) + " m, estimate " + Num(me, 2) + " m): " + wings);
+            }
+            if (aeroTold != cur && mg < -0.05 && me - mg > 0.2 && v.dynamicPressurekPa >= 5.0)
+            {
+                aeroTold = cur;
+                string differs = null;
+                try { AirApi.Margins(v, true, out mg, out me, out differs); } catch (Exception) { }
+                Event("aero_check", "the air pushes " + Num(-mg, 2) + " m AHEAD of the centre of mass at Mach " + Num(v.mach, 2) + ", " + Num(v.dynamicPressurekPa, 1)
+                    + " kPa (the game's forces: the craft is unstable here); ksp_build's estimate for the same airflow has it " + Num(Math.Abs(me), 2) + " m " + (me >= 0 ? "behind" : "ahead")
+                    + "; parts reckoned most differently: " + (differs ?? "?"), null);
+            }
             var line = new StringBuilder();
             for (int i = 0; i < c.Count; i++) { if (i > 0) line.Append(','); line.Append(Csv(HomeOut(c[i] ?? ""))); }
             rowsBuf.Append(line).Append('\n');
             cur.Rows++;
+            summaryDirty = true;
         }
 
         /// <summary>
@@ -657,9 +995,9 @@ namespace AIBridge.Api
         /// positive with the nose above the airflow, the sideslip positive with the airflow coming from the right of the
         /// nose (ksp_air's signs). Both empty below 12 m/s through the air, where the hold reads 0.
         /// </summary>
-        static void AirAngles(Vessel v, out string aoa, out string slip)
+        static void AirAngles(Vessel v, out string aoa, out string slip, out string offAir)
         {
-            aoa = ""; slip = "";
+            aoa = ""; slip = ""; offAir = "";   // FORK: R4-252 v2 (r4) -- and the whole angle
             Transform t = v.ReferenceTransform;
             if (t == null) return;
             Vector3d air = Aero.AirVelocity(v);
@@ -667,6 +1005,7 @@ namespace AIBridge.Api
             double along = Vector3d.Dot(air, t.up);
             aoa = Num(Aero.AngleOfAttack(v), 1);
             slip = Num(Math.Atan2(Vector3d.Dot(air, t.right), along) * Aero.Rad2Deg, 1);
+            offAir = Num(Vector3d.Angle(air, (Vector3d)t.up), 1);
         }
 
         static double Heat(Vessel v)
@@ -739,9 +1078,10 @@ namespace AIBridge.Api
                 }
                 if (eventsBuf.Length > 0) { File.AppendAllText(dir + "events.jsonl", eventsBuf.ToString()); eventsBuf.Length = 0; }
                 if (logBuf.Length > 0) { File.AppendAllText(dir + "game-log.txt", logBuf.ToString()); logBuf.Length = 0; }
-                if (all || Time.realtimeSinceStartup >= summaryAt)
+                if (all || (summaryDirty && Time.realtimeSinceStartup >= summaryAt))   // FORK: R4-18 (r4) -- only when something was recorded
                 {
                     summaryAt = Time.realtimeSinceStartup + 30f;
+                    summaryDirty = false;
                     File.WriteAllText(dir + "summary.json", Json.Write(Describe(cur, true)));
                     SaveMissions();
                 }
@@ -780,6 +1120,8 @@ namespace AIBridge.Api
                 EveryS = Mathf.Clamp((float)a.Num("every_s", 1), 1f, 60f);
                 List<object> list = a.List("missions");
                 if (list != null) foreach (object o in list) if (o is Dictionary<string, object> d) missions.Add(Restore(new Args(d)));
+                // (cs17 1.4.0: a flights.json from before Dup: number the missions that share a launch ID, oldest first)
+                foreach (Mission r in missions) if (r.Dup == 1 && r.Try == 1) r.Dup = NextDup(r.LaunchId, r.MissionId, r);
                 if (missions.Count > 0) cur = missions[missions.Count - 1];
             }
             catch (Exception ex) { BridgeHost.LogWarn("flight recorder: flights.json: " + ex.Message); }
@@ -796,14 +1138,16 @@ namespace AIBridge.Api
         {
             var o = new JObj().Add("mission_id", m.MissionId).Add("launch_id", m.LaunchId).Add("ship", m.Ship).Add("folder", m.Folder)
                 .Add("began_local", m.BeganLocal).Add("began_ut", N(m.BeganUT)).Add("liftoff_ut", N(m.LiftoffUT)).Add("ended_local", m.EndedLocal).Add("ended_ut", N(m.EndedUT))
-                .Add("try", m.Try).Add("outcome", m.Outcome).Add("reverted_from", m.RevertedFrom.Length > 0 ? m.RevertedFrom : null)
+                .Add("try", m.Try).Add("dup", m.Dup).Add("outcome", m.Outcome).Add("reverted_from", m.RevertedFrom.Length > 0 ? m.RevertedFrom : null)
                 .Add("real_s", Math.Round(m.RealS, 2)).Add("flight_s", Math.Round(m.FlightS, 2)).Add("pad_real_s", Math.Round(m.PadRealS, 2)).Add("game_s", Math.Round(m.GameS, 1))
                 .Add("warp_game_s", Math.Round(m.WarpGameS, 1)).Add("warp_max_rate", Math.Round(m.WarpMaxRate, 1))
                 .Add("clock_s", States(ClockStates, m.Clock)).Add("flying_by_s", States(ByStates, m.By)).Add("ai_s", States(AiStates, m.Ai))
                 .Add("holds", m.Holds).Add("hold_longest_s", Math.Round(m.HoldLongestS, 1)).Add("run_ons", m.RunOns).Add("take_controls_asked", m.TakeAsked).Add("take_controls_taken", m.TakeYes)
                 .Add("pause_ai", m.PauseAi).Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("rows", m.Rows).Add("events", m.Events).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
-                .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
+                .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)).Add("crew_g_budget", Math.Round(m.MaxCrewG)))
                 .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
+            if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
+            if (m.Gaps > 0) o.Add("launched_with_gaps", m.Gaps);  // FORK: cs68 (r4)
             return o;
         }
 
@@ -814,17 +1158,19 @@ namespace AIBridge.Api
                 MissionId = (uint)a.Num("mission_id"), LaunchId = (uint)a.Num("launch_id"), Ship = a.Str("ship", ""), Folder = a.Str("folder", ""),
                 BeganLocal = a.Str("began_local", ""), BeganUT = a.Num("began_ut", double.NaN), LiftoffUT = a.Num("liftoff_ut", double.NaN),
                 EndedLocal = a.Str("ended_local", ""), EndedUT = a.Num("ended_ut", double.NaN), Outcome = a.Str("outcome", "flying"),
-                Try = Math.Max(1, a.Int("try", 1)), RevertedFrom = a.Str("reverted_from", ""),
+                Try = Math.Max(1, a.Int("try", 1)), Dup = Math.Max(1, a.Int("dup", 1)), RevertedFrom = a.Str("reverted_from", ""),
                 RealS = a.Num("real_s"), FlightS = a.Num("flight_s"), PadRealS = a.Num("pad_real_s"), GameS = a.Num("game_s"),
                 WarpGameS = a.Num("warp_game_s"), WarpMaxRate = a.Num("warp_max_rate"),
                 Holds = a.Int("holds"), HoldLongestS = a.Num("hold_longest_s"), RunOns = a.Int("run_ons"), TakeAsked = a.Int("take_controls_asked"), TakeYes = a.Int("take_controls_taken"),
                 PauseAi = a.Int("pause_ai"), Quickloads = a.Int("quickloads"), Warps = a.Int("warps"), Rows = a.Int("rows"), Events = a.Int("events"), LogLines = a.Int("log_lines"), GameErrors = a.Int("game_errors")
             };
             Args mx = a.Obj("max");
-            if (mx != null) { m.MaxAltM = mx.Num("alt_m"); m.MaxSpeedMs = mx.Num("speed_ms"); m.MaxG = mx.Num("g"); m.MaxQKpa = mx.Num("q_kpa"); }
+            if (mx != null) { m.MaxAltM = mx.Num("alt_m"); m.MaxSpeedMs = mx.Num("speed_ms"); m.MaxG = mx.Num("g"); m.MaxQKpa = mx.Num("q_kpa"); m.MaxCrewG = mx.Num("crew_g_budget"); }
             Fill(a.Obj("clock_s"), ClockStates, m.Clock); Fill(a.Obj("flying_by_s"), ByStates, m.By); Fill(a.Obj("ai_s"), AiStates, m.Ai);
             m.Start = Copy(a.Obj("start")); m.End = Copy(a.Obj("end"));
             foreach (string c in a.Strings("crew")) m.Crew.Add(c);
+            m.Simulated = a.Bool("simulated", false); m.SimActions = a.Int("simulation_actions");  // FORK: cs67 (r4)
+            m.Gaps = a.Int("launched_with_gaps");  // FORK: cs68 (r4)
             if (string.IsNullOrEmpty(m.Folder)) m.Folder = m.LaunchId.ToString("D4", CultureInfo.InvariantCulture) + " " + Safe(m.Ship);
             return m;
         }
@@ -863,20 +1209,37 @@ namespace AIBridge.Api
             return null;
         }
 
-        public static Mission ByLaunch(long launchId)
+        public static Mission ByLaunch(long launchId, int dup = 1)
         {
-            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launchId) return missions[i];
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launchId && missions[i].Dup == dup) return missions[i];
             return null;
+        }
+
+        /// <summary>The Dup for a mission with this launch ID and mission ID: the one an earlier try or record of the same
+        /// craft has, else one more than the highest among other craft with the launch ID (cs17 1.4.0, N13).</summary>
+        static int NextDup(uint launchId, uint missionId, Mission self = null)
+        {
+            int high = 0;
+            foreach (Mission o in missions)
+            {
+                if (o == self || o.LaunchId != launchId) continue;
+                if (o.MissionId == missionId) return o.Dup;
+                if (self == null || missions.IndexOf(o) < missions.IndexOf(self)) high = Math.Max(high, o.Dup);
+            }
+            return high + 1;
         }
 
         /// <summary>A mission by its key: "12" the latest try of launch 12, "12-2" its second try.</summary>
         public static Mission ByKey(string key)
         {
             string[] p = (key ?? "").Trim().Split('-');
-            if (p.Length > 2 || !long.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long launch)) return null;
-            if (p.Length == 1) return ByLaunch(launch);
+            string[] ld = p[0].Split('.');   // (cs17 1.4.0: "1.2", the second craft with launch ID 1)
+            int dup = 1;
+            if (p.Length > 2 || ld.Length > 2 || !long.TryParse(ld[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long launch)) return null;
+            if (ld.Length == 2 && !int.TryParse(ld[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out dup)) return null;
+            if (p.Length == 1) return ByLaunch(launch, dup);
             if (!int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int attempt)) return null;
-            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launch && missions[i].Try == attempt) return missions[i];
+            for (int i = missions.Count - 1; i >= 0; i--) if (missions[i].LaunchId == launch && missions[i].Dup == dup && missions[i].Try == attempt) return missions[i];
             return null;
         }
 
@@ -891,6 +1254,8 @@ namespace AIBridge.Api
                 .Add("rows", m.Rows).Add("events", m.Events);
             if (m == cur && inFlight) o.Add("flying_now", true);
             if (m.RevertedFrom.Length > 0) o.Add("reverted_from", m.RevertedFrom);
+            if (m.Simulated) o.Add("simulated", true).Add("simulation_actions", m.SimActions);  // FORK: cs67 (r4)
+            if (m.Gaps > 0) o.Add("launched_with_gaps", m.Gaps);  // FORK: cs68 (r4)
             string dir = FolderOf(m);
             o.Add("folder", dir != null ? SaveData.Shown(dir) : null);
             if (!full) return o;
@@ -900,7 +1265,7 @@ namespace AIBridge.Api
              .Add("holds", m.Holds).Add("hold_longest_s", Math.Round(m.HoldLongestS, 1)).Add("hold_mean_s", m.Holds > 0 ? (object)Math.Round(m.Clock[4] / m.Holds, 1) : null)
              .Add("run_ons", m.RunOns).Add("take_controls_asked", m.TakeAsked).Add("take_controls_taken", m.TakeYes).Add("pause_ai", m.PauseAi)
              .Add("quickloads", m.Quickloads).Add("warps", m.Warps).Add("log_lines", m.LogLines).Add("game_errors", m.GameErrors)
-             .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)))
+             .Add("max", new JObj().Add("alt_m", Math.Round(m.MaxAltM)).Add("speed_ms", Math.Round(m.MaxSpeedMs, 1)).Add("g", Math.Round(m.MaxG, 2)).Add("q_kpa", Math.Round(m.MaxQKpa, 2)).Add("crew_g_budget", Math.Round(m.MaxCrewG)))
              .Add("start", m.Start).Add("end", m.End).Add("crew", new List<object>(m.Crew));
             return o;
         }
@@ -958,6 +1323,61 @@ namespace AIBridge.Api
 
         static string Local() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         static string Num(double d, int places) => double.IsNaN(d) || double.IsInfinity(d) ? "" : Math.Round(d, places).ToString(CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// FORK: R4-360 (r4) -- point_err_deg (the angle between the nose and where the attitude hold points it, as the autopilot steers
+        /// by it), point_to_pitch_deg and point_to_heading_deg (that direction above the horizon and its compass heading). Empty with no
+        /// hold on this craft.
+        /// </summary>
+        static void PointColumns(List<string> c, Vessel v)
+        {
+            try
+            {
+                Autopilot ap = Autopilot.I;
+                if (ap != null && ap.Mode != AttitudeMode.Off && ap.Vessel == v)
+                {
+                    Vector3d d = Guidance.Direction(v, ap);
+                    if (d.sqrMagnitude > 1e-12)
+                    {
+                        d = d.normalized;
+                        Vector3d up = Guidance.Up(v);
+                        double pitch = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Vector3d.Dot(d, up)))) * 180.0 / Math.PI;
+                        double heading = Math.Atan2(Vector3d.Dot(d, Guidance.East(v)), Vector3d.Dot(d, Guidance.North(v))) * 180.0 / Math.PI;
+                        if (heading < 0) heading += 360.0;
+                        c.Add(Num(ap.AngleError, 1)); c.Add(Num(pitch, 1)); c.Add(pitch > 89.5 ? "" : Num(heading, 0));
+                        return;
+                    }
+                }
+            }
+            catch (Exception) { }
+            c.Add(""); c.Add(""); c.Add("");
+        }
+
+        /// <summary>
+        /// FORK: R4-356 (r4) -- lan_deg .. mean_anomaly_deg (the orbit in full, the mean anomaly at this row's time) and next_patch ..
+        /// next_in_s (how the game's predicted path goes on: the kind of change at the end of this patch, the body of the next one, its
+        /// periapsis and how long until the change). Empty when landed, splashed or with no orbit; the next_* columns also when the
+        /// path ends in no change.
+        /// </summary>
+        static void OrbitColumns(List<string> c, Orbit o)
+        {
+            if (o == null || o.referenceBody == null) { for (int i = 0; i < 10; i++) c.Add(""); return; }
+            double ut = Planetarium.GetUniversalTime();
+            double a = Math.Abs(o.semiMajorAxis);
+            double n = a > 0 ? Math.Sqrt(o.referenceBody.gravParameter / (a * a * a)) : double.NaN;
+            double ma = o.meanAnomalyAtEpoch + n * (ut - o.epoch);
+            if (o.eccentricity < 1.0) { ma %= 2.0 * Math.PI; if (ma < 0) ma += 2.0 * Math.PI; }
+            c.Add(Num(o.LAN, 6)); c.Add(Num(o.argumentOfPeriapsis, 6)); c.Add(Num(o.inclination, 6)); c.Add(Num(o.eccentricity, 9));
+            c.Add(Num(o.semiMajorAxis, 1)); c.Add(Num(ma * 180.0 / Math.PI, 6));
+            Orbit next = o.nextPatch;
+            bool goesOn = o.patchEndTransition != Orbit.PatchTransitionType.FINAL && o.patchEndTransition != Orbit.PatchTransitionType.INITIAL;
+            if (!goesOn) { for (int i = 0; i < 4; i++) c.Add(""); return; }
+            c.Add(o.patchEndTransition.ToString().ToLowerInvariant());
+            bool known = next != null && next.activePatch && next.referenceBody != null;
+            c.Add(known ? Places.Name(next.referenceBody) : "");
+            c.Add(known ? Num(next.PeA, 0) : "");
+            c.Add(Num(o.EndUT - ut, 1));
+        }
         static string Signed(double d, int places) => (d >= 0 ? "+" : "") + Math.Round(d, places).ToString("N" + places, CultureInfo.InvariantCulture);
         static object N(double d) => double.IsNaN(d) ? null : (object)Math.Round(d, 1);
 
@@ -976,23 +1396,20 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs17 (the owner: "The stat for each flight would
-//                     be called "AI Freeze %" ...", "We would track this by each mission",
-//                     "Can we have a dump API documented so the data can be extracted if
-//                     needed?", "we want in the saved data area", "Can you start coding?").
+// 2026-12-02 - 1.0.0: First version, change set cs17 (each flight's "AI Freeze %", tracked by
+//                     mission, a documented dump API to take the data out, kept in the save's
+//                     data area).
 // 2026-12-02 - 1.0.1: Minutes and seconds under 10 minutes in the panel's line (Flight 14's
 //                     "5 min of flight in 5 min" beside 88%).
-// 2026-12-02 - 1.1.0: From Flight 14 (the owner: "the AI Freeze did not reset for this flight ... I
-//                     think that is a bug"): a revert to launch keeps the game's ids and stays in
+// 2026-12-02 - 1.1.0: From Flight 14 (the AI Freeze did not reset for the new flight): a revert
+//                     to launch keeps the game's ids and stays in
 //                     flight, so the flight after it was added to the reverted mission; now it is
 //                     the launch's next try ("12-2"), its own mission. A revert no longer also
 //                     counted as a quickload (the game fires its post-load event first). The
-//                     clocks and AI Freeze % from lift-off, the pad's time apart (the owner: "during
-//                     the planning on the lauch pad the AI does not need to pause the system").
-// 2026-12-02 - 1.2.0: AI Warp, any time warp (the owner: "Maybe we can also record the stat for AI
-//                     Warp, which is the amount of time the AI doex greater than 1x the time",
-//                     "Could be a stat to track for the log", "Any warp of time we can record as
-//                     AI Warp"): ai_warp_min, ai_warp_game_min, the mean and highest rate, in the
+//                     clocks and AI Freeze % from lift-off, the pad's time apart (the AI needs no
+//                     pause while it plans on the pad).
+// 2026-12-02 - 1.2.0: AI Warp, any time warp (the time the AI spends faster than 1x, as a stat
+//                     for the log): ai_warp_min, ai_warp_game_min, the mean and highest rate, in the
 //                     summary and the game's totals; each warp's event at its end says how long
 //                     and how far, at its start the rate asked for (it said "1x on rails").
 // 2026-12-02 - 1.2.1: From Flight 14-2: funds, science and reputation measured from the values
@@ -1006,16 +1423,63 @@ namespace AIBridge.Api
 //                     wrote the career's open mission (Flight 14, "Orbiter 2") and its list into
 //                     the test save's folder.
 // 2026-12-03 - 1.2.4: A recovered mission's last event by the craft's shown name, not a stock
-//                     craft's "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next
-//                     items ion the list")).
+//                     craft's "#autoLOC_" tag.
 // 2026-12-04 - 1.3.0: aoa_deg and sideslip_deg in samples.csv, once a second, as the attitude
-//                     hold measures them (the owner chose "Now, before the tries" for a test player's
-//                     recommendation; cs32's test 2 reads the angle held from here). Added after
-//                     "event"; a mission's file begun by an older build gets the full header once.
-//                     With them, on the owner's word for the players' requests: hold_deg, the angle
-//                     the attitude hold is set to, and rho_kgm3, the air's density (a test player).
-// 2026-12-05 - 1.3.1: F40 (a test player's flight 007 try 01): each flight-log line in events.jsonl with the
+//                     hold measures them (a tester's recommendation, added before the tries;
+//                     cs32's test 2 reads the angle held from here). Added after "event"; a
+//                     mission's file begun by an older build gets the full header once. With
+//                     them, on the testers' requests: hold_deg, the angle the attitude hold is
+//                     set to, and rho_kgm3, the air's density.
+// 2026-12-05 - 1.3.1: F40 (test flight 007): each flight-log line in events.jsonl with the
 //                     game time and mission time it happened at (FlightLog.ForEachSince), not the
 //                     time the recorder read it; lines from before the flight was ready no longer
 //                     all carry its start time.
+// 2026-12-07 - 1.4.0: N13 (r3's install, both test games' bridge_check "missions unique" failed): under
+//                     LunaMultiplayer every game counts launches from 1 and craft from other games keep
+//                     their launch IDs, so many missions were "1" ("0001 Station Core", "0001 Testy Pod").
+//                     A mission now also has Dup: the second craft with a launch ID is "1.2" (folder
+//                     "0001.2 ..."), a revert's next try keeps it ("1.2-2"); an older flights.json is
+//                     numbered at load, oldest first. flight_data takes "1.2".
+// 2026-12-07 - 1.5.0: N34 (r3 Test 3 C5e: an 8 g opening at 173 m/s after a fins-up flip showed only
+//                     in the samples afterwards): a "parachute" event for each parachute state change
+//                     (stowed, armed, active, semi-deployed, deployed, cut) with the surface speed,
+//                     altitude, height above the ground and g of that moment. Parachutes of a craft
+//                     switched to are taken as they are, without events.
+// 2026-12-07 - 1.5.1: N34 (r3 Test 4 C5c): the parachute lines go into the flight log, so ksp_events and
+//                     ksp_wait show them live (1.5.0 wrote them only to events.jsonl); the recorder takes
+//                     them from the log as kind "parachute".
+// 2026-12-07 - 1.6.0: N42 (r3 Test 5 C5e: "player 0.1 min" with take_controls 0): flying_by gains
+//                     "none", nothing flying it (a coast, a fall under a parachute, the gap between two
+//                     AI programs); "player" only while the player's own keys or stick moved in the last
+//                     2 s. "none" is last in the states, so an older flights.json reads 0 there.
+// 2026-12-08 - 1.7.0: R4-18, R4-19 (r3 test-9, test-10): under LunaMultiplayer a funds, science
+//                     or reputation change with no reason (the server setting the total) is
+//                     marked "from the server" in flight and left out once the mission has
+//                     ended; summary.json rewritten only when something was recorded; the
+//                     flight log's lines from outside the flight scene (clock jumps at a join or
+//                     rejoin) no longer replayed into the next mission, and a clock jump at
+//                     game time ~0 (the save loading) left out.
+// 2026-12-10 - 1.8.0: cs67 (r4): a mission placed or re-timed by Simulation mode marked
+//                     "simulated" (MarkSimulated), in flights.json and flight_data; the
+//                     "simulation: ..." flight log lines recorded as kind "simulation".
+// 2026-12-10 - 1.9.0: cs68 (r4), R4-136: a mission launched offline with allow_gap (parts not
+//                     touching what they are attached to) marked "launched_with_gaps" with
+//                     how many (MarkGaps), in flights.json and flight_data.
+// 2026-12-10 - 1.10.0: cs67 Release 2 (r4): MarkSimulated takes a craft that is not loaded
+//                     (its mission from its stored root part) or a mission id (a craft just
+//                     spawned or copied by Simulation mode).
+// 2026-12-16 - R4-360 (r4): point_err_deg, point_to_pitch_deg, point_to_heading_deg in samples.csv (PointColumns): under any
+//   attitude hold, a program's included, the angle between the nose and where the hold points it, and that direction.
+// 2026-12-14 - R4-246 (r4): the aero check line gives the air's density times the speed, the estimate as it was before
+//   (the old way), and for the 8 most different parts each one's drag and body lift in both reckonings (AirApi.Detail); it
+//   also fires when only the old way differs, so a closed gap still shows.
+// 2026-12-14 - R4-246 (r4): and the estimate at each part's own airflow (the first A8 line had the front parts' airflow
+//   0.4-1.24 deg off the craft's at the pitch-over: the craft's turning, which the game's figure holds and the estimate not);
+//   a second aero check from Mach 0.85.
+// 2026-12-13 - R4-246 (r4): air_margin_game_m and air_margin_estimate_m in samples.csv (AirApi.Margins),
+//                     and one aero_check event per mission when the game has the craft unstable
+//                     where ksp_build's estimate says stable. Once per mission, when the two differ by
+//                     over 0.3 m, every part's share goes to KSP.log (control surfaces marked).
+// 2026-12-13 - 1.11.0: R4-252 v2 (r4): nose_off_airflow_deg in samples.csv, the whole angle between
+//                     the nose and the airflow (aoa_deg and sideslip_deg are its parts).
 //-------------------------------------------------------------------------------------/

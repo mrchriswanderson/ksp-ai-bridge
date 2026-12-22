@@ -212,6 +212,21 @@ namespace AIBridge.Api
             var nodes = new List<object>();
             foreach (AttachNode n in p.attachNodes) nodes.Add(n.id);
             o.Add("stack_nodes", nodes);
+            // FORK: R4-100 (r4) -- a part of two or more stack sizes (an adapter): how wide each end is, measured from its shape where that
+            // gives a usual width, since node sizes may not say (the FL-A151L and FL-A151S are size 2 at both ends)
+            if (StackProfiles(ap) >= 2)
+            {
+                var ends = new JObj();
+                var widths = new HashSet<float>();
+                foreach (AttachNode n in p.attachNodes)
+                {
+                    if (n.nodeType != AttachNode.NodeType.Stack || n.id == null || n.id.StartsWith("interstage", StringComparison.OrdinalIgnoreCase)) continue;
+                    float w = PartGeometry.NodeWidth(ap, n);
+                    ends.Add(n.id, Math.Round((double)w, 3));
+                    widths.Add(w);
+                }
+                if (widths.Count > 1) o.Add("ends_m", ends);
+            }
             List<object> looks = Looks(p);
             if (looks != null) { if (full) o.Add("variants", looks); else o.Add("variants", looks.Count); }
             if (p.attachRules.srfAttach) o.Add("attaches_radially", true);
@@ -306,7 +321,8 @@ namespace AIBridge.Api
             {
                 var motor = p.FindModuleImplementing<ModuleWheels.ModuleWheelMotor>();
                 var steer = p.FindModuleImplementing<ModuleWheels.ModuleWheelSteering>();
-                o.Add("wheel", new JObj().Add("powered", motor != null).Add("steers", steer != null).Add("retractable", p.FindModuleImplementing<ModuleWheels.ModuleWheelDeployment>() != null));
+                o.Add("wheel", new JObj().Add("powered", motor != null).Add("steers", steer != null).Add("retractable", p.FindModuleImplementing<ModuleWheels.ModuleWheelDeployment>() != null)
+                    .Add("brakes", p.FindModuleImplementing<ModuleWheels.ModuleWheelBrakes>() != null));  // FORK: R4-59 v3 (r4) -- the LY-05 has none
             }
             if (ap.category == PartCategories.Aero && p.FindModuleImplementing<ModuleLiftingSurface>() != null && p.FindModuleImplementing<ModuleControlSurface>() == null) traits.Add("wing");
             if (traits.Count > 0) o.Add("traits", traits);
@@ -316,7 +332,8 @@ namespace AIBridge.Api
             {
                 var detail = new List<object>();
                 foreach (AttachNode n in p.attachNodes)
-                    detail.Add(new JObj().Add("id", n.id).Add("size", n.size).Add("position", n.position).Add("direction", n.orientation));
+                    detail.Add(new JObj().Add("id", n.id).Add("size", n.size).Add("across_m", Math.Round((double)PartGeometry.NodeWidth(ap, n), 3))  // FORK: R4-100 (r4)
+                        .Add("position", n.position).Add("direction", n.orientation));
                 o["stack_nodes"] = detail;
                 if (p.srfAttachNode != null && p.attachRules.srfAttach)
                     o.Add("radial_node", new JObj().Add("position", p.srfAttachNode.position).Add("direction", p.srfAttachNode.orientation));
@@ -346,6 +363,19 @@ namespace AIBridge.Api
         // ---- helpers shared with the builder ----
 
         public static bool IsEngine(Part p) => p.FindModuleImplementing<ModuleEngines>() != null;
+
+        /// <summary>How many round stack sizes the part's own bulkhead list names ("size1p5, size1, srf": 2).</summary>
+        static int StackProfiles(AvailablePart ap)
+        {
+            if (string.IsNullOrEmpty(ap.bulkheadProfiles)) return 0;
+            var sizes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string s in ap.bulkheadProfiles.Split(','))
+            {
+                string t = s.Trim();
+                if (t.StartsWith("size", StringComparison.OrdinalIgnoreCase)) sizes.Add(t);
+            }
+            return sizes.Count;
+        }
         /// <summary>Only decouplers that take part in staging by default (a heat shield's jettison does not).</summary>
         public static bool IsDecoupler(Part p)
         {

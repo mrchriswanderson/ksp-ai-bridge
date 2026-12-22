@@ -20,10 +20,12 @@ namespace AIBridge.Api
             Rpc.Sync("part_info", "Full details for parts. params: {names: [..]}", PartInfo).AlwaysAllowed = true;
             Rpc.Async("build_craft", "Assemble a craft from a part list, save it and open it in the editor, where the player sees it put together part by part. params: {name, parts:[...] (each may give variant: one of the part's looks), theme: a look for every part that has it (Dark, White, Orange...), stages, facility, show: false opens it whole at once, show_s: how long the putting together is shown for (default about 0.4 s a step, 14 s at most)}", BuildCraft);
             Rpc.Async("craft_info", "Stats for the craft currently in the editor: mass, cost, per-stage delta-v and TWR, parts. params: {parts: bool (the part list, default true), breakdown: bool (where the mass and the money are: the parts grouped by kind, heaviest first)}", CraftInfo).AlwaysAllowed = true;
-            Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones.", ListCrafts).AlwaysAllowed = true;
+            // FORK: R4-4 (r4) -- at the main menu: the last save's craft files, read only
+            Rpc.Sync("list_crafts", "Saved craft files in this save plus the stock ones; with no game loaded (the main menu), those of the save last loaded, read from disk (save, offline, crafts).", ListCrafts).AlwaysAllowed = true;
             Rpc.Async("load_craft", "Open a saved craft in the editor. params: {name}", LoadCraft);
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the help: the checks, check_only, anyway)
-            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard). params: {craft, site, crew, clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word}", Launch);
+            // FORK: cs11 -- the help: the checks, check_only, anyway
+            // FORK: cs68 (r4) -- the attach check, allow_gap
+            Rpc.Async("launch", "Put a craft on the launch pad or runway and start the flight, after the game's own pre-flight checks (part count, size, mass, experimental parts, cost, the site working, a control source aboard) and the bridge's (every part touching the part it is attached to). params: {craft, site, crew: names, a count, or 'none'/[] for empty seats (not given: empty seats when a probe core flies it, else refused; the game never picks the crew), clear_site, check_only: run the checks only and say what they find, anyway: launch despite the checks' warnings (those the game lets the player launch past), on the player's word, allow_gap: offline only, launch a craft with parts more than 0.05 m off the part they are attached to (said in the reply, marked in the flight record; refused while connected to a LunaMultiplayer server)}", Launch);
         }
 
         static object PartInfo(Args a)
@@ -55,6 +57,9 @@ namespace AIBridge.Api
 
         static object ListCrafts(Args a)
         {
+            // FORK: R4-4 (r4) -- at the main menu (no game loaded) the last save's craft files, read from disk: between leaving a
+            //   server and joining it again the AI can still look over its craft (was "No game is loaded")
+            if (!SceneWatch.Loading && (!HighLogic.LoadedSceneIsGame || HighLogic.CurrentGame == null)) return OfflineCrafts(a);
             RequireGame();
             var list = new List<object>();
             foreach (EditorFacility f in new[] { EditorFacility.VAB, EditorFacility.SPH })
@@ -63,6 +68,23 @@ namespace AIBridge.Api
                 if (a.Bool("include_stock", true)) AddCrafts(list, StockDir(f), f, true);
             }
             return list;
+        }
+
+        // FORK: R4-4 (r4) -- the craft list with no game loaded: the same entries, from the save GameApi.LastSave names
+        static object OfflineCrafts(Args a)
+        {
+            string save = GameApi.LastSave(out bool lastLoaded);
+            if (save == null) throw new ApiException("No game is loaded, and there is no save to read craft files from. Use load_save or new_save first.");
+            string ships = KSPUtil.ApplicationRootPath + "saves/" + save + "/Ships/";
+            var list = new List<object>();
+            foreach (EditorFacility f in new[] { EditorFacility.VAB, EditorFacility.SPH })
+            {
+                AddCrafts(list, ships + (f == EditorFacility.SPH ? "SPH" : "VAB") + "/", f, false);
+                if (a.Bool("include_stock", true)) AddCrafts(list, StockDir(f), f, true);
+            }
+            return new JObj().Add("save", save)
+                .Add("offline", "No game is loaded: the craft files on disk of the save " + (lastLoaded ? "last loaded" : "written to last") + ", read only (load and launch need the game loaded).")
+                .Add("crafts", list);
         }
 
         static void AddCrafts(List<object> list, string dir, EditorFacility facility, bool stock)
@@ -76,6 +98,20 @@ namespace AIBridge.Api
                 if (stock) o.Add("stock", true);
                 list.Add(o);
             }
+        }
+
+        // FORK: R4-162 (r4) -- the save's own craft, newest first, for a refusal: "Saved: A (VAB), B (SPH)."
+        static string SavedCraftText(int max = 15)
+        {
+            var files = new List<KeyValuePair<string, EditorFacility>>();
+            foreach (EditorFacility f in new[] { EditorFacility.VAB, EditorFacility.SPH })
+                if (Directory.Exists(ShipsDir(f)))
+                    foreach (string file in Directory.GetFiles(ShipsDir(f), "*.craft")) files.Add(new KeyValuePair<string, EditorFacility>(file, f));
+            if (files.Count == 0) return "This save has no craft of its own (ksp_craft list shows the stock ones too).";
+            files.Sort((x, y) => File.GetLastWriteTimeUtc(y.Key).CompareTo(File.GetLastWriteTimeUtc(x.Key)));
+            var names = new List<string>();
+            for (int i = 0; i < files.Count && i < max; i++) names.Add(Path.GetFileNameWithoutExtension(files[i].Key) + " (" + files[i].Value + ")");
+            return "Saved, newest first: " + string.Join(", ", names.ToArray()) + (files.Count > max ? " and " + (files.Count - max) + " more (ksp_craft list)." : ".");
         }
 
         static string FindCraft(string name, out EditorFacility facility)
@@ -129,6 +165,12 @@ namespace AIBridge.Api
 #endif
 
             ApplyTweaks(builder, ship, c.Args.Str("theme"));
+            // FORK: R4-66 (r4) -- the feet, while the legs are still out as the catalog gives them (before they are folded for launch)
+            LandingStance.Feet feet = LandingStance.Measure(ship);
+            // FORK: R4-375 (r4) -- robotic parts turned to their targets now, the parts on them with them, as the editor's own menu
+            // does: the file then says where the joints really are, and an editor reload or a revert keeps the pose (the feet above
+            // are measured first, at the built pose)
+            ServoPose.Apply(ship.parts);
             yield return StowLegs(builder, ship);
             GameEvents.onEditorShipModified.Fire(ship);
             yield return null;
@@ -138,7 +180,7 @@ namespace AIBridge.Api
             ship.shipName = builder.Name;
             ship.shipDescription = builder.Description;
             EditorLogic.fetch.SetBackup();
-            ShipConstruction.SaveShip(ship, fileName);
+            yield return SaveWithThumbnail(ship, fileName);   // FORK: R4-7 (r4) -- the thumbnail drawn whole and checked (upstream: ShipConstruction.SaveShip)
 #if DEV
             float t2 = Time.realtimeSinceStartup;
 #endif
@@ -155,16 +197,25 @@ namespace AIBridge.Api
             yield return WaitDeltaV(ship);
 
             JObj result = CraftStats(ship);
+            // FORK: R4-66 (r4) -- how it will stand on its legs: the feet round its axis, the centre of mass over them, how far it can lean
+            // FORK: R4-66 (r4) -- legs named by their ids in the build's list; which way each set's feet point goes with the notes
+            var idOf = new Dictionary<uint, string>();
+            foreach (CraftBuilder.Placed placed in builder.Parts) idOf[placed.CraftId] = placed.Id;
+            JObj stance = LandingStance.Report(ship, feet, part => idOf.TryGetValue(part.craftID, out string id) ? id : null, builder.Notes);
+            if (stance != null) result.Add("landing_stance", stance);
 #if DEV
             result.Add("dev_seconds", new JObj().Add("opening", Math.Round(t1 - t0, 2)).Add("tweaks_and_saving", Math.Round(t2 - t1, 2)).Add("showing", Math.Round(t3 - t2, 2)).Add("delta_v", Math.Round(Time.realtimeSinceStartup - t3, 2)));
 #endif
             result.Add("staging", builder.StagingReport());
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks, before any launch)
+            // FORK: R4-215 (r4) -- what each action group does (the build's 'actions' and the parts' own defaults), by the build's ids
+            JObj groups = ActionGroups.Report(ship.parts, part => idOf.TryGetValue(part.craftID, out string id) ? id : null);
+            if (groups != null) result.Add("action_groups", groups);
+            // FORK: cs11 -- the pre-flight checks, before any launch
             result.Add("preflight", PreflightApi.Report(ship, builder.Facility));
             if (builder.Fairings.Count > 0) result.Add("fairings", builder.Fairings);
             result.Add("ids", IdMap(builder));
             var warnings = new List<string>(builder.Warnings);
-            warnings.AddRange(DesignWarnings(ship));
+            warnings.AddRange(DesignWarnings(ship, part => idOf.TryGetValue(part.craftID, out string id) ? id : null));   // FORK: R4-213 (r4) -- by the build's ids
             if (warnings.Count > 0) result.Add("warnings", warnings);
             if (builder.Notes.Count > 0) result.Add("notes", builder.Notes);
             result.Add("saved_as", fileName);
@@ -313,6 +364,20 @@ namespace AIBridge.Api
                 if (fields != null)
                     foreach (KeyValuePair<string, object> kv in fields.Map)
                         if (!SetField(part, kv.Key, kv.Value)) builder.Warnings.Add("'" + placed.Id + "' has no tweakable field '" + kv.Key + "'.");
+                // (R4-355's warning for a robotic part built locked away from its built position is gone with R4-375: every robotic part
+                // is now posed at its target in the editor, locked or not, and flies there)
+                // FORK: R4-215 (r4) -- 'actions': the part's actions in the craft's action groups, as the editor's Action Groups screen sets them
+                Args actions = placed.Spec.Obj("actions");
+                if (actions != null) ActionGroups.Apply(part, placed.Id, actions, builder.Warnings);
+                else if (placed.Spec.Has("actions")) builder.Warnings.Add("'" + placed.Id + "' actions: give an object of groups, e.g. {\"Abort\": [\"Decouple\"]}.");
+                // FORK: R4-97 (r4) -- 'unstaged': the editor's Disable Staging (PartModule.SetStagingState, which updates the part's stageability)
+                if (builder.Unstaged.Contains(placed))
+                    foreach (PartModule m in part.Modules)
+                        if (m.IsStageable()) m.SetStagingState(false);
+                // FORK: R4-284 (r4) -- 'inventory': cargo parts put into the part's own inventory, as dragging them in does in the editor
+                List<object> cargo = placed.Spec.List("inventory");
+                if (cargo != null) EvaCargo.Fill(part, placed.Id, cargo, builder.Warnings, builder.Notes);
+                else if (placed.Spec.Has("inventory")) builder.Warnings.Add("'" + placed.Id + "' inventory: give a list of part names, e.g. [\"DeployedGoExOb\", \"DeployedRTG\"].");
             }
             if (!string.IsNullOrEmpty(theme))
             {
@@ -376,6 +441,8 @@ namespace AIBridge.Api
             if (ship == null || ship.parts.Count == 0) throw new ApiException("The editor is empty.");
             yield return WaitDeltaV(ship);
             JObj result = CraftStats(ship);
+            JObj groups = ActionGroups.Report(ship.parts, null);   // FORK: R4-215 (r4)
+            if (groups != null) result.Add("action_groups", groups);
             if (c.Args.Bool("parts", true))
             {
                 var parts = new List<object>();
@@ -392,7 +459,7 @@ namespace AIBridge.Api
             if (c.Args.Bool("breakdown", false)) result.Add("breakdown", Breakdown(ship));
             List<string> warnings = DesignWarnings(ship);
             if (warnings.Count > 0) result.Add("warnings", warnings);
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the pre-flight checks, before any launch)
+            // FORK: cs11 -- the pre-flight checks, before any launch
             result.Add("preflight", PreflightApi.Report(ship, EditorDriver.editorFacility));
             c.Result = result;
         }
@@ -438,8 +505,12 @@ namespace AIBridge.Api
             o.Add("part_count", ship.parts.Count);
             float mass = ship.GetShipMass(out float dryMass, out float fuelMass);
             float cost = ship.GetShipCosts(out float dryCost, out float fuelCost);
-            o.Add("mass_t", Math.Round(mass, 3));
-            o.Add("dry_mass_t", Math.Round(dryMass, 3));
+            // FORK: N41 (r3 Test 5) -- the crew counted, as the stage table, the pre-flight checks and the launch count it:
+            //   GetShipMass leaves the kerbals out (a test flight's Hammer hop: 2.346 t here, 2.44 t everywhere else)
+            float crewMass = Math.Max(0f, ship.GetTotalMass() - mass);
+            o.Add("mass_t", Math.Round(mass + crewMass, 3));
+            o.Add("dry_mass_t", Math.Round(dryMass + crewMass, 3));
+            if (crewMass > 0f) o.Add("crew_mass_t", Math.Round(crewMass, 3));
             o.Add("cost", Math.Round(cost));
             Vector3 size = ShipConstruction.CalculateCraftSize(ship);
             o.Add("height_m", Math.Round(size.y, 1));
@@ -461,6 +532,12 @@ namespace AIBridge.Api
             // (how well it will hold together, as far as that can be told before it flies)
             JObj structure = StructureApi.Brief(ship);
             if (structure != null) o.Add("structure", structure);
+            // FORK: R4-90 (r4) -- a rocket: does the air keep it pointed into the airflow, stage by stage, up to Mach 2
+            if (aero == null)
+            {
+                JObj stability = AeroEstimate.Brief(ship);
+                if (stability != null) o.Add("aero_stability", stability);
+            }
             return o;
         }
 
@@ -487,9 +564,13 @@ namespace AIBridge.Api
             return stages;
         }
 
-        static List<string> DesignWarnings(ShipConstruct ship)
+        static List<string> DesignWarnings(ShipConstruct ship, Func<Part, string> idOf = null)
         {
             var w = new List<string>();
+            // FORK: R4-213 (r4) -- a part in front of a crew hatch (said at the build, not at the hatch after landing)
+            try { w.AddRange(HatchCheck.Warnings(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("hatch check: " + ex.Message); }
+            // FORK: R4-375 (r4) -- a robotic part whose joint and the part on it disagree (an older build's file, saved again by the editor)
+            try { w.AddRange(ServoPose.Mismatch(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("servo pose check: " + ex.Message); }
             bool command = false, chute = false, crewed = false, power = false, engine = false;
             foreach (Part p in ship.parts)
             {
@@ -513,6 +594,15 @@ namespace AIBridge.Api
                 double gearBehind = MainGearBehindMass(ship);
                 if (!double.IsNaN(gearBehind) && gearBehind > 1.8) w.Add("The main wheels are " + Math.Round(gearBehind, 1) + " m behind the centre of mass: it will be hard to lift the nose. Put them just behind it.");
                 else if (!double.IsNaN(gearBehind) && gearBehind < 0) w.Add("The main wheels are ahead of the centre of mass: the aircraft will sit on its tail.");
+                // FORK: R4-59 v3 (r4) -- wheels that cannot brake (a jet on three LY-05 rolled off the end of the runway after landing)
+                Pilot.WheelBrakes.Count(ship.parts, out int wheelCount, out int braked);
+                if (wheelCount > 0 && braked == 0)
+                {
+                    double speed = aero["takeoff_speed_estimate"] is double s ? s : 50;
+                    w.Add("No wheel brakes: none of the " + wheelCount + " wheels has brakes. Landing at about " + Math.Round(speed) + " m/s it rolls about " +
+                          Math.Round(Pilot.WheelBrakes.RollOut(speed, Pilot.WheelBrakes.FrictionDecel) / 100) * 100 + " m on friction alone; the KSC runway is 2,450 m. " +
+                          "Use main wheels with brakes (ksp_parts shows \"brakes\": true on those).");
+                }
             }
 
             // (a rocket with fins: the same check, by the game's own marker; an aeroplane has had its own, above)
@@ -553,7 +643,6 @@ namespace AIBridge.Api
             return w;
         }
 
-        static string Across(int size) => size <= 0 ? "0.625 m" : size == 1 ? "1.25 m" : size == 2 ? "2.5 m" : size == 3 ? "3.75 m" : size == 4 ? "5 m" : (1.25f * size).ToString("0.##") + " m";
 
         /// <summary>
         /// What will make a craft look wrong, said the way a weak or unflyable one is: a step in width where one part
@@ -565,7 +654,8 @@ namespace AIBridge.Api
         /// interstage nodes up its inside; for an interstage, only as far as the part it ends on), and those bases themselves: what
         /// cannot be seen does not look wrong.
         /// </summary>
-        static HashSet<Part> UnderFairings(ShipConstruct ship, HashSet<Part> bases)
+        // FORK: R4-147 (r4) -- internal: AeroEstimate's blunt top check asks it too
+        internal static HashSet<Part> UnderFairings(ShipConstruct ship, HashSet<Part> bases)
         {
             var hidden = new HashSet<Part>();
             foreach (Part p in ship.parts)
@@ -608,11 +698,13 @@ namespace AIBridge.Api
                     if (hidden.Contains(p) && (hidden.Contains(q) || shells.Contains(q)) || hidden.Contains(q) && shells.Contains(p)) continue;
                     AttachNode mine = p.FindAttachNodeByPart(q), its = q.FindAttachNodeByPart(p);
                     if (mine == null || its == null || mine.nodeType != AttachNode.NodeType.Stack || its.nodeType != AttachNode.NodeType.Stack) continue;
-                    if (Math.Abs(mine.size - its.size) < 1) continue;
+                    // FORK: R4-100 (r4) -- widths measured from the shapes where they give a usual width (an FL-A151 is size 2 at both ends)
+                    float wm = PartGeometry.NodeWidth(p.partInfo, mine), wi = PartGeometry.NodeWidth(q.partInfo, its);
+                    if (Math.Abs(wm - wi) <= 0.1f) continue;
                     // (an engine under a wider tank is how rockets are; it is the other way round, and tank on tank, that looks wrong)
-                    bool engineUnder = PartCatalog.IsEngine(p) && mine.size < its.size;
+                    bool engineUnder = PartCatalog.IsEngine(p) && wm < wi;
                     if (engineUnder) continue;
-                    steps.Add(p.partInfo.title + " (" + Across(mine.size) + " where it joins) on " + q.partInfo.title + " (" + Across(its.size) + ")");
+                    steps.Add(p.partInfo.title + " (" + PartGeometry.Across(wm) + " where it joins) on " + q.partInfo.title + " (" + PartGeometry.Across(wi) + ")");
                 }
                 if (steps.Count > 0)
                     w.Add("Looks: a step in width where " + string.Join("; ", steps.GetRange(0, Math.Min(3, steps.Count)).ToArray()) + (steps.Count > 3 ? "; and " + (steps.Count - 3) + " more" : "")
@@ -754,9 +846,63 @@ namespace AIBridge.Api
             ShipConstruct ship = EditorLogic.fetch.ship;
             yield return WaitDeltaV(ship);
             JObj result = CraftStats(ship);
+            JObj groups = ActionGroups.Report(ship.parts, null);   // FORK: R4-215 (r4)
+            if (groups != null) result.Add("action_groups", groups);
             List<string> warnings = DesignWarnings(ship);
             if (warnings.Count > 0) result.Add("warnings", warnings);
             c.Result = result;
+        }
+
+        /// <summary>
+        /// Save the craft in the editor as the game does (ShipConstruction.SaveShip: the craft file and its picture for the craft list,
+        /// thumbs/[save]_[VAB|SPH]_[name].png), with the parts hidden for the build's show drawn for the picture, and the picture
+        /// checked: one with nothing in it (every pixel transparent) is taken again once, a few frames later. Both are in the log.
+        /// </summary>
+        // FORK: R4-7 (r4) -- ksp_build's thumbnail came out blank (all transparent) in some games, mostly the first build after a
+        // game start: the game took it while the build's show had hidden the parts it found at load, and a first picture may come
+        // before the game can draw one (which of the two it was is not known: both are covered)
+        static IEnumerator SaveWithThumbnail(ShipConstruct ship, string fileName, Action<string> saved = null)
+        {
+            byte[] png = null;
+            EventData<ShipConstruct, string, byte[]>.OnEvent seen = (s, file, bytes) => { if (s == ship) png = bytes; };
+            string path = null;
+            int drawn;
+            CraftThumbnail.OnSnapshotCapture.Add(seen);
+            try { drawn = BuildShow.WhileDrawn(() => path = ShipConstruction.SaveShip(ship, fileName)); }
+            finally { CraftThumbnail.OnSnapshotCapture.Remove(seen); }
+            saved?.Invoke(path);
+            if (drawn > 0) BridgeHost.Log("thumbnail of " + fileName + ": " + drawn + " meshes hidden for the build's show drawn for it");
+            if (png == null || !Blank(png)) yield break;   // (no picture written: the game's own error is in its log)
+
+            BridgeHost.Log("thumbnail of " + fileName + " came out empty: taking it again in 3 frames");
+            for (int n = 0; n < 3; n++) yield return null;
+            if (HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null || EditorLogic.fetch.ship != ship)
+            {
+                BridgeHost.LogWarn("thumbnail of " + fileName + " not taken again: the craft has left the editor");
+                yield break;
+            }
+            png = null;
+            string name = HighLogic.SaveFolder + "_" + ShipConstruction.GetShipsSubfolderFor(EditorDriver.editorFacility) + "_" + fileName;
+            CraftThumbnail.OnSnapshotCapture.Add(seen);
+            try { BuildShow.WhileDrawn(() => ShipConstruction.CaptureThumbnail(ship, "thumbs", name)); }
+            finally { CraftThumbnail.OnSnapshotCapture.Remove(seen); }
+            if (png != null && !Blank(png)) BridgeHost.Log("thumbnail of " + fileName + " taken again: drawn");
+            else BridgeHost.LogWarn("thumbnail of " + fileName + " taken again: " + (png == null ? "not written" : "still empty"));
+        }
+
+        /// <summary>A PNG with nothing in it: every pixel fully transparent (the thumbnail camera's background). False when it cannot be read.</summary>
+        // FORK: R4-7 (r4) -- the thumbnail's check
+        static bool Blank(byte[] png)
+        {
+            var picture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                if (!picture.LoadImage(png, false)) return false;
+                foreach (Color32 c in picture.GetPixels32()) if (c.a != 0) return false;
+                return true;
+            }
+            catch (Exception) { return false; }
+            finally { UnityEngine.Object.Destroy(picture); }
         }
 
         /// <summary>Do something once the next frame's updates are over, where a coroutine that waits for nothing goes on.</summary>
@@ -772,15 +918,38 @@ namespace AIBridge.Api
             string path;
             EditorFacility facility;
             string craft = c.Args.Str("craft");
-            if (!string.IsNullOrEmpty(craft)) path = FindCraft(craft, out facility);
+            string savedFromEditor = null;
+            if (!string.IsNullOrEmpty(craft))
+            {
+                path = FindCraft(craft, out facility);
+                // FORK: R4-125 (r4) -- the craft named is the one open in the editor: saved first, so the launch flies what the
+                // editor shows (r3/r4: the file as last saved was launched and changes made since were lost)
+                if (HighLogic.LoadedScene == GameScenes.EDITOR && EditorLogic.fetch != null && EditorLogic.fetch.ship != null
+                    && EditorLogic.fetch.ship.parts.Count > 0 && EditorDriver.editorFacility == facility
+                    && path.StartsWith(ShipsDir(facility), StringComparison.OrdinalIgnoreCase)
+                    && FileNameFor(string.IsNullOrEmpty(EditorLogic.fetch.ship.shipName) ? "Untitled Space Craft" : EditorLogic.fetch.ship.shipName)
+                        .Equals(Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase))
+                {
+                    ShipConstruct open = EditorLogic.fetch.ship;
+                    EditorLogic.fetch.SetBackup();
+                    string saved = null;
+                    yield return SaveWithThumbnail(open, Path.GetFileNameWithoutExtension(path), p => saved = p);
+                    if (!string.IsNullOrEmpty(saved)) { path = saved; savedFromEditor = "The craft open in the editor was saved first, so this is what the editor showed."; }
+                }
+            }
             else
             {
+                // FORK: R4-162 (r4) -- the refusal says why and names the save's craft (was: "Give 'craft' ..., or open one in the editor first.")
                 if (HighLogic.LoadedScene != GameScenes.EDITOR || EditorLogic.fetch == null || EditorLogic.fetch.ship == null || EditorLogic.fetch.ship.parts.Count == 0)
-                    throw new ApiException("Give 'craft' (a saved craft name), or open one in the editor first.");
+                    throw new ApiException((HighLogic.LoadedScene == GameScenes.EDITOR ? "The editor is empty" : "No craft is open in the editor (the editor's craft is gone once you leave it)")
+                        + ": craft=<name> launches a saved one. " + SavedCraftText());
                 ShipConstruct ship = EditorLogic.fetch.ship;
                 facility = EditorDriver.editorFacility;
                 EditorLogic.fetch.SetBackup();
-                path = ShipConstruction.SaveShip(ship, FileNameFor(string.IsNullOrEmpty(ship.shipName) ? "Untitled Space Craft" : ship.shipName));
+                // FORK: R4-7 (r4) -- the thumbnail checked as the build's is (upstream: ShipConstruction.SaveShip)
+                string saved = null;
+                yield return SaveWithThumbnail(ship, FileNameFor(string.IsNullOrEmpty(ship.shipName) ? "Untitled Space Craft" : ship.shipName), p => saved = p);
+                path = saved;
             }
             if (!File.Exists(path)) throw new ApiException("Craft file not found: " + path);
 
@@ -804,8 +973,8 @@ namespace AIBridge.Api
                 if (total > Funding.Instance.Funds) throw new ApiException("Not enough funds: craft costs " + Math.Round(total) + ", you have " + Math.Round(Funding.Instance.Funds) + ".");
             }
 
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (the game's pre-flight checks, before anything is done)
-            // FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md (the craft file's parts and resources, for the check against the LunaMultiplayer server's mod control)
+            // FORK: cs11 -- the game's pre-flight checks, before anything is done
+            // FORK: cs33 -- the craft file's parts and resources, for the check against the LunaMultiplayer server's mod control
             var lmpParts = new List<string>();
             var lmpResources = new List<string>();
             foreach (ConfigNode pn in craftNode.GetNodes("PART"))
@@ -813,8 +982,28 @@ namespace AIBridge.Api
                 lmpParts.Add(KSPUtil.GetPartName(pn.GetValue("part")));
                 foreach (ConfigNode rn in pn.GetNodes("RESOURCE")) lmpResources.Add(rn.GetValue("name"));
             }
-            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, VesselCrewManifest.FromConfigNode(craftNode), false, lmpParts, lmpResources);
-            if (c.Args.Bool("check_only")) { c.Result = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson()).Add("note", "Nothing launched (check_only). The control-source test is run at the launch, with the crew going aboard."); yield break; }
+            // FORK: R4-14 (r4) -- check_only runs the control-source test too, with the crew asked for (uncrewed: empty seats); r3: an empty Mk1 pod passed check_only, the launch refused it
+            bool checkOnly = c.Args.Bool("check_only");
+            // FORK: R4-42 (r4) -- the game never picks the crew by itself: empty seats unless crew is named or counted
+            CrewAsk ask = AskedCrew(c.Args.Raw("crew"), craftNode, out List<object> askedNames, out int askedCount);
+            string checkCrewWhy = null;
+            VesselCrewManifest checkCrew = checkOnly ? CrewForCheck(ask, askedNames, askedCount, craftNode, ref checkCrewWhy) : null;
+            // FORK: cs68 (r4) -- every part touching what it is attached to: the craft as the editor holds it when it is the one launched
+            // (its parts' own colliders and nodes), else its file; allow_gap lets a craft with a gap go, offline only
+            bool allowGap = c.Args.Bool("allow_gap");
+            object attachSource = (string.IsNullOrEmpty(craft) || savedFromEditor != null) && EditorLogic.fetch != null && EditorLogic.fetch.ship != null ? (object)EditorLogic.fetch.ship : craftNode;
+            PreflightApi.Outcome preflight = PreflightApi.Check(ShipConstruction.LoadTemplate(path), facility, site, checkCrew ?? VesselCrewManifest.FromConfigNode(craftNode), checkCrew != null, lmpParts, lmpResources, allowGap, attachSource);
+            if (checkOnly)
+            {
+                preflight.ControlCrew = checkCrew != null ? PreflightApi.CrewWords(checkCrew) : "not run: " + checkCrewWhy;
+                JObj checkResult = new JObj().Add("craft", Path.GetFileNameWithoutExtension(path)).Add("preflight", preflight.ToJson());
+                if (savedFromEditor != null) checkResult.Add("saved_from_editor", savedFromEditor);
+                if (checkCrew != null) checkResult.Add("crew_aboard", NamesIn(checkCrew));
+                if (ask == CrewAsk.NotNamed && checkCrew == null) checkResult.Add("crew_refusal", NoCrewNamed);
+                c.Result = checkResult.Add("note", "Nothing launched (check_only). The control-source test was run with the crew this launch would take (" + preflight.ControlCrew + "): crew, crew_count and uncrewed change it.");
+                yield break;
+            }
+            if (ask == CrewAsk.NotNamed) throw new ApiException(NoCrewNamed);
             string refusal = preflight.Refusal(c.Args.Bool("anyway"));
             if (refusal != null) throw new ApiException(refusal);
 
@@ -826,11 +1015,39 @@ namespace AIBridge.Api
             else GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
 
             List<ProtoVessel> blocking = ShipConstruction.FindVesselsLandedAt(HighLogic.CurrentGame.flightState, site);
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below)
+            // FORK: R4-244 (r4) -- LunaMultiplayer's client takes every craft with a Control lock out of the game's list of craft on a
+            // site (its patch of FindVesselsLandedAt), so a craft another player flies on the pad was never seen: a test launched a
+            // second craft 1 m from one another player was flying there (PRELAUNCH). Looked for here, and refused whatever clear_site says.
+            if (Multiplayer.Connected)
+            {
+                ProtoVessel flown = FlownOnSite(HighLogic.CurrentGame.flightState, site, blocking, out string pilot);
+                if (flown != null)
+                {
+                    int crew = flown.GetVesselCrew().Count;
+                    throw new ApiException(site + " holds '" + flown.GetDisplayName() + "' (" + flown.vesselType.ToString().ToLowerInvariant() + (crew > 0 ? ", " + crew + " crew" : "") + "), which " + pilot
+                        + " flies now: launching here would set this craft down on top of it. Nothing was launched. Use another launch site, or ask " + pilot + " to move it or leave it (then it can be recovered with clear_site=true if they agree).");
+                }
+            }
+            // FORK: cs11 -- F27: the craft on the site by its shown name, not a "#autoLOC_" tag; upstream: pv.vesselName in both lines below
             if (blocking != null && blocking.Count > 0)
             {
                 if (!c.Args.Bool("clear_site", true))
                     throw new ApiException(site + " is occupied by '" + blocking[0].GetDisplayName() + "'. Pass clear_site=true to recover it first.");
+                // FORK: R4-244 (r4) -- on a LunaMultiplayer server the site is shared: a launch recovered another player's craft standing on
+                // the pad (and took it off the server). A craft another player flies is never recovered; any other craft but debris only
+                // when clear_site=true is given (debris is cleared as before)
+                if (Multiplayer.Connected)
+                    foreach (ProtoVessel pv in blocking)
+                    {
+                        string flier = Multiplayer.ControlHeldByOther(pv.vesselID);
+                        int crew = pv.GetVesselCrew().Count;
+                        string what = "'" + pv.GetDisplayName() + "' (" + pv.vesselType.ToString().ToLowerInvariant() + (crew > 0 ? ", " + crew + " crew" : "") + ")";
+                        if (flier != null)
+                            throw new ApiException(site + " holds " + what + ", which " + flier + " flies now: launching here would recover it from them. Nothing was launched. Use another launch site, or ask " + flier + " to move it.");
+                        if (pv.vesselType != VesselType.Debris && !c.Args.Has("clear_site"))
+                            throw new ApiException(site + " holds " + what + ". On a LunaMultiplayer server it may be another player's craft: launching here recovers it" + (crew > 0 ? " and its crew" : "")
+                                + " and takes it off the server. Nothing was launched. If it is yours (or its owner agrees), recover it first (ksp_vessels action=recover name='" + pv.GetDisplayName() + "') or launch with clear_site=true; else use another launch site.");
+                    }
                 foreach (ProtoVessel pv in blocking)
                 {
                     host.Note("recovered '" + pv.GetDisplayName() + "' to clear the " + site);
@@ -838,42 +1055,21 @@ namespace AIBridge.Api
                 }
             }
 
+            // FORK: R4-42 (r4) -- empty seats, the named kerbals, or so many free ones; never the game's own default crew
+            // (upstream: no crew given took KSP's default crew, and hired a pilot outside a career when nobody was free)
             VesselCrewManifest manifest;
-            string hired = null, crewProblem = null;
-            object crewArg = c.Args.Raw("crew");
-            if (crewArg is string crewMode && crewMode.Equals("none", StringComparison.OrdinalIgnoreCase))
-                manifest = VesselCrewManifest.FromConfigNode(craftNode);
-            else if (crewArg is List<object> names && names.Count > 0)
-                manifest = ManifestFor(craftNode, names);
-            else if (crewArg is double crewCount && crewCount >= 1)
-                manifest = ManifestOf(craftNode, (int)Math.Round(crewCount), ref hired);
-            else
-            {
-                KerbalRoster roster = HighLogic.CurrentGame.CrewRoster;
-                manifest = roster.DefaultCrewForVessel(craftNode, null, true, false);
-                // With every kerbal away on a mission the default crew is nobody, and a pod without a
-                // pilot or probe core cannot be flown. Hiring is free outside career mode, so do it.
-                if (Aboard(manifest) == 0 && manifest.GetCrewableParts().Count > 0 && NeedsCrew(craftNode))
-                {
-                    if (HighLogic.CurrentGame.Mode != Game.Modes.CAREER)
-                    {
-                        ProtoCrewMember recruit = roster.GetNewKerbal(ProtoCrewMember.KerbalType.Crew);
-                        KerbalRoster.SetExperienceTrait(recruit, KerbalRoster.pilotTrait);
-                        recruit.rosterStatus = ProtoCrewMember.RosterStatus.Available;
-                        hired = recruit.name;
-                        host.Note("hired " + recruit.name + " because no kerbal was free");
-                        manifest = roster.DefaultCrewForVessel(craftNode, null, true, false);
-                    }
-                    else crewProblem = "No kerbal is available, so the craft launched without crew and has no probe core: it cannot be controlled. Hire crew in the Astronaut Complex or add a probe core.";
-                }
-            }
+            string hired = null;
+            if (ask == CrewAsk.Names) manifest = ManifestFor(craftNode, askedNames);
+            else if (ask == CrewAsk.Count) manifest = ManifestOf(craftNode, askedCount, ref hired);
+            else manifest = VesselCrewManifest.FromConfigNode(craftNode);
+            List<object> aboard = NamesIn(manifest);
 
-            // FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md (a control source aboard, with the crew going)
+            // FORK: cs11 -- a control source aboard, with the crew going
             string noControl = PreflightApi.Control(site, manifest).Refusal(c.Args.Bool("anyway"));
             if (noControl != null) throw new ApiException(noControl);
 
             string shipName = craftNode.GetValue("ship") ?? Path.GetFileNameWithoutExtension(path);
-            host.Note("launching '" + Localizer.Format(shipName) + "' from " + site);
+            host.Note("launching '" + Localizer.Format(shipName) + "' from " + site + ", " + AboardWords(aboard));
             string flag = HighLogic.CurrentGame.flagURL;
             // (Started from a coroutine of the host, once the frame's updates are over, as the editor's own Launch button starts it.
             // Started from here, inside the bridge's Update, the scene counted as flight before the editor's parts had had their
@@ -895,19 +1091,125 @@ namespace AIBridge.Api
             yield return FlightApi.Settle();
             JObj summary = FlightApi.VesselSummary(FlightGlobals.ActiveVessel);
             if (hired != null) summary.Add("hired", hired + " (too few kerbals were free)");
-            if (crewProblem != null) summary.Add("warning", crewProblem);
-            else if (FlightGlobals.ActiveVessel != null && !FlightGlobals.ActiveVessel.IsControllable)
+            if (savedFromEditor != null) summary.Add("saved_from_editor", savedFromEditor);
+            // FORK: R4-42 (r4) -- who is aboard, read from the craft on the pad (not from what was asked)
+            var onPad = new List<object>();
+            if (FlightGlobals.ActiveVessel != null) foreach (ProtoCrewMember k in FlightGlobals.ActiveVessel.GetVesselCrew()) onPad.Add(k.name);
+            summary.Add("crew_aboard", onPad);
+            if (ask == CrewAsk.NotNamedProbe && Seats(craftNode) > 0)
+                summary.Add("crew_note", "No crew was named, so the seats stayed empty and the probe core flies it. Name the crew (crew=[...]) or give crew_count to put kerbals aboard.");
+            if (FlightGlobals.ActiveVessel != null && !FlightGlobals.ActiveVessel.IsControllable)
                 summary.Add("warning", "This vessel cannot be controlled as launched: it has no crew in a command pod and no working probe core.");
+            // FORK: cs68 (r4) -- launched with parts not touching what they are attached to (allow_gap, offline): said, a flight event, the flight record marked
+            if (preflight.GapsAllowed && preflight.Gaps.Count > 0)
+            {
+                string words = "launched with allow_gap (offline): " + AttachCheck.Words(preflight.Gaps) + " The game joins each to its part across the gap, as if by an invisible stiff arm.";
+                summary.Add("gaps_allowed", words);
+                if (FlightGlobals.ActiveVessel != null) FlightRecorder.MarkGaps(FlightGlobals.ActiveVessel, preflight.Gaps.Count);
+                AIBridge.Pilot.Autopilot.I.Log.Add(words);
+                host.Note(words);
+            }
             c.Result = summary;
         }
 
-        static int Aboard(VesselCrewManifest manifest)
+        // FORK: cs67 (r4) R2 -- for Simulation's spawn: a saved craft found as the launch finds it, and its crew taken by the launch's rule
+        /// <summary>The craft file named, as ksp_launch finds it (this save's VAB and SPH, then the stock craft).</summary>
+        internal static string CraftFile(string name, out EditorFacility facility) => FindCraft(name, out facility);
+
+        /// <summary>
+        /// The crew a launch of this craft would take for the crew argument given (names, a count, "none" or [] for empty seats), by
+        /// the launch's own rule (refused when no crew is named and only crew can fly it). aboard: their names; hired: kerbals hired
+        /// for a count outside a career, or null.
+        /// </summary>
+        internal static VesselCrewManifest LaunchCrew(object crewArg, ConfigNode craftNode, out List<object> aboard, out string hired)
         {
-            int count = 0;
-            foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
-                foreach (string name in pcm.partCrew) if (!string.IsNullOrEmpty(name)) count++;
-            return count;
+            hired = null;
+            CrewAsk ask = AskedCrew(crewArg, craftNode, out List<object> names, out int count);
+            if (ask == CrewAsk.NotNamed) throw new ApiException(NoCrewNamed);
+            VesselCrewManifest manifest = ask == CrewAsk.Names ? ManifestFor(craftNode, names)
+                : ask == CrewAsk.Count ? ManifestOf(craftNode, count, ref hired)
+                : VesselCrewManifest.FromConfigNode(craftNode);
+            aboard = NamesIn(manifest);
+            return manifest;
         }
+
+        // FORK: R4-42 (r4) -- what a launch's crew argument asks for
+        /// <summary>Empty: crew "none" (uncrewed=true), an empty list, or a count below 1. Names, Count: those kerbals, so many
+        /// free ones. NotNamedProbe: no crew given and a probe core can fly the craft (empty seats). NotNamed: no crew given
+        /// and the craft has seats but nothing else to fly it: refused, never the game's own default crew.</summary>
+        enum CrewAsk { Empty, Names, Count, NotNamedProbe, NotNamed }
+
+        const string NoCrewNamed = "Who flies? No crew was named, and this craft has seats and no probe core. The game would put kerbals "
+            + "aboard by itself; the bridge does not. Name them (crew=[\"Jebediah Kerman\"]), give crew_count, or pass uncrewed=true for empty seats.";
+
+        static CrewAsk AskedCrew(object crewArg, ConfigNode craftNode, out List<object> names, out int count)
+        {
+            names = null;
+            count = 0;
+            if (crewArg is string word)
+            {
+                if (word.Equals("none", StringComparison.OrdinalIgnoreCase) || word.Trim().Length == 0) return CrewAsk.Empty;
+                names = new List<object> { word };
+                return CrewAsk.Names;
+            }
+            if (crewArg is List<object> list)
+            {
+                if (list.Count == 0) return CrewAsk.Empty;
+                names = list;
+                return CrewAsk.Names;
+            }
+            if (crewArg is double wanted)
+            {
+                count = (int)Math.Round(wanted);
+                return count >= 1 ? CrewAsk.Count : CrewAsk.Empty;
+            }
+            return Seats(craftNode) > 0 && NeedsCrew(craftNode) ? CrewAsk.NotNamed : CrewAsk.NotNamedProbe;
+        }
+
+        static int Seats(ConfigNode craftNode)
+        {
+            int seats = 0;
+            foreach (PartCrewManifest pcm in VesselCrewManifest.FromConfigNode(craftNode).GetCrewableParts()) seats += pcm.partCrew.Length;
+            return seats;
+        }
+
+        /// <summary>
+        /// FORK: R4-244 (r4) -- a craft standing on the launch site (on the pad before launch, landed or splashed there) that another
+        /// player holds the Control lock of, which LunaMultiplayer's client leaves out of FindVesselsLandedAt; null if none. Its
+        /// landedAt is matched as the game names the site ("LaunchPad", or a longer name holding it); "pilot" is who flies it.
+        /// </summary>
+        static ProtoVessel FlownOnSite(FlightState state, string site, List<ProtoVessel> listed, out string pilot)
+        {
+            pilot = null;
+            if (state == null || state.protoVessels == null || string.IsNullOrEmpty(site)) return null;
+            foreach (ProtoVessel pv in state.protoVessels)
+            {
+                if (pv == null || (listed != null && listed.Contains(pv))) continue;
+                if (pv.situation != Vessel.Situations.PRELAUNCH && pv.situation != Vessel.Situations.LANDED && pv.situation != Vessel.Situations.SPLASHED) continue;
+                string who = Multiplayer.ControlHeldByOther(pv.vesselID);
+                if (who == null) continue;
+                string at = pv.landedAt ?? "";
+                bool here = at.Length > 0 && (at.Equals(site, StringComparison.OrdinalIgnoreCase) || at.IndexOf(site, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!here && at.Length > 0) { try { here = string.Equals(Vessel.GetLandedAtString(at), site, StringComparison.OrdinalIgnoreCase); } catch (Exception) { } }
+                BridgeHost.Log("launch site check (" + site + "): '" + pv.GetDisplayName() + "' " + pv.situation + " at '" + at + "', flown by " + who + (here ? ": on this site, launch refused" : ": elsewhere"));
+                if (!here) continue;
+                pilot = who;
+                return pv;
+            }
+            return null;
+        }
+
+        static List<object> NamesIn(VesselCrewManifest manifest)
+        {
+            var names = new List<object>();
+            if (manifest != null)
+                foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
+                    foreach (string name in pcm.partCrew) if (!string.IsNullOrEmpty(name)) names.Add(name);
+            return names;
+        }
+
+        static string AboardWords(List<object> names) =>
+            names.Count == 0 ? "empty seats" : "aboard: " + string.Join(", ", names.ConvertAll(n => Convert.ToString(n)).ToArray());
 
         /// <summary>True when the craft has a crewed command pod and no probe core to fly it instead.</summary>
         static bool NeedsCrew(ConfigNode craftNode)
@@ -937,7 +1239,8 @@ namespace AIBridge.Api
                 foreach (ProtoCrewMember k in roster.Crew)
                     if (k.name.Equals(name, StringComparison.OrdinalIgnoreCase) || k.name.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)) { found = k; break; }
                 if (found == null) throw new ApiException("No kerbal named '" + name + "' in the roster.");
-                if (found.rosterStatus != ProtoCrewMember.RosterStatus.Available) throw new ApiException(found.name + " is not available (" + found.rosterStatus + ").");
+                // FORK: R4-43 (r4) -- a lost kerbal with its return time and the respawn rule (was "is not available (Missing)")
+                if (found.rosterStatus != ProtoCrewMember.RosterStatus.Available) throw new ApiException(CrewApi.NotAvailable(found));
                 wanted.Enqueue(found);
             }
             foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
@@ -948,6 +1251,39 @@ namespace AIBridge.Api
             }
             if (wanted.Count > 0) throw new ApiException("The craft does not have enough seats for that crew.");
             return manifest;
+        }
+
+        // FORK: R4-14 (r4) -- check_only runs the control-source test with the crew the launch would take
+        // FORK: R4-42 (r4) -- that crew follows the launch's own rule (AskedCrew), never the game's default crew
+        /// <summary>
+        /// For check_only: the crew the launch would take, with nothing changed (no kerbal hired). Empty seats for crew "none",
+        /// an empty list, or no crew given on a craft a probe core flies; names: those kerbals; a count: so many free kerbals,
+        /// in the order the launch takes them. Null, with why, when the launch would refuse (too few free, or no crew named
+        /// on a craft that needs crew).
+        /// </summary>
+        static VesselCrewManifest CrewForCheck(CrewAsk ask, List<object> names, int count, ConfigNode craftNode, ref string why)
+        {
+            try
+            {
+                if (ask == CrewAsk.NotNamed) { why = "no crew named, and the craft needs crew: the launch would be refused"; return null; }
+                if (ask == CrewAsk.Names) return ManifestFor(craftNode, names);
+                VesselCrewManifest manifest = VesselCrewManifest.FromConfigNode(craftNode);
+                if (ask != CrewAsk.Count) return manifest;
+                int seats = Seats(craftNode);
+                if (count > seats) { why = "the craft has " + seats + " seats, not " + count; return null; }
+                var wanted = new Queue<ProtoCrewMember>();
+                foreach (ProtoCrewMember k in HighLogic.CurrentGame.CrewRoster.Crew)
+                    if (k.rosterStatus == ProtoCrewMember.RosterStatus.Available && wanted.Count < count) wanted.Enqueue(k);
+                if (wanted.Count < count) { why = "only " + wanted.Count + " kerbals are free for crew_count " + count; return null; }
+                foreach (PartCrewManifest pcm in manifest.GetCrewableParts())
+                {
+                    for (int seat = 0; seat < pcm.partCrew.Length && wanted.Count > 0; seat++)
+                        if (string.IsNullOrEmpty(pcm.partCrew[seat])) pcm.AddCrewToSeat(wanted.Dequeue(), seat);
+                    if (wanted.Count == 0) break;
+                }
+                return manifest;
+            }
+            catch (ApiException ex) { why = ex.Message; return null; }
         }
 
         /// <summary>So many kerbals aboard, those who are free first. Where too few are free, more are hired: outside career mode

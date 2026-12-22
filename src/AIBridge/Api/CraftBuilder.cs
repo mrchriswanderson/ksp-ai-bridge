@@ -57,12 +57,45 @@ namespace AIBridge.Api
         public readonly List<string> Notes = new List<string>();
         /// <summary>Stages in firing order (first entry fires first), each a list of the parts it activates.</summary>
         public readonly List<List<Placed>> Firing = new List<List<Placed>>();
+        /// <summary>FORK: R4-97 (r4) -- the parts kept out of staging ('unstaged'), as the editor's Disable Staging: set after the craft
+        /// is loaded (EditorApi.ApplyTweaks).</summary>
+        public readonly HashSet<Placed> Unstaged = new HashSet<Placed>();
 
         readonly Dictionary<string, List<Placed>> groups = new Dictionary<string, List<Placed>>(StringComparer.OrdinalIgnoreCase);
         readonly System.Random rng = new System.Random();
         uint nextCraftId = 4290000000u;
 
         public IEnumerable<KeyValuePair<string, List<Placed>>> Groups => groups;
+
+        // FORK: R4-66 (r4) -- a field given at the wrong level was ignored without a word ("outset" beside "rotate" at part level left a leg
+        // on its girder and the stance unchanged, and "rotate" inside "radial" left the feet pointing in): moved to where it works, and said
+        static readonly string[] RadialOnly = { "outset", "shift", "side", "orient", "incidence", "dihedral", "angle", "count", "right", "up", "forward" };
+        static readonly string[] PartOnly = { "rotate", "resources", "fields", "autostrut", "rigid", "my_node", "deployed", "variant", "actions", "inventory" };   // FORK: R4-284 (r4) -- inventory
+
+        void MoveMisplaced(Args e, string where)
+        {
+            e.Map.TryGetValue("radial", out object r);
+            var radial = r as Dictionary<string, object>;
+            foreach (string k in RadialOnly)
+            {
+                if (!e.Map.ContainsKey(k)) continue;
+                if (radial == null && r is bool on && on) { radial = new Dictionary<string, object>(); e.Map["radial"] = radial; }
+                if (radial == null) { Warnings.Add(where + ": \"" + k + "\" works only inside \"radial\" (a part on the side of its parent): ignored"); continue; }
+                if (radial.ContainsKey(k)) { Warnings.Add(where + ": \"" + k + "\" is given both beside \"part\" and inside \"radial\": the one inside \"radial\" is used"); continue; }
+                radial[k] = e.Map[k];
+                e.Map.Remove(k);
+                Warnings.Add(where + ": \"" + k + "\" belongs inside \"radial\": used it there");
+            }
+            if (radial == null) return;
+            foreach (string k in PartOnly)
+            {
+                if (!radial.ContainsKey(k)) continue;
+                if (e.Map.ContainsKey(k)) { Warnings.Add(where + ": \"" + k + "\" is given both beside \"part\" and inside \"radial\": the one beside \"part\" is used"); continue; }
+                e.Map[k] = radial[k];
+                radial.Remove(k);
+                Warnings.Add(where + ": \"" + k + "\" belongs beside \"part\", not inside \"radial\": used it there");
+            }
+        }
 
         public ConfigNode Build(Args spec)
         {
@@ -80,6 +113,7 @@ namespace AIBridge.Api
             {
                 var e = new Args(entries[n]);
                 string where = "parts[" + n + "]";
+                MoveMisplaced(e, where);  // FORK: R4-66 (r4)
                 string partName = e.Str("part");
                 if (string.IsNullOrEmpty(partName)) throw new ApiException(where + " needs a 'part' name.");
                 AvailablePart info = PartCatalog.Find(partName);
@@ -146,7 +180,9 @@ namespace AIBridge.Api
                 if (compound) foreach (Placed p in group) LinkCompound(p, linkTargets, e, where);
             }
 
+            CheckAttached();  // FORK: cs68 (r4)
             LiftOffFloor();
+            CheckOverlaps(spec.Bool("allow_overlap", false));  // FORK: R4-77 (r4)
             PlanFairings();
             PlanStaging(spec);
             return Emit();
@@ -181,6 +217,63 @@ namespace AIBridge.Api
             return names.Count == 0 ? "none" : string.Join(", ", names.ToArray());
         }
 
+        // FORK: R4-77 (r4) -- the parent's node, when none is named. It was "bottom" if free, else the free node pointing lowest in the
+        // part's own frame, which could point back the way the chain came: a probe's heat shield sat on the Science Jr.'s top by
+        // its 'direct' node, its free 'bottom' pointed down into the Science Jr., and the decoupler and tank hung from it ended up
+        // inside the Science Jr. and the probe core (they collided at staging). Now a node pointing back toward the part the parent
+        // is stacked on (within 60 degrees of the parent's own node) is never taken unasked: when the old rule would take one, 'back'
+        // names it and the build stops with the choice spelled out (the chain could go on either way). Otherwise "bottom" if free and the
+        // old rule for a root or a part on the side; for a stacked part, the free node continuing the chain (ties: "bottom", a sized
+        // node over a size-0 one, the one further out: a structural tube's lower end rather than its inner node at the top).
+        static AttachNode DefaultNode(Placed parent, out AttachNode back)
+        {
+            back = null;
+            Part pp = parent.Prefab;
+            bool stacked = parent.Parent != null && !parent.Surface && parent.UsedNode != null;
+            Vector3 home = stacked ? (parent.Rot * Vector3.Scale(parent.UsedNode.orientation, parent.Mir)).normalized : Vector3.zero;
+            bool PointsBack(AttachNode n) => stacked && Vector3.Dot((parent.Rot * Vector3.Scale(n.orientation, parent.Mir)).normalized, home) > 0.5f;
+
+            AttachNode old = null;
+            AttachNode bottom = FindNode(pp, "bottom");
+            if (bottom != null && !parent.Nodes.ContainsKey(bottom.id)) old = bottom;
+            else
+                foreach (AttachNode n in pp.attachNodes)
+                    if (!parent.Nodes.ContainsKey(n.id) && !Inner(n) && (old == null || n.orientation.y < old.orientation.y)) old = n;
+            if (old != null && !PointsBack(old) && (old == bottom || !stacked)) return old;
+
+            bool sized = false;
+            foreach (AttachNode n in pp.attachNodes) if (!Inner(n) && n.size > 0) sized = true;
+            AttachNode best = null;
+            float bestScore = 0f;
+            foreach (AttachNode n in pp.attachNodes)
+            {
+                if (parent.Nodes.ContainsKey(n.id) || Inner(n) || PointsBack(n)) continue;
+                float score = stacked ? Vector3.Dot((parent.Rot * Vector3.Scale(n.orientation, parent.Mir)).normalized, home) : n.orientation.y;
+                if (best == null || score < bestScore - 0.01f || score < bestScore + 0.01f && Before(n, best, sized)) { best = n; bestScore = score; }
+            }
+            if (old != null && best != old && PointsBack(old)) back = old;
+            return best;
+        }
+
+        /// <summary>Where a node of a placed part points, in words: along the root's long axis up or down (VAB), forward or aft (SPH), else sideways.</summary>
+        string Way(Placed p, AttachNode n)
+        {
+            Vector3 dir = (p.Rot * Vector3.Scale(n.orientation, p.Mir)).normalized;
+            Vector3 axis = Parts.Count > 0 ? (Parts[0].Rot * Vector3.up).normalized : Vector3.up;
+            float d = Vector3.Dot(dir, axis);
+            bool sph = Facility == EditorFacility.SPH;
+            return d > 0.7f ? (sph ? "forward" : "up") : d < -0.7f ? (sph ? "aft" : "down") : "sideways";
+        }
+
+        /// <summary>Between two nodes pointing the same way: "bottom" first, then a sized node over a size-0 one, then the one further out.</summary>
+        static bool Before(AttachNode n, AttachNode than, bool sized)
+        {
+            bool nb = string.Equals(n.id, "bottom", StringComparison.OrdinalIgnoreCase), tb = string.Equals(than.id, "bottom", StringComparison.OrdinalIgnoreCase);
+            if (nb != tb) return nb;
+            if (sized && (n.size > 0) != (than.size > 0)) return n.size > 0;
+            return Vector3.Dot(n.position, n.orientation.normalized) > Vector3.Dot(than.position, than.orientation.normalized) + 0.001f;
+        }
+
         Placed PlaceStack(Placed parent, string id, int order, AvailablePart info, Args e, string where)
         {
             Part pp = parent.Prefab, cp = info.partPrefab;
@@ -197,17 +290,27 @@ namespace AIBridge.Api
             }
             else
             {
-                pn = null;
-                AttachNode bottom = FindNode(pp, "bottom");
-                if (bottom != null && !parent.Nodes.ContainsKey(bottom.id)) pn = bottom;
-                if (pn == null)
-                    foreach (AttachNode n in pp.attachNodes)
-                        if (!parent.Nodes.ContainsKey(n.id) && !Inner(n) && (pn == null || n.orientation.y < pn.orientation.y)) pn = n;
+                pn = DefaultNode(parent, out AttachNode back);
+                if (back != null)
+                    throw new ApiException(where + ": no \"node\" is named for '" + id + "' on '" + parent.Id + "' (" + parent.Info.title + "), and the free node that would be taken, '" + back.id + "', points "
+                        + Way(parent, back) + ", back into '" + parent.Parent.Id + "' ('" + parent.Id + "' sits on '" + parent.Parent.Id + "' node '" + parent.ParentNodeId + "' by its '" + parent.UsedNode.id + "'): a part hung there would sit inside '" + parent.Parent.Id + "'. "
+                        + (pn != null ? "Name the node: \"node\": \"" + pn.id + "\" continues the stack away from '" + parent.Parent.Id + "' (" + Way(parent, pn) + "); or give '" + parent.Id + "' a \"my_node\" that turns it the other way. " : "Give '" + parent.Id + "' a \"my_node\" that turns it the other way, or name a node. ")
+                        + "Nodes of '" + parent.Id + "': " + NodeList(parent));
                 if (pn == null) throw new ApiException(where + ": '" + parent.Id + "' (" + parent.Info.title + ") has no free stack node. Its stack nodes: " + NodeList(parent) + ". Attach to the side with \"radial\": {} instead?");
+                if (!string.Equals(pn.id, "bottom", StringComparison.OrdinalIgnoreCase)
+                    && FindNode(pp, "bottom") is AttachNode b && parent.Nodes.TryGetValue(b.id, out Placed under) && under != parent.Parent)
+                    Notes.Add("'" + id + "' is on '" + parent.Id + "' node '" + pn.id + "', pointing " + Way(parent, pn) + " (its 'bottom' holds '" + under.Id + "'); name \"node\" to choose");
             }
 
             Vector3 pnPosition = Vector3.Scale(pn.position + pn.offset, parent.Mir);
             Vector3 parentDir = (parent.Rot * Vector3.Scale(pn.orientation, parent.Mir)).normalized;
+            // FORK: R4-100 (r4) -- the frame the new part is placed in. As in the editor, a part keeps the craft's up: under a part turned
+            // over against the root (a "my_node" bottom-first adapter) it is placed upright, not turned over with its parent. (It was
+            // placed in the parent's frame, so every part under a flipped one was flipped too: a tank hung by its bottom node and the
+            // engine under it bell-up into the tank.) A part turned sideways keeps its parent's frame as before.
+            Quaternion baseRot = parent.Rot;
+            if (Parts.Count > 0 && Vector3.Dot((parent.Rot * Vector3.up).normalized, (Parts[0].Rot * Vector3.up).normalized) < -0.99f)
+                baseRot = Quaternion.AngleAxis(180f, (parent.Rot * Vector3.right).normalized) * parent.Rot;
             AttachNode cn;
             string mine = e.Str("my_node");
             if (!string.IsNullOrEmpty(mine))
@@ -222,14 +325,15 @@ namespace AIBridge.Api
                 foreach (AttachNode n in cp.attachNodes)
                 {
                     if (Inner(n)) continue;
-                    float d = Vector3.Dot((parent.Rot * n.orientation).normalized, parentDir);
-                    if (d < best) { best = d; cn = n; }
+                    float d = Vector3.Dot((baseRot * n.orientation).normalized, parentDir);
+                    // FORK: R4-77 (r4) -- on a tie a sized node beats a size-0 one: HeatShield1's 'direct' (size 0) points down like its
+                    // 'bottom' and came first, which left the bottom free and pointing back into the part below
+                    if (cn == null || d < best - 0.01f || d < best + 0.01f && n.size > 0 && cn.size == 0) { best = d; cn = n; }
                 }
                 if (cn == null) throw new ApiException(where + ": '" + info.title + "' has no stack nodes; attach it to the side with \"radial\": {}.");
             }
 
             Placed c = NewPlaced(id, order, info, e);
-            Quaternion baseRot = parent.Rot;
             Vector3 childDir = (baseRot * cn.orientation).normalized;
             Quaternion align;
             if (Vector3.Dot(childDir, -parentDir) < -0.999f)
@@ -249,8 +353,10 @@ namespace AIBridge.Api
 
             // (what stands on a fairing base, or hangs on the interstage nodes up its inside, is inside the shell, whatever its width)
             bool shelled = PartCatalog.IsFairing(cp) && (cn.id == "top" || Inner(cn)) || PartCatalog.IsFairing(pp) && (pn.id == "top" || Inner(pn));
-            if (pn.size != cn.size && !shelled)
-                Warnings.Add("'" + id + "' (" + info.title + ", node size " + cn.size + ") is stacked on '" + parent.Id + "' node '" + pn.id + "' (size " + pn.size + "): diameters differ.");
+            // FORK: R4-100 (r4) -- widths measured from the shapes where they give a usual width (node sizes: the FL-A151s say 2 at both ends)
+            float pw = PartGeometry.NodeWidth(parent.Info, pn), cw = PartGeometry.NodeWidth(info, cn);
+            if (Mathf.Abs(pw - cw) > 0.1f && !shelled)
+                Warnings.Add("'" + id + "' (" + info.title + ", " + PartGeometry.Across(cw) + " across at its node '" + cn.id + "') is stacked on '" + parent.Id + "' node '" + pn.id + "' (" + PartGeometry.Across(pw) + " across): diameters differ.");
             Link(parent, c);
             parent.Nodes[pn.id] = c;
             c.Nodes[cn.id] = parent;
@@ -286,6 +392,11 @@ namespace AIBridge.Api
             if (mirror && parent.Group != null && parent.Group.Count > 1)
                 throw new ApiException(where + ": '" + parent.Id + "' already exists as symmetric copies, so whatever is attached to it is copied automatically; remove \"mirror\".");
             float height = (float)radial.Num("height", 0);
+            // FORK: R4-66 (r4) -- the craft's axes ("side", right/up/forward, "orient") are those of the parent's first
+            // symmetric copy, turned with this copy, so that every copy of a ring is the first one turned about the ring's
+            // axis. (They were taken as fixed in the craft for each copy: legs given "right": 0.4 on four girders at 45
+            // degrees each moved 0.4 m the same way, two out along their girders and two in, 0.4 m off the craft's axis.)
+            Quaternion turn = SymmetryTurn(parent);
 
             // Which side of the parent. A direction that runs along the parent's own length is an end or
             // edge mount: the trailing edge of a wing, the tip of a beam.
@@ -300,7 +411,7 @@ namespace AIBridge.Api
             else if (!string.IsNullOrEmpty(side))
             {
                 if (!worldSides.TryGetValue(side, out Vector3 world)) throw new ApiException(where + ": side must be right, left, top, bottom, front or back.");
-                dirLocal = Quaternion.Inverse(parent.Rot) * world;
+                dirLocal = Quaternion.Inverse(parent.Rot) * (turn * world);   // FORK: R4-66 (r4) -- turned with the copy
                 if (Mathf.Abs(dirLocal.y) > 0.75f)
                 {
                     endMount = true;
@@ -330,10 +441,11 @@ namespace AIBridge.Api
             else dirLocal = Vector3.right;
 
             // Where on that side: "height" runs along the parent's own length, while right/up/forward are
-            // metres in the craft's axes measured from the parent's origin.
+            // metres in the craft's axes measured from the parent's origin (on a copy, its first copy's axes turned with it).
             PartGeometry geo = PartGeometry.For(parent.Info);
             Bounds pb = geo.Bounds;
-            Vector3 slide = Quaternion.Inverse(parent.Rot) * new Vector3((float)radial.Num("right", 0), (float)radial.Num("up", 0), (float)radial.Num("forward", 0));
+            // FORK: R4-66 (r4) -- turned with the copy (was: the same craft axes for every copy)
+            Vector3 slide = Quaternion.Inverse(parent.Rot) * (turn * new Vector3((float)radial.Num("right", 0), (float)radial.Num("up", 0), (float)radial.Num("forward", 0)));
             slide.y += height;
             slide -= dirLocal * Vector3.Dot(slide, dirLocal);
             bool thinX = pb.size.x < 0.4f && pb.size.x < pb.size.z, thinZ = pb.size.z < 0.4f && pb.size.z <= pb.size.x;
@@ -352,12 +464,39 @@ namespace AIBridge.Api
                 if (geo.Raycast(from, -dirLocal, out hitLocal, out normalLocal)) { found = true; break; }
                 if (!endMount) break;
             }
+            // FORK: R4-66 (r4) -- a side that is open where the spot is (a girder is a lattice: only its edge beams, its end frames and
+            // where its braces cross can be hit) is mounted on the nearest solid spot within 0.3 m, and the reply says so. (Girders
+            // placed one by one, each at its own angle, read the same craft-axis offset in their own turned frames: it fell on a beam
+            // of one girder and between the beams of the next, which was refused as a miss.)
+            const float Reach = 0.3f;
+            float movedBy = 0f;
+            Vector3 onFace = slide - dirLocal * Vector3.Dot(slide, dirLocal) + dirLocal * Vector3.Dot(pb.center, dirLocal);
+            Bounds wide = pb;
+            wide.Expand(2f * Reach);
+            if (!found && !endMount && wide.Contains(onFace))
+            {
+                Vector3 across = Vector3.Cross(dirLocal, Mathf.Abs(dirLocal.y) < 0.9f ? Vector3.up : Vector3.right).normalized, other = Vector3.Cross(dirLocal, across);
+                for (float r = 0.02f; r < Reach + 0.005f && !found; r += 0.02f)
+                    for (int k = 0; k < 16 && !found; k++)
+                    {
+                        float a = k * Mathf.PI / 8f;
+                        Vector3 near = slide + (across * Mathf.Cos(a) + other * Mathf.Sin(a)) * r;
+                        if (geo.Raycast(near + dirLocal * 60f, -dirLocal, out hitLocal, out normalLocal)) { found = true; movedBy = r; }
+                    }
+            }
             if (!found)
             {
                 Vector3 lo = parent.Rot * pb.min, hi = parent.Rot * pb.max;
-                throw new ApiException(where + ": that spot misses the " + (string.IsNullOrEmpty(side) ? "side" : side + " side") + " of '" + parent.Id + "' (" + parent.Info.title + "). Measured from its origin the part spans right " +
+                throw new ApiException(where + ": that spot misses the " + (string.IsNullOrEmpty(side) ? "side" : side + " side") + " of '" + parent.Id + "' (" + parent.Info.title + "): it is beyond the part's edge, or over an opening in it with nothing solid within " + Reach + " m. Measured from its origin the part spans right " +
                                        Math.Round(Mathf.Min(lo.x, hi.x), 2) + " to " + Math.Round(Mathf.Max(lo.x, hi.x), 2) + " m, up " + Math.Round(Mathf.Min(lo.y, hi.y), 2) + " to " + Math.Round(Mathf.Max(lo.y, hi.y), 2) +
-                                       " m, forward " + Math.Round(Mathf.Min(lo.z, hi.z), 2) + " to " + Math.Round(Mathf.Max(lo.z, hi.z), 2) + " m; along its own length (height) " + Math.Round(pb.min.y, 2) + " to " + Math.Round(pb.max.y, 2) + " m.");
+                                       " m, forward " + Math.Round(Mathf.Min(lo.z, hi.z), 2) + " to " + Math.Round(Mathf.Max(lo.z, hi.z), 2) + " m; along its own length (height) " + Math.Round(pb.min.y, 2) + " to " + Math.Round(pb.max.y, 2) +
+                                       " m. right/up/forward are the craft's axes, which on a part at an angle run across it slantwise; \"height\" slides along the part's own length whichever way it points.");
+            }
+            if (movedBy > 0f)
+            {
+                string said = "'" + id + "' on '" + parent.Id + "': the spot asked for is an opening in the " + (string.IsNullOrEmpty(side) ? "" : side + " ") + "side of the " + parent.Info.title +
+                              " (between its beams); it is mounted on the nearest solid part of it, " + Math.Round(movedBy, 2) + " m away.";
+                if (!Notes.Contains(said)) Notes.Add(said);
             }
 
             Vector3 axis = (parent.Rot * Vector3.up).normalized;
@@ -385,8 +524,9 @@ namespace AIBridge.Api
             if (wheel && !swung)
             {
                 // Wheels and landing gear always stand upright and roll fore-and-aft, with their mount facing the parent.
+                // (on a copy, as on the first copy, turned with it)
                 Vector3 nodeDir = cp.srfAttachNode.orientation.normalized;
-                Quaternion forward = Quaternion.identity, reversed = Quaternion.AngleAxis(180f, Vector3.up);
+                Quaternion forward = turn, reversed = turn * Quaternion.AngleAxis(180f, Vector3.up);   // FORK: R4-66 (r4) -- was the craft's own axes on every copy
                 rot0 = Vector3.Dot(reversed * nodeDir, -normal) > Vector3.Dot(forward * nodeDir, -normal) + 1e-3f ? reversed : forward;
             }
             else if (endMount && cp.FindModuleImplementing<ModuleControlSurface>() != null)
@@ -397,13 +537,13 @@ namespace AIBridge.Api
             else rot0 = Quaternion.LookRotation(normal, upRef) * Quaternion.LookRotation(cp.srfAttachNode.orientation, Vector3.up);
 
             float spin = (float)e.Num("rotate", 0);
-            if (spin != 0f) rot0 = Quaternion.AngleAxis(spin, wheel && !swung ? Vector3.up : normal) * rot0;
+            if (spin != 0f) rot0 = Quaternion.AngleAxis(spin, wheel && !swung ? turn * Vector3.up : normal) * rot0;   // FORK: R4-66 (r4) -- turned with the copy
             Vector3 pos0 = hitWorld - rot0 * cp.srfAttachNode.position;
             if (swung)
             {
                 // Swing the part about its attachment point so that it points the requested way.
                 if (!worldSides.TryGetValue(orient, out Vector3 wanted)) throw new ApiException(where + ": orient must be out, down, up, left, right, front or back.");
-                Quaternion swing = Quaternion.FromToRotation(normal, wanted);
+                Quaternion swing = Quaternion.FromToRotation(normal, turn * wanted);   // FORK: R4-66 (r4) -- turned with the copy
                 rot0 = swing * rot0;
                 pos0 = hitWorld + swing * (pos0 - hitWorld);
             }
@@ -412,14 +552,61 @@ namespace AIBridge.Api
             {
                 // Wing angles, positive meaning leading edge up and tip up whichever side the wing is on.
                 Quaternion tilt = Quaternion.identity;
-                if (incidence != 0f) tilt = Quaternion.AngleAxis(incidence * (Vector3.Dot(Vector3.Cross(normal, axis), Vector3.up) >= 0f ? 1f : -1f), normal);
-                if (dihedral != 0f) tilt = Quaternion.AngleAxis(dihedral * (Vector3.Dot(Vector3.Cross(axis, normal), Vector3.up) >= 0f ? 1f : -1f), axis) * tilt;
+                Vector3 craftUp = turn * Vector3.up;   // FORK: R4-66 (r4) -- turned with the copy, so each copy's wing tilts as the first one's
+                if (incidence != 0f) tilt = Quaternion.AngleAxis(incidence * (Vector3.Dot(Vector3.Cross(normal, axis), craftUp) >= 0f ? 1f : -1f), normal);
+                if (dihedral != 0f) tilt = Quaternion.AngleAxis(dihedral * (Vector3.Dot(Vector3.Cross(axis, normal), craftUp) >= 0f ? 1f : -1f), axis) * tilt;
                 rot0 = tilt * rot0;
                 pos0 = hitWorld + tilt * (pos0 - hitWorld);
             }
-            Vector3 nudge = axis * (float)radial.Num("shift", 0) + radialWorld * (float)radial.Num("outset", 0);
+            // ("shift" along the parent's own length, "outset" straight out of the side it is on: away from the parent, so down on a
+            // "bottom" mount; both move the part off the spot where it touches)
+            float shiftBy = (float)radial.Num("shift", 0), outset = (float)radial.Num("outset", 0);
+            Vector3 nudge = axis * shiftBy + radialWorld * outset;
             pos0 += nudge;
             hitWorld += nudge;
+            // FORK: R4-66 (r4) -- a part moved off its parent's surface touches nothing: the game still joins it to its parent (by the
+            // attachment, at its own mount point, not by contact), across the gap as if by an invisible stiff arm. Said with the gap.
+            // (A landing leg given "outset": 0.7 under a girder hung 0.7 m below it, and its foot 0.7 m higher than it looked.)
+            // FORK: cs68 (r4) -- refused (was a warning: landers were flown with their legs 0.5 m off their tank). The gap is measured
+            // as the launch check measures it (AttachCheck): from the mount point to the nearest of the parent's colliders and drawn
+            // shape. (It was measured straight back along the side's direction, against the drawn shape only, which made a part shifted
+            // along a slanted surface, a nose cone's, look further off than it was.)
+            if (outset > AttachCheck.Tolerance || Mathf.Abs(shiftBy) > AttachCheck.Tolerance)
+            {
+                Vector3 at = Quaternion.Inverse(parent.Rot) * (hitWorld - parent.Pos);
+                float gap = AttachCheck.Distance(parent.Info, at, parent.Mir);
+                if (gap > AttachCheck.Tolerance)
+                {
+                    bool byOutset = outset > AttachCheck.Tolerance;
+                    throw new ApiException(where + ": '" + id + "' would be mounted " + Math.Round(gap, 2) + " m off the " + (string.IsNullOrEmpty(side) ? "" : side + " ") + "side of '" + parent.Id + "' (" + parent.Info.title
+                        + ") by its " + (byOutset ? "outset" : "shift") + ", touching nothing. The game would still join it to that part across the gap, as if by an invisible stiff arm, "
+                        + "which no real part can do, so a part more than 0.05 m off the part it is attached to is not built. "
+                        + (byOutset ? "Leave out the outset (0.05 m at most)" : "Use a smaller shift, so that it stays on '" + parent.Id + "'")
+                        + ", or put a real part in between to reach further: a girder segment on the side, or a structural tube on a stack node.");
+                }
+            }
+
+            // FORK: R4-251 (r4) -- a copy round a part that is not round: each copy after the first is the first turned about the parent's
+            // axis, which on a round tank lands on its surface; on a part with openings between its beams (the KV-3 pod) a turned copy can
+            // land over an opening, and the build was refused ("3 copies of 'rcs' are 0.06 m off 'pod'"), though the first copy, placed by
+            // its own ray, was moved to solid. Now such a copy is placed by its own ray along its turned side (the nearest solid spot within
+            // Reach, at about the same depth: not through an opening onto the far inside), and the reply says how far it moved.
+            bool HitNear(Vector3 dirN, Vector3 atL, out Vector3 hitN, out float lateral)
+            {
+                hitN = Vector3.zero; lateral = 0f;
+                float depth = Vector3.Dot(atL, dirN);
+                Vector3 lane = atL - dirN * depth;
+                Vector3 across = Vector3.Cross(dirN, Mathf.Abs(dirN.y) < 0.9f ? Vector3.up : Vector3.right).normalized, other = Vector3.Cross(dirN, across);
+                for (float r = 0f; r < Reach + 0.005f; r += 0.02f)
+                    for (int k = 0; k < (r == 0f ? 1 : 16); k++)
+                    {
+                        float a = k * Mathf.PI / 8f;
+                        Vector3 start = lane + (across * Mathf.Cos(a) + other * Mathf.Sin(a)) * r + dirN * 60f;
+                        if (geo.Raycast(start, -dirN, out Vector3 h, out Vector3 _) && Mathf.Abs(Vector3.Dot(h, dirN) - depth) <= Reach) { hitN = h; lateral = r; return true; }
+                    }
+                return false;
+            }
+            bool nudged = outset > AttachCheck.Tolerance || Mathf.Abs(shiftBy) > AttachCheck.Tolerance;
 
             for (int n = 0; n < count; n++)
             {
@@ -430,12 +617,42 @@ namespace AIBridge.Api
                 c.Pos = parent.Pos + q * (pos0 - parent.Pos);
                 c.Outward = q * radialWorld;
                 c.AttachPoint = parent.Pos + q * (hitWorld - parent.Pos);
+                if (n > 0 && !endMount && !nudged)   // FORK: R4-251 (r4)
+                {
+                    Vector3 atL = Quaternion.Inverse(parent.Rot) * (c.AttachPoint - parent.Pos);
+                    float off = AttachCheck.Distance(parent.Info, atL, parent.Mir);
+                    if (off > AttachCheck.Tolerance && HitNear(Quaternion.AngleAxis(n * 360f / count, Vector3.up) * dirLocal, atL, out Vector3 hitN, out float lateral))
+                    {
+                        Vector3 own = parent.Pos + parent.Rot * hitN;
+                        c.Pos += own - c.AttachPoint;
+                        string said = "'" + id + "' on '" + parent.Id + "': copy " + (n + 1) + " of " + count + ", turned from the first, came " + Math.Round(off, 2) + " m off the " + parent.Info.title
+                                      + " (an opening between its beams, or a part that is not round there); it is mounted on its surface by its own side, " + Math.Round((own - c.AttachPoint).magnitude, 2) + " m from the turned spot"
+                                      + (lateral > 0f ? " (" + Math.Round(lateral, 2) + " m sideways)" : "") + ".";
+                        c.AttachPoint = own;
+                        if (!Notes.Contains(said)) Notes.Add(said);
+                    }
+                }
                 c.UsedNode = cp.srfAttachNode;
                 c.Mir = MirrorScale(c);
                 Link(parent, c);
                 group.Add(c);
                 if (mirror) group.Add(MirrorCopy(c, parent, id, order, e));
             }
+        }
+
+        /// <summary>
+        /// The turn that carries the first of a part's symmetric copies onto this one: none for the first copy, a part on its own, or
+        /// the mirror image of a left/right pair (whose children are made as mirror images, not placed). The copies of a ring are each
+        /// the first one turned about the ring's axis, so a placement worked out in the first copy's frame and turned by this is the
+        /// same placement in every copy's own frame, as the editor's own symmetry makes it.
+        /// </summary>
+        // FORK: R4-66 (r4) -- what a child on a ring of copies is placed by (see PlaceRadial)
+        static Quaternion SymmetryTurn(Placed p)
+        {
+            if (p.Group == null || p.Group.Count < 2 || p.MirrorOf != null) return Quaternion.identity;
+            foreach (Placed first in p.Group)
+                if (first.MirrorOf == null) return p.Rot * Quaternion.Inverse(first.Rot);
+            return Quaternion.identity;
         }
 
         static bool IsWheel(Part prefab)
@@ -541,6 +758,20 @@ namespace AIBridge.Api
             c.LinkRot = Quaternion.FromToRotation(Vector3.right, mine * hitNormal);
         }
 
+        // ---------------------------------------------------------------- attached parts
+
+        // FORK: cs68 (r4) -- every part touches what it is attached to: checked on every copy, as the launch check checks a craft
+        // (AttachCheck), before anything is written. (Beyond outset and shift: a copy round a part that is not round, a spot moved
+        // within an opening, a mirror image on a part that is not the same on both sides.)
+        void CheckAttached()
+        {
+            List<AttachCheck.Gap> gaps = AttachCheck.Find(AttachCheck.Of(Parts));
+            if (gaps.Count == 0) return;
+            throw new ApiException(AttachCheck.Words(gaps) + " The game would join each to its part across the gap, as if by an invisible stiff arm, which no real part can do, "
+                + "so a craft with a part more than 0.05 m off the part it is attached to is not built. Move each onto its part (another side, height or angle), "
+                + "or put a real part in between: a girder segment on the side, or a structural tube on a stack node.");
+        }
+
         // ---------------------------------------------------------------- layout
 
         void LiftOffFloor()
@@ -558,6 +789,114 @@ namespace AIBridge.Api
             float clearance = Facility == EditorFacility.SPH ? 4f : 2f;
             var shift = new Vector3(0f, clearance - min, 0f);
             foreach (Placed p in Parts) p.Pos += shift;
+        }
+
+        // ---------------------------------------------------------------- overlaps
+
+        // FORK: R4-77 (r4) -- parts inside parts they are not attached to were built without a word (a stack chain that folded back:
+        // a probe's decoupler and tank inside its Science Jr. and probe core, which collided at staging, 6.7 g). Each part is taken
+        // as the elliptic cylinder inside its box (along its own y), a grid of points in the smaller one is tested against the
+        // larger. Stacked parts (placed by the builder) at 30 % or more inside: refused unless "allow_overlap"; anything from 10 %
+        // (a part on the side of another: from 30 %): a warning. Hollow parts (bays, fairings, tubes, engine plates) and lines are left out.
+        sealed class Body
+        {
+            public Placed P;
+            public Vector3 Center, Half;
+            public Quaternion Rot;
+            public float Reach, Volume;
+
+            public Body(Placed p)
+            {
+                Bounds b = PartGeometry.For(p.Info).Bounds;
+                P = p;
+                Rot = p.Rot;
+                Center = p.Pos + p.Rot * Vector3.Scale(b.center, p.Mir);
+                Half = Vector3.Max(b.extents, new Vector3(0.005f, 0.005f, 0.005f));
+                Reach = Half.magnitude;
+                Volume = Half.x * Half.y * Half.z;
+            }
+
+            public bool Holds(Vector3 world)
+            {
+                Vector3 l = Quaternion.Inverse(Rot) * (world - Center);
+                if (Mathf.Abs(l.y) > Half.y) return false;
+                float x = l.x / Half.x, z = l.z / Half.z;
+                return x * x + z * z <= 1f;
+            }
+
+            /// <summary>How much of this body lies inside the other (0..1).</summary>
+            public float ShareIn(Body other)
+            {
+                const int N = 6;
+                int all = 0, inside = 0;
+                for (int i = 0; i < N; i++)
+                    for (int k = 0; k < N; k++)
+                    {
+                        float x = -1f + (2f * i + 1f) / N, z = -1f + (2f * k + 1f) / N;
+                        if (x * x + z * z > 1f) continue;
+                        for (int j = 0; j < N; j++)
+                        {
+                            float y = -1f + (2f * j + 1f) / N;
+                            all++;
+                            if (other.Holds(Center + Rot * new Vector3(x * Half.x, y * Half.y, z * Half.z))) inside++;
+                        }
+                    }
+                return all == 0 ? 0f : (float)inside / all;
+            }
+        }
+
+        static readonly Dictionary<string, bool> hollow = new Dictionary<string, bool>();
+
+        /// <summary>A part other parts may sit inside: a cargo or service bay, a fairing base, an engine plate, a structural tube (two nodes on one spot pointing both ways).</summary>
+        static bool Hollow(AvailablePart info)
+        {
+            if (hollow.TryGetValue(info.name, out bool h)) return h;
+            Part p = info.partPrefab;
+            foreach (PartModule m in p.Modules)
+                if (m.moduleName == "ModuleCargoBay" || m.moduleName == "ModuleProceduralFairing" || m.moduleName == "ModuleDynamicNodes") h = true;
+            for (int i = 0; i < p.attachNodes.Count && !h; i++)
+                for (int k = i + 1; k < p.attachNodes.Count; k++)
+                {
+                    AttachNode a = p.attachNodes[i], b = p.attachNodes[k];
+                    if ((a.position - b.position).sqrMagnitude < 1e-4f && Vector3.Dot(a.orientation.normalized, b.orientation.normalized) < -0.9f) { h = true; break; }
+                }
+            hollow[info.name] = h;
+            return h;
+        }
+
+        string Placement(Placed p)
+        {
+            string s = "'" + p.Id + "' (" + p.Info.title + ", centre at height " + p.Pos.y.ToString("F2") + " m, ";
+            if (p.Parent == null) return s + "the root)";
+            if (p.Surface) return s + "on the side of '" + p.Parent.Id + "')";
+            return s + "on '" + p.Parent.Id + "' node '" + p.ParentNodeId + "' by its '" + (p.UsedNode != null ? p.UsedNode.id : "?") + "')";
+        }
+
+        void CheckOverlaps(bool allowed)
+        {
+            var bodies = new List<Body>();
+            foreach (Placed p in Parts)
+                if (!(p.Prefab is CompoundPart) && !Hollow(p.Info)) bodies.Add(new Body(p));
+            var refused = new List<string>();
+            for (int i = 0; i < bodies.Count; i++)
+                for (int k = i + 1; k < bodies.Count; k++)
+                {
+                    Body a = bodies[i], b = bodies[k];
+                    if (a.P.Parent == b.P || b.P.Parent == a.P) continue;
+                    if ((a.Center - b.Center).magnitude > a.Reach + b.Reach) continue;
+                    Body small = a.Volume <= b.Volume ? a : b, big = small == a ? b : a;
+                    float share = small.ShareIn(big);
+                    bool side = small.P.Surface || big.P.Surface;  // (wing roots and the like are clipped on purpose: a warning from 30 %)
+                    if (share < (side ? 0.3f : 0.1f)) continue;
+                    string line = Placement(small.P) + " is " + Mathf.RoundToInt(share * 100f) + " % inside " + Placement(big.P) + ", and they are not attached to each other";
+                    if (share >= 0.3f && !side && !allowed) refused.Add(line);
+                    else Warnings.Add(line + ": they will push apart or collide (on load, or when a decoupler fires)");
+                }
+            if (refused.Count == 0) return;
+            throw new ApiException("Parts inside other parts: " + string.Join("; ", refused.ToArray()) + ". They would collide (on load, or when a decoupler between them fires). A stack chain has probably folded back over parts already placed: "
+                + "with no \"node\" given a part goes on its parent's free node that continues the chain (\"bottom\" first), and when the parent's bottom is taken that can be its top. "
+                + "Name the nodes (\"node\": the parent's, \"my_node\": this part's), or for a top-down build hang each stack part from the bottom of the one before and put antennas and other small parts on the side with \"radial\". "
+                + "(\"allow_overlap\": true builds it anyway.)");
         }
 
         // ---------------------------------------------------------------- staging
@@ -608,6 +947,20 @@ namespace AIBridge.Api
         {
             List<object> explicitStages = spec.List("stages");
             var assigned = new HashSet<Placed>();
+            // FORK: R4-97 (r4) -- 'unstaged': parts kept out of staging (a separator carried as payload or ballast)
+            List<object> unstagedIds = spec.List("unstaged");
+            if (unstagedIds != null)
+                foreach (object idObj in unstagedIds)
+                {
+                    string id = Convert.ToString(idObj);
+                    if (!groups.TryGetValue(id, out List<Placed> g)) throw new ApiException("unstaged: unknown part id '" + id + "'.");
+                    foreach (Placed p in g)
+                    {
+                        if (!Stageable(p)) throw new ApiException("unstaged: '" + id + "' (" + p.Info.title + ") is not a stageable part, so it is out of staging already.");
+                        Unstaged.Add(p);
+                        assigned.Add(p);
+                    }
+                }
             if (explicitStages != null && explicitStages.Count > 0)
             {
                 foreach (object stageObj in explicitStages)
@@ -621,6 +974,7 @@ namespace AIBridge.Api
                         foreach (Placed p in g)
                         {
                             if (!Stageable(p)) throw new ApiException("stages: '" + id + "' (" + p.Info.title + ") is not a stageable part (engines, decouplers, parachutes, launch clamps and fairings are).");
+                            if (Unstaged.Contains(p)) throw new ApiException("'" + id + "' is in both 'stages' and 'unstaged': give it one place.");   // FORK: R4-97 (r4)
                             if (!assigned.Add(p)) throw new ApiException("stages: '" + id + "' is listed twice.");
                             stage.Add(p);
                         }
@@ -629,11 +983,20 @@ namespace AIBridge.Api
                 }
                 var leftovers = new List<Placed>();
                 foreach (Placed p in Parts) if (Stageable(p) && !assigned.Contains(p)) leftovers.Add(p);
+                // FORK: R4-97 (r4) -- a stageable part left out of 'stages' is refused, unless a parachute (they go last anyway): put in an
+                // extra final stage that nothing fired, a separator's part test never counted (only staging counts); upstream: every
+                // part left out went into an extra final stage, with a warning
+                var leftOut = new List<string>();
+                foreach (Placed p in leftovers) if (!PartCatalog.IsParachute(p.Prefab) && !leftOut.Contains(p.Id + " (" + p.Info.title + ")")) leftOut.Add(p.Id + " (" + p.Info.title + ")");
+                if (leftOut.Count > 0)
+                    throw new ApiException("'stages' leaves out stageable parts: " + string.Join(", ", leftOut.ToArray()) + ". Put each in 'stages' where it should fire (a part test of a decoupler counts only when it is staged), " +
+                        "or list it in 'unstaged' to keep it out of staging, as the editor's Disable Staging does (a decoupler carried as payload or ballast). Parachutes left out still go in a last stage of their own.");
+                leftovers.RemoveAll(p => !PartCatalog.IsParachute(p.Prefab));
                 if (leftovers.Count > 0)
                 {
                     var names = new HashSet<string>();
                     foreach (Placed p in leftovers) names.Add(p.Id);
-                    Warnings.Add("Stageable parts missing from 'stages' were put in an extra final stage: " + string.Join(", ", new List<string>(names).ToArray()));
+                    Warnings.Add("Parachutes missing from 'stages' were put in an extra final stage: " + string.Join(", ", new List<string>(names).ToArray()));
                     Firing.Add(leftovers);
                 }
             }
@@ -666,6 +1029,7 @@ namespace AIBridge.Api
             foreach (Placed p in Parts)
             {
                 Part pr = p.Prefab;
+                if (Unstaged.Contains(p)) continue;   // FORK: R4-97 (r4)
                 if (PartCatalog.IsParachute(pr)) { parachutes.Add(p); continue; }
                 if (PartCatalog.IsFairing(pr)) { fairings.Add(p); continue; }
                 if (PartCatalog.IsClamp(pr)) { liftoff.Add(p); continue; }
@@ -677,6 +1041,8 @@ namespace AIBridge.Api
                 if (PartCatalog.IsEngine(pr))
                 {
                     Placed trigger = interstage.TryGetValue(p, out Placed separator) ? separator : PartCatalog.SolidBurnSeconds(pr) < 8.0 ? GoverningDecoupler(p) : BlockingDecoupler(p);
+                    // FORK: R4-97 (r4) -- a decoupler kept out of staging never fires: the engine waiting on it lights at lift-off, said
+                    if (trigger != null && Unstaged.Contains(trigger)) { Warnings.Add("'" + p.Id + "' would fire with '" + trigger.Id + "', which is unstaged: it lights at lift-off instead (give 'stages' to place it)."); trigger = null; }
                     if (trigger == null) liftoff.Add(p);
                     else
                     {
@@ -728,7 +1094,7 @@ namespace AIBridge.Api
 
             foreach (List<Placed> stage in Firing) foreach (Placed p in stage) done.Add(p);
             var rest = new List<Placed>();
-            foreach (Placed p in Parts) if (!done.Contains(p) && p.Prefab.hasStagingIcon && !PartCatalog.IsEngine(p.Prefab)) rest.Add(p);
+            foreach (Placed p in Parts) if (!done.Contains(p) && !Unstaged.Contains(p) && p.Prefab.hasStagingIcon && !PartCatalog.IsEngine(p.Prefab)) rest.Add(p);   // FORK: R4-97 (r4) -- unstaged
             if (rest.Count > 0) Firing.Insert(Math.Max(0, Firing.Count - (parachutes.Count > 0 ? 1 : 0)), rest);
         }
 

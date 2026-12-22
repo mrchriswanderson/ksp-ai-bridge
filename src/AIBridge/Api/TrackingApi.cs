@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/TrackingApi.cs
-// Version: 1.0.1
-// Changed: 2026-12-02 06:29:22 PM PST
+// Version: 1.0.2
+// Changed: 2026-12-06 03:35:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The tracking station and the map for the player and the AI. A Map / Ship button on the
@@ -17,7 +17,7 @@
 //   autopilot or a flight plan flies, and when the game would not let the flight be left);
 //   from the space centre the game saved and the station loaded, as the bridge's goto does,
 //   then the vessel selected (the game's call reads the active vessel, and there is none).
-//   FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md
+//   FORK: cs12
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -112,7 +112,8 @@ namespace AIBridge.Api
 
         // ------------------------------------------------------------------ show_vessel
 
-        static IEnumerator Show(Call c)
+        // FORK: cs48 -- internal: vessel_terminate and vessel_recover open the station on the craft this way
+        internal static IEnumerator Show(Call c)
         {
             string name = c.Args.Str("name");
             if (string.IsNullOrEmpty(name)) throw new ApiException("Which vessel? Give its name or its id from vessels.");
@@ -136,7 +137,10 @@ namespace AIBridge.Api
                     throw new ApiException("Not while the autopilot or a flight plan flies this craft: the tracking station is another scene and would end them. To watch " + v.GetDisplayName() + " from the flight, take a screenshot (or use camera) with view=map and focus=\"" + v.GetDisplayName() + "\".");
                 ClearToSaveStatus clear = FlightGlobals.ClearToSave();
                 if (clear != ClearToSaveStatus.CLEAR)
-                    throw new ApiException("The game will not leave the flight now: " + FlightGlobals.GetNotClearToSaveStatusReason(clear, "") + ".");
+                    // FORK: R4-195 (r4) -- the reason is the FLOWN craft's (a terminate of a wreck read as refused for the wreck)
+                    throw new ApiException("The game will not leave the flight now: " + FlightGlobals.GetNotClearToSaveStatusReason(clear, "") + ". That is the craft being flown"
+                        + (FlightGlobals.ActiveVessel != null ? " (" + FlightGlobals.ActiveVessel.GetDisplayName() + ")" : "") + ", not " + v.GetDisplayName()
+                        + ": the tracking station opens once it is settled (landed and still, or in a stable orbit).");
             }
             else if (scene != GameScenes.SPACECENTER)
                 throw new ApiException("The tracking station opens on a vessel from the space centre or a flight, not from " + GameApi.SceneName(scene) + ".");
@@ -213,7 +217,7 @@ namespace AIBridge.Api
             var o = new JObj().Add("shown", v.GetDisplayName()).Add("id", v.persistentId).Add("what", what);
             o.Add("type", v.vesselType.ToString().ToLowerInvariant()).Add("situation", v.situation.ToString()).Add("body", Places.Name(v.mainBody));
             Launch(o, v);
-            o.Add("note", "In the tracking station the player can Fly, Recover or Delete it with the game's own buttons. Back to a flight: switch_vessel (vessels' switch).");
+            o.Add("note", "In the tracking station the player can Fly, Recover or Delete it with the game's own buttons; the AI recovers or terminates it with vessels' recover and terminate. Back to a flight: switch_vessel (vessels' switch).");
             return o;
         }
     }
@@ -221,10 +225,11 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs12 items 1 to 4 (the owner: "Ok go forward
-//                     with 1 through 4").
+// 2026-12-02 - 1.0.0: First version, change set cs12 items 1 to 4.
 // 2026-12-02 - 1.0.1: show_vessel from the space centre: the game's GoToAndFocusVessel threw
 //                     there (it reads the active vessel, none at the space centre); now the
 //                     game saved, the station loaded, the vessel selected. From a flight as
 //                     before; a vessel not selected in 15 s is an error, not a quiet reply.
+// 2026-12-06 - 1.0.2: cs48: Show internal, for vessel_terminate and vessel_recover; the
+//                     reply's note names them.
 //-------------------------------------------------------------------------------------/

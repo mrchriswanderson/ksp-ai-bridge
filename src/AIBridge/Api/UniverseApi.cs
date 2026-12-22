@@ -2,27 +2,35 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/UniverseApi.cs
-// Version: 1.0.0
-// Changed: 2026-12-06 12:56:26 AM PST
+// Version: 1.4.0
+// Changed: 2026-12-06 01:50:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs42 (CustomCodeDoc/change-sets/cs42-universe-inventory.md; the owner: "the AI can ask for
-//   an inventory of all the parts ... the list of all the debris and everything that's in
-//   space and its current status"; "clarity about location, direction, and also altitude,
-//   velocity"; "what's changed"). ksp_universe, any scene, reads only, never switches craft
-//   (so the master may call it: cs36 sec. 4.1):
+//   cs42 (asked for: an inventory the AI can read of all the parts, all the debris and
+//   everything in space with its current status; clearly where each is, which way it goes,
+//   its altitude and speed; and what changed). ksp_universe, any scene, reads only, never
+//   switches craft (so the master may call it: cs36 sec. 4.1):
 //     list      every object: where it is, where it is going, how fast, owner under LMP;
 //               short rows with the same keys for every object, so logs diff cleanly;
-//               asteroids and flags hidden unless kinds asks for them (a test player).
+//               asteroids and flags hidden unless kinds asks for them (a tester's request).
 //     snapshot  the inventory kept in the save (saves/<save>/AIBridge/universe/), the
 //               last 50; cs41 takes one before and after a forced sync.
 //     delta     two snapshots (or one and now): appeared, removed, docked, undocked,
 //               orbit_changed, situation_changed, renamed, owner_changed, parts_changed,
 //               and moved_only, the count of objects that only moved along their orbits.
 //     history   the snapshots kept.
+//     parts     (1.1.0, r2, a tester's request) one craft's parts with each part's resources
+//               (amount, max, flow on or locked), live when loaded, else from its saved
+//               snapshot; never switches (T13's tank check, Lifeboat 2's charge, the master).
+//   fields=full (1.2.0, r2, a tester's request for T4): nodes, each maneuver node's UT,
+//   seconds to go and delta-v (prograde, normal, radial, total), from the saved flight plan.
+//   sum (1.3.0, r2, review finding A1): counts each resource's flow-locked tanks when
+//   there are any, so a lock that did not reach another game shows as a different sum.
+//   universe_server (1.4.0, r2 A19): the LMP server's own record (lmp-cs24), by
+//   MultiplayerUniverse.cs; ksp_universe source=server.
 //   Rows are keyed on the vessel's GUID (Vessel.id: the id LunaMultiplayer and the server's
 //   Universe/Vessels file use; the persistent id changes when a game reloads a craft under
-//   LMP: a test player's review, F44). Each row has "sum", a short hash of what should agree
+//   LMP: a review, F44). Each row has "sum", a short hash of what should agree
 //   between copies (orbit rounded, parts, crew, resource amounts), for four-copy checks.
 //-------------------------------------------------------------------------------------/
 using System;
@@ -43,7 +51,9 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Sync("universe", "Everything in the game, snapshots and what changed. params: {action: list|snapshot|delta|history, kinds, body, near, within_m, owner, fields: short|full, resources: amounts, limit, label, from, to, format: table}", Universe).AlwaysAllowed = true;
+            Rpc.Sync("universe", "Everything in the game, snapshots and what changed. params: {action: list|snapshot|delta|history|parts, craft, part, resource, kinds, body, near, within_m, owner, fields: short|full, resources: amounts, limit, label, from, to, format: table}", Universe).AlwaysAllowed = true;
+            // FORK: r2 A19 -- the LMP server's record (lmp-cs24), whatever this game's time; waits up to timeout_s
+            Rpc.Async("universe_server", "The LunaMultiplayer server's own record of the universe (lmp-cs24): subspaces, players, vessels, kerbals, locks. params: {sections: comma list (default all), timeout_s (default 10)}", ServerRecord).AlwaysAllowed = true;
         }
 
         static object Universe(Args a)
@@ -56,8 +66,117 @@ namespace AIBridge.Api
                 case "snapshot": return Snapshot(a.Str("label") ?? "asked", "agent");
                 case "delta": return Delta(a.Str("from"), a.Str("to"));
                 case "history": return History();
+                case "parts": return PartsOf(a);
             }
-            throw new ApiException("action must be one of: list, snapshot, delta, history.");
+            throw new ApiException("action must be one of: list, snapshot, delta, history, parts.");
+        }
+
+        // FORK: r2 (a tester's request) -- one craft's parts and their resources without switching to it: the live
+        // parts when the craft is loaded, otherwise its saved snapshot (protoPartSnapshots)
+        static object PartsOf(Args a)
+        {
+            string name = a.Str("craft");
+            if (string.IsNullOrEmpty(name)) throw new ApiException("Say which craft: craft (its name or guid, as action=list gives them).");
+            Vessel v = FindByGuid(name) ?? NavApi.FindVessel(name);
+            if (v == null) throw new ApiException("No craft named '" + name + "': see ksp_universe action=list.");
+            List<string> wanted = a.Strings("resource");
+            string part = a.Str("part");
+            var rows = new List<object>();
+            if (v.loaded)
+            {
+                foreach (Part p in v.parts)
+                {
+                    if (!PartMatches(part, p.flightID.ToString(), p.partInfo?.name, p.partInfo?.title)) continue;
+                    var res = new List<object>();
+                    foreach (PartResource r in p.Resources)
+                        if (Wanted(wanted, r.resourceName))
+                            res.Add(new JObj().Add("resource", r.resourceName).Add("amount", R(r.amount, 3)).Add("max", R(r.maxAmount, 3)).Add("flow", r.flowState ? "on" : "locked"));
+                    if (res.Count > 0 || wanted.Count == 0)
+                        rows.Add(new JObj().Add("id", p.flightID).Add("part", p.partInfo?.title).Add("resources", res));
+                }
+            }
+            else if (v.protoVessel != null)
+            {
+                foreach (ProtoPartSnapshot p in v.protoVessel.protoPartSnapshots)
+                {
+                    if (!PartMatches(part, p.flightID.ToString(), p.partName, p.partInfo?.title)) continue;
+                    var res = new List<object>();
+                    foreach (ProtoPartResourceSnapshot r in p.resources)
+                        if (Wanted(wanted, r.resourceName))
+                            res.Add(new JObj().Add("resource", r.resourceName).Add("amount", R(r.amount, 3)).Add("max", R(r.maxAmount, 3)).Add("flow", r.flowState ? "on" : "locked"));
+                    if (res.Count > 0 || wanted.Count == 0)
+                        rows.Add(new JObj().Add("id", p.flightID).Add("part", p.partInfo?.title ?? p.partName).Add("resources", res));
+                }
+            }
+            int limit = Math.Max(1, Math.Min(500, a.Int("limit", 200)));
+            int matched = rows.Count;
+            if (rows.Count > limit) rows.RemoveRange(limit, rows.Count - limit);
+            return new JObj().Add("craft", v.vesselName).Add("guid", v.id.ToString()).Add("from", v.loaded ? "live parts" : "the saved snapshot")
+                .Add("matched", matched).Add("parts", rows);
+        }
+
+        static bool PartMatches(string want, string id, string name, string title)
+        {
+            if (string.IsNullOrEmpty(want)) return true;
+            return want == id
+                || (name != null && name.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (title != null && title.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // FORK: r2 (a tester's request, T4) -- a craft's maneuver nodes without switching to it: from its patched-conic
+        // solver when it has one (the flown craft), else from its saved flight plan (which LMP keeps current: lmp-cs22).
+        // KSP's node delta-v is (radial, normal, prograde)
+        static List<object> Nodes(Vessel v)
+        {
+            var list = new List<object>();
+            try
+            {
+                if (v.patchedConicSolver != null && v.patchedConicSolver.maneuverNodes != null && v.patchedConicSolver.maneuverNodes.Count > 0)
+                {
+                    foreach (ManeuverNode n in v.patchedConicSolver.maneuverNodes) list.Add(NodeRow(n.UT, n.DeltaV));
+                    return list;
+                }
+                ConfigNode plan = v.protoVessel?.flightPlan;
+                if (plan == null) return list;
+                foreach (ConfigNode m in plan.GetNodes("MANEUVER"))
+                {
+                    if (!double.TryParse(m.GetValue("UT"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ut)) continue;
+                    string[] d = (m.GetValue("dV") ?? "").Split(',');
+                    if (d.Length != 3) continue;
+                    double.TryParse(d[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double x);
+                    double.TryParse(d[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y);
+                    double.TryParse(d[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double z);
+                    list.Add(NodeRow(ut, new Vector3d(x, y, z)));
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        static JObj NodeRow(double ut, Vector3d dv)
+        {
+            return new JObj().Add("ut", R(ut, 1)).Add("in_s", R(ut - Planetarium.GetUniversalTime(), 0))
+                .Add("prograde", R(dv.z, 1)).Add("normal", R(dv.y, 1)).Add("radial", R(dv.x, 1)).Add("total", R(dv.magnitude, 1));
+        }
+
+        static bool Wanted(List<string> wanted, string resource)
+        {
+            if (wanted == null || wanted.Count == 0) return true;
+            foreach (string w in wanted) if (string.Equals(w, resource, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // FORK: r2 A19 -- asks LMP's server for its record and waits for the reply (not on the game's frame: a coroutine)
+        static System.Collections.IEnumerator ServerRecord(Call c)
+        {
+            int id = Multiplayer.UniverseRequest(c.Args.Str("sections"), out string why);
+            if (id == 0) { c.Fail(why ?? "The server's record could not be asked for."); yield break; }
+            float until = UnityEngine.Time.realtimeSinceStartup + UnityEngine.Mathf.Clamp((float)c.Args.Num("timeout_s", 10), 1f, 60f);
+            string json = null;
+            while (!c.Abandoned && UnityEngine.Time.realtimeSinceStartup < until && !Multiplayer.UniverseTake(id, out json)) yield return null;
+            if (c.Abandoned) yield break;
+            if (json == null) { c.Fail("The server did not answer within the time given (timeout_s)."); yield break; }
+            c.Result = new RawJson(json);
         }
 
         // ---------------------------------------------------------------- rows
@@ -91,16 +210,18 @@ namespace AIBridge.Api
         static SortedDictionary<string, double[]> Resources(Vessel v)
         {
             var r = new SortedDictionary<string, double[]>(StringComparer.Ordinal);
-            void Add(string name, double amount, double max)
+            // x[2]: tanks whose flow is switched off (FORK: r2, review finding A1; counted in the sum when not 0)
+            void Add(string name, double amount, double max, bool flow)
             {
                 if (max <= 0) return;
-                if (!r.TryGetValue(name, out double[] x)) r[name] = x = new double[2];
+                if (!r.TryGetValue(name, out double[] x)) r[name] = x = new double[3];
                 x[0] += amount; x[1] += max;
+                if (!flow) x[2] += 1;
             }
             if (v.loaded)
-                foreach (Part p in v.parts) foreach (PartResource res in p.Resources) Add(res.resourceName, res.amount, res.maxAmount);
+                foreach (Part p in v.parts) foreach (PartResource res in p.Resources) Add(res.resourceName, res.amount, res.maxAmount, res.flowState);
             else if (v.protoVessel != null)
-                foreach (ProtoPartSnapshot pp in v.protoVessel.protoPartSnapshots) foreach (ProtoPartResourceSnapshot res in pp.resources) Add(res.resourceName, res.amount, res.maxAmount);
+                foreach (ProtoPartSnapshot pp in v.protoVessel.protoPartSnapshots) foreach (ProtoPartResourceSnapshot res in pp.resources) Add(res.resourceName, res.amount, res.maxAmount, res.flowState);
             return r;
         }
 
@@ -173,6 +294,8 @@ namespace AIBridge.Api
                 foreach (ProtoCrewMember k in v.GetVesselCrew()) if (k != null) crew.Add(k.name);
                 if (crew.Count > 0) o.Add("crew_names", crew);
                 if (v.situation == Vessel.Situations.PRELAUNCH) o.Add("flags", "not launched");
+                List<object> nodes = Nodes(v);
+                if (nodes.Count > 0) o.Add("nodes", nodes);
             }
             o.Add("sum", Sum(parts, v.GetCrewCount(), ap, pe, inc, v.LandedOrSplashed ? v.latitude : double.NaN, v.LandedOrSplashed ? v.longitude : double.NaN, res));
             return o;
@@ -234,7 +357,11 @@ namespace AIBridge.Api
             string F(double x, double unit) => double.IsNaN(x) ? "-" : Math.Round(x / unit).ToString(CultureInfo.InvariantCulture);
             sb.Append(parts).Append('|').Append(crew).Append('|').Append(F(ap, 1000)).Append('|').Append(F(pe, 1000)).Append('|').Append(F(inc, 0.1))
               .Append('|').Append(F(lat, 0.01)).Append('|').Append(F(lon, 0.01));
-            foreach (KeyValuePair<string, double[]> kv in res) sb.Append('|').Append(kv.Key).Append('=').Append(F(kv.Value[0], 1));
+            foreach (KeyValuePair<string, double[]> kv in res)
+            {
+                sb.Append('|').Append(kv.Key).Append('=').Append(F(kv.Value[0], 1));
+                if (kv.Value.Length > 2 && kv.Value[2] > 0) sb.Append('~').Append(kv.Value[2]);  // locked tanks: two copies differ if a lock did not sync
+            }
             uint h = 2166136261;
             foreach (char ch in sb.ToString()) { h ^= ch; h *= 16777619; }
             return (h & 0xFFFF).ToString("x4");

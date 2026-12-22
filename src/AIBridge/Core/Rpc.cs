@@ -43,6 +43,16 @@ namespace AIBridge
         public AsyncHandler Async;
         /// <summary>True for calls that still work while the player has paused AI control.</summary>
         public bool AlwaysAllowed;
+
+        // FORK: R4-316 (r4) -- a command that declares its arguments refuses any other: "warp" read only the keys it knew, so a
+        // check-only request ({"check": true, "seconds": 89300}) warped the shared game 60,895 s for real
+        /// <summary>The arguments this command reads, when it declares them (null: any, the old way); see Rpc.Unknown.</summary>
+        public string[] Accepts;
+        /// <summary>Added to the refusal of an unknown argument: where the asker may have meant to go.</summary>
+        public string UnknownHint;
+
+        /// <summary>Declares the arguments this command reads: any other is refused before it runs (R4-316).</summary>
+        public RpcEntry Takes(string hint, params string[] names) { Accepts = names; UnknownHint = hint; return this; }
     }
 
     public static class Rpc
@@ -68,5 +78,23 @@ namespace AIBridge
         public static RpcEntry Find(string name) => name != null && entries.TryGetValue(name, out RpcEntry e) ? e : null;
 
         public static IEnumerable<RpcEntry> All => entries.Values;
+
+        // FORK: R4-316 (r4) -- words for a reader that a flight plan's steps may carry; never an argument
+        static readonly HashSet<string> notes = new HashSet<string> { "note", "comment", "label", "why" };
+
+        /// <summary>
+        /// Null when every argument is one the command reads (or it declares none); else the refusal, naming the unknown ones and
+        /// what it takes. Checked before the command runs, so nothing is done (R4-316).
+        /// </summary>
+        public static string Unknown(RpcEntry e, Args a)
+        {
+            if (e == null || e.Accepts == null || a == null) return null;
+            var unknown = new List<string>();
+            foreach (string key in a.Map.Keys)
+                if (!notes.Contains(key) && Array.IndexOf(e.Accepts, key) < 0) unknown.Add("'" + key + "'");
+            if (unknown.Count == 0) return null;
+            return e.Name + ": refused, nothing done: " + (unknown.Count == 1 ? "unknown argument " : "unknown arguments ") + string.Join(", ", unknown.ToArray())
+                + ". It takes: " + string.Join(", ", e.Accepts) + "." + (string.IsNullOrEmpty(e.UnknownHint) ? "" : " " + e.UnknownHint);
+        }
     }
 }

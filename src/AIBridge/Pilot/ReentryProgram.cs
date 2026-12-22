@@ -43,6 +43,11 @@ namespace AIBridge.Pilot
         double lastStageUT = -100, settledSince = -1, peakG, touchdownSpeed = double.NaN, lastSpeed, startUT;
         int chuteCount, partsAtStart;
         LandProgram powered;
+        // FORK: R4-167 (r4) -- braking for the parachutes through the alignment gate: thrust by the cosine of the error beyond 20 deg
+        // (upstream: 0, with no height to give up at), a steering throttle when the craft does not turn back, and past the wait limit
+        // the braking is given up (the parachutes, or the engine landing as the last resort)
+        readonly AlignGate brakeGate = new AlignGate { What = "retrograde", FullDeg = 20, Proportional = true };
+        bool brakeAbandoned;
 
         static List<ModuleParachute> Chutes(Vessel v)
         {
@@ -123,10 +128,12 @@ namespace AIBridge.Pilot
         {
             double ut = Planetarium.GetUniversalTime();
             CelestialBody body = v.mainBody;
+            WaitingFor = null;   // FORK: R4-167 (r4) -- set again below while a burn waits for the craft to turn
             if (Prelude != null)
             {
                 Prelude.Tick(ap, v);
                 Phase = "de-orbit burn: " + Prelude.Phase;
+                WaitingFor = Prelude.WaitingFor;
                 if (!Prelude.Done) return;
                 Prelude.OnEnd(ap);
                 if (Prelude.Failed) { Fail("de-orbit burn failed: " + Prelude.Result); return; }
@@ -171,7 +178,7 @@ namespace AIBridge.Pilot
             {
                 state = State.Settled;
                 settledSince = ut;
-                touchdownSpeed = lastSpeed;
+                if (double.IsNaN(touchdownSpeed)) touchdownSpeed = lastSpeed;   // FORK: R4-169 (r4) -- the first touchdown's speed, not a bounce's
                 StopWarp();
                 if (powered != null) { powered.OnEnd(ap); powered = null; }
                 ap.SetThrottle(0);
@@ -188,7 +195,7 @@ namespace AIBridge.Pilot
                     if (v.IsControllable && !stagingAttitude) ap.SetAttitude(AttitudeMode.Retrograde);
                     if (UseWarp && !railsWarping && !double.IsNaN(entryIn) && entryIn > 60 && TimeWarp.CurrentRateIndex == 0 && ut - startUT > 2 && ut - lastStageUT > 3 && (staged || !HasTarget))
                     {
-                        TimeWarp.fetch.WarpTo(ut + entryIn - 25);
+                        WarpWatch.WarpTo(ut + entryIn - 25);   // FORK: R4-170 (r4) -- through the warp watch
                         railsWarping = true;
                     }
                     if (inAir) { state = State.Entry; StopWarp(); }
@@ -216,7 +223,7 @@ namespace AIBridge.Pilot
                     {
                         SetPhysicsWarp(false);
                         IgniteEngines(v);
-                        powered = new LandProgram { TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, ThinAir = true, ArriveHeight = ArriveHeight,
+                        powered = new LandProgram { WaitLimitS = WaitLimitS, TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, ThinAir = true, ArriveHeight = ArriveHeight,
                                                     HasTarget = true, TargetLat = TargetLat, TargetLon = TargetLon, TargetLabel = TargetLabel };
                         state = State.Powered;
                         ap.Log.Add("thin air: the engine will stop the vessel over " + TargetLabel + " (" + Math.Round(toSpot / 1000.0, 1) + " km ahead, " + Math.Round(speed) + " m/s)");
@@ -242,15 +249,15 @@ namespace AIBridge.Pilot
                             // Packed parachutes that are waiting for the speed to drop: slow down just enough for
                             // them, late, and let them do the rest. Open parachutes hold the sink rate steady,
                             // so the time to the ground is simply height over sink rate.
-                            brakeForChutes = waiting && toGround < Math.Max(0, speed - 220) / net * 1.2 + 12;
+                            brakeForChutes = !brakeAbandoned && waiting && toGround < Math.Max(0, speed - 220) / net * 1.2 + 12;
                             if (open > 0) mustLand = room / sink < toStop * 1.5 + 3;
-                            else if (!waiting) mustLand = toGround < toStop * 1.8 + 5;
+                            else if (!waiting || brakeAbandoned) mustLand = toGround < toStop * 1.8 + 5;   // FORK: R4-167 (r4) -- or the braking was given up
                         }
                         if (chutesTooWeak || noChutesAndSlowEnough || (mustLand && !brakeForChutes))
                         {
                             SetPhysicsWarp(false);
                             IgniteEngines(v);
-                            powered = new LandProgram { TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, InAtmosphere = true,
+                            powered = new LandProgram { WaitLimitS = WaitLimitS, TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, InAtmosphere = true,
                                                         HasTarget = HasTarget, TargetLat = TargetLat, TargetLon = TargetLon, TargetLabel = TargetLabel };
                             state = State.Powered;
                             ap.Log.Add(chutesTooWeak ? "parachutes leave " + Math.Round(sink, 1) + " m/s of sink: finishing on the engine"
@@ -274,8 +281,18 @@ namespace AIBridge.Pilot
                     int open = DeployChutes(ap, v);
                     Phase = "slowing for the parachutes, " + Math.Round(v.altitude) + " m, " + Math.Round(speed) + " m/s";
                     ap.SetAttitude(AttitudeMode.SurfaceRetrograde);
-                    bool aligned = !double.IsNaN(ap.AngleError) && ap.AngleError < 20.0;
-                    ap.SetThrottle(aligned ? 1.0 : 0.0);
+                    // FORK: R4-167 (r4) -- the gate (upstream: full within 20 deg, else 0 for as long as it took)
+                    brakeGate.LimitS = WaitLimit;
+                    ap.SetThrottle(brakeGate.Share(v, ap.AngleError, ut));
+                    WaitingFor = brakeGate.Waiting(ut);
+                    if (brakeGate.TimedOut(ut))
+                    {
+                        ap.SetThrottle(0);
+                        brakeAbandoned = true;
+                        state = State.Entry;
+                        ap.Log.Add("braking for the parachutes given up: " + brakeGate.TimedOutText(ut) + " (" + Math.Round(v.altitude) + " m, " + Math.Round(speed) + " m/s)");
+                        break;
+                    }
                     if (open > 0 || !ChutesWaitingForSpeed(v) || speed < 60 || !HasUsableEngine(v))
                     {
                         ap.SetThrottle(0);
@@ -289,6 +306,7 @@ namespace AIBridge.Pilot
                     DeployChutes(ap, v);
                     powered.Tick(ap, v);
                     Phase = "engine landing: " + powered.Phase;
+                    WaitingFor = powered.WaitingFor;   // FORK: R4-167 (r4)
                     if (powered.Done)
                     {
                         if (powered.Failed)
@@ -306,10 +324,24 @@ namespace AIBridge.Pilot
                 case State.Settled:
                     Phase = "touchdown";
                     ap.SetThrottle(0);
-                    if (!v.LandedOrSplashed) { state = State.Entry; break; }
+                    // FORK: R4-169 (r4) -- as the airless landing (R4-138): a leg's bounce flicking LANDED and back no longer sends it back to the
+                    // entry and restarts the 3 s; within 1.5 m of the ground and slower than 1.5 m/s it stays touched down
+                    if (!v.LandedOrSplashed)
+                    {
+                        if (v.radarAltitude < 1.5 && v.srfSpeed < 1.5) Phase = "touchdown, settling";
+                        else { state = State.Entry; break; }
+                    }
                     if (ut - settledSince > 3.0)
                     {
                         int lost = partsAtStart - v.parts.Count;
+                        // FORK: R4-169 (r4) -- a craft with legs or wheels lying more than 30 deg from upright has tipped over (a capsule on its side is normal)
+                        // FORK: R4-281 (r4) -- engines' push (else control point), not the root part; FORK: R4-331 (r4) -- and off square to the ground
+                        if (HasLegsOrWheels(v) && LandProgram.TippedOver(v, out double tiltNow, out double offGround))
+                        {
+                            Fail("tipped over: the craft lies " + Math.Round(tiltNow) + " deg from upright and " + Math.Round(offGround) + " deg off square to the ground after coming down on " + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 3) + ", longitude " + Math.Round(v.longitude, 3)
+                                + (double.IsNaN(touchdownSpeed) ? "" : ", touching down at " + Math.Round(touchdownSpeed, 1) + " m/s"));
+                            break;
+                        }
                         Finish((v.Splashed ? "splashed down on " : "landed on ") + Places.Name(body) + " at latitude " + Math.Round(v.latitude, 3) + ", longitude " + Math.Round(v.longitude, 3) +
                                (HasTarget ? ", " + Describe(Api.SurfaceApi.GroundDistance(body, v.latitude, v.longitude, TargetLat, TargetLon)) + " from " + TargetLabel : "") +
                                (double.IsNaN(touchdownSpeed) ? "" : ", touching down at " + Math.Round(touchdownSpeed, 1) + " m/s") + "; peak " + Math.Round(peakG, 1) + " g" +
@@ -348,7 +380,7 @@ namespace AIBridge.Pilot
             foreach (ModuleParachute c in Chutes(v)) if (c.part.inverseStage > chuteStage) chuteStage = c.part.inverseStage;
             if (chuteStage < 0 || v.currentStage - 1 <= chuteStage) { staged = true; stagingAttitude = false; return; }
             int before = v.parts.Count;
-            KSP.UI.Screens.StageManager.ActivateNextStage();
+            AutoStager.ActivateNextStage(ap, "the landing drops what is below the parachutes before the entry");   // FORK: R4-72 (r4) -- the throttle as set now goes with the parts that come off; R4-173 (r4) -- the reason
             lastStageUT = ut;
             ap.Log.Add("staged before entry (stage " + (v.currentStage) + "), " + before + " parts before");
         }

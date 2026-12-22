@@ -179,7 +179,11 @@ namespace AIBridge.Pilot
                 lostParts++;
                 // One warning per mishap: a crash, the break-up and the loss of a part are the same piece of
                 // news, and each new warning would cut off the one before it.
-                if (lostParts == 1) Say("Warning. " + t.Substring(16) + " destroyed.", 3, Quiet, 10f, "damage", 4f);
+                // FORK: R4-63 (r4) -- the part's name only (the event goes on with its id, place and cause)
+                string part = t.Substring(16);
+                int cut = part.IndexOf(" [id ", StringComparison.Ordinal);
+                if (cut > 0) part = part.Substring(0, cut);
+                if (lostParts == 1) Say("Warning. " + part + " destroyed.", 3, Quiet, 10f, "damage", 4f);
             }
             else if (t.StartsWith("crash: ", StringComparison.Ordinal)) Say("Warning. Collision.", 3, Quiet, 8f, "damage", 4f);
             else if (t.StartsWith("crew member killed: ", StringComparison.Ordinal)) Say("Warning. We have lost " + t.Substring(20) + ".", 3, Quiet, 30f);
@@ -193,7 +197,8 @@ namespace AIBridge.Pilot
                 else Say("Entering the sphere of influence of " + (name == "Mun" ? "the Mun" : name) + ".", 2, Quiet, 30f, "soi", 5f);
             }
             else if (t.StartsWith("docked: ", StringComparison.Ordinal)) Say("Docking confirmed.", 2, Quiet, 20f, "docked", 8f);
-            else if (t.StartsWith("structural failure at ", StringComparison.Ordinal)) Say("Warning. Structural failure at the " + t.Substring(22) + ".", 3, Quiet, 12f, "damage", 4f);
+            // FORK: R4-57 (r4) -- the part only (the event now goes on with the craft and what it came off)
+            else if (t.StartsWith("structural failure at ", StringComparison.Ordinal)) Say("Warning. Structural failure at the " + (t.IndexOf(" on '", StringComparison.Ordinal) > 22 ? t.Substring(22, t.IndexOf(" on '", StringComparison.Ordinal) - 22) : t.Substring(22)) + ".", 3, Quiet, 12f, "damage", 4f);
             else if (t.StartsWith("autopilot released: ", StringComparison.Ordinal)) Say("Autopilot disengaged.", 2, Normal, 10f, "released", 5f);
             else if (t.StartsWith("flight plan '", StringComparison.Ordinal))
             {

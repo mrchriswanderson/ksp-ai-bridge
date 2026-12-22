@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PreflightApi.cs
-// Version: 1.2.0
-// Changed: 2026-12-04 10:20:09 PM PST
+// Version: 1.4.0
+// Changed: 2026-12-10 12:02:05 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The game's own pre-flight checks for the bridge's launch (F10), and the same checks
@@ -16,7 +16,10 @@
 //   dialog. A failed test the game lets the player launch past (it offers a "proceed"
 //   button) is a warning; one it does not is a stop. The launch site's own test
 //   (LaunchSiteClear) is left to the bridge's launch, which recovers what stands there.
-//   FORK: cs11 -- CustomCodeDoc/change-sets/cs11-preflight-checks.md
+//   cs68 (r4): the bridge's own test "attached" (AttachCheck): a part more than 0.05 m off
+//   the part it is attached to is a stop, always while connected to a LunaMultiplayer
+//   server; offline, allow_gap lets the launch go, the gaps listed (gaps, gaps_allowed).
+//   FORK: cs11
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -42,12 +45,20 @@ namespace AIBridge.Api
             public readonly List<string> Passed = new List<string>();
             public readonly JObj Craft = new JObj();
             public string Site;
+            public string ControlCrew;   // FORK: R4-14 (r4) -- the crew the control-source test was run with, in words
+            // FORK: cs68 (r4) -- parts that do not touch what they are attached to; launched anyway (offline, allow_gap)
+            public readonly List<AttachCheck.Gap> Gaps = new List<AttachCheck.Gap>();
+            public bool GapsAllowed;
 
             public JObj ToJson()
             {
                 var o = new JObj().Add("ok", Stops.Count == 0 && Warnings.Count == 0).Add("site", Site).Add("craft", Craft);
                 if (Stops.Count > 0) o.Add("stops", Stops);
                 if (Warnings.Count > 0) o.Add("warnings", Warnings);
+                if (ControlCrew != null) o.Add("control_checked_with", ControlCrew);
+                // FORK: cs68 (r4) -- the gaps, and whether allow_gap lets the launch go
+                if (Gaps.Count > 0) o.Add("gaps", AttachCheck.Report(Gaps));
+                if (GapsAllowed) o.Add("gaps_allowed", "allow_gap=true, offline: it launches with these gaps, and the flight record marks it (launched_with_gaps).");
                 return o.Add("passed", Passed);
             }
 
@@ -78,7 +89,10 @@ namespace AIBridge.Api
             try
             {
                 string site = EditorLogic.fetch != null && !string.IsNullOrEmpty(EditorLogic.fetch.launchSiteName) ? EditorLogic.fetch.launchSiteName : DefaultSite(facility);
-                return Check(ship, facility, site, ShipConstruction.ShipManifest, true).ToJson();
+                Outcome outcome = Check(ship, facility, site, ShipConstruction.ShipManifest, true);
+                // FORK: R4-14 (r4) -- say which crew "control" assumed: the editor's (launched uncrewed, ksp_launch check_only uncrewed=true tests empty seats)
+                outcome.ControlCrew = CrewWords(ShipConstruction.ShipManifest) + " (the editor's crew; for an uncrewed launch run ksp_launch check_only with uncrewed=true)";
+                return outcome.ToJson();
             }
             catch (Exception ex) { return "not checked: " + ex.Message; }
         }
@@ -86,10 +100,11 @@ namespace AIBridge.Api
         /// <summary>
         /// The checks for a craft (a ShipConstruct in the editor, or a ShipTemplate from its file) built in a facility, from a
         /// launch site. The manifest serves the experimental-parts test of a template, and, with control, the control-source
-        /// test (the crew going aboard: not known before the launch chooses it).
+        /// test (the crew going aboard: not known before the launch chooses it). The attach test (cs68) is run on attachSource
+        /// (the editor's craft, or a craft file's ConfigNode) where given, else on the craft; allowGap is the launch's allow_gap.
         /// </summary>
         public static Outcome Check(object craft, EditorFacility facility, string site, VesselCrewManifest manifest, bool control,
-            IEnumerable<string> partNames = null, IEnumerable<string> resourceNames = null)
+            IEnumerable<string> partNames = null, IEnumerable<string> resourceNames = null, bool allowGap = false, object attachSource = null)
         {
             ShipConstruct ship = craft as ShipConstruct;
             ShipTemplate template = craft as ShipTemplate;
@@ -121,6 +136,9 @@ namespace AIBridge.Api
                     object craftSize = typeof(CraftWithinSizeLimits).GetField("craftSize", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(size);
                     if (craftSize is Vector3 cs) outcome.Craft.Add("size_m", Size(cs));
                     if (sizeLimit.x < 1e9f) outcome.Craft.Add("size_limit_m", Size(sizeLimit));
+                    // FORK: R4-193 (r4) -- outside a career the buildings have no limits: what a career's would need
+                    if (craftSize is Vector3 measured && HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode != Game.Modes.CAREER)
+                        outcome.Craft.Add("career_levels", CareerLevels(g, pad, hall, measured, ship != null ? ship.GetTotalMass() : template.totalMass, ship != null ? ship.parts.Count : template.partCount));
                 }
             }
             if (ship != null) tests.Add(Test("experimental_parts", new ExperimentalPartsAvailable(ship)));
@@ -153,7 +171,42 @@ namespace AIBridge.Api
             Multiplayer.CheckParts(outcome, partNames, resourceNames);
             // (cs33: more parts than the server lets a craft have at launch, MaxVesselParts: a stop too)
             Multiplayer.CheckPartCount(outcome, ship != null ? ship.parts.Count : template.partCount);
+            // FORK: cs68 (r4) -- every part touching what it is attached to
+            Attached(outcome, attachSource ?? (object)ship ?? template.config, allowGap);
             return outcome;
+        }
+
+        // FORK: cs68 (r4)
+        /// <summary>
+        /// The bridge's own test "attached" (AttachCheck): a part more than 0.05 m off the part it is attached to is a stop. While
+        /// connected to a LunaMultiplayer server always, so such a craft never goes to the server; offline, allow_gap lets the launch
+        /// go (for an experiment), the gaps listed. A check that fails to run says so and stops nothing.
+        /// </summary>
+        static void Attached(Outcome outcome, object source, bool allowGap)
+        {
+            List<AttachCheck.Gap> gaps;
+            try
+            {
+                if (source is ShipConstruct ship) gaps = AttachCheck.Find(AttachCheck.Of(ship));
+                else if (source is ConfigNode file) gaps = AttachCheck.Find(AttachCheck.Of(file));
+                else return;
+            }
+            catch (Exception ex)
+            {
+                BridgeHost.LogWarn("preflight attached: " + ex.Message);
+                outcome.Craft.Add("attached_not_checked", ex.Message);
+                return;
+            }
+            if (gaps.Count == 0) { outcome.Passed.Add("attached"); return; }
+            outcome.Gaps.AddRange(gaps);
+            bool connected = Multiplayer.Connected;
+            if (allowGap && !connected) { outcome.GapsAllowed = true; return; }
+            outcome.Stops.Add(new JObj().Add("test", "attached").Add("title", "Parts not attached")
+                .Add("description", AttachCheck.Words(gaps) + " The game would join each to its part across the gap, as if by an invisible stiff arm, which no real part can do. "
+                    + "Build it with each part on the part it is attached to, or with a real part in between (a girder segment, a structural tube). "
+                    + (connected
+                        ? "While connected to a LunaMultiplayer server a craft like this is always refused, with or without allow_gap: it is never sent to the server."
+                        : "Offline, for an experiment, allow_gap=true launches it anyway: the reply says so and the flight record marks it.")));
         }
 
         /// <summary>Only the control-source test, with the crew going aboard: for the launch, once its crew is chosen.</summary>
@@ -162,6 +215,14 @@ namespace AIBridge.Api
             var outcome = new Outcome { Site = site };
             if (manifest != null) Run(outcome, "control", new NoControlSources(manifest));
             return outcome;
+        }
+
+        /// <summary>"2 kerbals aboard" / "empty seats": the crew a manifest puts aboard, for control_checked_with.</summary>
+        public static string CrewWords(VesselCrewManifest manifest)
+        {
+            int n = 0;
+            if (manifest != null) foreach (PartCrewManifest pcm in manifest.GetCrewableParts()) foreach (string k in pcm.partCrew) if (!string.IsNullOrEmpty(k)) n++;
+            return n == 0 ? "empty seats" : n == 1 ? "1 kerbal aboard" : n + " kerbals aboard";
         }
 
         static KeyValuePair<string, IPreFlightTest> Test(string name, IPreFlightTest test) => new KeyValuePair<string, IPreFlightTest>(name, test);
@@ -180,6 +241,30 @@ namespace AIBridge.Api
             (string.IsNullOrEmpty(proceed) ? outcome.Stops : outcome.Warnings).Add(o);
         }
 
+        /// <summary>
+        /// FORK: R4-193 (r4) -- the lowest level of each building a career would need for this craft (size and mass at the pad or runway,
+        /// parts in the VAB or SPH), from the game's own limits (GameVariables, levels 1 to 3). A sandbox or science game has none: a craft
+        /// rehearsed there, 41.3 m tall, was refused by a career's level 2 pad (36 m) on the server.
+        /// </summary>
+        static JObj CareerLevels(GameVariables g, bool pad, SpaceCenterFacility hall, Vector3 size, double mass, int parts)
+        {
+            string site = pad ? "launch_pad" : "runway";
+            string building = hall == SpaceCenterFacility.SpaceplaneHangar ? "sph" : "vab";
+            int siteLevel = 0, hallLevel = 0;
+            for (int n = 0; n < 3 && siteLevel == 0; n++)
+            {
+                float level = n / 2f;
+                Vector3 limit = g.GetCraftSizeLimit(level, pad);
+                if (size.x <= limit.x && size.y <= limit.y && size.z <= limit.z && mass <= g.GetCraftMassLimit(level, pad)) siteLevel = n + 1;
+            }
+            for (int n = 0; n < 3 && hallLevel == 0; n++)
+                if (parts <= g.GetPartCountLimit(n / 2f, hall == SpaceCenterFacility.VehicleAssemblyBuilding)) hallLevel = n + 1;
+            var o = new JObj().Add(site, siteLevel > 0 ? "level " + siteLevel : "none (too big or heavy for level 3)").Add(building, hallLevel > 0 ? "level " + hallLevel : "none (too many parts for level 3)");
+            Vector3 lim = g.GetCraftSizeLimit(siteLevel > 1 ? (siteLevel - 2) / 2f : 0f, pad);
+            if (siteLevel > 1) o.Add("why", "level " + (siteLevel - 1) + " takes " + Math.Round(lim.y, 1) + " m high, " + Math.Round(lim.x, 1) + " m wide, " + Math.Round(g.GetCraftMassLimit((siteLevel - 2) / 2f, pad), 0) + " t");
+            return o.Add("note", "this game has no building limits; a career's are these (the server's career: check its building levels)");
+        }
+
         static JObj Size(Vector3 v) => new JObj().Add("width", Math.Round(v.x, 1)).Add("height", Math.Round(v.y, 1)).Add("length", Math.Round(v.z, 1));
 
         static string Plain(string text) => string.IsNullOrEmpty(text) ? "" : Tags.Replace(text, "").Replace("\r", "").Replace("\n", " ").Trim();
@@ -188,14 +273,20 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs11 (F10; the owner: "Add fix for F10 as we
-//                     should have a preflight check and also check wehn building").
+// 2026-12-02 - 1.0.0: First version, change set cs11 (F10: a pre-flight check, and a check when
+//                     building).
 // 2026-12-04 - 1.1.0: cs33: a stop for parts or resources the LunaMultiplayer server's mod
 //                     control refuses (multiplayer_parts), for a craft in the editor or, with
-//                     the names from its file, one launched (the owner: "Bridge: check allowed
-//                     parts").
+//                     the names from its file, one launched.
 // 2026-12-04 - 1.2.0: cs33: a stop for a craft with more parts than the LunaMultiplayer
 //                     server lets a craft have at launch (multiplayer_part_count,
-//                     MaxVesselParts), with or without its mod control (the owner: "Yes please
-//                     add 200-part from cs33").
+//                     MaxVesselParts, 200 by default), with or without its mod control.
+// 2026-12-08 - 1.3.0: R4-14 (r3 test-9, test-10): the report says which crew the control-source
+//                     test was run with (control_checked_with); CrewWords for ksp_launch's
+//                     check_only, which now runs that test with the crew asked for.
+// 2026-12-10 - 1.4.0: cs68 (r4), R4-136: the test "attached" (AttachCheck): a stop for a part
+//                     more than 0.05 m off the part it is attached to (gaps in the report),
+//                     always while connected to a LunaMultiplayer server; offline, the launch's
+//                     allow_gap lets it go (gaps_allowed). Check takes allowGap and the craft to
+//                     run it on (the editor's, or the craft file's ConfigNode).
 //-------------------------------------------------------------------------------------/

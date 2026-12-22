@@ -97,7 +97,7 @@ namespace AIBridge.Pilot
             }
         }
 
-        // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: whose ladder it is)
+        // FORK: cs23 -- F23: whose ladder it is
         /// <summary>Whether a ladder in reach (or held) belongs to this ship. True where it cannot be told, as before.</summary>
         public bool LadderOn(Vessel ship)
         {
@@ -112,6 +112,28 @@ namespace AIBridge.Pilot
         }
 
         public string State => Eva.fsm != null && Eva.fsm.Started ? Eva.fsm.currentStateName : "starting";
+
+#if DEV
+        /// <summary>Dev probe: the active kerbal's movement tuning (public float fields); arg "name=value;..." sets some first.</summary>
+        public static string DevTuning(string arg)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            KerbalEVA eva = v != null ? v.GetComponent<KerbalEVA>() : null;
+            if (eva == null) return "no kerbal on EVA";
+            if (!string.IsNullOrEmpty(arg))
+                foreach (string kv in arg.Split(';'))
+                {
+                    string[] p = kv.Split('=');
+                    FieldInfo f = p.Length == 2 ? typeof(KerbalEVA).GetField(p[0].Trim(), BindingFlags.Instance | BindingFlags.Public) : null;
+                    if (f != null && f.FieldType == typeof(float)) f.SetValue(eva, float.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture));
+                }
+            var sb = new System.Text.StringBuilder();
+            foreach (FieldInfo f in typeof(KerbalEVA).GetFields(BindingFlags.Instance | BindingFlags.Public))
+                if (f.FieldType == typeof(float) && (f.Name.Contains("bound") || f.Name.Contains("Speed") || f.Name.Contains("Gee"))) sb.Append(f.Name + "=" + f.GetValue(eva) + " ");
+            sb.Append("g=" + Math.Round(Guidance.LocalGravity(v), 3) + " state=" + eva.fsm.currentStateName);
+            return sb.ToString();
+        }
+#endif
 
         public bool In(params KFSMState[] states)
         {
@@ -138,9 +160,9 @@ namespace AIBridge.Pilot
         public Part Goal;
         /// <summary>For flying: how far out from the goal to stop.</summary>
         public double StandOff = 0.5;
-        // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 3.4, F67: upstream ends the flight on arrival and
+        // FORK: cs40 -- sec. 3.4, F67: upstream ends the flight on arrival and
         // nothing keeps the kerbal there; EVA 01 drifted from 1 m to 74.5 m. Flown to a named part, the kerbal keeps station
-        // by it until the next movement, stop or repair, or HoldSeconds.)
+        // by it until the next movement, stop or repair, or HoldSeconds.
         /// <summary>For flying: keep station at the goal after arriving instead of ending.</summary>
         public bool Hold;
         public double HoldSeconds = 600;
@@ -148,11 +170,15 @@ namespace AIBridge.Pilot
 
         EvaControl ctl;
         bool started, boarded, packWasOn;
-        float walkSpeedWas;
+        bool askedToBoard;   // FORK: R4-378 (r4) -- BoardPart was called: KSP may now be asking about the experiments
+        float walkSpeedWas, boundSpeedWas;
         double startUT, bestDistance = double.MaxValue, bestUT, duty, distance, arrivedSince = -1, climbSince = -1, endSince = -1;
         string shipName = "";
+#if DEV
+        JObj dbg;
+#endif
 
-        // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (its kerbal and the hatch it goes to are the old craft's parts)
+        // FORK: cs27 -- its kerbal and the hatch it goes to are the old craft's parts
         public override bool SurvivesRebuild(Vessel now) => false;
 
         public override bool SurvivesVesselChange(Vessel now)
@@ -168,6 +194,7 @@ namespace AIBridge.Pilot
             startUT = bestUT = Planetarium.GetUniversalTime();
             ctl = EvaControl.For(Eva);
             walkSpeedWas = Eva.walkSpeed;
+            boundSpeedWas = Eva.boundSpeed;
             packWasOn = Eva.JetpackDeployed;
             if (Goal != null && Goal.vessel != null) shipName = Goal.vessel.GetDisplayName();
         }
@@ -223,9 +250,16 @@ namespace AIBridge.Pilot
             Vector3d flat = Vector3d.Exclude(up, spot - v.CoMD);
             distance = flat.magnitude;
             Phase = Math.Round(distance, 1) + " m to go (" + ctl.State + ")";
+            // FORK: R4-288 (r4) -- where the gravity is too low to walk (the Mun, Minmus) a kerbal bounds, and a bound in the air
+            // cannot be stopped: a 1 m walk on Minmus said "arrived" 1.4 m out in mid-bound and came down 2.9 m out. Near the spot
+            // the bounds are made shorter (the game's bound speed, 0.8 m/s, scaled down to 0.3 m/s at 1 m), and the walk only ends
+            // once the kerbal is down again; one that came down beyond the spot bounds back.
+            bool lowG = Guidance.LocalGravity(v) / 9.80665 < Eva.minWalkingGee;
+            if (lowG && boundSpeedWas > 0) Eva.boundSpeed = (float)Math.Min(boundSpeedWas, Math.Max(0.25, 0.15 + 0.15 * distance));
             if (distance <= Radius)
             {
                 ctl.Stop();
+                if (lowG && ctl.In(Eva.st_bound_fl)) { arrivedSince = -1; Phase = "coming down from a bound " + Math.Round(distance, 1) + " m from " + Label; return; }
                 if (arrivedSince < 0) arrivedSince = ut;
                 if (ut - arrivedSince > 0.8 || v.srfSpeed < 0.2) Finish("arrived " + Math.Round(distance, 1) + " m from " + Label + " at latitude " + Math.Round(v.latitude, 5) + ", longitude " + Math.Round(v.longitude, 5));
                 return;
@@ -287,7 +321,8 @@ namespace AIBridge.Pilot
             if (!forBoarding && !Hold && ((distance <= Math.Max(0.3, Radius) && velocity.magnitude < 0.15) || (atHatch && velocity.magnitude < 0.3)))
             {
                 ctl.Stop();
-                Finish((atHatch ? "at the hatch of " + Goal.vessel.GetDisplayName() : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left");
+                Finish((atHatch ? "at the hatch of " + Goal.vessel.GetDisplayName() : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left"
+                       + (turns > 0 ? "; went round " + roundName + " (" + turns + (turns == 1 ? " turn point)" : " turn points)") : ""));
                 return true;
             }
 
@@ -304,9 +339,17 @@ namespace AIBridge.Pilot
                 if (front < 1.0 && distance > 1.0) aim = goal + outward * 3.0 + sideDir * Math.Max(off, 3.5) - here;
                 else if (off > 0.4 + 0.3 * Math.Max(0, front)) aim = goal + outward * Math.Max(front, 2.0) - here;
             }
-            double cap = Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
-            // FORK: cs40 -- CustomCodeDoc/change-sets/cs40-eva-repair.md (sec. 6.0, a test player: a jetpack bump breaks a deployed
-            // panel, so the last 5 m to a part are flown at 0.3 m/s at most)
+            Vector3d? turn = TurnPoint(here, here + aim, up, surface, ut, out string noWay);
+            if (noWay != null) { ctl.Stop(); Fail(noWay); return false; }
+            if (turn.HasValue)
+            {
+                aim = turn.Value - here;
+                Phase = "going round " + roundName + ": " + Math.Round(aim.magnitude, 1) + " m to the turn point, " + Math.Round(distance, 1) + " m from " + Label + " at " + Math.Round(velocity.magnitude, 2) + " m/s";
+            }
+            // Towards a turn point: slow at the turn, where the next leg starts (inside the corner is the craft).
+            double cap = turn.HasValue ? Math.Min(MaxSpeed, 0.3 * aim.magnitude + 0.4) : Math.Min(MaxSpeed, 0.3 * Math.Min(distance, aim.magnitude + 0.5) + 0.08);
+            // FORK: cs40 -- sec. 6.0, a test flight: a jetpack bump breaks a deployed
+            // panel, so the last 5 m to a part are flown at 0.3 m/s at most
             if (Hold && ((Vector3d)Goal.transform.position - here).magnitude < 5.0 + StandOff) cap = Math.Min(cap, 0.3);
             Vector3d wanted = aim.normalized * cap;
             Vector3d push = (wanted - velocity) / 1.2 + up * gravity;
@@ -315,15 +358,160 @@ namespace AIBridge.Pilot
             duty += Math.Min(1.0, effort);
             if (duty >= 1.0 && effort > 0.03) { duty -= 1.0; ctl.Jet = push.normalized; }
             else ctl.Jet = Vector3d.zero;
+#if DEV
+            {
+                Vector3d e = Guidance.East(v), n = Guidance.North(v);
+                Func<Vector3d, string> enu = x => Math.Round(Vector3d.Dot(x, e), 2) + "," + Math.Round(Vector3d.Dot(x, n), 2) + "," + Math.Round(Vector3d.Dot(x, up), 2);
+                dbg = new JObj().Add("gap_enu", enu(gap)).Add("outward_enu", enu(outward)).Add("aim_enu", enu(aim)).Add("push_enu", enu(push))
+                    .Add("vel_enu", enu(velocity)).Add("effort", Math.Round(effort, 3)).Add("power", Math.Round(power, 3)).Add("gravity", Math.Round(gravity, 3))
+                    .Add("pack_on", Eva.JetpackDeployed).Add("airlock", Goal.airlock != null ? Goal.airlock.name : "none").Add("goal_part", Goal.partInfo.name)
+                    .Add("hatch_in_reach", ctl.HatchInReach != null ? ctl.HatchInReach.partInfo.name + "@" + ctl.HatchInReach.vessel.GetDisplayName() : "none");
+            }
+#endif
 
             if (distance < bestDistance - 0.2) { bestDistance = distance; bestUT = ut; }
             if (ut - bestUT > 120) { Fail("not getting closer than " + Math.Round(bestDistance, 1) + " m to " + Label + " (something is in the way of the hatch)"); return false; }
             return distance < 0.8;
         }
 
+        // FORK: R4-327 (r4) -- the only detour above is at the target's hatch; nothing kept the kerbal from flying into the
+        // craft it LEAVES. Leaving a station's hatch for a ferry on the far side, the kerbal pushed against the hull 1 m from
+        // the hatch for half a minute with the jetpack burning. Now, while the straight way to the next aim point runs through
+        // a part (of any craft but the kerbal's goal part itself), the kerbal flies to a turn point first: the shortest
+        // two-leg way of the 182 tried (26 directions round the line x 7 distances up to 25 m) along which a 0.5 m sphere
+        // passes clear of every part; never back into the hull the kerbal is next to; on the ground also clear of the
+        // terrain and never lower. The turn point moves with the craft it goes round, and the straight way is tried again
+        // every second.
+        const float ClearRadius = 0.5f;
+        static readonly double[] TurnDistances = { 2.5, 4, 6, 9, 13, 18, 25 };
+        Vessel turnRef;
+        Vector3 turnLocal;
+        double nextRoute = -1;
+        int turns;
+        string roundName = "";
+
+        Vector3d? TurnPoint(Vector3d here, Vector3d target, Vector3d up, bool surface, double ut, out string noWay)
+        {
+            noWay = null;
+            if (turnRef != null && (turnRef.rootPart == null || !turnRef.loaded)) turnRef = null;
+            Vector3d? turn = null;
+            if (turnRef != null)
+            {
+                turn = (Vector3d)turnRef.rootPart.transform.TransformPoint(turnLocal);
+                if ((turn.Value - here).magnitude < 1.0) { turn = null; turnRef = null; nextRoute = -1; bestUT = ut; }
+            }
+            if (ut < nextRoute) return turn;
+            nextRoute = ut + 1.0;
+            if ((target - here).magnitude < 2.5 || !Blocked(here, target, 1.5, false, out Part by, out RaycastHit first)) { turnRef = null; return null; }
+            if (turn.HasValue && !Blocked(here, turn.Value, 0, surface, out _, out _)) return turn;
+            string what = by != null && by.vessel != null ? by.vessel.GetDisplayName() : "the ground";
+            if (turns >= 8) { noWay = "went round " + what + " " + turns + " times and the way to " + Label + " is still blocked; stopped to spare the jetpack propellant"; return null; }
+            Vector3d f = (target - here).normalized;
+            Vector3d s1 = Vector3d.Cross(f, up);
+            if (s1.magnitude < 0.1) s1 = Vector3d.Cross(f, Math.Abs(f.x) < 0.9 ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0));
+            s1 = s1.normalized;
+            Vector3d s2 = Vector3d.Cross(f, s1);
+            Vector3d hull = (Vector3d)first.normal;
+            bool atHull = first.distance < 2.0f;
+            double best = double.MaxValue;
+            Vector3d pick = Vector3d.zero;
+            for (int a = -1; a <= 1; a++)
+                for (int b = -1; b <= 1; b++)
+                    for (int c = -1; c <= 1; c++)
+                    {
+                        if (a == 0 && b == 0 && c == 0) continue;
+                        Vector3d dir = (f * a + s1 * b + s2 * c).normalized;
+                        if (surface && Vector3d.Dot(dir, up) < -0.05) continue;
+                        if (atHull && Vector3d.Dot(dir, hull) < -0.1) continue;
+                        foreach (double d in TurnDistances)
+                        {
+                            Vector3d w = here + dir * d;
+                            double cost = d + (target - w).magnitude;
+                            if (cost >= best) continue;
+                            // Blocked this far out along a direction is blocked farther out too.
+                            if (Blocked(here, w, 0, surface, out _, out _)) break;
+                            if (Blocked(w, target, 1.5, surface, out _, out _)) continue;
+                            best = cost;
+                            pick = w;
+                        }
+                    }
+            if (best == double.MaxValue)
+            {
+                noWay = "the straight way to " + Label + " runs through " + what + " and no clear way round it was found within " + TurnDistances[TurnDistances.Length - 1]
+                        + " m; dock and move the crew inside, or start from a hatch with a clear line";
+                return null;
+            }
+#if DEV
+            Debug.Log("[AIBridge] R4-327 turn: blocked by " + (by != null ? by.partInfo.name + "@" + by.vessel.GetDisplayName() : "ground") + " collider " + (first.collider != null ? first.collider.name : "?")
+                      + " at " + first.distance.ToString("F2") + " m of " + (target - here).magnitude.ToString("F2") + ", hit-from-kerbal " + ((Vector3d)first.point - here).magnitude.ToString("F2")
+                      + " m, normal.dir " + Vector3d.Dot((Vector3d)first.normal, f).ToString("F2") + "; turn " + (pick - here).magnitude.ToString("F2") + " m, dir.f " + Vector3d.Dot((pick - here).normalized, f).ToString("F2")
+                      + ", cost " + best.ToString("F1") + ", on ladder " + Eva.OnALadder + ", state " + ctl.State);
+#endif
+            Vessel frame = by != null && by.vessel != null && by.vessel.rootPart != null ? by.vessel : Goal.vessel;
+            turnRef = frame;
+            turnLocal = frame.rootPart.transform.InverseTransformPoint((Vector3)pick);
+            turns++;
+            roundName = what;
+            return pick;
+        }
+
+        /// <summary>Whether a 0.5 m sphere from one point to the other (less the last skipEnd metres) meets a part other than
+        /// the kerbal's own and the goal part; with terrain, the ground too. The first thing met comes back.</summary>
+        bool Blocked(Vector3d from, Vector3d to, double skipEnd, bool terrain, out Part by, out RaycastHit first)
+        {
+            by = null;
+            first = default(RaycastHit);
+            Vector3d d = to - from;
+            double len = d.magnitude - skipEnd;
+            if (len <= 0.05) return false;
+            Vector3 dir = (Vector3)(d / d.magnitude);
+            bool blocked = false;
+            float nearest = float.MaxValue;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                // A thin ray first: the sphere does not see a hull it already overlaps at the start (a kerbal next to the hatch).
+                RaycastHit[] hits = pass == 0 ? Physics.RaycastAll((Vector3)from, dir, (float)len, ~0, QueryTriggerInteraction.Ignore)
+                                              : Physics.SphereCastAll((Vector3)from, ClearRadius, dir, (float)len, ~0, QueryTriggerInteraction.Ignore);
+                foreach (RaycastHit h in hits)
+                {
+                    if (h.collider == null || h.distance >= nearest) continue;
+                    if (pass == 1 && h.distance <= 0f) continue;
+                    // Within the first metre, a hull the sphere only brushes (the tank under the hatch the kerbal leaves)
+                    // is slid past, not flown into; only a surface facing the way of travel stops the kerbal there.
+                    if (pass == 1 && h.distance < 1.0f && Vector3.Dot(h.normal, dir) > -0.3f) continue;
+                    Part p = FlightGlobals.GetPartUpwardsCached(h.collider.gameObject);
+                    if (p == null)
+                    {
+                        if (!terrain || h.collider.gameObject.layer != 15) continue;
+                    }
+                    else if (p.vessel == null || p.vessel == Eva.vessel || p == Goal) continue;
+                    blocked = true;
+                    nearest = h.distance;
+                    by = p;
+                    first = h;
+                }
+            }
+            return blocked;
+        }
+
         void Board(Vessel v, double ut)
         {
             if (Goal == null || Goal.vessel == null) { Fail("the ship is gone"); return; }
+            // FORK: R4-378 (r4) -- the part cannot store an experiment the kerbal carries (it already holds one of
+            // the same subject): KSP asks first and the kerbal stays outside. Stop here and say so; trying again
+            // only opens the question again (and a kerbal left to drift used up its jetpack in a test).
+            if (askedToBoard)
+            {
+                string question = DialogApi.BoardingQuestion();
+                if (question != null)
+                {
+                    ctl.Stop();
+                    Fail("KSP asks before " + Eva.vessel.vesselName + " boards: " + question + ". The part already holds an experiment of the same subject as one the kerbal carries, so it cannot take that one. "
+                        + "To board and LOSE the kerbal's copy: ksp_ui action=click_dialog label=\"Board Anyway\". To keep it: press the other button, then store or transfer the data first (or take it to another part), and board again. "
+                        + "The kerbal waits at the hatch; the question stays open until it is answered");
+                    return;
+                }
+            }
             Part hatch = ctl.HatchInReach;
             if (hatch != null && hatch.vessel == Goal.vessel && hatch.protoModuleCrew.Count < hatch.CrewCapacity)
             {
@@ -334,14 +522,15 @@ namespace AIBridge.Pilot
                 {
                     Phase = "climbing in";
                     Eva.BoardPart(hatch);
+                    askedToBoard = true;   // FORK: R4-378 (r4)
                 }
                 else Phase = "at the hatch (" + ctl.State + ")";
                 return;
             }
 
             // Holding a ladder: climb it to the hatch.
-            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: only this ship's ladder
-            // leads to its hatch; another ship's, as the one the kerbal came out on, is let go of below)
+            // FORK: cs23 -- F23: only this ship's ladder
+            // leads to its hatch; another ship's, as the one the kerbal came out on, is let go of below
             bool othersLadder = Eva.OnALadder && !ctl.LadderOn(Goal.vessel);
             if (Eva.OnALadder && !othersLadder)
             {
@@ -367,8 +556,8 @@ namespace AIBridge.Pilot
             if (canFly) { ctl.WalkTarget = null; Fly(v, ut, true); return; }
 
             // Too heavy to fly: walk under the hatch and take any ladder that comes within reach.
-            // FORK: cs23 -- CustomCodeDoc/change-sets/cs23-upstream-bugs-fixed-here.md (F23: let go of another ship's
-            // ladder and walk; take only this ship's)
+            // FORK: cs23 -- F23: let go of another ship's
+            // ladder and walk; take only this ship's
             if (othersLadder) { ctl.Stop(); Eva.fsm.RunEvent(Eva.On_ladderLetGo); Phase = "letting go of another ship's ladder"; return; }
             if (ctl.LadderInReach && ctl.LadderOn(Goal.vessel) && ctl.In(Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_idle_fl, Eva.st_swim_idle, Eva.st_walk_acd, Eva.st_run_acd))
             {
@@ -393,7 +582,11 @@ namespace AIBridge.Pilot
         public override JObj Detail()
         {
             JObj d = new JObj().Add("distance_m", Math.Round(distance, 2)).Add("state", ctl != null ? ctl.State : "starting");
+#if DEV
+            if (dbg != null) d.Add("dbg", dbg);
+#endif
             if (Hold && Goal != null && Eva != null) d.Add("distance_to_part_m", Math.Round(((Vector3d)Goal.transform.position - (Vector3d)Eva.transform.position).magnitude, 2)).Add("holding", holdSince >= 0);
+            if (turns > 0) d.Add("turn_points", turns).Add("going_round", turnRef != null ? roundName : "no (straight on)");
             return d;
         }
 
@@ -401,6 +594,7 @@ namespace AIBridge.Pilot
         {
             if (ctl != null) ctl.Stop();
             if (Eva != null) Eva.walkSpeed = walkSpeedWas > 0 ? walkSpeedWas : Eva.walkSpeed;
+            if (Eva != null && boundSpeedWas > 0) Eva.boundSpeed = boundSpeedWas;
         }
     }
 }

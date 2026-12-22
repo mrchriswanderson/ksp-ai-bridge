@@ -2,33 +2,33 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/PlanGuards.cs
-// Version: 1.2.0
-// Changed: 2026-12-03 09:20:25 PM PST
+// Version: 1.3.0
+// Changed: 2026-12-08 09:37:09 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs18 part C (CustomCodeDoc/change-sets/cs18-alerts-and-guards.md sec. 3.2): a flight
-//   plan's checks, so the game acts in the frame a value crosses its mark, at any warp,
-//   while the AI thinks.
+//   cs18 part C (sec. 3.2): a flight plan's checks, so the game acts in the frame a value
+//   crosses its mark, at any warp, while the AI thinks.
 //     require: {...}   on a step, checked once before it runs: every condition in it must
 //                      hold, or the step fails with what was asked and what was read
 //                      ("require dv_left_above 900: dv_left is 640"); optional skips it.
 //     abort_if: {...}  on a step, checked every frame while it runs (its command, a warp
 //                      above all, its program, its until, a pause), and on the plan, checked
 //                      all through every step: any one condition met is the safe stop, and
-//                      the plan ends as failed, optional or not.
-//   The safe stop (also for any plan that fails, the owner's choice): the warp to 1x (a "warp to" withdrawn), a running program stopped (its
+//                      the plan ends as failed, optional or not. R4-54 (r4): "body" beside
+//                      conditions on the flight qualifies them (Conditions.BodyQualifies), and a
+//                      plan whose own abort_if already holds is refused before it starts.
+//   The safe stop (also for any plan that fails): the warp to 1x (a "warp to" withdrawn), a running program stopped (its
 //   throttle would push back), the throttle held at 0, the attitude hold kept so the ship
 //   keeps pointing where it was. What fired, the value read and what was done are one
-//   flight event (the owner: "we need to Alert the AI this happen with details"): it ends the
-//   AI's ksp_wait and is in the flight recorder.
-//   And three of upstream's flight-plan bugs (the owner's choice):
+//   flight event (the AI is alerted, with details): it ends the AI's ksp_wait and is in the
+//   flight recorder.
+//   And three of upstream's flight-plan bugs:
 //     F05  a staging step straight after another waits out the game's staging cool-down
 //          (StageManager.CanSeparate), up to 5 s, instead of failing the plan;
 //     F06  a quickload or a revert under a running plan ends it and its autopilot program,
 //          and says so (PlanLoadWatch); a load the plan's own step makes is its own;
 //     F07  in ksp_mcp.py's descriptions.
-//   And three found in the two-game flights (the owner: "Also work on fixing the bugs and next
-//   items ion the list"):
+//   And three found in the two-game flights:
 //     F24  a staging step also waits out a warp still easing down to 1x (the warp's own wait
 //          is cs14's, FlightFixes.WaitWarpDown);
 //     F25  a plan flies the craft it started with (PlanCraft). It follows the changes that
@@ -61,12 +61,21 @@ namespace AIBridge.Api
         public static Vessel Flown() => HighLogic.LoadedScene == GameScenes.FLIGHT && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
 
         /// <summary>A step's or a plan's require or abort_if, checked as ksp_wait's until is; null when not given.</summary>
-        public static Args Read(Args s, string key, string where)
+        public static Args Read(Args s, string key, string where) => Read(s, key, where, out double _);
+
+        /// <summary>FORK: R4-99 (r4) -- and its for_s, taken out of the conditions (an abort_if on g_force: 0.25 s when not given).</summary>
+        public static Args Read(Args s, string key, string where, out double forS)
         {
+            forS = 0;
             if (!s.Has(key)) return null;
             Args a = s.Obj(key);
             if (a == null || a.Map.Count == 0) throw new ApiException(where + ": \"" + key + "\" needs an object of conditions, as ksp_wait's until, e.g. {\"" + key + "\": {\"dv_left_" + (key == "require" ? "above" : "below") + "\": 250}}.");
-            try { NavApi.CheckConditions(a); }
+            try
+            {
+                if (key == "require" && a.Has("for_s")) throw new ApiException("for_s means nothing in a require: it is checked once, before the step.");
+                a = Hold.Split(a, out forS, key == "abort_if" ? Hold.AbortDefault(a) : 0);
+                NavApi.CheckConditions(a);
+            }
             catch (ApiException ex) { throw new ApiException(where + ", " + key + ": " + ex.Message); }
             return a;
         }
@@ -78,7 +87,7 @@ namespace AIBridge.Api
             var failed = new List<string>();
             foreach (KeyValuePair<string, object> kv in require.Map)
             {
-                if (Conditions.Holds(kv.Key, kv.Value, v) != null) continue;
+                if (Conditions.Holds(kv.Key, kv.Value, v, require.Map) != null) continue;   // FORK: R4-182 (r4) -- owner (biome_changed)
                 string read = Conditions.Reading(kv.Key, kv.Value, v);
                 failed.Add(kv.Key + " " + Text(kv.Value) + (read.Length > 0 ? ": " + read : ": not met"));
             }
@@ -86,6 +95,18 @@ namespace AIBridge.Api
         }
 
         /// <summary>abort_if, the step's then the plan's: what fired, with the value read, or null.</summary>
+        /// <summary>FORK: R4-99 (r4) -- the same, each counted only once it has held for its for_s.</summary>
+        public static string Tripped(Args plan, Hold planHold, Args step, Hold stepHold, Vessel v)
+        {
+            double ut = Planetarium.GetUniversalTime();
+            string r = Any(step, v);
+            if (stepHold != null) r = stepHold.Check(r, ut);
+            if (r != null) return "abort_if " + r;
+            r = Any(plan, v);
+            if (planHold != null) r = planHold.Check(r, ut);
+            return r != null ? "the plan's abort_if " + r : null;
+        }
+
         public static string Tripped(Args plan, Args step, Vessel v)
         {
             string r = Any(step, v);
@@ -97,9 +118,22 @@ namespace AIBridge.Api
         static string Any(Args conditions, Vessel v)
         {
             if (conditions == null) return null;
+            // R4-54: body beside conditions on the flight qualifies them; the others stay "any of"
+            if (Conditions.BodyQualifies(conditions, out Args free, out Args flight))
+            {
+                string r = Each(free, v);
+                if (r != null || !Conditions.AtBody(conditions, v)) return r;
+                r = Each(flight, v);
+                return r != null ? r + " (at " + Places.Name(v.mainBody) + ")" : null;
+            }
+            return Each(conditions, v);
+        }
+
+        static string Each(Args conditions, Vessel v)
+        {
             foreach (KeyValuePair<string, object> kv in conditions.Map)
             {
-                string held = Conditions.Holds(kv.Key, kv.Value, v);
+                string held = Conditions.Holds(kv.Key, kv.Value, v, conditions.Map);   // FORK: R4-182 (r4) -- owner (biome_changed)
                 if (held == null) continue;
                 // (upstream's conditions say what held but not the value: add it where there is one)
                 if (NavApi.UpstreamCondition(kv.Key))
@@ -260,16 +294,13 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-03 - 1.0.0: First version, change set cs18 part C with F05 and F06 (the owner, form
-//                     a review: "Yes - A and C"; the safe stop: "Yes, but we need to Alert
-//                     the AI this happen with details"; the owner's choice: F05 to F07 with C).
-// 2026-12-03 - 1.1.0: The safe stop for any failed plan too (SequenceApi; the owner, form
-//                     a review, answer 3: "Yes"): NothingRunning, so a plan failing with
-//                     nothing to stop says nothing more; the program stopped "by a flight
-//                     plan's safe stop".
-// 2026-12-03 - 1.2.0: F24, F25, F26 (the owner: "Also work on fixing the bugs and next items ion the
-//                     list"): StagingLocked also while a warp eases down; PlanCraft, the craft a
-//                     plan flies, with LastSeparatedAt from staging and decoupling (PlanLoadWatch)
-//                     and ChangesCraft; StopWarp out of SafeStop, and WarpOnlyStop for a craft
-//                     change.
+// 2026-12-03 - 1.0.0: First version, change set cs18 part C with F05 and F06 (the safe stop
+//                     alerts the AI, with details; F05 to F07 with C).
+// 2026-12-03 - 1.1.0: The safe stop for any failed plan too (SequenceApi): NothingRunning, so a
+//                     plan failing with nothing to stop says nothing more; the program stopped
+//                     "by a flight plan's safe stop".
+// 2026-12-03 - 1.2.0: F24, F25, F26: StagingLocked also while a warp eases down; PlanCraft, the
+//                     craft a plan flies, with LastSeparatedAt from staging and decoupling
+//                     (PlanLoadWatch) and ChangesCraft; StopWarp out of SafeStop, and
+//                     WarpOnlyStop for a craft change.
 //-------------------------------------------------------------------------------------/

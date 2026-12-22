@@ -13,9 +13,9 @@ namespace AIBridge.Api
         public static void Register(BridgeHost h)
         {
             host = h;
-            Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m}", Drive);
+            Rpc.Sync("drive", "Drive a rover over the ground to a spot. params: {lat, lon | target: vessel name | place: runway|launchpad | heading, distance_m, speed, stop_distance_m (to a vessel: the gap to its nearest part, 0 = until touching it), time_limit_s (default 3x the straight drive + 180 s, 300 at least; 0: none)}", Drive);
             Rpc.Sync("fly", "Aircraft autopilot. params: {mode: takeoff|cruise|goto|land|off, heading, altitude_m, speed, throttle, lat, lon, target, place, runway, approach_speed, glideslope, final_km, rotate_speed, pitch, bank_limit, radius_m, terrain_clearance_m}", Fly);
-            Rpc.Sync("terrain", "The ground at a spot: height, slope, biome and what is standing there. params: {lat, lon | target | place | heading, distance_m}", Terrain).AlwaysAllowed = true;
+            Rpc.Sync("terrain", "The ground at a spot: height, slope, biome, what is standing there and the sun there. params: {lat, lon | target | place | heading, distance_m, in_s (the sun so many seconds from now too)}", Terrain).AlwaysAllowed = true;   // FORK: R4-277 (r4) -- the sun, in_s
         }
 
         /// <summary>A named spot on the ground of a body.</summary>
@@ -23,14 +23,17 @@ namespace AIBridge.Api
         {
             public double Lat, Lon;
             public string Label;
+            public Vessel Vessel;   // FORK: R4-380 (r4) -- the vessel given as target (null for any other spot)
         }
 
         public static bool HasSpot(Args a) => a.Has("lat") || a.Has("lon") || a.Has("target") || a.Has("place") || a.Has("distance_m");
 
         /// <summary>Work out which spot the caller means: coordinates, a vessel, a landmark, or a heading and distance from here.</summary>
-        public static Spot Resolve(Args a, Vessel v)
+        public static Spot Resolve(Args a, Vessel v, CelestialBody onBody = null)
         {
-            CelestialBody body = v.mainBody;
+            // FORK: R4-188 (r4) -- onBody: a spot on another world than the one the craft is at (a correction from a moon's sphere aimed
+            // at a landing at home)
+            CelestialBody body = onBody ?? v.mainBody;
             if (a.Has("lat") || a.Has("lon"))
             {
                 if (!a.Has("lat") || !a.Has("lon")) throw new ApiException("Give both lat and lon (degrees; west and south are negative).");
@@ -41,12 +44,15 @@ namespace AIBridge.Api
             if (a.Has("target"))
             {
                 string name = a.Str("target");
-                Vessel other = NavApi.FindVessel(name);
+                // FORK: R4-152 (r4) test note (check H1) -- by name, a craft on this world first: an older craft of the same name at
+                // Kerbin was taken, and the landing refused "is at Kerbin, not The Mun"
+                // FORK: R4-345 (r4) -- in FindVessel now (preferOn): two craft of that name on this world are refused with their guids
+                Vessel other = NavApi.FindVessel(name, body, v);
                 if (other == null) throw new ApiException("No vessel named '" + name + "'. Use vessels to list them.");
                 if (other == v) throw new ApiException("That is the vessel being flown.");
-                if (other.mainBody != body) throw new ApiException("'" + other.GetDisplayName() + "' is at " + Places.Name(other.mainBody) + ", not " + Places.Name(body) + ".");
+                if (other.mainBody != body) throw new ApiException("'" + other.GetDisplayName() + "' (id " + other.persistentId + ") is at " + Places.Name(other.mainBody) + ", not " + Places.Name(body) + ", and no craft of that name is there: give the id of the one you mean (ksp_vessels lists them).");
                 if (!other.LandedOrSplashed) throw new ApiException("'" + other.GetDisplayName() + "' is not on the ground (" + other.situation + ").");
-                return new Spot { Lat = other.latitude, Lon = NormLon(other.longitude), Label = other.GetDisplayName() };
+                return new Spot { Lat = other.latitude, Lon = NormLon(other.longitude), Label = other.GetDisplayName(), Vessel = other };
             }
             if (a.Has("place"))
             {
@@ -58,6 +64,7 @@ namespace AIBridge.Api
             }
             if (a.Has("distance_m"))
             {
+                if (body != v.mainBody) throw new ApiException("heading with distance_m is measured from the craft, which is at " + Places.Name(v.mainBody) + ": give lat and lon, or place, for a spot on " + Places.Name(body) + ".");   // FORK: R4-188 (r4)
                 double heading = a.Num("heading", double.NaN);
                 if (double.IsNaN(heading)) throw new ApiException("distance_m needs a heading (compass degrees, 90 = east).");
                 Spot s = Offset(body, v.latitude, v.longitude, heading, a.Num("distance_m"));
@@ -169,6 +176,7 @@ namespace AIBridge.Api
                     if (a.Has("speed")) p.CruiseSpeed = Math.Max(20, a.Num("speed"));
                     if (a.Has("rotate_speed")) p.RotateSpeed = Math.Max(10, a.Num("rotate_speed"));
                     p.RotatePitch = OrbitMath.Clamp(a.Num("pitch", 10), 4, 25);
+                    p.SkipSettle = !a.Bool("settle", true);   // FORK: cs72 (r4)
                     ap.Start(p);
                     JObj status = ap.Status();
                     double lift = Aero.LiftSpeed(v, 10);
@@ -208,6 +216,8 @@ namespace AIBridge.Api
                     hold.WingsLevel = false;
                     hold.PitchFloor = null;
                     ApplySpeed(a, hold, fresh);
+                    // FORK: R4-270 (r4) -- bank_limit in goto too (was read in cruise only: a goto at Mach 2.3 turned at 30° whatever was given)
+                    if (a.Has("bank_limit")) hold.BankLimit = OrbitMath.Clamp(a.Num("bank_limit"), 5, 60);
                     SetMinSpeed(v, hold);
                     var p = new FlyToProgram { TargetLat = spot.Lat, TargetLon = spot.Lon, Label = spot.Label, Radius = OrbitMath.Clamp(a.Num("radius_m", 1500), 200, 50000) };
                     ap.Start(p);
@@ -216,6 +226,19 @@ namespace AIBridge.Api
                     status.Add("distance_m", Math.Round(distance));
                     status.Add("bearing", Math.Round(Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon)));
                     if (v.srfSpeed > 20) status.Add("eta_s", Math.Round(distance / v.srfSpeed));
+                    status.Add("bank_limit", Math.Round(hold.BankLimit));   // FORK: R4-270 (r4) -- the bank it turns at (5-60)
+                    // FORK: R4-273 (r4) -- the turn radius at this speed and bank, and a place inside either turn circle said: a chain of
+                    // 100-130 km legs at about 700 m/s spiralled at bank 45-60 (radius 46-62 km): such a place is never reached by turning
+                    double g = v.mainBody.gravParameter / Math.Pow(v.mainBody.Radius + v.altitude, 2);
+                    double speed = Math.Max(v.srfSpeed, 1.0);
+                    double turnRadius = speed * speed / (g * Math.Tan(hold.BankLimit * Math.PI / 180.0));
+                    status.Add("turn_radius_m", Math.Round(turnRadius));
+                    double off = (Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon) - Aero.Track(v)) * Math.PI / 180.0;
+                    double ahead = distance * Math.Cos(off), side = Math.Abs(distance * Math.Sin(off));
+                    if (v.srfSpeed > 20 && ahead * ahead + (side - turnRadius) * (side - turnRadius) < turnRadius * turnRadius)
+                        status.Add("turn_warning", "the place is inside the turn circle at " + Math.Round(speed) + " m/s and bank " + Math.Round(hold.BankLimit)
+                            + " (radius " + Math.Round(turnRadius / 1000.0, 1) + " km): turning toward it circles round it. Slow down (the radius goes with speed squared), "
+                            + "raise bank_limit (to 60), or fly on past it and come back; on a route, keep each leg longer than about two turn radii.");
                     return status;
                 }
 
@@ -230,18 +253,29 @@ namespace AIBridge.Api
                         FinalDistance = OrbitMath.Clamp(a.Num("final_km", 8), 3, 30) * 1000.0
                     };
                     if (a.Has("approach_speed")) p.ApproachSpeed = Math.Max(15, a.Num("approach_speed"));
-                    // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md (F32: a throttle held instead of the speed hold, 0 to glide; F31: a hand-off far too fast for the approach is refused, not flown away from the field)
+                    // FORK: cs32 -- F32: a throttle held instead of the speed hold, 0 to glide; F31: a hand-off far too fast for the approach is refused, not flown away from the field
                     if (a.Has("throttle")) p.FixedThrottle = OrbitMath.Clamp(a.Num("throttle"), 0, 1);
-                    double approach = p.ApproachSpeed ?? WingedFlight.ApproachSpeed(v, strip.Altitude), airspeed = Aero.Airspeed(v), limit = WingedFlight.MaxHandOffSpeed(approach);
+                    // FORK: R4-59 v2 (r4) -- the approach speed from what the aircraft hold learned of this craft too, and how it was found
+                    string approachHow = "given";
+                    double approach = p.ApproachSpeed ?? WingedFlight.ApproachSpeed(v, strip.Altitude, ap.Plane, out approachHow), airspeed = Aero.Airspeed(v), limit = WingedFlight.MaxHandOffSpeed(approach);
                     if (airspeed > limit)
                         throw new ApiException("Too fast to land from here: " + Math.Round(airspeed) + " m/s airspeed (Mach " + Math.Round(v.mach, 1) + "), and the landing flies its approach at about " +
                             Math.Round(approach) + " m/s. It can lose height in a circle near the field but not this much speed. Slow down first (ksp_fly goto toward the runway with throttle 0, " +
                             "or cruise), then land below " + Math.Round(limit) + " m/s.");
+                    JObj terrain = p.LookAtApproach(v);  // FORK: R4-64 (r4) -- the ground under the approach, before the first tick needs it
                     ap.Start(p);
                     JObj status = ap.Status();
                     status.Add("runway", new JObj().Add("name", strip.Name).Add("lat", strip.Lat).Add("lon", strip.Lon).Add("heading", strip.Heading).Add("altitude_m", Math.Round(strip.Altitude)).Add("length_m", strip.Length));
                     status.Add("distance_m", Math.Round(GroundDistance(v.mainBody, v.latitude, v.longitude, strip.Lat, strip.Lon)));
-                    status.Add("approach_speed", Math.Round(approach));  // FORK: cs32 -- CustomCodeDoc/change-sets/cs32-winged-reentry-and-landing.md
+                    status.Add("approach_speed", Math.Round(approach));  // FORK: cs32
+                    status.Add("approach_speed_from", approachHow);  // FORK: R4-59 v2 (r4)
+                    status.Add("approach_terrain", terrain);  // FORK: R4-64 (r4)
+                    // FORK: R4-59 v3 (r4) -- the wheels and their brakes, and a warning when none brakes (touchdown at about 0.85 x the approach speed)
+                    WheelBrakes.Count(v.parts, out int wheelCount, out int braked);
+                    var brakes = new JObj().Add("wheels", wheelCount).Add("with_brakes", braked);
+                    string noBrakes = WheelBrakes.NoBrakesWarning(wheelCount, braked, 0.85 * approach, strip.Length, strip.Name);
+                    if (noBrakes != null) brakes.Add("warning", noBrakes);
+                    status.Add("wheel_brakes", brakes);
                     if (p.FixedThrottle.HasValue) status.Add("throttle", p.FixedThrottle.Value).Add("note", p.FixedThrottle.Value <= 0 ? "gliding: no engine, and no go-around" : "the throttle is held; no speed hold");
                     return status;
                 }
@@ -264,7 +298,7 @@ namespace AIBridge.Api
 
         // ---------------------------------------------------------------- the ground
 
-        static object Terrain(Args a)
+        internal static object Terrain(Args a)   // FORK: R4-277 (r4) -- internal: ksp_land predict's hop read
         {
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
             CelestialBody body;
@@ -307,12 +341,23 @@ namespace AIBridge.Api
                 if (!string.IsNullOrEmpty(biome)) o.Add("biome", ScienceUtil.GetBiomedisplayName(body, biome));
             }
             catch { }
+            // FORK: R4-277 (r4) -- the sun at the spot: how high now, day or night, the next sunset and sunrise, and with in_s how high then
+            try
+            {
+                JObj sun = NavApi.SunRead(body, spot.Lat, spot.Lon, a.Num("in_s", 0));
+                if (sun != null) o.Add("sun", sun);
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("terrain sun read failed: " + ex.Message); }
 
             if (v != null && body == v.mainBody)
             {
                 double distance = GroundDistance(body, v.latitude, v.longitude, spot.Lat, spot.Lon);
                 o.Add("distance_m", Math.Round(distance));
                 if (distance > 1) o.Add("bearing", Math.Round(Bearing(v.latitude, v.longitude, spot.Lat, spot.Lon), 1));
+                // FORK: R4-117 (r4) -- heading and distance_m are measured from the craft as it is now, so asked again while it moves the
+                // spot moves with it and distance_m stays the one given (read as "the distance does not fall")
+                if (a.Has("distance_m") && !a.Has("lat") && !a.Has("lon") && !a.Has("target") && !a.Has("place"))
+                    o.Add("spot_note", "heading and distance_m are measured from where the craft is now: asked again after it moves, the spot moves with it. To follow this spot, ask by its lat and lon (above).");
                 // Buildings and runways are not part of the terrain; near the vessel a ray finds them.
                 if (distance < 30000)
                 {
@@ -354,9 +399,17 @@ namespace AIBridge.Api
             var p2 = new DriveProgram
             {
                 TargetLat = spot.Lat, TargetLon = spot.Lon, Label = spot.Label,
-                Speed = OrbitMath.Clamp(a.Num("speed", 8), 1, 40),
-                StopDistance = OrbitMath.Clamp(a.Num("stop_distance_m", a.Has("target") ? 25 : 5), 2, 500)
+                // FORK: R4-382 (r4) -- the default speed follows the surface gravity, 8 m/s x sqrt(g) within 2..8: 8 on Kerbin, about 3.3 on
+                // the Mun, 2 on Minmus (at 8 m/s a Klaw rover bounced over the Mun's ground and tipped over 214 m out; at 3 m/s it drove 352 m clean)
+                Speed = OrbitMath.Clamp(a.Num("speed", OrbitMath.Clamp(8.0 * Math.Sqrt(Math.Max(0.0, v.mainBody.GeeASL)), 2, 8)), 1, 40),
+                // FORK: R4-380 (r4) -- to a vessel: the gap to its nearest part, 0 (drive on until touching it) to 500
+                StopDistance = OrbitMath.Clamp(a.Num("stop_distance_m", a.Has("target") ? 25 : 5), spot.Vessel != null ? 0 : 2, 500),
+                TargetVessel = spot.Vessel
             };
+            // FORK: R4-172 (r4) -- a limit on the whole drive (a rover going round and round obstacles drove on for ever): time_limit_s,
+            // else three times the straight drive at the speed asked plus 3 minutes, 5 minutes at least
+            p2.ReadLimits(a);
+            if (!a.Has("time_limit_s")) p2.TimeLimitS = Math.Max(300, 3 * distance / p2.Speed + 180);
             Autopilot.I.Start(p2);
             JObj status = Autopilot.I.Status();
             status.Add("distance_m", Math.Round(distance));

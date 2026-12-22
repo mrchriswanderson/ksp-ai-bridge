@@ -2,17 +2,15 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/MultiplayerServer.cs
-// Version: 1.2.1
-// Changed: 2026-12-05 04:04:39 AM PST
+// Version: 1.6.0
+// Changed: 2026-12-14 05:13:43 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs33 (CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md; the owner: "let
-//   them know they are running in multiplayer mode. And so they need to know who is online,
-//   and do we have chat on the server of LMP that can be use to talk, to the server as a
-//   whole or to other Players"; "Also the status to tell them what Multiplayer server it is
-//   and maybe version of multiplayer"; "Bridge: check allowed parts"). What an AI needs to
-//   know of the LunaMultiplayer server it shares, read from LMP's client by reflection as
-//   cs27's Multiplayer.cs reads it (the bridge does not depend on LMP to build or run):
+//   cs33 (the AIs told they are in multiplayer: who is online, the server's chat to talk to
+//   the server as a whole or to other players, which server and version it is, and a check of
+//   the parts the server allows). What an AI needs to know of the LunaMultiplayer server it
+//   shares, read from LMP's client by reflection as cs27's Multiplayer.cs reads it (the
+//   bridge does not depend on LMP to build or run):
 //     Server   the server (the name this game keeps for it; never its address: cs35), LunaMultiplayer's
 //              version (LMP lets a game join only a server of its own version), the
 //              server's game mode, difficulty, safety bubble, most parts a craft may have,
@@ -31,7 +29,7 @@
 //              server would send back to the space centre at launch. Also the most parts
 //              a craft may have at launch (MaxVesselParts, 200 by default; the server
 //              checks it whether or not mod control is on), with its own stop.
-//   FORK: cs33 -- CustomCodeDoc/change-sets/cs33-multiplayer-server-chat-and-parts.md
+//   FORK: cs33
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -113,7 +111,7 @@ namespace AIBridge.Api
         static JObj ServerInfo()
         {
             string address = ServerAddress();
-            // (cs35, the owner's yes to a test player's point: the name only, so no address reaches a journal or the wiki by copy and paste)
+            // (cs35, a review point: the name only, so no address reaches a journal or the wiki by copy and paste)
             var o = new JObj().Add("name", ServerName(address) ?? "(not in this game's list of servers)")
                 .Add("lunamultiplayer", LmpVersion());
             object mode = ServerSetting("GameMode");
@@ -122,6 +120,16 @@ namespace AIBridge.Api
             if (difficulty != null) o.Add("difficulty", difficulty.ToString().ToLowerInvariant());
             if (ServerSetting("SafetyBubbleDistance") is float bubble) o.Add("safety_bubble_m", Math.Round(bubble));
             if (ServerSetting("MaxVesselParts") is int most && most > 0) o.Add("max_parts_per_craft", most);
+            o.Add("crew_respawn", CrewApi.RespawnRule());  // FORK: R4-43 (r4) -- the server's rule, else the game's difficulty
+            // FORK: R4-27, R4-30 (r4) -- the fork's release in this game, the server's build, and LMP's warning when they differ
+            Type connected = lmp?.GetType("LmpClient.Network.ConnectedServer");
+            if (common != null && StaticValue(common.GetType("LmpCommon.ForkInfo"), "Version") is string release && release.Length > 0)
+                o.Add("lmp_release", release);
+            // FORK: R4-318 (r4) -- this game's LMP build line (release, change sets, when built, commit), beside the server's
+            if (common != null && StaticValue(common.GetType("LmpCommon.ForkInfo"), "Text") is string lmpBuild && lmpBuild.Length > 0)
+                o.Add("lmp_build", lmpBuild);
+            if (connected != null && StaticValue(connected, "Build") is string build && build.Length > 0) o.Add("server_build", build);
+            if (connected != null && StaticValue(connected, "VersionNote") is string note && note.Length > 0) o.Add("version_warning", note);
             bool? control = ModControl();
             o.Add("mod_control", control == null ? (object)"not known" : control.Value);
             if (control == true) o.Add("allowed_parts", AllowedCount("AllowedParts"));
@@ -186,6 +194,31 @@ namespace AIBridge.Api
             public int Id;
             public string From, Text, Local, To;
             public bool Mine;
+            public float At = Time.realtimeSinceStartup;   // FORK: R4-26 (r4) -- when the bridge saw it, for chat_says
+        }
+
+        // FORK: R4-26 (r4) -- a wait on a chat line: also the lines that came before the wait (r3: an AI waited for a
+        // leave line that had already arrived in an earlier reply, and never stopped)
+        /// <summary>
+        /// The newest line from another player, seen in the last sinceS seconds (real time), whose "from: text" contains
+        /// any of the words asked (no case); null when there is none.
+        /// </summary>
+        public static string ChatSaid(IList<string> wanted, double sinceS)
+        {
+            if (wanted == null || wanted.Count == 0) return null;
+            if (Connected) WatchChat(false);
+            float after = Time.realtimeSinceStartup - (float)sinceS;
+            for (int i = chatLines.Count - 1; i >= 0; i--)
+            {
+                ChatLine l = chatLines[i];
+                if (l.At < after) break;
+                if (l.Mine) continue;
+                string line = l.From + ": " + l.Text;
+                foreach (string w in wanted)
+                    if (!string.IsNullOrEmpty(w) && line.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "chat line from " + l.From + " at " + l.Local + " (" + Math.Round(Time.realtimeSinceStartup - l.At) + " s ago): " + l.Text;
+            }
+            return null;
         }
 
         static readonly List<ChatLine> chatLines = new List<ChatLine>();
@@ -209,7 +242,9 @@ namespace AIBridge.Api
 
         static JObj ChatJson(ChatLine l)
         {
-            var o = new JObj().Add("id", l.Id).Add("from", l.From).Add("text", l.Text).Add("local_time", l.Local);
+            // FORK: R4-46 (r4) -- this game's own line comes back cut short: the AI wrote it
+            string text = l.Mine && l.Text != null && l.Text.Length > 60 ? l.Text.Substring(0, 57) + "..." : l.Text;
+            var o = new JObj().Add("id", l.Id).Add("from", l.From).Add("text", text).Add("local_time", l.Local);
             if (l.Mine) o.Add("you", true);
             if (l.To != null) o.Add("to", l.To);
             return o;
@@ -221,9 +256,11 @@ namespace AIBridge.Api
         /// Twice a second while connected (from Tick): the lines LMP's chat holds that the bridge has not seen, into its own list.
         /// At a new connection the lines already there are kept as history, not given to the AI as new.
         /// </summary>
+        static bool chatSeenEmpty;
+
         static void WatchChat(bool justConnected)
         {
-            if (justConnected) { chatLastSeen = null; chatNew.Clear(); }
+            if (justConnected) { chatLastSeen = null; chatNew.Clear(); chatSeenEmpty = false; }
             if (Time.realtimeSinceStartup < chatLookAt) return;
             chatLookAt = Time.realtimeSinceStartup + 0.5f;
             try
@@ -231,8 +268,10 @@ namespace AIBridge.Api
                 if (!(Prop(ChatSystem(), "ChatMessages") is IEnumerable queue)) return;
                 var items = new List<object>();
                 foreach (object x in queue) items.Add(x);
-                if (items.Count == 0 || ReferenceEquals(items[items.Count - 1], chatLastSeen)) return;
-                bool history = chatLastSeen == null;
+                // (a chat seen empty since the join: its first line is new, not history; 8801: the server's first line never reached the AI)
+                if (items.Count == 0) { chatSeenEmpty = true; return; }
+                if (ReferenceEquals(items[items.Count - 1], chatLastSeen)) return;
+                bool history = chatLastSeen == null && !chatSeenEmpty;
                 int from = 0;
                 if (!history)
                     for (int i = items.Count - 1; i >= 0; i--)
@@ -285,7 +324,7 @@ namespace AIBridge.Api
             if (to == "server")   // (the server does not send it back; kept here so that chat shows it)
                 chatLines.Add(new ChatLine { Id = chatNextId++, From = MyName() ?? "", Text = text, Mine = true, To = "server", Local = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) });
             BridgeHost.Instance?.Note("AI in the server chat" + (to == "server" ? " (to the server only)" : "") + ": " + text, false);
-            var o = new JObj().Add("sent", true).Add("to", to == "all" ? "every player on the server" : "the server's console only").Add("text", text);
+            var o = new JObj().Add("sent", true).Add("to", to == "all" ? "every player on the server" : "the server's console only").Add("chars", text.Length); // FORK: R4-46 (r4) -- not the text again
             if (cut) o.Add("note", "Cut to " + SayMost + " characters.");
             return o;
         }
@@ -422,21 +461,30 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-04 - 1.0.0: First version, change set cs33 (the owner: "let them know they are running
-//                     in multiplayer mode ... who is online, and do we have chat on the server
-//                     of LMP"; "Also the status to tell them what Multiplayer server it is and
-//                     maybe version of multiplayer"; "Bridge: check allowed parts"): the server,
-//                     the players online, the server's chat (read, say), the parts check and
-//                     the pre-flight stop.
+// 2026-12-04 - 1.0.0: First version, change set cs33 (the AIs told they are in multiplayer:
+//                     who is online, the server's chat, which server and version, a check of
+//                     the parts the server allows): the server, the players online, the
+//                     server's chat (read, say), the parts check and the pre-flight stop.
 // 2026-12-04 - 1.1.0: The most parts a craft may have at launch (MaxVesselParts): the
 //                     pre-flight stop multiplayer_part_count, with or without mod control,
 //                     and the parts action's max_parts_per_craft, craft_parts and
-//                     craft_within_part_limit (a test player's note; the owner: "Yes please add
-//                     200-part from cs33").
-// 2026-12-05 - 1.2.0: cs35 (the owner: "I will go with all the recommendations suggested";
-//                     a test player's point): the server's address out of status's server and
-//                     note; its name only.
+//                     craft_within_part_limit (a tester's note: the 200-part limit from cs33).
+// 2026-12-05 - 1.2.0: cs35 (the review's recommendations, one of them: no address): the
+//                     server's address out of status's server and note; its name only.
 // 2026-12-05 - 1.2.1: cs35 review: ServerAddress from the IPEndPoint itself (an IPv4-mapped
 //                     address as IPv4, IPv6 without brackets), and a saved "localhost" matched
 //                     to ::1 as well as 127.0.0.1, so the server's name is found over IPv6 too.
+// 2026-12-06 - 1.2.2: the first chat line after a join with an empty chat is new, not history
+//                     (8801: the server's first line never reached the AI nor ended a ksp_wait).
+// 2026-12-08 - 1.3.0: R4-46 (token diet): this game's own chat line, given back by the
+//                     server, is cut to 60 characters; say replies with the length sent,
+//                     not the text again.
+// 2026-12-08 - 1.4.0: R4-43 (r4): the server block gives crew_respawn, the rule in force (the
+//                     server's CrewRespawnSeconds, else the game's difficulty).
+// 2026-12-08 - 1.5.0: R4-27, R4-30 (r4): the server block gives lmp_release (this game's
+//                     fork version, "0.30.0r4-pre"), server_build (the server's build line)
+//                     and version_warning (LMP's note when the game's release or build is not
+//                     the server's), each when LMP has it.
+// 2026-12-14 - 1.6.0: R4-318 (r4): the server block gives lmp_build, this game's LMP build line
+//                     with its commit, for the version check after every restart.
 //-------------------------------------------------------------------------------------/

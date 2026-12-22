@@ -44,9 +44,9 @@ CORE = ["ksp_status", "ksp_start_game", "ksp_saves", "ksp_goto", "ksp_parts", "k
         "ksp_vessel", "ksp_vessels", "ksp_events", "ksp_control", "ksp_attitude", "ksp_autopilot", "ksp_part_action",
         "ksp_ascent", "ksp_plan", "ksp_execute_node", "ksp_land", "ksp_fly", "ksp_drive", "ksp_dock", "ksp_eva",
         "ksp_terrain", "ksp_wait", "ksp_warp", "ksp_flight_plan", "ksp_flight_save", "ksp_science", "ksp_chat", "ksp_structure", "ksp_air", "ksp_weather", "ksp_comms"]
-# FORK: cs02 -- CustomCodeDoc/change-sets/cs02-contracts.md
+# FORK: cs02
 CORE.append("ksp_contracts")
-# FORK: cs03 -- CustomCodeDoc/change-sets/cs03-research-and-milestones.md
+# FORK: cs03
 CORE.append("ksp_research")
 FLIGHT = ["ksp_status", "ksp_vessel", "ksp_vessels", "ksp_events", "ksp_control", "ksp_attitude", "ksp_autopilot",
           "ksp_ascent", "ksp_plan", "ksp_execute_node", "ksp_land", "ksp_wait", "ksp_warp", "ksp_flight_save", "ksp_chat"]

@@ -7,15 +7,15 @@
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The bridge's data kept with a game: KSP/saves/<save>/AIBridge/, beside the game's own
-//   persistent.sfs, so each game keeps its own and the data goes with it (the owner: "Note for
-//   the data storage we want in the saved data area"). Realtime AI's switch and log (cs15:
-//   "This is off by default, but turned on for the game") and the flight recorder (cs17).
+//   persistent.sfs, so each game keeps its own and the data goes with it (the data kept in
+//   the saved game's area). Realtime AI's switch and log (cs15: off by default, turned on
+//   for each game) and the flight recorder (cs17).
 //   What the game does with the folder (read in its code, KSP 1.12.5): quicksaves,
 //   quickloads and reverts never touch it; deleting the game in the Load Game dialog deletes
 //   it with the save; the Load Game list ignores it. Nothing of the bridge's settings file
 //   (PluginData/bridge.json) or its token is ever written here.
-//   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (Realtime AI's switch and log)
-//   FORK: cs17 -- CustomCodeDoc/change-sets/cs17-flight-recorder-and-stats.md (the flight recorder's missions)
+//   FORK: cs15 -- Realtime AI's switch and log
+//   FORK: cs17 -- the flight recorder's missions
 //-------------------------------------------------------------------------------------/
 using System;
 using System.IO;
@@ -52,6 +52,6 @@ namespace AIBridge
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change sets cs15 and cs17 (the owner: "This is off by
-//                     default, but turned on for the game"; "we want in the saved data area").
+// 2026-12-02 - 1.0.0: First version, change sets cs15 and cs17 (Realtime AI off by default,
+//                     turned on for each game; the data in the saved game's area).
 //-------------------------------------------------------------------------------------/

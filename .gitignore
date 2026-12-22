@@ -4,3 +4,19 @@ bin/
 obj/
 __pycache__/
 .DS_Store
+
+# AI coding-tool and session files: never in this public repository
+.claude
+.codex/
+.cursor/
+.gemini/
+.windsurf/
+.continue/
+.aider*
+.mcp.json
+CLAUDE.md
+CLAUDE.local.md
+*-CLAUDE.md
+AGENTS.md
+AGENTS.override.md
+GEMINI.md

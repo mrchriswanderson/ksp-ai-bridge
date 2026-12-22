@@ -6,10 +6,9 @@
 // Changed: 2026-12-03 09:20:25 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs30 (CustomCodeDoc/change-sets/cs30-vessel-name-and-type.md; the owner's choice,
-//   answer 1 "A": "A bridge command to set a craft's name and type (ksp_vessel rename, e.g.
-//   type Station) ... so the AI can make the station core a Station without your Rename
-//   Vessel click"). The command rename_vessel does what the game's Rename Vessel dialog does
+//   cs30 (asked for: a bridge command to set a craft's name and type, ksp_vessel rename, e.g.
+//   type Station, so the AI can make the station core a Station without the player's Rename
+//   Vessel click). The command rename_vessel does what the game's Rename Vessel dialog does
 //   when its Accept is pressed, read in the game's code (Vessel.onVesselRenameAccept):
 //     the name checked (Vessel.IsValidVesselName); vesselName and vesselType set; the same
 //     two set on the part that named the vessel (the private vesselNamedBy, read by
@@ -90,6 +89,6 @@ namespace AIBridge.Api
     }
 }
 
-// 2026-12-03 - 1.0.0: First version, change set cs30 (the owner's choice, answer 1 "A").
+// 2026-12-03 - 1.0.0: First version, change set cs30.
 // 2026-12-03 - 1.0.1: The reply and the note give the names as shown, not a stock craft's
-//                     "#autoLOC_" tag (the owner: "Also work on fixing the bugs and next items ion the list").
+//                     "#autoLOC_" tag.

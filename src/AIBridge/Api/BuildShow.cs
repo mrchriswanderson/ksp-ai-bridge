@@ -56,6 +56,21 @@ namespace AIBridge.Api
             }
         }
 
+        /// <summary>
+        /// Do something with every part hidden for the show drawn (the game's picture of the craft for its craft list), and hide them
+        /// again, all within this frame: the player never sees it. Gives how many meshes were drawn for it.
+        /// </summary>
+        // FORK: R4-7 (r4) -- the craft's thumbnail taken with the parts hidden for the show drawn (the game took it while they were
+        // hidden; some came out with nothing in them)
+        public static int WhileDrawn(Action then)
+        {
+            var drawn = new List<Renderer>();
+            foreach (Renderer r in hidden) if (r != null && !r.enabled) { r.enabled = true; drawn.Add(r); }
+            try { then(); }
+            finally { foreach (Renderer r in drawn) if (r != null) r.enabled = false; }
+            return drawn.Count;
+        }
+
         /// <summary>Draw everything again, at its own size.</summary>
         public static void Restore()
         {

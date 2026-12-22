@@ -41,7 +41,7 @@ namespace AIBridge
         bool typingLocked;
         const string SayBox = "aibridge:say", TypingLock = "AIBridgeTyping", PanelLock = "AIBridgePanel";
         static readonly int GripHint = "AIBridge grip".GetHashCode();
-        // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's width: upstream's 268 unless the player drags it)
+        // FORK: cs05 -- the panel's width: upstream's 268 unless the player drags it
         static float PanelWide => PanelLook.Width;
         bool interfaceHidden;                                     // the player has put the game's whole interface away (F2): the panel goes with it
         const int WindowId = 0x41494272;
@@ -53,7 +53,7 @@ namespace AIBridge
             public float ResumeAt;
             public bool Blocked;
             public bool Finished;
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 4: the program this call's own code replaced, if any)
+            // FORK: cs18 -- sec. 3.10: the program this call's own code replaced, if any
             public string Replaced;
         }
 
@@ -78,7 +78,7 @@ namespace AIBridge
             if (activity.Count > 300) activity.RemoveRange(0, activity.Count - 300);
             if (!inPanel) return;
             lastActivity = text;
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (each note kept with its time, for the panel's middle, where it now shows among the conversation)
+            // FORK: cs05 -- each note kept with its time, for the panel's middle, where it now shows among the conversation
             PanelLook.Note(stamp, text);
             shown.Add(stamp + "  " + text);
             if (shown.Count > 3) shown.RemoveAt(0);
@@ -106,7 +106,9 @@ namespace AIBridge
                 server = new HttpServer(this, token);
                 server.Start(DefaultPort, 10);
                 WriteInfoFile(token);
-                Log("v" + Version + " (fork " + BuildInfo.Label + ") listening on 127.0.0.1:" + server.Port);  // FORK: cs06 -- the fork's version and release (CustomCodeDoc/change-sets/cs06-version-in-the-panel.md)
+                // FORK: cs06 -- the fork's version and release; R4-318 (r4) -- its commit and the hash of the dll, to check against the build expected
+                Log("v" + Version + " (fork " + BuildInfo.Label + ", commit " + (BuildInfo.Commit ?? "unknown") + ", sha256 "
+                    + (BuildInfo.Sha256 ?? "none: loaded from memory") + ") listening on 127.0.0.1:" + server.Port);
             }
             catch (Exception ex)
             {
@@ -153,6 +155,7 @@ namespace AIBridge
             try { server?.Stop(); } catch { }
             try { Pilot.Autopilot.Shutdown(); } catch { }
             try { SceneWatch.Unhook(); } catch { }
+            try { Pilot.GroundSettle.Unhook(); } catch { }   // FORK: R4-336 (r4)
             try { File.Delete(DataDir + "bridge.json"); } catch { }
             lock (inbox)
             {
@@ -204,6 +207,8 @@ namespace AIBridge
         {
             try { Api.BuildShow.Watch(); } catch (Exception) { }
             try { KeepNavball(); } catch (Exception) { }
+            // FORK: r2 A13 -- ask the server for its incident hold every few seconds (MultiplayerHold.cs)
+            try { Api.Multiplayer.HoldTick(); } catch (Exception) { }
             while (true)
             {
                 Call call;
@@ -228,15 +233,20 @@ namespace AIBridge
             catch (Exception ex) { LogWarn("voice update failed: " + ex.Message); }
             try { Api.Company.Update(); }
             catch (Exception ex) { LogWarn("company update failed: " + ex.Message); }
-            // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (AI Freeze: with Realtime AI off the game paused while the AI thinks, and each such wait logged either way, after Company has seen its commands begin and end)
+            // FORK: cs15 -- AI Freeze: with Realtime AI off the game paused while the AI thinks, and each such wait logged either way, after Company has seen its commands begin and end
             try { Api.RealtimeAi.Tick(); }
             catch (Exception ex) { LogWarn("realtime ai failed: " + ex.Message); }
+            Api.GameClock.Tick();   // FORK: R4-38 (r4) -- the game-time rate (GameClock.cs; it catches its own errors)
+            // FORK: R4-159, R4-170 (r4) -- the warp watchdog: every warp on rails stops before the ground; ksp_warp's rate warps at their stops
+            try { Pilot.WarpWatch.Tick(); }
+            catch (Exception ex) { LogWarn("warp watch failed: " + ex.Message); }
+            Api.WindowsApi.Tick();  // FORK: R4-2 (r4) -- LMP's window hidden at start where asked (WindowsApi.cs; it catches its own errors)
             Pointer();
 
             if (Input.GetKeyDown(KeyCode.F10) && (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt))) ShowPanel(!hudVisible);
             try { Launcher(); }
             catch (Exception ex) { LogWarn("toolbar button: " + ex.Message); }
-            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (the toolbar button's letters in the status's color, the panel shown or not)
+            // FORK: cs07 -- the toolbar button's letters in the status's color, the panel shown or not
             try { AiStatus.Paint(launcherIcon, AiStatus.Of(startupError != null, AiEnabled)); }
             catch (Exception ex) { LogWarn("toolbar button's color: " + ex.Message); }
         }
@@ -252,6 +262,9 @@ namespace AIBridge
         /// remembered from one run of the game to the next.
         /// </summary>
         public bool PanelShown => hudVisible;
+        // FORK: cs62 -- the panel minimised or expanded from an AI, as its own "–" / "+"
+        public bool Collapsed => collapsed;
+        public void SetCollapsed(bool value) { collapsed = value; }
 
         public void ShowPanel(bool shown)
         {
@@ -308,6 +321,12 @@ namespace AIBridge
         {
             try { Pilot.Autopilot.FixedTick(); }
             catch (Exception ex) { LogWarn("autopilot tick failed: " + ex); }
+            // FORK: R4-171 (r4) -- a flight plan's abort_if and until in the physics step too
+            try { Api.SequenceApi.PhysicsTick(); }
+            catch (Exception ex) { LogWarn("flight plan physics check failed: " + ex.Message); }
+            // FORK: R4-154 (r4) -- ksp_land's science_on_touch, in the first physics step on the ground
+            try { Api.ScienceApi.PhysicsTick(); }
+            catch (Exception ex) { LogWarn("science on touch failed: " + ex.Message); }
             // (how hard the craft is being strained, the worst of which is kept for the AI to ask about)
             try { Api.StructureApi.FixedTick(); }
             catch (Exception) { }
@@ -325,13 +344,21 @@ namespace AIBridge
                 call.Done.Set();
                 return;
             }
+            // FORK: R4-316 (r4) -- an argument the command does not read is refused before it runs (a check-only warp warped for real)
+            string unknownArgs = Rpc.Unknown(entry, call.Args);
+            if (unknownArgs != null)
+            {
+                call.Error = unknownArgs;
+                call.Done.Set();
+                return;
+            }
             if (!AiEnabled && !entry.AlwaysAllowed)
             {
                 call.Error = "The player has paused AI control in the AI Bridge panel. Ask them to press Resume AI.";
                 call.Done.Set();
                 return;
             }
-            // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (a command LunaMultiplayer does not support, refused while connected to a server)
+            // FORK: cs27 -- a command LunaMultiplayer does not support, refused while connected to a server
             string notInMultiplayer = Api.Multiplayer.Refusal(call.Method, call.Args);
             if (notInMultiplayer != null)
             {
@@ -339,7 +366,7 @@ namespace AIBridge
                 call.Done.Set();
                 return;
             }
-            // FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md (an AI's server saying it is still there, once a minute, is not one of the commands counted)
+            // FORK: cs08 -- an AI's server saying it is still there, once a minute, is not one of the commands counted
             if (call.Method != AiStatus.StillHere)
             {
                 callCount++;
@@ -349,10 +376,11 @@ namespace AIBridge
             {
                 if (entry.Sync != null)
                 {
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: a command that replaced a running program says so)
+                    // FORK: cs18 -- sec. 3.10: a command that replaced a running program says so
                     int replacedBefore = Pilot.Autopilot.I.ReplacedCount;
                     call.Result = entry.Sync(call.Args);
                     if (Pilot.Autopilot.I.ReplacedCount != replacedBefore) SayReplaced(call, Pilot.Autopilot.I.Replaced);
+                    Api.SimulationApi.Tag(call);  // FORK: cs67 (r4) -- "simulation": true in every reply while Simulation mode is on
                     call.Done.Set();
                     return;
                 }
@@ -378,7 +406,7 @@ namespace AIBridge
                 {
                     if (r.Stack.Count == 0) { Finish(r); return; }
                     IEnumerator top = r.Stack.Peek();
-                    // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: a program replaced in this call's own step, not in another's running beside it; upstream: if (!top.MoveNext()))
+                    // FORK: cs18 -- sec. 3.10: a program replaced in this call's own step, not in another's running beside it; upstream: if (!top.MoveNext())
                     int replacedBefore = Pilot.Autopilot.I.ReplacedCount;
                     bool more = top.MoveNext();
                     if (Pilot.Autopilot.I.ReplacedCount != replacedBefore) r.Replaced = Pilot.Autopilot.I.Replaced;
@@ -408,13 +436,14 @@ namespace AIBridge
 
         static void Finish(Routine r)
         {
-            // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10, the owner's choice answer 4: a command that replaced a running program says so in its reply; upstream: only the flight event)
+            // FORK: cs18 -- sec. 3.10: a command that replaced a running program says so in its reply; upstream: only the flight event
             if (r.Replaced != null) SayReplaced(r.Call, r.Replaced);
+            Api.SimulationApi.Tag(r.Call);  // FORK: cs67 (r4) -- "simulation": true in every reply while Simulation mode is on
             r.Finished = true;
             r.Call.Done.Set();
         }
 
-        // FORK: cs18 -- CustomCodeDoc/change-sets/cs18-alerts-and-guards.md (sec. 3.10: the reply's "replaced", only on a reply with no error)
+        // FORK: cs18 -- sec. 3.10: the reply's "replaced", only on a reply with no error
         static void SayReplaced(Call call, string replaced)
         {
             if (call.Error == null && call.Result is JObj done)
@@ -458,7 +487,7 @@ namespace AIBridge
             if (!hudVisible || interfaceHidden) { TypingLocked(false); return; }
             if (HighLogic.LoadedScene == GameScenes.LOADING || HighLogic.LoadedScene == GameScenes.LOADINGBUFFER) return;
             GUISkin skin = HighLogic.Skin;
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the game's skin in the chosen font and size, for the panel alone)
+            // FORK: cs05 -- the game's skin in the chosen font and size, for the panel alone
             if (skin != null) GUI.skin = PanelLook.Skin(skin);
             if (window.x < 0) window.x = Screen.width - PanelWide - 56;
             window.x = Mathf.Clamp(window.x, 0, Mathf.Max(0, Screen.width - PanelWide));
@@ -470,7 +499,7 @@ namespace AIBridge
             // is carried by hand too: see Pointer.
             window.width = PanelWide;
             window.height = Event.current.type == EventType.Layout ? 0 : panelHigh;
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's size: a height too, when the player has set one)
+            // FORK: cs05 -- the panel's size: a height too, when the player has set one
             Rect given = GUILayout.Window(WindowId, window, DrawWindow, "AI Bridge", PanelLook.WindowSize(collapsed));
             if (Event.current.type == EventType.Repaint && given.height > 0) panelHigh = given.height;
 #if DEV
@@ -527,47 +556,45 @@ namespace AIBridge
 
         void DrawWindow(int id)
         {
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the panel's font and size, for its own labels)
+            // FORK: cs05 -- the panel's font and size, for its own labels
             PanelLook.ApplyLook(RichLabel);
-            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (the status from what the AI's server was last seen doing, as the chat's lines and the
-            // toolbar button have it: green connected, grey idle, red not connected; upstream: green for any command in the last 15 s, else a grey "idle", never connected or not)
+            // FORK: cs07 -- the status from what the AI's server was last seen doing, as the chat's lines and the
+            // toolbar button have it: green connected, grey idle, red not connected; upstream: green for any command in the last 15 s, else a grey "idle", never connected or not
             AiStatus.State status = AiStatus.Of(startupError != null, AiEnabled);
             bool recent = status == AiStatus.State.Connected;
             string state = AiStatus.Tagged(status);
             GUILayout.BeginHorizontal();
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the words level with the buttons beside them; the port moved to the footer, the owner: "the port number does
-            // not make sense" here; a Setup page for it is in the to-do list)
+            // FORK: cs05 -- the words level with the buttons beside them; the port moved to the footer, where it makes more
+            // sense than here; a Setup page for it is in the to-do list
             GUILayout.Label(state, PanelLook.RowLabel(RichLabel));
-            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (between the status and the buttons, what the AI is doing now, the owner: "right in the middle of the
-            // 'AI Connect' and the right buttons"; upstream: an empty space)
+            // FORK: cs07 -- between the status and the buttons, what the AI is doing now, right in the middle of the row;
+            // upstream: an empty space
             PanelStatus.DrawActivity(status, RichLabel);
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the button that opens the font picker; not while the panel is minimized, the owner: "Remove
-            // the 'Aa' font selection as a button when it is Minimize")
+            // FORK: cs05 -- the button that opens the font picker; not while the panel is minimized
             if (!collapsed && GUILayout.Button(new GUIContent("Aa", "The panel's font, the size of its text, and the panel's own size."), GUILayout.Width(30))) PanelLook.PickerOpen = !PanelLook.PickerOpen;
             if (GUILayout.Button(collapsed ? "+" : "–", GUILayout.Width(24))) collapsed = !collapsed;
             if (GUILayout.Button(new GUIContent("×", "Put this panel away. The AI button on the toolbar brings it back."), GUILayout.Width(24))) ShowPanel(false);
             GUILayout.EndHorizontal();
-            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (minimized, one line of the ship under the status, the owner: "when minimized, is showing the
-            // status ... and also one more line there for the updates")
+            // FORK: cs07 -- minimized, one line of the ship under the status, for the updates
             if (collapsed) PanelStatus.DrawShip(RichLabel, true);
 
             if (!collapsed)
             {
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the font picker)
+                // FORK: cs05 -- the font picker
                 if (PanelLook.PickerOpen) PanelLook.DrawPicker(RichLabel);
                 if (startupError != null) GUILayout.Label(startupError, RichLabel);
-                // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (the ship between thin lines: upstream's autopilot line, named, and while flying where the
-                // ship is and what it has left, the owner's choice answer 4)
+                // FORK: cs07 -- the ship between thin lines: upstream's autopilot line, named, and while flying where the
+                // ship is and what it has left
                 PanelStatus.DrawShip(RichLabel, false);
                 Api.VoiceApi.DrawPanel(RichLabel);
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (upstream's lines of what the AI did, here, now show in the middle, among the conversation: below)
+                // FORK: cs05 -- upstream's lines of what the AI did, here, now show in the middle, among the conversation: below
                 // ---- talking to the AI: the end of the conversation, and a box to type into
                 IList<Api.ChatApi.Line> said = Api.ChatApi.Lines;
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the middle: the conversation, what the AI did, and the flight's and the career's news,
+                // FORK: cs05 -- the middle: the conversation, what the AI did, and the flight's and the career's news,
                 // in the order they came, the notes in their kind's color (the AI's grey), as the picker's "Middle" chooses;
                 // while there is nothing, the bridge's last word ("waiting for an AI to connect"), or when an AI is connected, that; upstream's last 5 lines (and 3 notes above them), or with
                 // a height set all of them in a scroll area that fills the panel, at its end when a line comes, no line cut;
-                // the sizes here and in the waiting note below)
+                // the sizes here and in the waiting note below
                 List<PanelLook.Entry> middle = PanelLook.Middle(said);
                 PanelLook.BeginConversation(PanelLook.MiddleMark);
                 foreach (PanelLook.Entry entry in middle)
@@ -581,24 +608,24 @@ namespace AIBridge
                     string words = one.Text.Length > PanelLook.LineLength ? one.Text.Substring(0, PanelLook.LineLength) + "…" : one.Text;
                     words = words.Replace("<", "‹").Replace(">", "›");
                     // (a line of the bridge's own, about the AI, is not the AI's and is not shown as its)
-                    // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (the bridge's lines that say no AI is there in red, the owner's choice answer 4)
+                    // FORK: cs07 -- the bridge's lines that say no AI is there in red
                     if (one.Kind == "bridge") GUILayout.Label(PanelLook.Tag(10) + "<color=" + (AiStatus.Alarm(one.Text) ? "#ff6060" : "#86b6c8") + ">· " + words + "</color></size>", RichLabel);
                     else GUILayout.Label(PanelLook.Tag(11) + (one.Player ? "<color=#ffe08a>You" + (one.Kind == "ask" ? " asked" : one.Kind == "tell" ? " told it" : "") + ":</color> " : "<color=#8fd8ff>AI:</color> ") + words + "</size>", RichLabel);
                 }
-                // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (while empty, words that agree with the status: an AI here, connected or idle, or upstream's last word)
+                // FORK: cs07 -- while empty, words that agree with the status: an AI here, connected or idle, or upstream's last word
                 PanelLook.EndConversation(middle.Count, status == AiStatus.State.Connected || status == AiStatus.State.Idle ? "What you say to the AI, and what it does, shows here" : lastActivity, RichLabel);
-                // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (upstream's note under the box while a message waits, "the AI will see this in a moment" ...,
-                // left out: the bridge's "Got it" line in the middle says the same, the owner's choice answer 3)
+                // FORK: cs07 -- upstream's note under the box while a message waits, "the AI will see this in a moment" ...,
+                // left out: the bridge's "Got it" line in the middle says the same
                 Event key = Event.current;
                 bool mine = GUI.GetNameOfFocusedControl() == SayBox;
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the box: Enter sends, Shift+Enter starts a new line; as wide as the panel and
-                // wrapping, scrolling past about six lines, in the chosen font and size, up to the 600 characters the chat keeps; Ask and Tell below it, on the row described below)
+                // FORK: cs05 -- the box: Enter sends, Shift+Enter starts a new line; as wide as the panel and
+                // wrapping, scrolling past about six lines, in the chosen font and size, up to the 600 characters the chat keeps; Ask and Tell below it, on the row described below
                 if (mine && key.type == EventType.KeyDown && !key.shift && (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.KeypadEnter || key.character == '\n')) { key.Use(); SayToAi("say"); }
                 else if (mine && key.type == EventType.KeyDown && key.keyCode == KeyCode.Escape) { key.Use(); GUIUtility.keyboardControl = 0; }
                 draft = PanelLook.TypingBox(draft, SayBox, GUI.skin.textArea, RichLabel);
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (one row, each button as wide as its words: Pause AI on the left, Take controls in the
-                // middle, the owner: "Put the take control in middle area on that line of buttons", Ask and Tell on the right; upstream had Pause AI and Take controls on a row of
-                // their own, full width)
+                // FORK: cs05 -- one row, each button as wide as its words: Pause AI on the left, Take controls in the
+                // middle, Ask and Tell on the right; upstream had Pause AI and Take controls on a row of
+                // their own, full width
                 GUILayout.BeginHorizontal();
                 if (GUILayout.Button(AiEnabled ? "Pause AI" : "Resume AI", GUILayout.ExpandWidth(false)))
                 {
@@ -607,55 +634,57 @@ namespace AIBridge
                     Note(AiEnabled ? "player resumed AI control" : "player paused AI control");
                 }
                 GUILayout.FlexibleSpace();
-                // FORK: cs16 -- CustomCodeDoc/change-sets/cs16-take-controls-confirm.md (asks Yes / No first, on the row below, the owner: "When someone pushes the Take Control, have a prompt of Yes / Not to confim
-                // they want to take control"; upstream: the controls taken at once)
+                // FORK: cs16 -- asks Yes / No first, on the row below, to confirm the player wants to take control; upstream: the
+                // controls taken at once
                 if (Pilot.Autopilot.Engaged && GUILayout.Button("Take controls", GUILayout.ExpandWidth(false))) TakeControls.Ask();
-                // FORK: cs12 -- CustomCodeDoc/change-sets/cs12-tracking-station-and-map.md (Map / Ship in flight, the game's map view, beside Take controls)
+                // FORK: cs12 -- Map / Ship in flight, the game's map view, beside Take controls
                 Api.TrackingApi.MapButton();
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button(new GUIContent("Ask", "A question: the AI answers and goes on with what it is doing."))) SayToAi("ask");
                 if (GUILayout.Button(new GUIContent("Tell", "An instruction: the AI does it, changing what it is doing if need be."))) SayToAi("tell");
                 GUILayout.EndHorizontal();
-                // FORK: cs16 -- CustomCodeDoc/change-sets/cs16-take-controls-confirm.md (the question's row, while asked; Yes takes the controls as upstream's button did)
+                // FORK: cs16 -- the question's row, while asked; Yes takes the controls as upstream's button did
                 if (TakeControls.Row(RichLabel))
                 {
                     Pilot.Autopilot.Disengage("player took the controls");
                     Note("player took the controls");
                 }
                 // (the AI is not to leave the player in silence: see Api.Company)
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (a thin line between the talking and the settings, the owner's choice answer 9)
+                // FORK: cs05 -- a thin line between the talking and the settings
                 PanelLook.Divider();
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the toggle wide enough that its mark does not run into its words, the words level with
-                // its mark, the owner: "center the text 'never silent..' on the button"; their size; the words shorter, the owner: "change it to Update every 20 seconds", "Do not need
-                // all the wording"; upstream: "never silent: says what it is doing, about every 20 s")
-                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (the Realtime AI switch beside it, green when on: the game runs on in real time; off, AI Freeze, in a new game, the owner: "Can we put the option turned off next to the Update every 20 seconds"; upstream: one toggle, the whole row;
-                // the words "AI Update 20s", the owner: "Can you change "20 seconds" to "20 s"", "Also change to "AI Update Every 20s"", "Note change to "AI Update 20s"")
+                // FORK: cs05 -- the toggle wide enough that its mark does not run into its words, the words level with
+                // its mark; their size; the words shorter; upstream: "never silent: says what it is doing, about every 20 s"
+                // FORK: cs15 -- the Realtime AI switch beside it, green when on: the game runs on in real time; off, AI Freeze, in a new game; upstream: one toggle, the whole row;
+                // the words "AI Update 20s"
                 bool talks = PanelLook.TogglePair(Api.Company.On, PanelLook.Tag(11) + "AI Update " + Mathf.RoundToInt(Api.Company.Every) + "s</size>",
                     Api.RealtimeAi.On, PanelLook.Tag(11) + "Realtime AI</size>", Api.RealtimeAi.Tip, RichLabel, out bool realtime);
-                // (a line in the panel's middle when "AI Update 20s" is switched, as Realtime AI's switch says, the owner: "Also display a message when the "AI Update 20s"
-                // button is clicked just like the "Realtime AI" button")
+                // (a line in the panel's middle when "AI Update 20s" is switched, as Realtime AI's switch says)
                 if (talks != Api.Company.On)
                 {
                     Api.Company.Set(talks, Api.Company.Every);
                     Note("AI Update " + Mathf.RoundToInt(Api.Company.Every) + "s: switched " + (talks ? "on (the AI says what it is doing about every " + Mathf.RoundToInt(Api.Company.Every) + " s)" : "off (no reminders to the AI to say what it is doing)"));
                 }
-                // FORK: cs27 -- CustomCodeDoc/change-sets/cs27-multiplayer-lmp.md (connected to a LunaMultiplayer server, Realtime AI stays on)
+                // FORK: cs27 -- connected to a LunaMultiplayer server, Realtime AI stays on
                 if (!realtime && Api.RealtimeAi.On && Api.Multiplayer.Connected) Note("Realtime AI stays on while connected to the LunaMultiplayer server: the game is never held for the AI");
                 else if (realtime != Api.RealtimeAi.On) Api.RealtimeAi.Set(realtime, Api.RealtimeAi.CapS, "in the panel");
-                // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the size; upstream's reminder of how to bring the panel back left out, the owner: "Do not think
-                // this is needed" (the x button's own tooltip says it); the bridge's port, from the heading, on the left, the count of commands on the right, the owner: "mv the
-                // command to the right side and keep port to the left. Also Upper case Port and Command")
+                // FORK: cs67 (r4) -- the Simulation switch below them, while a game of one's own is loaded (not while connected to a server)
+                Api.SimulationApi.PanelRow(RichLabel);
+                // FORK: cs05 -- the size; upstream's reminder of how to bring the panel back left out (the x button's own tooltip
+                // says it); the bridge's port, from the heading, on the left, the count of commands on the right, "Port" and
+                // "Command" capitalized
                 GUILayout.BeginHorizontal();
                 if (server != null) GUILayout.Label(PanelLook.Tag(10) + "<color=#909090>Port " + server.Port + "</color></size>", PanelLook.OneLine(RichLabel), GUILayout.ExpandWidth(false));
                 GUILayout.FlexibleSpace();
                 GUILayout.Label(PanelLook.Tag(10) + "<color=#909090>" + callCount + (callCount == 1 ? " Command" : " Commands") + "</color></size>", PanelLook.OneLine(RichLabel), GUILayout.ExpandWidth(false));
                 GUILayout.EndHorizontal();
             }
-            // FORK: cs06 -- CustomCodeDoc/change-sets/cs06-version-in-the-panel.md (the fork's version at the left of the title bar, the build's time at its right, both small)
-            BuildInfo.DrawTitleBar(PanelWide, RichLabel);
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the corners that resize the panel: before the carrying, which would take the click)
+            // FORK: cs06 -- the fork's version at the left of the title bar, the build's time at its right, both small
+            // FORK: cs67 (r4) -- while Simulation mode is on, an orange SIMULATION where the build's time goes (left out meanwhile)
+            BuildInfo.DrawTitleBar(Api.SimulationApi.On ? 0f : PanelWide, RichLabel);
+            Api.SimulationApi.DrawTitleTag(PanelWide, RichLabel);
+            // FORK: cs05 -- the corners that resize the panel: before the carrying, which would take the click
             PanelLook.ResizeCorner(ref window, panelHigh, collapsed);
-            // FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md (the tooltip of what the pointer is over, drawn over the panel last: the game's skin draws none)
+            // FORK: cs05 -- the tooltip of what the pointer is over, drawn over the panel last: the game's skin draws none
             PanelLook.DrawTooltip(panelHigh);
             // Carried by any part of it that is not a button or the box (Pointer does the carrying). By hand: the game's
             // own way of it, GUI.DragWindow, is what made the panel blink while it was dragged (see where it is drawn).

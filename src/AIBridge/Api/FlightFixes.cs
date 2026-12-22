@@ -49,7 +49,7 @@
 //   reads curr_rate), and the bridge refuses staging while it is above 1x on rails. Now the
 //   warp's reply waits until the rate is 1x and the craft is off rails (WaitWarpDown, at most
 //   5 s), and a plan's staging step waits out a warp that still slows (PlanGuards).
-//   FORK: cs14 -- CustomCodeDoc/change-sets/cs14-autopilot-fixes.md
+//   FORK: cs14
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections;
@@ -66,6 +66,16 @@ namespace AIBridge.Api
         static Guid dvVessel;
         static double dvActual = double.NaN, dvVac = double.NaN;
         static float dvAt = -1000f;
+        // FORK: R4-132 (r4) -- since when the game's totals have read 0 after a whole reading above 0 (-1: they do not)
+        static float dvZeroSince = -1f;
+
+        /// <summary>
+        /// R4-132: a total that drops to 0 from a reading above 0 is believed only once it has stayed 0 for this many real seconds.
+        /// When the craft changes (a landing deploying its legs) the game clears its totals before its simulation starts, so for a
+        /// frame or so they read 0 with no simulation running: a plan's abort_if dv_left_below 100 stopped a powered landing at 106 m
+        /// (940 m/s left) and the lander crashed. A real end of fuel still reads 0, this much later.
+        /// </summary>
+        public const float ZeroHoldS = 2f;
 
         /// <summary>
         /// The craft's delta-v totals (actual, vacuum) when the game last had them whole: read now if its simulation is not
@@ -79,7 +89,17 @@ namespace AIBridge.Api
             if (dv == null || !dv.IsReady) return false;
             if (!dv.SimulationRunning)
             {
-                dvVessel = v.id; dvVac = dv.TotalDeltaVVac; dvActual = InAir(v) ? dv.TotalDeltaVActual : dvVac; dvAt = Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
+                double vacNow = dv.TotalDeltaVVac, actualNow = InAir(v) ? dv.TotalDeltaVActual : vacNow;
+                // FORK: R4-132 (r4) -- a sudden 0 held back for ZeroHoldS, the last whole reading given meanwhile
+                bool zero = vacNow < 0.5 && actualNow < 0.5;
+                if (zero && dvVessel == v.id && dvVac >= 0.5 && now - dvAt <= 60f)
+                {
+                    if (dvZeroSince < 0f) dvZeroSince = now;
+                    if (now - dvZeroSince < ZeroHoldS) { actual = dvActual; vac = dvVac; return true; }
+                }
+                else if (!zero) dvZeroSince = -1f;
+                dvVessel = v.id; dvVac = vacNow; dvActual = actualNow; dvAt = now;
             }
             else if (dvVessel != v.id || Time.realtimeSinceStartup - dvAt > 60f) return false;
             actual = dvActual; vac = dvVac;
@@ -227,7 +247,7 @@ namespace AIBridge.Api
 
         /// <summary>The note after RateInPhysics: why, and the rate the game now runs at.</summary>
         public static string WhyRate(Vessel v) =>
-            "on-rails warp was not allowed or would not burn here (" + Refusal(v, 0) + "), used physics warp: " + Math.Round(TimeWarp.CurrentRate, 1) + "x";
+            "on-rails warp was not allowed or would not burn here (" + Refusal(v, 0) + "), used physics warp: running at " + Math.Round(TimeWarp.CurrentRate, 1) + "x as measured now (rate_x is the step set; the game runs slower when it cannot keep up)";   // FORK: R4-170 (r4) test note (check T1)
 
         /// <summary>Whether the game now runs a physics warp (above 1x in its physics mode): a warp by rate's reply then says why.</summary>
         public static bool InPhysicsWarp => TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.LOW;
@@ -302,28 +322,26 @@ namespace AIBridge.Api
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs14, F11 and F12 (the owner: "Let us go with 1
-//                     and 2": the science archive, then the autopilot's fixes).
+// 2026-12-02 - 1.0.0: First version, change set cs14, F11 and F12 (the science archive first,
+//                     then the autopilot's fixes).
 // 2026-12-02 - 1.1.0: From Flight 13's report: the vacuum delta-v above the air (StageDv, in
 //                     DeltaV); F14, physics warp that runs (PhysicsWarp, Burning,
 //                     RateInPhysics, WhyRate, ModeName); WhyPhysics says how fast game time ran.
-// 2026-12-02 - 1.2.0: From Flights 14 and 14-2 (the owner: "Yes fix the cs14 warp mode", "Please
-//                     move forward with the changes and fixes"): StopAutoWarp (F17, two "warp
-//                     to" routines at once and the game's error); InPhysicsWarp, for the warp by
-//                     rate's note whenever it is physics warp; SettleAfterBurn waits for the
-//                     craft's control state after a throttle cut (CutJustNow); PhysicsWarp
-//                     withdraws a "warp to" not yet begun.
-// 2026-12-03 - 1.3.0: From the test bench's T1 and T1b (the owner: "Yes let us fix and review the
-//                     warp bug and code"): a warp by rate under thrust went on rails and the burn
-//                     stopped, since Burning was read after the game had put the craft on rails
-//                     (NavApi now reads it before, and goes to physics warp at once). RateSet: the
-//                     rate set, for the reply (the game's rate eases to it). PhysicsSteps: for the
-//                     wait's snapshot after a guard's safe stop.
+// 2026-12-02 - 1.2.0: From Flights 14 and 14-2 (the cs14 warp mode fixed): StopAutoWarp (F17,
+//                     two "warp to" routines at once and the game's error); InPhysicsWarp, for
+//                     the warp by rate's note whenever it is physics warp; SettleAfterBurn waits
+//                     for the craft's control state after a throttle cut (CutJustNow);
+//                     PhysicsWarp withdraws a "warp to" not yet begun.
+// 2026-12-03 - 1.3.0: From the test bench's T1 and T1b (the warp bug fixed and reviewed): a warp
+//                     by rate under thrust went on rails and the burn stopped, since Burning was
+//                     read after the game had put the craft on rails (NavApi now reads it before,
+//                     and goes to physics warp at once). RateSet: the rate set, for the reply (the
+//                     game's rate eases to it). PhysicsSteps: for the wait's snapshot after a
+//                     guard's safe stop.
 // 2026-12-03 - 1.4.0: From the test bench's batch 3 (4a, 4e): ThrottleSet, the throttle as set for
 //                     the wait's snapshot, the watched value and the vessel's summary (on rails
 //                     the craft's control state reads 0 although the AI holds 10%; after a plan's
 //                     last step it read the frame before's 100%).
-// 2026-12-03 - 1.5.0: F24 (8c's flight LMP-001; the owner: "Also work on fixing the bugs and next
-//                     items ion the list"): WarpEasing and WaitWarpDown, so a warp's reply waits
-//                     for the game's rate to ease to 1x and the craft to come off rails.
+// 2026-12-03 - 1.5.0: F24 (test flight LMP-001): WarpEasing and WaitWarpDown, so a warp's reply
+//                     waits for the game's rate to ease to 1x and the craft to come off rails.
 //-------------------------------------------------------------------------------------/

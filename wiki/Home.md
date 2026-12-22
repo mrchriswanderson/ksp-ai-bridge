@@ -2,7 +2,7 @@
 
 An AI designs, launches, flies and lands rockets in Kerbal Space Program 1 while you watch. The short version is on the repository's front page.
 
-This is the fork's wiki: upstream's pages, changed where this build differs, and pages of its own (*new* below). It describes the build of 2026-12-05 13:46 (`20261205134614` in the main game, `20261205134620` in the second: the same code, built once for each), the one whose time the game's AI Bridge panel shows at its foot ("build 26-12-05 13:46") and `ksp_status` gives as `bridge_build`. Where a tool's description says more than these pages, it may describe a newer build than the game has.
+This is the fork's wiki: upstream's pages, changed where this build differs, and pages of its own (*new* below). [About this fork](About-this-fork.md) says what differs from upstream and where each change is in the code. It describes the build of 2026-12-07 07:32 (`20261207073217`: one build, the same in both games), the one whose time the game's AI Bridge panel shows at its foot ("build 26-12-07 07:32") and `ksp_status` gives as `bridge_build`. Where a tool's description says more than these pages, it may describe a newer build than the game has.
 
 **Setting up**
 
@@ -26,12 +26,12 @@ This is the fork's wiki: upstream's pages, changed where this build differs, and
 **The craft in the air**
 
 * [Structure and strain](Structure-and-strain.md): how well a craft is holding together, measured and estimated
-* [The air](The-air-and-the-radio.md#the-air-ksp_air): what the air is doing to a craft, steadying it or upsetting it (`ksp_air`)
+* [The air](The-air.md): what the air is doing to a craft, steadying it or upsetting it (`ksp_air`)
 * The weather: wind, storms and the launch go / no go (`ksp_weather`, in [Tools and autopilots](Tools-and-autopilots.md))
 
 **Radio**
 
-* [The radio](The-air-and-the-radio.md#the-radio-ksp_comms): how far a craft's aerials reach, and whether it is heard from each world (`ksp_comms`)
+* [The radio](The-radio.md): how far a craft's aerials reach, and whether it is heard from each world (`ksp_comms`)
 
 **For the AI flying** (*new*)
 

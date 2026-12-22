@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace AIBridge.Pilot
 {
@@ -59,7 +60,7 @@ namespace AIBridge.Pilot
         {
             atUT = fromUT;
             if (span <= 0 || double.IsNaN(span) || double.IsInfinity(span)) return (a.getRelativePositionAtUT(fromUT) - b.getRelativePositionAtUT(fromUT)).magnitude;
-            const int samples = 180;
+            int samples = span > 864000.0 ? 1440 : 180;   // FORK: R4-372 (r4) -- finer over a leg round the Sun (days, not minutes)
             double best = double.MaxValue;
             for (int n = 0; n <= samples; n++)
             {
@@ -77,6 +78,43 @@ namespace AIBridge.Pilot
             }
             atUT = (lo + hi) / 2.0;
             return (a.getRelativePositionAtUT(atUT) - b.getRelativePositionAtUT(atUT)).magnitude;
+        }
+
+        /// <summary>FORK: R4-271 (r4) -- every close pass of two orbits in a span, in time order: each local minimum of their distance
+        /// under <paramref name="maxDist"/>, as (UT, metres). A phasing orbit meets the target once per turn; the closest of them is not
+        /// always the first (a rendezvous read "3 m" for a meet 1,850 s after a first pass at 100 m).</summary>
+        public static List<KeyValuePair<double, double>> Passes(Orbit a, Orbit b, double fromUT, double span, double maxDist, int samples = 720)
+        {
+            var list = new List<KeyValuePair<double, double>>();
+            if (span <= 0 || double.IsNaN(span) || double.IsInfinity(span)) return list;
+            Func<double, double> dist = t => (a.getRelativePositionAtUT(t) - b.getRelativePositionAtUT(t)).sqrMagnitude;
+            double step = span / samples;
+            double prev = dist(fromUT), here = dist(fromUT + step);
+            for (int n = 1; n < samples; n++)
+            {
+                double next = dist(fromUT + (n + 1) * step);
+                if (here <= prev && here <= next)
+                {
+                    double lo = fromUT + (n - 1) * step, hi = fromUT + (n + 1) * step;
+                    for (int k = 0; k < 36; k++)
+                    {
+                        double m1 = lo + (hi - lo) / 3.0, m2 = hi - (hi - lo) / 3.0;
+                        if (dist(m1) < dist(m2)) hi = m2; else lo = m1;
+                    }
+                    double at = (lo + hi) / 2.0, d = Math.Sqrt(dist(at));
+                    if (d < maxDist) list.Add(new KeyValuePair<double, double>(at, d));
+                }
+                prev = here; here = next;
+            }
+            return list;
+        }
+
+        /// <summary>FORK: R4-271 (r4) -- a dv rounded so that a small one still shows: 3 places under 0.1 m/s, 2 under 10, 1 above
+        /// (a 0.24 m/s rendezvous burn read "about 0 m/s given", a 0.14 m/s node "0.1").</summary>
+        public static double DvRound(double x)
+        {
+            double a = Math.Abs(x);
+            return Math.Round(x, a < 0.1 ? 3 : a < 10 ? 2 : 1);
         }
 
         /// <summary>Spherical interpolation between two directions. (KSP's own Vector3d.Slerp is a dead native stub.)</summary>

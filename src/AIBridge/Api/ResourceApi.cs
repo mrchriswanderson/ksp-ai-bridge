@@ -2,14 +2,12 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/ResourceApi.cs
-// Version: 1.0.2
-// Changed: 2026-12-05 05:03:40 AM PST
+// Version: 1.1.1
+// Changed: 2026-12-06 01:05:00 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs34 (CustomCodeDoc/change-sets/cs34-resource-transfer.md; the owner: "So can we create a
-//   new cs for refueling in KSP AI Bridge?", then "Please code now and deploy"). Moving a
-//   resource between the tanks of the craft flown, as the game's own In/Out buttons do,
-//   read in the game's code (UIPartActionResourceTransfer.UpdateItem): each frame each
+//   cs34, refueling. Moving a resource between the tanks of the craft flown, as the game's own
+//   In/Out buttons do, read in the game's code (UIPartActionResourceTransfer.UpdateItem): each frame each
 //   receiving tank takes at most a twentieth of its capacity per game second, limited by
 //   what the givers have and by its room; Part.TransferResource puts it into the receiver
 //   and drains it from the giver. The buttons' rules (UIPartActionController.ShowTransfers,
@@ -22,18 +20,22 @@
 //                         with resource, each tank.
 //     resource_transfer   starts a transfer of one or more resources, run each frame by
 //                         Tick (from RealtimeAi.Tick); a flight event at its end. leave keeps
-//                         a reserve in the givers (a test player's note for the station's rules).
+//                         a reserve in the givers (a tester's note for the station's rules).
 //     resource_stop       ends it.
 //   A tank whose flow the player switched off in its window neither gives nor takes.
 //   Under LunaMultiplayer the game flying the craft sends its resources every 2.5 s
 //   (VesselResourceSystem); resource_transfer is refused while spectating (Multiplayer's
 //   FliesTheShip).
-// 2026-12-05 - 1.0.1: The LunaMultiplayer note corrected (lmp-time-and-subspaces.md, read in LMP's
-//                     code): the server keeps at most one resource update per craft every 2.5 s, so
-//                     stay docked about 6 s; a player behind in time sees the amounts only later.
-// 2026-12-05 - 1.0.2: The "transfer done" line printed once in the panel, not twice (a test player,
+// 2026-12-05 - 1.0.1: The LunaMultiplayer note corrected (read in LMP's code): the server keeps
+//                     at most one resource update per craft every 2.5 s, so stay docked about
+//                     6 s; a player behind in time sees the amounts only later.
+// 2026-12-05 - 1.0.2: The "transfer done" line printed once in the panel, not twice (test
 //                     flight 008): the flight log's line is shown there already; the note kept
 //                     in the bridge's activity record only.
+// 2026-12-06 - 1.1.0: resource_flow, the flow lock (r2 plan A1, cs39 #13; the rule: no kerbal
+//                     dies, so a docked lifeboat's batteries are kept full): a resource's flow switched
+//                     off or on in parts or a whole craft, as the green toggle in the part's window;
+//                     LunaMultiplayer sends the flow state with the craft's resources.
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -54,6 +56,7 @@ namespace AIBridge.Api
             Rpc.Sync("resources", "The flown craft's resources: totals, by the craft each part came from before a dock, and with resource each tank. params: {resource}", List);
             Rpc.Sync("resource_transfer", "Move a resource between the flown craft's tanks as the game's In/Out buttons do, at their rate. params: {resource (one or a list), from, to (part ids, names or titles, or lists of them), from_craft, to_craft (a craft the parts came from, as resources names it), amount (units; default as much as fits), leave (units, or a percentage such as \"50%\", kept in the givers)}", Transfer);
             Rpc.Sync("resource_stop", "End a running resource transfer. params: {}", Stop).AlwaysAllowed = true;
+            Rpc.Sync("resource_flow", "Lock (on=false) or unlock (on=true) a resource's flow in parts of the flown craft, as the green toggle in the part's window: a locked tank neither gives nor takes (no engine, light or transfer drains it; it does not charge or fill either). params: {resource (one or a list), parts (ids, names or titles), craft (a craft the parts came from, as resources names it), on (true or false)}", FlowCmd);
         }
 
         // ------------------------------------------------------------------ the craft each part came from
@@ -501,6 +504,74 @@ namespace AIBridge.Api
             f.Moved += taken;
         }
 
+        // ------------------------------------------------------------------ the flow lock (1.1.0)
+
+        /// <summary>Lock or unlock a resource's flow in the named parts or a whole craft (PartResource.flowState).</summary>
+        static object FlowCmd(Args a)
+        {
+            Vessel v = FlightApi.Active();
+            List<string> names = a.Strings("resource");
+            if (names.Count == 0) throw new ApiException("Say which resource: resource (ElectricCharge, LiquidFuel, MonoPropellant ..., or a list of them).");
+            if (!a.Has("on")) throw new ApiException("Say on=false to lock the flow (the tanks neither give nor take) or on=true to let it flow again.");
+            bool on = a.Bool("on", true);
+            List<Group> groups = Groups(v);
+            var crafts = new List<string>();
+            // neither parts nor craft: the whole craft
+            List<Part> parts = a.Strings("parts").Count == 0 && string.IsNullOrEmpty(a.Str("craft"))
+                ? new List<Part>(v.parts) : Side(v, groups, a, "parts", "craft", crafts);
+
+            // FORK: r2 (review finding A1) -- locking every ElectricCharge tank leaves the probe cores and SAS without
+            // power (the craft not controllable, no signal); refuse it unless force=true
+            if (!on && !a.Bool("force", false))
+                foreach (string name in names)
+                {
+                    PartResourceDefinition d = Definition(name);
+                    if (d.name != "ElectricCharge") continue;
+                    bool left = false;
+                    foreach (Part p in v.parts)
+                    {
+                        PartResource r = p.Resources.Get(d.id);
+                        if (r != null && r.flowState && r.amount > 0.01 && !parts.Contains(p)) { left = true; break; }
+                    }
+                    if (!left)
+                        throw new ApiException("That would lock every charged ElectricCharge tank on " + v.vesselName + ": its probe cores, SAS and antennas would have no power (not controllable, no signal). Leave one battery unlocked (parts=...), or say force=true.");
+                }
+
+            var tanks = new List<object>();
+            int changed = 0;
+            foreach (string name in names)
+            {
+                PartResourceDefinition d = Definition(name);
+                foreach (Part p in parts)
+                {
+                    PartResource r = p.Resources.Get(d.id);
+                    if (r == null) continue;
+                    bool was = r.flowState;
+                    r.flowState = on;
+                    if (was != on) changed++;
+                    string craft = null;
+                    foreach (Group g in groups) if (g.Parts.Contains(p)) { craft = g.Name; break; }
+                    var t = new JObj().Add("id", p.flightID).Add("part", p.partInfo.title).Add("resource", d.name)
+                        .Add("amount", R(r.amount)).Add("max", R(r.maxAmount)).Add("flow", on ? "on" : "locked")
+                        .Add("changed", was != on);
+                    if (craft != null) t.Add("craft", craft);
+                    tanks.Add(t);
+                }
+            }
+            if (tanks.Count == 0)
+                throw new ApiException("None of those parts holds " + string.Join(" or ", names.ToArray()) + ": see ksp_resources list with resource for the tanks.");
+
+            string what = (on ? "flow on" : "flow locked") + " in " + tanks.Count + " tank(s)" + (changed < tanks.Count ? " (" + (tanks.Count - changed) + " already so)" : "");
+            var o = new JObj().Add("result", what).Add("tanks", tanks);
+            o.Add("note", on
+                ? "These tanks give and take again (engines, lights, transfers, charging)."
+                : "A locked tank neither gives nor takes: nothing drains it, and it does not charge or fill either. Unlock it (on=true) to use it.");
+            if (Multiplayer.Connected)
+                o.Add("multiplayer", "LunaMultiplayer sends the flow state with this craft's resources (every 2.5 s); it stays with the craft through the other games' reloads, an undock and a redock, as part of each tank's saved state.");
+            BridgeHost.Instance?.Note(what + " (" + string.Join(", ", names.ToArray()) + ")", false);
+            return o;
+        }
+
         static void End(Job j, string why)
         {
             if (job == j) job = null;
@@ -509,12 +580,15 @@ namespace AIBridge.Api
             string text = (why == null ? "transfer done: " : "transfer " + why + ": ") + string.Join(", ", bits.ToArray()) + " from " + j.FromName + " to " + j.ToName;
             if (Multiplayer.Connected) text += "; the other players at your time see the new amounts within a few seconds: stay docked about 6 s";
             // (the flight log's line is the panel's: it shows every flight-log line as the game's news, so a panel note too
-            // printed it twice, a test player's flight 008. Kept in the bridge's activity record only.)
+            // printed it twice, test flight 008. Kept in the bridge's activity record only.)
             try { Autopilot.I.Log.Add(text); } catch (Exception) { }
             BridgeHost.Instance?.Note(text, false);
         }
     }
 }
 
-// 2026-12-05 - 1.0.0: First version, change set cs34 (the owner: "Please code now and deploy";
-//                     leave from a test player's note for the station's reserve rules).
+// 2026-12-05 - 1.0.0: First version, change set cs34 (leave from a tester's note for the
+//                     station's reserve rules).
+// 2026-12-06 - 1.1.0: resource_flow, the flow lock (r2 plan A1, cs39 #13).
+// 2026-12-06 - 1.1.1: flow refuses to lock the last charged ElectricCharge tank without
+//                     force=true (review finding A1's test: the depot lost control and signal).

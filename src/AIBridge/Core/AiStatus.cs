@@ -8,7 +8,7 @@
 // Notes:
 //   Whether an AI is connected, told in one place for the panel's heading, the chat's
 //   "Got it" line and the toolbar button's letters, each in the status's color: green
-//   connected, grey idle, red not connected (the owner, 2026-12-02); orange paused by the
+//   connected, grey idle, red not connected (2026-12-02); orange paused by the
 //   player, red offline, as upstream had them. An AI is known only by what its server
 //   does (its commands, its asking after the player's words), never by a check made with
 //   tools/rpc, so those do not make it look connected. An AI's MCP server also says it is
@@ -16,9 +16,9 @@
 //   session open stays grey, and red means no AI session is open. While the game is held
 //   for the AI's thinking (AI Freeze, with Realtime AI off: change set cs15), the heading
 //   says so after the status.
-//   FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md
-//   FORK: cs08 -- CustomCodeDoc/change-sets/cs08-ai-still-here.md
-//   FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md
+//   FORK: cs07
+//   FORK: cs08
+//   FORK: cs15
 //-------------------------------------------------------------------------------------/
 using System;
 using UnityEngine;
@@ -97,7 +97,7 @@ namespace AIBridge
             }
         }
 
-        /// <summary>The bridge's own lines in the middle that say no AI is there, shown in red (the owner's choice answer 4).</summary>
+        /// <summary>The bridge's own lines in the middle that say no AI is there, shown in red.</summary>
         public static bool Alarm(string line) => line != null && (line.StartsWith("Got it, but no AI", StringComparison.Ordinal)
             || line.StartsWith("Your message is still waiting", StringComparison.Ordinal));
 
@@ -109,9 +109,9 @@ namespace AIBridge
         static State painted;
 
         /// <summary>
-        /// The toolbar button's letters in the status's color (the owner: "Red 'AI' letter when not connected", "Green when
-        /// connected"). The picture is upstream's own (BridgeHost.LauncherIcon); only the color of its drawn pixels changes,
-        /// and only when the status does.
+        /// The toolbar button's letters in the status's color: red "AI" letters when not connected, green when connected.
+        /// The picture is upstream's own (BridgeHost.LauncherIcon); only the color of its drawn pixels changes, and only
+        /// when the status does.
         /// </summary>
         public static void Paint(Texture2D icon, State state)
         {
@@ -132,19 +132,16 @@ namespace AIBridge
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs07 (the owner: "We can use color, for the
-//                     status, and have Green for connected and Red for not connected and
-//                     Grey for Idle"; "Why is it saying idle when the AI is not connected?";
-//                     "have the Icon in the upper right match the color of the status").
-// 2026-12-02 - 1.1.0: the owner's choice: "Bridge offline" (answer 5); the two "no AI"
-//                     lines in red (Alarm, answer 4); an AI's server saying it is still there
-//                     (chat_here, cs08, answer 2): Present, and grey while it does.
-// 2026-12-02 - 1.2.0: The heading says when the game is paused while the AI thinks (cs15;
-//                     the owner: "For thinking").
+// 2026-12-02 - 1.0.0: First version, change set cs07: the status in color, green for
+//                     connected, red for not connected and grey for idle; not "idle" while
+//                     no AI is connected; the toolbar icon in the status's color.
+// 2026-12-02 - 1.1.0: "Bridge offline"; the two "no AI" lines in red (Alarm); an AI's
+//                     server saying it is still there (chat_here, cs08): Present, and grey
+//                     while it does.
+// 2026-12-02 - 1.2.0: The heading says when the game is paused while the AI thinks (cs15).
 // 2026-12-02 - 1.2.1: Its words "AI Freeze: game paused while the AI thinks" (Realtime AI on
-//                     now means real time; the owner: "no AI Freeze happens when green").
-// 2026-12-02 - 1.2.2: "AI Connected", the C upper case (cs07; the owner: "Can you change the
-//                     working from "AI connected" to "AI Connected" with uppercase "c"").
+//                     now means real time: no AI Freeze while green).
+// 2026-12-02 - 1.2.2: "AI Connected", the C upper case (cs07), where it read "AI connected".
 // 2026-12-03 - 1.2.3: The heading says "game slowed to 0.25x" for a slow hold (cs15's
 //                     auto_pause), "game paused" otherwise.
 //-------------------------------------------------------------------------------------/

@@ -46,8 +46,8 @@ namespace AIBridge.Api
         /// <summary>Whether something asked of the AI is in hand just now.</summary>
         public static bool AtWork => atWork;
 
-        // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (for the panel's status and the toolbar button's color, AiStatus: how long since an AI's
-        // server was last seen, and whether one of its commands is running or it is listening for the player)
+        // FORK: cs07 -- for the panel's status and the toolbar button's color, AiStatus: how long since an AI's
+        // server was last seen, and whether one of its commands is running or it is listening for the player
         internal static float SeenAgo => Now - aiSeenAt;
         internal static bool Busy => running.Count > 0 || ChatApi.Listening || VoiceApi.Collecting;
         // (and for the heading's middle, what it is doing now: the command it began last, in words, which of its tools it is,
@@ -111,7 +111,7 @@ namespace AIBridge.Api
             if (ChatApi.Listening || VoiceApi.Collecting) line = "Got it: the AI has your message now.";
             else if (running.Count > 0) line = "Got it: the AI will see this as soon as its present command returns.";
             else if (now - aiSeenAt < 30f) line = "Got it: the AI will see this with its next command.";
-            // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (an AI seen in the last 5 minutes is idle, as the panel's heading says, not gone)
+            // FORK: cs07 -- an AI seen in the last 5 minutes is idle, as the panel's heading says, not gone
             else if (AiStatus.Present) line = "Got it: the AI is idle just now. It will see this with its next command.";
             else line = "Got it, but no AI is connected just now. It will see this when one is.";
             Say(line);
@@ -150,11 +150,11 @@ namespace AIBridge.Api
                 if (doing.Length == 0) doing = "using " + (a.Str("tool") ?? "a command");
                 if (doing.Length > 80) doing = doing.Substring(0, 80);
                 if (!atWork) { atWork = true; beganAt = now; did.Clear(); own = 0; }
-                // FORK: cs15 -- CustomCodeDoc/change-sets/cs15-realtime-ai.md (AI Freeze: one of the AI's tools has begun, so a game held while it thought goes on at once, and a gap run on is logged)
+                // FORK: cs15 -- AI Freeze: one of the AI's tools has begun, so a game held while it thought goes on at once, and a gap run on is logged
                 RealtimeAi.Wake(a.Str("tool"));
                 running[id] = doing;
                 runningSince[id] = now;
-                // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (which tool, for the panel's heading)
+                // FORK: cs07 -- which tool, for the panel's heading
                 runningTool[id] = a.Str("tool") ?? "";
                 aiDidAt = now;
             }
@@ -163,7 +163,7 @@ namespace AIBridge.Api
                 if (running.TryGetValue(id, out string was))
                 {
                     running.Remove(id); runningSince.Remove(id);
-                    // FORK: cs07 -- CustomCodeDoc/change-sets/cs07-ai-status-colors.md (which tool, for the panel's heading)
+                    // FORK: cs07 -- which tool, for the panel's heading
                     runningTool.Remove(id);
                     did.Remove(was);
                     did.Add(was);

@@ -15,7 +15,7 @@
 //   exactly as upstream draws it. The picker also chooses what the middle shows (the
 //   flight's and the career's news among the conversation, or not) and the buttons' look
 //   (the game's, or flat).
-//   FORK: cs05 -- CustomCodeDoc/change-sets/cs05-panel-font-and-chat-box.md
+//   FORK: cs05
 //-------------------------------------------------------------------------------------/
 using System;
 using System.Collections.Generic;
@@ -151,8 +151,8 @@ namespace AIBridge
         static Texture2D flatUp, flatOver, flatDown;
 
         /// <summary>
-        /// The panel's buttons flat (the owner's choice answer 8): one plain color each, lighter under the mouse, darker
-        /// while pressed, no rim; the game's own button keeps its size, its padding and its margins.
+        /// The panel's buttons flat: one plain color each, lighter under the mouse, darker while pressed, no rim; the game's
+        /// own button keeps its size, its padding and its margins.
         /// </summary>
         static void Flatten(GUIStyle button)
         {
@@ -359,9 +359,9 @@ namespace AIBridge
         /// The box the player types into: as wide as the panel and wrapping, from two lines high up to about six, then it
         /// scrolls (with its scroll bar or the wheel). While the player types or moves the cursor by its keys, the box
         /// scrolls only as far as it must to keep the cursor in view, so a line further up can be scrolled to and edited
-        /// (the owner: "when editing in the chat window and you scroll up it then scrolls down to the last line but does not
-        /// move the cursor and it should not"); when the text grows with the box not being typed in, its end is shown. The
-        /// control's name is given here, inside the scroll area, so that it names the box and not the scroll bar.
+        /// (it used to jump back down to the last line without moving the cursor); when the text grows with the box not
+        /// being typed in, its end is shown. The control's name is given here, inside the scroll area, so that it names the
+        /// box and not the scroll bar.
         /// </summary>
         public static string TypingBox(string text, string controlName, GUIStyle textArea, GUIStyle hint)
         {
@@ -393,8 +393,8 @@ namespace AIBridge
             text = GUILayout.TextArea(text, 600, style, GUILayout.ExpandWidth(true), GUILayout.Height(boxHeight));
             if (typing && (key || text != before)) FollowCursor(style, text, line, tall - 4f);
             boxLength = text.Length;
-            // (the hint, inside the box while it is empty and not being typed in; its words, the owner: "change the text in the chat window from "say
-            // something to the AI (Enter send.." to "Send Message to AI (Shift+Enter for a new line)"")
+            // (the hint, inside the box while it is empty and not being typed in; its words "Send Message to AI (Shift+Enter
+            // for a new line)", where they were "say something to the AI (Enter send..")
             if (text.Length == 0 && GUI.GetNameOfFocusedControl() != controlName && Event.current.type == EventType.Repaint)
             {
                 Rect box = GUILayoutUtility.GetLastRect();
@@ -457,8 +457,7 @@ namespace AIBridge
         public static GUIStyle CenterLabel(GUIStyle label) { Load(); MakeRowStyles(label); return valueLabel; }
 
         /// <summary>
-        /// A thin line across the panel with a little space either side, between its sections (the owner's choice
-        /// answer 9).
+        /// A thin line across the panel with a little space either side, between its sections.
         /// </summary>
         public static void Divider()
         {
@@ -481,13 +480,12 @@ namespace AIBridge
         public static float ToggleWidth => Mathf.Max(28f, Size(22) + 8f);
 
         /// <summary>
-        /// A toggle and its words on one row, the toggle's mark level with the words (the owner: "center the text 'never
-        /// silent..' on the button", "It does not seem lined up"). The game's toggle draws its mark (a dot about 15 across)
-        /// centered about half its height down its box, the box its natural height; the words' letters, from the tops of
-        /// the capitals to the tails below the line, have their middle about 0.59 of a line down (both measured in the
-        /// game, 2026-12-02). So the words are centered in the row and the box is placed to put the mark's middle on
-        /// theirs (on their first line, when they wrap in a narrow panel). Laid out by hand, as wide as the panel, so that
-        /// both heights are known before drawing.
+        /// A toggle and its words on one row, the toggle's mark level with the words (they did not line up). The game's
+        /// toggle draws its mark (a dot about 15 across) centered about half its height down its box, the box its natural
+        /// height; the words' letters, from the tops of the capitals to the tails below the line, have their middle about
+        /// 0.59 of a line down (both measured in the game, 2026-12-02). So the words are centered in the row and the box is
+        /// placed to put the mark's middle on theirs (on their first line, when they wrap in a narrow panel). Laid out by
+        /// hand, as wide as the panel, so that both heights are known before drawing.
         /// </summary>
         public static bool ToggleRow(bool on, string words, GUIStyle label)
         {
@@ -519,8 +517,7 @@ namespace AIBridge
 
         /// <summary>
         /// Two toggles side by side on one row, each drawn as ToggleRow draws its one in half the width; returns the first,
-        /// the second in now2 (cs15: "AI Update 20s" and "Realtime AI", the owner: "Can we put the option
-        /// turned off next to the Update every 20 seconds").
+        /// the second in now2 (cs15: "AI Update 20s" and "Realtime AI", the second beside the first).
         /// </summary>
         public static bool TogglePair(bool on, string words, bool on2, string words2, string tip2, GUIStyle label, out bool now2)
         {
@@ -817,65 +814,51 @@ namespace AIBridge
 //=====================================================================================\
 // Change Log (oldest first; add new entries at the end)
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
-// 2026-12-02 - 1.0.0: First version, change set cs05 (the owner: "Can we add a pick font option
-//                     and add that as CS05 for the AI Menu").
+// 2026-12-02 - 1.0.0: First version, change set cs05: a font picker for the AI panel.
 // 2026-12-02 - 1.1.0: The size for the whole panel (the game's skin copied in the chosen font
 //                     and size: title, buttons, toggles, boxes); the Mac's own font families
 //                     offered first, and panel_look lists every font the game can see; the
 //                     panel resizable from its bottom right corner, the conversation then
-//                     scrolling with all of it kept; Reset in the picker (the owner: "the font is
-//                     for the whole window. Also can we create a resizable window?", form
-//                     a review answers 2 to 4).
+//                     scrolling with all of it kept; Reset in the picker.
 // 2026-12-02 - 1.2.0: Any corner resizes the panel; labels sit level with the buttons in their
 //                     rows (the heading, the picker); the picker roomier; the box scrolls past
 //                     about six lines; a placeholder in an empty conversation; a toggle wide
-//                     enough for its mark
-//                     (the owner: "We need the fonts and buttons to look better", "make the resize
-//                     happen from any corner", "move the build number to the right side").
+//                     enough for its mark; the build number at the right.
 // 2026-12-02 - 1.2.1: The box given the height its text needs, measured at the panel's width:
 //                     inside a scroll area Unity laid it out as one line however long the text,
-//                     so it stayed two lines high, clipped its text, and left a gap under it
-//                     (the owner: "the typing area does not work to scroll correctly"). In the
-//                     development build, panel_look takes draft and focus, to try the box.
+//                     so it stayed two lines high, clipped its text, and left a gap under it,
+//                     and did not scroll correctly. In the development build, panel_look
+//                     takes draft and focus, to try the box.
 // 2026-12-02 - 1.3.0: The middle shows what the AI did among the conversation, in time order,
-//                     and "waiting for an AI to connect" while empty (the owner: "Move the message
-//                     'Waiting for an AI to Connect' to the Middle message").
+//                     and "waiting for an AI to connect" while empty.
 // 2026-12-02 - 1.4.0: Text up to +16 (sizes to 40); in the picker each value between its two
-//                     buttons, one width for all, the buttons in columns (the owner: "The font only
-//                     goes to +8 can it go bigger?", "have the buttons ... more around the
-//                     selection but keep in alignment").
+//                     buttons, one width for all, the buttons in columns (the text went only
+//                     to +8).
 // 2026-12-02 - 1.5.0: ToggleRow, the toggle's words level with its mark; OneLine, for the
-//                     footer's port (left) and count of commands (right) (the owner: "center the
-//                     text 'never silent..' on the button and also mv the command to the
-//                     right side and keep port to the left. Also Upper case Port and
-//                     Command").
+//                     footer's port (left) and count of commands (right), "Port" and
+//                     "Command" capitalized.
 // 2026-12-02 - 1.5.1: The toggle's mark placed level with the words' letters, as measured in
-//                     the game (the owner: "It does not seem lined up"); a development build's
-//                     panel_look reports how the row was measured (dev_toggle).
+//                     the game (it did not line up); a development build's panel_look
+//                     reports how the row was measured (dev_toggle).
 // 2026-12-02 - 1.5.2: The box follows the cursor while being typed in, not the end of the
-//                     text: a line further up can be scrolled to and edited (the owner: "when
-//                     editing in the chat window and you scroll up it then scrolls down to the
-//                     last line but does not move the cursor and it should not").
-// 2026-12-02 - 1.6.0: Divider, thin lines between the panel's sections (the owner, form
-//                     a review answer 9); CenterLabel, for the heading's middle (cs07).
+//                     text: a line further up can be scrolled to and edited (it jumped back
+//                     down to the last line without moving the cursor).
+// 2026-12-02 - 1.6.0: Divider, thin lines between the panel's sections; CenterLabel, for the
+//                     heading's middle (cs07).
 // 2026-12-02 - 1.7.0: The flight's and the career's news in the middle, from the flight log,
 //                     lavender and gold among the AI's grey notes; the picker's "Middle"
 //                     (everything, no game news, conversation only) and "Buttons" (the game's,
-//                     or flat), kept with the rest and taken by panel_look (the owner, form
-//                     a review answers 6 and 8); the middle's scroll goes to its end on
-//                     each new line it shows, also once its lists are full (MiddleMark).
+//                     or flat), kept with the rest and taken by panel_look; the middle's
+//                     scroll goes to its end on each new line it shows, also once its lists
+//                     are full (MiddleMark).
 // 2026-12-02 - 1.7.1: Career news also: the roster's (cs09: hired, promoted, dismissed, back
 //                     on the roster), the buildings' (cs10: upgraded, collapsed) and the AI's
 //                     strategy changes (cs10: activated, ended).
 // 2026-12-02 - 1.8.0: TogglePair, two toggles side by side on one row: "Update every 20
-//                     seconds" and "Realtime AI" (cs15, Api.RealtimeAi; the owner: "For
-//                     thinking", then "Can we put the option turned off next to the Update
-//                     every 20 seconds").
-// 2026-12-02 - 1.8.1: The chat box's hint "Send Message to AI (Shift+Enter for a new line)"
-//                     (the owner: "change the text in the chat window from "say something to the
-//                     AI (Enter send.." to "Send Message to AI (Shift+Enter for a new line)"").
+//                     seconds" and "Realtime AI" (cs15, Api.RealtimeAi).
+// 2026-12-02 - 1.8.1: The chat box's hint "Send Message to AI (Shift+Enter for a new line)",
+//                     where it read "say something to the AI (Enter send..".
 // 2026-12-02 - 1.8.2: DrawTooltip, the panel's tooltips drawn over it at last (the game's skin
 //                     draws none); the AI Freeze line's breakdown is one, so the panel no longer
-//                     grows under the pointer (the owner: "the AI Bridge panel is expanding by it's
-//                     self while I move around").
+//                     grows under the pointer (it grew by itself as the mouse moved over it).
 //-------------------------------------------------------------------------------------/

@@ -6,10 +6,10 @@
 // Changed: 2026-12-03 07:05:48 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
-//   cs29 (CustomCodeDoc/change-sets/cs29-klaw.md; the owner's choice, "A": "Klaw
-//   support in ksp_dock (the AI flies a Klaw into a craft with no docking port, grabs it,
-//   and lets go again)"). The Klaw (ModuleGrappleNode) grabs any part it touches, read in
-//   the game's code (CheckGrappleContact, FindContactParts, SetupFSM) and its parts' configs:
+//   cs29: Klaw support in ksp_dock (the AI flies a Klaw into a craft with no docking port,
+//   grabs it, and lets go again). The Klaw (ModuleGrappleNode) grabs any part it touches,
+//   read in the game's code (CheckGrappleContact, FindContactParts, SetupFSM) and its
+//   parts' configs:
 //     armed       only once its Arm animation (ModuleAnimateGeneric, Progress 1) is done;
 //                 the module is "Disabled" until then and "Ready" after
 //     contact     a ray from its tip finds a part within captureRange (0.1 m), the tip faces
@@ -44,20 +44,35 @@ namespace AIBridge.Pilot
         /// <summary>The part to grab; null: whichever part of the target the Klaw's ray meets first.</summary>
         public Part TargetPart;
         public double MaxSpeed = 1.0, StandoffDistance = 12.0;
+        // FORK: R4-260 (r4) -- speed given: the top speed at every range (was the lowest far out, up to 8 m/s); not given: up to 5 m/s far out
+        public bool SpeedGiven;
 
-        enum State { Arm, Find, Align, Clear, Standoff, Approach }
+        enum State { Arm, Find, Align, Pulse, Clear, Standoff, Approach }
         State state = State.Arm;
         bool started, rcsWasOn, armAsked;
         string targetName = "the target", grabbedName = "";
-        double startUT, armSince = -1, lastArmProgress = -1, alignedSince = -1, rcsAccel = 0.2, clearRadius = 6, startMono, findSince = -1;
+        double startUT, armSince = -1, lastArmProgress = -1, alignedSince = -1, clearRadius = 6, startMono, findSince = -1;
         double axial, lateral, relSpeed, alignError, turnRate;
         bool turnLogged;
-        double sign = 1, checkUT = -1;
-        Vector3d checkVelocity, checkCommand;
+        // FORK: R4-260 (r4) -- which way and how hard the thrusters push, measured (as DockProgram)
+        readonly RcsPush push = new RcsPush();
+        bool stoppingDry;
+        // FORK: R4-267 (r4) -- an abort asked: brake to rest against the target, then end (as DockProgram)
+        double abortSince = -1;
         int retries;
         // The place on the hull, in the anchor part's own frame.
         Part anchor;
         Vector3 localPoint, localFacing;
+
+        /// <summary>FORK: R4-267 (r4) -- stop the grab: brake to rest against the target on the thrusters, then end.</summary>
+        public void Abort(Autopilot ap)
+        {
+            if (abortSince >= 0) return;
+            abortSince = Planetarium.GetUniversalTime();
+            ap.Log.Add("Klaw approach aborted: braking to rest against " + targetName);
+        }
+
+        public bool Aborting => abortSince >= 0;
 
         public static bool Grabbed(ModuleGrappleNode k) => k != null && k.state != null && k.state.StartsWith("Grappled", StringComparison.OrdinalIgnoreCase);
         public static bool Ready(ModuleGrappleNode k) => k != null && k.state != null && k.state.StartsWith("Ready", StringComparison.OrdinalIgnoreCase);
@@ -86,11 +101,7 @@ namespace AIBridge.Pilot
             try { Klaw.MakeReferenceTransform(); } catch { }
             try { FlightGlobals.fetch.SetVesselTarget(Target, true); } catch { }
             startMono = Monoprop(v);
-            double thrust = 0;
-            foreach (Part p in v.parts)
-                foreach (PartModule m in p.Modules)
-                    if (m is ModuleRCS r && r.rcsEnabled && r.isEnabled) thrust += r.thrusterPower * Math.Max(1, r.thrusterTransforms.Count) / 4.0;
-            rcsAccel = OrbitMath.Clamp(thrust / Math.Max(0.01, v.totalMass), 0.02, 3.0);
+            push.Begin(v);
             double own = 0;
             foreach (Part p in v.parts) own = Math.Max(own, (p.transform.position - Klaw.nodeTransform.position).magnitude);
             double reach = 0;
@@ -208,14 +219,18 @@ namespace AIBridge.Pilot
             double range = offset.magnitude;
 
             // Speed against the target: close in, in the target's own turning frame (as DockProgram).
+            // FORK: R4-268 (r4) -- this craft's centre of mass, not the Klaw's tip, and steady only when not turning against the target (as DockProgram)
             Vector3d relative = v.obt_velocity - Target.obt_velocity;
             turnRate = ((Vector3d)Target.angularVelocity).magnitude * 180.0 / Math.PI;
             Rigidbody theirBody = anchor.Rigidbody, myBody = Klaw.part.Rigidbody;
+            bool steady = true;
             if (theirBody != null && myBody != null)
             {
-                Vector3d inFrame = (Vector3d)myBody.GetPointVelocity(mine.position) - (Vector3d)theirBody.GetPointVelocity(mine.position);
+                Vector3 com = (Vector3)v.CoMD;
+                Vector3d inFrame = (Vector3d)myBody.GetPointVelocity(com) - (Vector3d)theirBody.GetPointVelocity(com);
                 double blend = OrbitMath.Clamp((90.0 - range) / 45.0, 0, 1);
                 relative = relative * (1.0 - blend) + inFrame * blend;
+                steady = Vector3d.Exclude((Vector3d)mine.forward, (Vector3d)(myBody.angularVelocity - theirBody.angularVelocity)).magnitude * 180.0 / Math.PI < 1.5;
             }
             relSpeed = relative.magnitude;
             alignError = Vector3d.Angle(mine.forward, -axis);
@@ -233,16 +248,47 @@ namespace AIBridge.Pilot
             if (aligned) { if (alignedSince < 0) alignedSince = ut; } else alignedSince = -1;
 
             Vector3d wantedVelocity;
-            double speedCap = range > 60 ? OrbitMath.Clamp(Math.Sqrt(2.0 * 0.4 * rcsAccel * (range - 40)), MaxSpeed, 8.0) : OrbitMath.Clamp(range / 40.0, 0.25, Math.Max(0.25, MaxSpeed));
+            // FORK: R4-260 (r4) -- the speed asked for is the top at every range; the push is the measured one
+            double speedCap = range > 60 ? OrbitMath.Clamp(push.BrakeSpeed(range - 40), Math.Min(MaxSpeed, 0.5), SpeedGiven ? MaxSpeed : 5.0)
+                                         : Math.Min(OrbitMath.Clamp(range / 40.0, 0.25, Math.Max(0.25, MaxSpeed)), Math.Max(0.25, push.BrakeSpeed(range)));
             Vector3d sideDir = lateral > 0.05 ? side / lateral : Vector3d.Exclude(axis, (Vector3d)anchor.transform.up).normalized;
             if (sideDir.magnitude < 0.5) sideDir = Vector3d.Exclude(axis, (Vector3d)anchor.transform.right).normalized;
+            // FORK: R4-267 (r4) -- aborted: nothing but braking until at rest against the target
+            if (abortSince >= 0)
+            {
+                Phase = "aborted: braking to rest, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from " + targetName;
+                if (relSpeed < 0.05) { Finish("aborted as asked: at rest " + Math.Round(range, 1) + " m from " + targetName + " (" + Describe() + ")"); return; }
+                if (ut - abortSince > 180) { Fail("aborted, but not at rest after 3 minutes of braking: " + Describe()); return; }
+                ap.Translation = push.Command(ap, ut, Vector3d.zero, relative, v, steady);
+                return;
+            }
             switch (state)
             {
                 case State.Align:
                     Phase = "turning the Klaw to face " + targetName + ", " + Math.Round(alignError) + "° off, " + Math.Round(range, 1) + " m away";
                     wantedVelocity = Vector3d.zero;
-                    if (alignedSince >= 0 && ut - alignedSince > 1.5) state = axial > 3 && lateral < Math.Max(1.5, 0.25 * axial) ? State.Approach : State.Clear;
+                    if (alignedSince >= 0 && ut - alignedSince > 1.5)
+                    {
+                        // FORK: R4-268 (r4) -- lined up: the test pulses, a slow drift allowed (as DockProgram)
+                        if (push.Pulsed) state = AfterAlign();
+                        else if (relSpeed < Math.Min(1.0, 0.03 * range + 0.02)) state = State.Pulse;
+                        else if (relSpeed > 1.0 || ut - alignedSince > 15) { push.NoPulses(ap, relSpeed); state = AfterAlign(); }
+                        else Phase = "lined up, braking before the test pulses, " + Math.Round(relSpeed, 2) + " m/s, " + Math.Round(range, 1) + " m from " + targetName;
+                    }
                     break;
+                case State.Pulse:
+                {
+                    Vector3d? pulse = push.Pulse(ap, ut, relative, v);
+                    if (pulse.HasValue)
+                    {
+                        Phase = "test pulses at rest (" + push.PulsePhase + "): which way and how hard the thrusters push, " + Math.Round(range, 1) + " m from " + targetName;
+                        ap.Translation = pulse.Value;
+                        return;
+                    }
+                    state = AfterAlign();
+                    wantedVelocity = Vector3d.zero;
+                    break;
+                }
                 case State.Clear:
                 {
                     Vector3d goal;
@@ -250,7 +296,7 @@ namespace AIBridge.Pilot
                     if (lateral < clearRadius) goal = axis * axial + sideDir * (clearRadius + 3);
                     else goal = axis * StandoffDistance + sideDir * lateral;
                     Phase = "flying round to the front of the " + grabbedName + ", " + Math.Round(range, 1) + " m away";
-                    wantedVelocity = Toward(goal - offset, speedCap);
+                    wantedVelocity = push.Toward(goal - offset, speedCap);
                     break;
                 }
                 case State.Standoff:
@@ -258,7 +304,7 @@ namespace AIBridge.Pilot
                     Vector3d goal = axis * StandoffDistance;
                     Vector3d gap = goal - offset;
                     Phase = "lining up " + Math.Round(StandoffDistance) + " m in front of the " + grabbedName + ", " + Math.Round(gap.magnitude, 1) + " m to go";
-                    wantedVelocity = Toward(gap, speedCap);
+                    wantedVelocity = push.Toward(gap, speedCap);
                     if (axial < 2 && lateral > 2) { state = State.Clear; break; }
                     if ((gap.magnitude < 1.5 || (lateral < 1.2 && axial > 2 && axial < StandoffDistance + 4)) && relSpeed < 0.3 && aligned) state = State.Approach;
                     break;
@@ -269,6 +315,7 @@ namespace AIBridge.Pilot
                     Phase = "closing in, " + Math.Round(axial, 2) + " m out, " + Math.Round(lateral, 2) + " m off the line, " + Math.Round(relSpeed, 2) + " m/s";
                     // Slow as the gap closes but never stopped: the Klaw takes hold on touching, below 1 m/s.
                     double closing = OrbitMath.Clamp(axial / 15.0, 0.12, Math.Min(0.6, Math.Max(0.12, MaxSpeed)));
+                    closing = Math.Min(closing, Math.Max(0.12, push.BrakeSpeed(axial)));   // FORK: R4-260 (r4)
                     if (!aligned || lateral > 0.4 + 0.08 * Math.Max(0, axial)) closing = Math.Min(closing, 0.03);
                     Vector3d sideways = -side * 0.3;
                     if (sideways.magnitude > 0.4) sideways = sideways.normalized * 0.4;
@@ -278,31 +325,22 @@ namespace AIBridge.Pilot
                 }
             }
 
-            Vector3d error = wantedVelocity - relative;
-            Vector3d command = error / (rcsAccel * 1.5);
-            if (error.magnitude < 0.015) command = Vector3d.zero;
-            else if (command.magnitude < 0.2) command = command.normalized * 0.2;
-            if (command.magnitude > 1) command = command.normalized;
-            ap.Translation = command * sign;
-            if (command.magnitude > 0.5)
+            // FORK: R4-260 (r4) -- stop while there is enough to stop with (as DockProgram)
+            if (!stoppingDry && range > 10 && !(state == State.Approach && axial < 5) && push.MonoPeak > 0 && push.MonoLeft < push.StopReserve(relSpeed))
             {
-                if (checkUT < 0) { checkUT = ut; checkVelocity = relative; checkCommand = command.normalized; }
-                else if (ut - checkUT > 2.0)
-                {
-                    double gained = Vector3d.Dot(relative - checkVelocity, checkCommand);
-                    if (gained < -0.3 * rcsAccel) { sign = -sign; ap.Log.Add("RCS pushes the opposite way on this vessel; reversed the commands"); }
-                    checkUT = -1;
-                }
+                stoppingDry = true;
+                ap.Log.Add("monopropellant low (" + Math.Round(push.MonoLeft, 1) + " units, " + Math.Round(push.MonoPeak, 2) + " a second at full push): stopping " + Math.Round(range) + " m from the target while it can");
             }
-            else checkUT = -1;
+            if (stoppingDry)
+            {
+                Phase = "stopping short of " + targetName + ": monopropellant low, " + Math.Round(relSpeed, 2) + " m/s";
+                wantedVelocity = Vector3d.zero;
+                if (relSpeed < 0.05) { Fail("stopped " + Math.Round(range, 1) + " m from the target with " + Math.Round(push.MonoLeft, 1) + " units of monopropellant: too little to finish at this craft's rate (" + Math.Round(push.MonoPeak, 2) + " a second at full push); " + Describe()); return; }
+            }
+            ap.Translation = push.Command(ap, ut, wantedVelocity, relative, v, steady);
         }
 
-        static Vector3d Toward(Vector3d gap, double speedCap)
-        {
-            double distance = gap.magnitude;
-            if (distance < 0.05) return Vector3d.zero;
-            return gap / distance * Math.Min(speedCap, distance * 0.12 + 0.03);
-        }
+        State AfterAlign() => axial > 3 && lateral < Math.Max(1.5, 0.25 * axial) ? State.Approach : State.Clear;
 
         void Retreat(Autopilot ap, string why)
         {
@@ -321,7 +359,8 @@ namespace AIBridge.Pilot
         }
 
         public override JObj Detail() => new JObj().Add("klaw", Klaw != null ? Klaw.state : "lost").Add("grab_at", grabbedName).Add("along_axis_m", Math.Round(axial, 2)).Add("off_axis_m", Math.Round(lateral, 2))
-            .Add("relative_speed", Math.Round(relSpeed, 3)).Add("misaligned_deg", Math.Round(alignError, 1)).Add("target_turning_deg_s", Math.Round(turnRate, 2)).Add("attempt", retries + 1);
+            .Add("relative_speed", Math.Round(relSpeed, 3)).Add("misaligned_deg", Math.Round(alignError, 1)).Add("target_turning_deg_s", Math.Round(turnRate, 2)).Add("attempt", retries + 1)
+            .AddIf(started, "push", started ? push.Detail(new JObj()) : null);
 
         public override void OnEnd(Autopilot ap)
         {
@@ -334,4 +373,5 @@ namespace AIBridge.Pilot
     }
 }
 
-// 2026-12-03 - 1.0.0: First version, change set cs29 (the owner's choice, "A").
+// 2026-12-03 - 1.0.0: First version, change set cs29.
+// 2026-12-13 - 1.1.0: R4-260: speeds and braking on the measured RCS push (RcsPush); speed a cap at every range; stop before running dry.
