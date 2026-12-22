@@ -23,7 +23,24 @@ namespace AIBridge.Pilot
         public Vessel TargetVessel;
         bool targetIsVessel;
         HashSet<uint> targetParts;
+        uint ownRoot;   // FORK: R4-380 (r4) -- this rover's root part: a Klaw join merges the rover INTO the target, so the craft flown changes
         double gapUT = -1, gapNow = double.NaN;
+
+        // FORK: R4-380 (r4) -- a Klaw (or port) join on touch: KSP merges the smaller craft into the larger, often the rover INTO the
+        // target, so the craft flown changes; the drive carries on into the joined craft (it holds this rover's root and the target's
+        // parts) and its next step ends it as arrived. Before: the autopilot released it as 'gone', and the drive read FAILED.
+        public override bool SurvivesVesselChange(Vessel now)
+        {
+            if (!targetIsVessel || targetParts == null || now == null || ownRoot == 0) return false;
+            bool mine = false, theirs = false;
+            foreach (Part p in now.parts)
+            {
+                if (p == null) continue;
+                if (p.persistentId == ownRoot) mine = true;
+                else if (targetParts.Contains(p.persistentId)) theirs = true;
+            }
+            return mine && theirs;
+        }
 
         enum State { FindForward, FindSteering, Drive, Reverse, Stop }
         State state = State.FindForward;
@@ -74,6 +91,7 @@ namespace AIBridge.Pilot
                 if (TargetVessel != null)
                 {
                     targetIsVessel = true;
+                    ownRoot = v.rootPart != null ? v.rootPart.persistentId : 0;
                     targetParts = new HashSet<uint>();
                     foreach (Part p in TargetVessel.parts) if (p != null) targetParts.Add(p.persistentId);
                 }
@@ -126,7 +144,7 @@ namespace AIBridge.Pilot
                 v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
                 int joined = 0;
                 foreach (Part p in v.parts) if (p != null && targetParts.Contains(p.persistentId)) joined++;
-                if (joined > 0) Finish("touched " + Label + " and it is now part of this craft (" + joined + " of its " + targetParts.Count + " parts joined, " + v.parts.Count + " parts in all), after " + Math.Round(ut - startUT) + " s; brakes are on. Read the craft (ksp_vessel_parts) before driving on");
+                if (joined > 0) Finish("touched " + Label + " and the two are now one craft, '" + v.GetDisplayName() + "' (" + joined + " of the target's " + targetParts.Count + " parts, " + v.parts.Count + " parts in all; a Klaw or a port took hold), after " + Math.Round(ut - startUT) + " s; brakes are on. The game flies the joined craft now: read it (ksp_vessel_parts) before driving on");
                 else Fail("the target " + Label + " is gone (destroyed or recovered). Brakes are on");
                 return;
             }

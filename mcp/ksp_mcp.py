@@ -1894,8 +1894,8 @@ def t_terrain(a):   # FORK: R4-277 (r4) -- the sun, in_s
 @tool("ksp_drive",
       """Autopilot: drive a rover over the ground to a spot and stop there with the brakes on. Give lat and
       lon, a landed vessel as target, a place (launchpad, runway...), or heading + distance_m. It learns
-      which way this rover's wheels drive and steer, holds 'speed' (default 8 m/s; rovers flip when turned
-      fast), and finds its own way round buildings, other vessels, steep banks and drops, backing up when
+      which way this rover's wheels drive and steer, holds 'speed' (default by surface gravity: 8 m/s on
+      Kerbin, about 3 on the Mun, 2 on Minmus; rovers flip when turned fast or bounce on low gravity), and finds its own way round buildings, other vessels, steep banks and drops, backing up when
       it has to. If it ends up boxed in it stops and says what is in the way. If the target keeps falling
       further off the nose with the steering hard over it steers the other way (said in a flight event);
       a wheel damaged on the way stops it with the brakes on and names the wheel. A vessel given as target is

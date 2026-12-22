@@ -399,7 +399,9 @@ namespace AIBridge.Api
             var p2 = new DriveProgram
             {
                 TargetLat = spot.Lat, TargetLon = spot.Lon, Label = spot.Label,
-                Speed = OrbitMath.Clamp(a.Num("speed", 8), 1, 40),
+                // FORK: R4-382 (r4) -- the default speed follows the surface gravity, 8 m/s x sqrt(g) within 2..8: 8 on Kerbin, about 3.3 on
+                // the Mun, 2 on Minmus (at 8 m/s a Klaw rover bounced over the Mun's ground and tipped over 214 m out; at 3 m/s it drove 352 m clean)
+                Speed = OrbitMath.Clamp(a.Num("speed", OrbitMath.Clamp(8.0 * Math.Sqrt(Math.Max(0.0, v.mainBody.GeeASL)), 2, 8)), 1, 40),
                 // FORK: R4-380 (r4) -- to a vessel: the gap to its nearest part, 0 (drive on until touching it) to 500
                 StopDistance = OrbitMath.Clamp(a.Num("stop_distance_m", a.Has("target") ? 25 : 5), spot.Vessel != null ? 0 : 2, 500),
                 TargetVessel = spot.Vessel
