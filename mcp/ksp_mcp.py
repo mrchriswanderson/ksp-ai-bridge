@@ -1900,8 +1900,10 @@ def t_terrain(a):   # FORK: R4-277 (r4) -- the sun, in_s
       further off the nose with the steering hard over it steers the other way (said in a flight event);
       a wheel damaged on the way stops it with the brakes on and names the wheel. A vessel given as target is
       the goal, not an obstacle: it is followed where it stands and stop_distance_m is the gap to its nearest
-      part; under 10 m the last 10 m are driven at 0.5 m/s or less, 0.3 at the stop, and 0 drives on until
-      touching it (a Klaw that grabs on touch ends the drive, the two craft one). Start such a drive 15 m or
+      part; under 10 m the last 10 m are driven at 0.25 m/s (brakes over 0.3), and 0 drives on until
+      touching it, the last metre at 0.4 m/s (an ARMED Klaw takes hold at that speed, not at 0.25, and ends the
+      drive, the two craft one; an unarmed Klaw is said in a flight event at the start; standing against the
+      target 5 s with no hold ends it as arrived and says so). Start such a drive 15 m or
       more away: it first nudges the wheels a few metres to learn forward and steering. Returns at once; ksp_wait
       until={"program_done": true}. Needs powered wheels and electric charge: a flight event says when a quarter
       is left, and the drive stops (brakes on) at a tenth. To stop a drive yourself: ksp_autopilot action=abort

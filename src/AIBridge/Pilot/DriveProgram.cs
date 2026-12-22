@@ -25,6 +25,8 @@ namespace AIBridge.Pilot
         HashSet<uint> targetParts;
         uint ownRoot;   // FORK: R4-380 (r4) -- this rover's root part: a Klaw join merges the rover INTO the target, so the craft flown changes
         double gapUT = -1, gapNow = double.NaN;
+        double touchSince = -1, topCreep;
+        bool pressedNoHold;
 
         // FORK: R4-380 (r4) -- a Klaw (or port) join on touch: KSP merges the smaller craft into the larger, often the rover INTO the
         // target, so the craft flown changes; the drive carries on into the joined craft (it holds this rover's root and the target's
@@ -94,6 +96,20 @@ namespace AIBridge.Pilot
                     ownRoot = v.rootPart != null ? v.rootPart.persistentId : 0;
                     targetParts = new HashSet<uint>();
                     foreach (Part p in TargetVessel.parts) if (p != null) targetParts.Add(p.persistentId);
+                    // FORK: R4-380 (r4) -- a drive on to touch with a Klaw that is not armed: said at the start (it cannot take hold)
+                    if (StopDistance <= 0)
+                        foreach (Part p in v.parts)
+                        {
+                            if (p == null || p.FindModuleImplementing<ModuleGrappleNode>() == null) continue;
+                            ModuleAnimateGeneric arm = p.FindModuleImplementing<ModuleAnimateGeneric>();
+                            // the arming button still reads its 'arm' name (the status readout says Locked armed or not)
+                            bool unarmed = false;
+                            if (arm != null)
+                                foreach (BaseEvent e in arm.Events)
+                                    if (e != null && e.active && e.guiName == arm.startEventGUIName) unarmed = true;
+                            if (unarmed)
+                                ap.Log.Add("drive: the " + (p.partInfo != null ? p.partInfo.title : p.name) + " is not armed: it will not take hold on touch. Arm it first (ksp_part_action, 'Arm')");
+                        }
                 }
                 v.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
                 if (v.ActionGroups[KSPActionGroup.SAS]) v.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
@@ -102,6 +118,19 @@ namespace AIBridge.Pilot
                 List<Part> already = DamagedWheels(v);
                 foreach (Part p in already) damagedAtStart.Add(p.persistentId);
                 if (already.Count > 0) ap.Log.Add("drive: " + Titles(already) + " already damaged at the start (ksp_eva repair, an engineer with a repair kit)");
+            }
+            // FORK: R4-380 (r4) -- the target vessel joined to this craft (a Klaw or a port took hold on touch), or gone. Read before
+            // every other check: the joined craft is the one flown now, and it may have no control of its own (an outpost with no
+            // crew at a seat or no signal), which read 'FAILED: lost control of the rover' after a good grab
+            if (targetIsVessel && (TargetVessel == null || TargetVessel.state == Vessel.State.DEAD || TargetVessel == v))
+            {
+                ap.WheelThrottle = 0; ap.WheelSteer = 0;
+                v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
+                int joined = 0;
+                foreach (Part p in v.parts) if (p != null && targetParts.Contains(p.persistentId)) joined++;
+                if (joined > 0) Finish("touched " + Label + " at " + Math.Round(topCreep, 2) + " m/s and the two are now one craft, '" + v.GetDisplayName() + "' (" + joined + " of the target's " + targetParts.Count + " parts, " + v.parts.Count + " parts in all; a Klaw or a port took hold), after " + Math.Round(ut - startUT) + " s; brakes are on. The game flies the joined craft now: read it (ksp_vessel_parts) before driving on");
+                else Fail("the target " + Label + " is gone (destroyed or recovered). Brakes are on");
+                return;
             }
             if (!v.IsControllable) { Fail("lost control of the rover (no power, crew or signal)"); return; }
             // FORK: R4-111 (r4) -- the charge watched: a flight event at a quarter left, a stop (brakes on, at the end) at a tenth (half the
@@ -137,17 +166,6 @@ namespace AIBridge.Pilot
                 }
             }
 
-            // FORK: R4-380 (r4) -- the target vessel joined to this craft (a Klaw or a port took hold on touch), or gone
-            if (targetIsVessel && (TargetVessel == null || TargetVessel.state == Vessel.State.DEAD || TargetVessel == v))
-            {
-                ap.WheelThrottle = 0; ap.WheelSteer = 0;
-                v.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
-                int joined = 0;
-                foreach (Part p in v.parts) if (p != null && targetParts.Contains(p.persistentId)) joined++;
-                if (joined > 0) Finish("touched " + Label + " and the two are now one craft, '" + v.GetDisplayName() + "' (" + joined + " of the target's " + targetParts.Count + " parts, " + v.parts.Count + " parts in all; a Klaw or a port took hold), after " + Math.Round(ut - startUT) + " s; brakes are on. The game flies the joined craft now: read it (ksp_vessel_parts) before driving on");
-                else Fail("the target " + Label + " is gone (destroyed or recovered). Brakes are on");
-                return;
-            }
             if (targetIsVessel && TargetVessel.loaded) { TargetLat = TargetVessel.latitude; TargetLon = TargetVessel.longitude; }
 
             Vector3d up = Guidance.Up(v);
@@ -160,7 +178,7 @@ namespace AIBridge.Pilot
                 if (ut - gapUT >= 0.1 || ut < gapUT) { gapNow = Gap(v); gapUT = ut; }
                 if (!double.IsNaN(gapNow)) distance = gapNow;
             }
-            // FORK: R4-380 (r4) -- a small stop distance at a vessel: the last 10 m at 0.5 m/s falling to 0.3 at the stop, braked
+            // FORK: R4-380 (r4) -- a small stop distance at a vessel: the last 10 m at 0.25 m/s (brakes over 0.3), braked
             // closely, and creeping counts as moving
             bool creep = targetIsVessel && StopDistance < 10;
             Vector3d groundVelocity = Vector3d.Exclude(up, v.srf_velocity);
@@ -230,7 +248,17 @@ namespace AIBridge.Pilot
                     double forwardSpeed = Vector3d.Dot(groundVelocity, Forward(v));
                     Phase = (detouring ? "going round " + (lastObstacle ?? "an obstacle") + ", " : "driving, ") + Math.Round(distance) + " m to go at " + Math.Round(forwardSpeed, 1) + " m/s";
 
-                    if (distance <= StopDistance + (creep ? 0.05 : 0.0)) { state = State.Stop; stateSince = ut; break; }
+                    // FORK: R4-380 (r4) -- stop distance 0 at a vessel: a gap read as 0 is not yet a hold (a Klaw takes hold a little
+                    // further in), so the rover presses on at the creep speed until the two join (read at the top of the step) or it has
+                    // stood against the target for 5 s. Before: it stopped at a 0.05 m gap, and at 0.12 m/s the Klaw never touched
+                    bool pressOn = targetIsVessel && StopDistance <= 0;
+                    if (pressOn)
+                    {
+                        if (distance <= 0.3 && Math.Abs(forwardSpeed) < 0.05) { if (touchSince < 0) touchSince = ut; }
+                        else touchSince = -1;
+                        if (touchSince >= 0 && ut - touchSince > 5) { pressedNoHold = true; state = State.Stop; stateSince = ut; break; }
+                    }
+                    else if (distance <= StopDistance + (creep ? 0.05 : 0.0)) { state = State.Stop; stateSince = ut; break; }
                     if (detouring && toTarget.magnitude < 6.0) detouring = false;      // reached the way-point: try for the target again
 
                     // Look along the way to the aim point, and straight ahead once actually heading that way.
@@ -274,12 +302,15 @@ namespace AIBridge.Pilot
                     double wanted = Speed * OrbitMath.Clamp(1.0 - Math.Abs(error) / 80.0, 0.25, 1.0);
                     if (detouring) wanted = Math.Min(wanted, Math.Abs(error) > 25 ? 2.5 : 5.0);
                     double left = Math.Max(0, distance - StopDistance);
-                    if (creep) wanted = Math.Min(wanted, left <= 10 ? 0.3 + 0.02 * left : Math.Sqrt(2.0 * 0.5 * (left - 10)) + 0.5);   // FORK: R4-380 (r4)
+                    // FORK: R4-380 (r4) -- the last 10 m at 0.25 m/s, brakes over 0.3 (was 0.3..0.5 + 0.15). A drive on to touch (stop
+                    // distance 0) takes the last metre at 0.4: an armed Klaw took hold at 0.47 m/s and not at 0.25 (dev runs, the Mun)
+                    if (creep) wanted = Math.Min(wanted, pressOn && left <= 1.0 ? 0.4 : left <= 10 ? 0.25 : Math.Sqrt(2.0 * 0.5 * (left - 10)) + 0.25);
                     else wanted = Math.Min(wanted, Math.Sqrt(2.0 * 1.2 * left) + 1.5);
                     double speedError = wanted - forwardSpeed;
                     integral = OrbitMath.Clamp(integral + speedError * TimeWarp.fixedDeltaTime * 0.15, -0.5, 0.5);
                     ap.WheelThrottle = (float)OrbitMath.Clamp(0.35 * speedError + integral, -1, 1);
-                    bool tooFast = forwardSpeed > wanted + (creep && left < 15 ? 0.15 : 2.5);
+                    bool tooFast = forwardSpeed > wanted + (creep && left < 15 ? 0.05 : 2.5);
+                    if (creep && forwardSpeed > topCreep && left <= 1.0) topCreep = forwardSpeed;
                     if (v.ActionGroups[KSPActionGroup.Brakes] != tooFast) v.ActionGroups.SetGroup(KSPActionGroup.Brakes, tooFast);
 
                     double authority = OrbitMath.Clamp(6.0 / Math.Max(1.0, Math.Abs(forwardSpeed)), 0.12, 1.0);
@@ -329,7 +360,8 @@ namespace AIBridge.Pilot
                                  ". Brakes are on");
                         else if (targetIsVessel && !double.IsNaN(gapNow))   // FORK: R4-380 (r4)
                             Finish("arrived with a gap of " + Math.Round(gapNow, 2) + " m to " + Label + " (stop distance " + Math.Round(StopDistance, 2) + " m) at latitude " + Math.Round(v.latitude, 5) + ", longitude " + Math.Round(v.longitude, 5) +
-                                   " after " + Math.Round(ut - startUT) + " s, " + Math.Round(v.srfSpeed, 2) + " m/s at the stop; brakes are on");
+                                   " after " + Math.Round(ut - startUT) + " s, " + Math.Round(v.srfSpeed, 2) + " m/s at the stop; brakes are on" +
+                                   (pressedNoHold ? ". It met the target at " + Math.Round(topCreep, 2) + " m/s, stood against the target for 5 s and nothing took hold: no Klaw or port met it (ksp_vessel_parts: is the Klaw armed and at the front?)" : ""));
                         else
                             Finish("arrived " + Math.Round(distance) + " m from the target at latitude " + Math.Round(v.latitude, 4) + ", longitude " + Math.Round(v.longitude, 4) +
                                    " after " + Math.Round(ut - startUT) + " s" + (detours > 0 ? ", going round " + detours + " obstacle" + (detours > 1 ? "s" : "") : "") + "; brakes are on");
