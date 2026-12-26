@@ -7,7 +7,7 @@ Kerbal Space Program moves fast: an ascent is won or lost in seconds, and a burn
 * **Tools to look and to decide:** the craft, its orbit, the air, the radio, the career, the map. They read the game and change nothing, or make one change at a time: build a craft, accept a contract, set a hold.
 * **Autopilots and flight plans that fly inside the game.** An autopilot (`ksp_ascent`, `ksp_execute_node`, `ksp_land` and the others below) or a flight plan (`ksp_flight_plan`) runs in the game itself, many times a second, while the AI waits with `ksp_wait` and reads what happened. The AI chooses what to fly and with which settings; the autopilot does the flying.
 
-That is why what an autopilot decides by itself, and what it reports when it ends, matters more here than for a person at the controls: the AI cannot watch it fly, it can only read what it says. Every tool and every one of its settings is in the [Tool reference](Tool-reference.md), made from the code of each release; [Jobs longer than one tool call](Jobs-longer-than-one-tool-call.md) explains the waiting and the flight plans.
+That is why what an autopilot decides by itself, and what it reports when it ends, matters more here than for a person at the controls: the AI cannot watch it fly, it can only read what it says. Every tool and every one of its settings is in the [Tool reference](https://github.com/mrchriswanderson/ksp-ai-bridge/wiki/Tool-reference), made from the code of each release; [Jobs longer than one tool call](Jobs-longer-than-one-tool-call.md) explains the waiting and the flight plans.
 
 ## The tools by job
 

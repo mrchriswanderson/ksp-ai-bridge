@@ -20,7 +20,7 @@ Installing means putting the folder into the game and telling your AI app where 
 
 <!-- latest-downloads: filled in when the wiki is published, from the Releases page -->
 
-There are two zips in each release. Most people want **KSP-AI-Bridge**: the mod and the AI's tools. **KSP-AI-Bridge-Voice** is the same plus the ship's voice and spoken commands, which need more setting up ([Voice edition](Voice-edition.md)). Every release, with its notes: [Releases](Releases.md).
+There are two zips in each release. Most people want **KSP-AI-Bridge**: the mod and the AI's tools. **KSP-AI-Bridge-Voice** is the same plus the ship's voice and spoken commands, which need more setting up ([Voice edition](Voice-edition.md)). Every release, with its notes: [Releases](https://github.com/mrchriswanderson/ksp-ai-bridge/wiki/Releases).
 
 ## Install it by hand, step by step
 
