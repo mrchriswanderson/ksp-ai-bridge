@@ -615,9 +615,13 @@ namespace AIBridge.Api
                     double reach = toPart ? EvaReach(goal) : 0;
                     double standOff = a.Has("distance_m") ? a.Num("distance_m") : reach > 0 ? Math.Min(1.5, reach * 0.5) : 1.5;
                     double radius = a.Has("radius_m") ? a.Num("radius_m") : reach > 0 ? Math.Min(1.0, reach * 0.3) : 1.0;
-                    string label = toPart ? goal.partInfo.title + " of " + ship.GetDisplayName() : (goal.airlock != null ? "the hatch of " : "") + ship.GetDisplayName();
+                    // FORK: R4-425 (r5) -- a named part that has a hatch: that hatch, not the nearest hatch of the craft (on two docked
+                    // craft the nearest was the one the kerbal had come out of, and the flight ended there at once)
+                    bool namedHatch = !string.IsNullOrEmpty(a.Str("part")) && goal.airlock != null;
+                    string label = toPart ? goal.partInfo.title + " of " + ship.GetDisplayName()
+                        : namedHatch ? "the hatch of " + goal.partInfo.title + " on " + ship.GetDisplayName() : (goal.airlock != null ? "the hatch of " : "") + ship.GetDisplayName();
                     var p = new EvaProgram { Mode = EvaProgram.Kind.Fly, Eva = eva, Goal = goal, Label = label, Radius = OrbitMath.Clamp(radius, 0.3, 50),
-                                             StandOff = OrbitMath.Clamp(standOff, 0.3, 200), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6), Hold = toPart };
+                                             StandOff = OrbitMath.Clamp(standOff, 0.3, 200), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6), Hold = toPart, Exact = namedHatch };
                     Autopilot.I.Start(p);
                     JObj s = Status(v);
                     if (toPart) s.Add("to_part", new JObj().Add("part", goal.partInfo.title).Add("id", goal.flightID).Add("distance_m", Math.Round(((Vector3d)goal.transform.position - (Vector3d)eva.transform.position).magnitude, 1)).Add("button_range_m", Math.Round(reach, 1)));
@@ -642,8 +646,12 @@ namespace AIBridge.Api
 
                 case "board": case "enter": case "get_in":
                 {
-                    Vessel ship = ResolveShip(a, v, true);
-                    Part seat = FreeSeat(ship, eva.transform.position, true);
+                    // FORK: R4-425 (r5) -- into (or part): the part to board, and no other. Before, the name was not read and the
+                    // kerbal boarded the nearest free hatch: on a ferry docked to a station, the ferry's own pod every time.
+                    string into = a.Str("into") ?? a.Str("part");
+                    bool named = !string.IsNullOrEmpty(into);
+                    Vessel ship = ResolveShip(a, v, !named);
+                    Part seat = named ? NamedSeat(ship, into, eva.transform.position) : FreeSeat(ship, eva.transform.position, true);
                     if (seat == null) throw new ApiException("'" + ship.GetDisplayName() + "' has no free seat behind a hatch.");
                     // FORK: R4-212 (r4) -- a hatch out of reach said before the walk, not as "stuck 3.1 m from the pod" a minute later
                     if (!a.Bool("anyway", false))
@@ -655,7 +663,8 @@ namespace AIBridge.Api
                         string beyond = OutOfReach(eva, seat, ship);
                         if (beyond != null) throw new ApiException(beyond);
                     }
-                    var p = new EvaProgram { Mode = EvaProgram.Kind.Board, Eva = eva, Goal = seat, Label = ship.GetDisplayName(), MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6) };
+                    var p = new EvaProgram { Mode = EvaProgram.Kind.Board, Eva = eva, Goal = seat, Label = named ? seat.partInfo.title + " of " + ship.GetDisplayName() : ship.GetDisplayName(),
+                                             MaxSpeed = OrbitMath.Clamp(a.Num("speed", 1.5), 0.2, 6), Exact = named };
                     Autopilot.I.Start(p);
                     c.Result = Status(v);
                     yield break;
@@ -888,6 +897,30 @@ namespace AIBridge.Api
             }
             if (best == null) throw new ApiException(needsSeat ? "No vessel with a free seat is nearby." : "No other vessel is nearby; give target.");
             return best;
+        }
+
+        // FORK: R4-425 (r5)
+        /// <summary>The named part to board: it must have a free seat and a hatch of its own; why not, said plainly.</summary>
+        static Part NamedSeat(Vessel ship, string selector, Vector3 from)
+        {
+            List<Part> found = PartApi.Select(ship.parts, selector);
+            Part best = null, noSeats = null, noHatch = null, full = null;
+            float bestDistance = float.MaxValue;
+            foreach (Part p in found)
+            {
+                if (p.CrewCapacity <= 0) { noSeats = p; continue; }
+                if (p.airlock == null) { noHatch = p; continue; }
+                if (p.protoModuleCrew.Count >= p.CrewCapacity) { full = p; continue; }
+                float d = (p.airlock.position - from).sqrMagnitude;
+                if (d < bestDistance) { bestDistance = d; best = p; }
+            }
+            if (best != null) return best;
+            string craft = "'" + ship.GetDisplayName() + "'";
+            if (noHatch != null)
+                throw new ApiException("Not boarding: " + noHatch.partInfo.title + " on " + craft + " has seats but no hatch a kerbal can use from outside. Board a part of the craft that has a hatch (ksp_eva board with no into, or into=<that part>), "
+                    + "then move inside with ksp_crew transfer kerbal=<name> to=" + PartApi.IdOf(noHatch) + ".");
+            if (full != null) throw new ApiException("Not boarding: " + full.partInfo.title + " on " + craft + " has no free seat (" + full.CrewCapacity + " of " + full.CrewCapacity + " taken). ksp_crew seats lists who sits where.");
+            throw new ApiException("Not boarding: " + (noSeats ?? found[0]).partInfo.title + " on " + craft + " has no seats. ksp_crew seats lists the parts that have.");
         }
 
         static Part PickPart(Vessel ship, string selector, Vector3 from)

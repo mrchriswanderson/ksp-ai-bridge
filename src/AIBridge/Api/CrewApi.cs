@@ -2,8 +2,8 @@
 // Project: KSP AI Bridge (fork)
 //    Repo: ksp-ai-bridge
 //    File: src/AIBridge/Api/CrewApi.cs
-// Version: 1.2.0
-// Changed: 2026-12-08 05:31:43 PM PST
+// Version: 1.3.0
+// Changed: 2026-12-29 02:13:42 PM PST
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++|
 // Notes:
 //   The crew for the AI: the command crew (every kerbal on the roster with their role,
@@ -33,6 +33,7 @@ namespace AIBridge.Api
         {
             Rpc.Sync("crew", "The roster: every kerbal with role, level, experience (and what the flight they are on will add when they are home), courage, stupidity, status and the vessel they are on; the applicants; how many are active, the Astronaut Complex's limit, the next hire's cost and whether one can be hired now. the dead and the missing in short under lost (a missing one with its return time) and crew_respawn, the rule in force (an LMP server's or the difficulty's). params: {all: the dead and the missing in full among the crew}", List).AlwaysAllowed = true;
             Rpc.Sync("crew_hire", "Hire an applicant, as the Astronaut Complex does (at the space centre): it pays the hire cost from the funds in a career. params: {name} or {role: pilot|engineer|scientist (the applicant of that role with the least stupidity, then the most courage)}; new: true makes a new recruit (role, default pilot; name optional) and hires it, the way to hire in an LMP game, which has no applicants", Hire);
+            CrewMove.Register();   // FORK: R4-425 (r5) -- crew_transfer, crew_seats
             if (host.GetComponent<CrewWatch>() == null) host.gameObject.AddComponent<CrewWatch>();
         }
 
@@ -401,4 +402,5 @@ namespace AIBridge.Api
 //                     warps), and crew_respawn, the rule in force: the LMP server's
 //                     CrewRespawnSeconds, else the game's difficulty. NotAvailable gives
 //                     ksp_launch the reason a named kerbal cannot fly, with its return time.
+// 2026-12-29 - 1.3.0: R4-425 (r5): registers crew_transfer and crew_seats (CrewMove.cs).
 //-------------------------------------------------------------------------------------/

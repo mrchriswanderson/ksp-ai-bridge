@@ -111,6 +111,17 @@ namespace AIBridge.Pilot
             return false;
         }
 
+        // FORK: R4-425 (r5) -- which PART's ladder: a craft of several crewed parts has a ladder by each hatch
+        /// <summary>Whether a ladder in reach (or held) is this part's own. False where it cannot be told.</summary>
+        public bool LadderOnPart(Part part)
+        {
+            var list = ladderTriggers != null ? ladderTriggers.GetValue(Eva) as List<Collider> : null;
+            if (list == null || list.Count == 0 || part == null) return false;
+            foreach (Collider c in list)
+                if (c != null && FlightGlobals.GetPartUpwardsCached(c.gameObject) == part) return true;
+            return false;
+        }
+
         public string State => Eva.fsm != null && Eva.fsm.Started ? Eva.fsm.currentStateName : "starting";
 
 #if DEV
@@ -165,6 +176,10 @@ namespace AIBridge.Pilot
         // by it until the next movement, stop or repair, or HoldSeconds.
         /// <summary>For flying: keep station at the goal after arriving instead of ending.</summary>
         public bool Hold;
+        // FORK: R4-425 (r5) -- a part was named: only that part's hatch ends the flight or takes the kerbal in. Two docked craft are
+        // one vessel, and "any hatch of the ship" was the hatch the kerbal had just come out of (the ferry's, not the station's).
+        /// <summary>For flying and boarding: only the goal part's own hatch counts, not any hatch of its craft.</summary>
+        public bool Exact;
         public double HoldSeconds = 600;
         double holdSince = -1;
 
@@ -317,11 +332,11 @@ namespace AIBridge.Pilot
                 }
             }
             Part reach = ctl.HatchInReach;
-            bool atHatch = reach != null && reach.vessel == Goal.vessel;
+            bool atHatch = reach != null && reach.vessel == Goal.vessel && (!Exact || reach == Goal);   // FORK: R4-425 (r5)
             if (!forBoarding && !Hold && ((distance <= Math.Max(0.3, Radius) && velocity.magnitude < 0.15) || (atHatch && velocity.magnitude < 0.3)))
             {
                 ctl.Stop();
-                Finish((atHatch ? "at the hatch of " + Goal.vessel.GetDisplayName() : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left"
+                Finish((atHatch ? "at " + (Exact ? Label : "the hatch of " + Goal.vessel.GetDisplayName()) : "holding " + Math.Round(distance, 1) + " m from " + Label) + " with " + Math.Round(Eva.Fuel, 2) + " units of jetpack propellant left"
                        + (turns > 0 ? "; went round " + roundName + " (" + turns + (turns == 1 ? " turn point)" : " turn points)") : ""));
                 return true;
             }
@@ -513,9 +528,10 @@ namespace AIBridge.Pilot
                 }
             }
             Part hatch = ctl.HatchInReach;
-            if (hatch != null && hatch.vessel == Goal.vessel && hatch.protoModuleCrew.Count < hatch.CrewCapacity)
+            // FORK: R4-425 (r5) -- with a part named (Exact), only that part's hatch
+            if (hatch != null && hatch.vessel == Goal.vessel && (!Exact || hatch == Goal) && hatch.protoModuleCrew.Count < hatch.CrewCapacity)
             {
-                // At a hatch of the right ship: get in. (Any part of it with a free seat will do.)
+                // At a hatch of the right ship: get in. (Any part of it with a free seat will do, unless one was named.)
                 ctl.Stop();
                 Goal = hatch;
                 if (ctl.In(Eva.st_idle_fl, Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_ladder_idle, Eva.st_swim_idle))
@@ -531,7 +547,9 @@ namespace AIBridge.Pilot
             // Holding a ladder: climb it to the hatch.
             // FORK: cs23 -- F23: only this ship's ladder
             // leads to its hatch; another ship's, as the one the kerbal came out on, is let go of below
-            bool othersLadder = Eva.OnALadder && !ctl.LadderOn(Goal.vessel);
+            // FORK: R4-425 (r5) -- with a part named, a ladder of another PART of the same craft is as good as another ship's:
+            // climbing it leads to the wrong hatch (the kerbal held the pod's ladder for two minutes, 10 m from the named cabin)
+            bool othersLadder = Eva.OnALadder && (!ctl.LadderOn(Goal.vessel) || (Exact && !ctl.LadderOnPart(Goal)));
             if (Eva.OnALadder && !othersLadder)
             {
                 if (climbSince < 0) climbSince = ut;
@@ -559,7 +577,7 @@ namespace AIBridge.Pilot
             // FORK: cs23 -- F23: let go of another ship's
             // ladder and walk; take only this ship's
             if (othersLadder) { ctl.Stop(); Eva.fsm.RunEvent(Eva.On_ladderLetGo); Phase = "letting go of another ship's ladder"; return; }
-            if (ctl.LadderInReach && ctl.LadderOn(Goal.vessel) && ctl.In(Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_idle_fl, Eva.st_swim_idle, Eva.st_walk_acd, Eva.st_run_acd))
+            if (ctl.LadderInReach && ctl.LadderOn(Goal.vessel) && (!Exact || ctl.LadderOnPart(Goal)) && ctl.In(Eva.st_idle_gr, Eva.st_idle_b_gr, Eva.st_idle_fl, Eva.st_swim_idle, Eva.st_walk_acd, Eva.st_run_acd))
             {
                 ctl.Stop();
                 Eva.fsm.RunEvent(Eva.On_ladderGrabStart);

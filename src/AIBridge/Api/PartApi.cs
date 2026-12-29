@@ -269,7 +269,7 @@ namespace AIBridge.Api
             return v.parts;
         }
 
-        static uint IdOf(Part p) => InEditor ? p.craftID : p.flightID;
+        internal static uint IdOf(Part p) => InEditor ? p.craftID : p.flightID;
 
         /// <summary>Resolve "all", an id, or a name/title fragment to parts.</summary>
         public static List<Part> Select(List<Part> parts, string selector)

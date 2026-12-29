@@ -370,7 +370,9 @@ def guard_cargo(method, params):
     params = params if isinstance(params, dict) else {}
     wants = False
     if method == "eva":
-        wants = str(params.get("action") or "").lower() in CARGO_EVA or any(params.get(k) is not None for k in ("from", "into", "make_room"))
+        # FORK: R4-425 (r5) -- board takes into= too (the part to board): that is not a cargo call
+        act = str(params.get("action") or "").lower()
+        wants = act in CARGO_EVA or any(params.get(k) is not None for k in ("from", "make_room")) or (params.get("into") is not None and act not in ("board", "enter", "get_in"))
     elif method == "build_craft":
         parts = params.get("parts")
         if isinstance(parts, str):
@@ -2068,6 +2070,7 @@ def t_dock(a):
         shorter, and the walk ends only once the kerbal is down again (a bound in the air cannot be stopped).
       fly - by jetpack to a vessel's hatch or a named part (target, part), in space or in low gravity. part
         takes the id from ksp_eva parts or ksp_vessel_parts, or a title; one that matches nothing is refused.
+        A named part that has a hatch: the flight ends at THAT hatch, not at the first hatch of the craft in reach.
         To a part with no hatch the kerbal stops within reach of its EVA buttons and HOLDS there (up to 10 min,
         or until the next movement, stop or repair); wait with ksp_wait until={"program_done": true} only for
         hatches, and check status's program "holding ..." for parts. Where the straight way runs through a
@@ -2086,7 +2089,12 @@ def t_dock(a):
         about 1.4 m above the ground under it, with no ladder of the craft down to the ground and no jetpack
         that lifts in this gravity, is refused at once with what would make it possible (anyway=true walks
         to it all the same). So is a craft that has tipped over with its free hatches against the ground:
-        nobody can board it (status's nearby list marks it hatch_blocked).
+        nobody can board it (status's nearby list marks it hatch_blocked). into (or part) names the PART to
+        board, by its id or title: the kerbal then goes to that part's own hatch and no other (two docked craft
+        are one craft: without into the nearest free hatch is taken, which beside a ferry docked to a station is
+        the ferry's). A named part with no seats, no free seat or no hatch of its own is refused with the reason;
+        into a part without a hatch (a lab, for one) the way is: board a part that has one, then ksp_crew
+        action=transfer.
       flag - plant a flag (name: the site name). stop - cancel the movement.
       inventory - what the kerbal carries (slot, part, deployable kind) and its room (slots, volume L, mass t), and the
         containers within 50 m (radius_m) with what they hold, their distance and reach (5 m for most).
@@ -2118,7 +2126,7 @@ def t_dock(a):
        "chute": desc(BOOL, "let_go: arm the kerbal's parachute as it lets go."),
        # FORK: R4-284 (r4)
        "from": desc(STR, "take, place: the container (its id or title) to take the part from; default the nearest in reach holding it."),
-       "into": desc(STR, "store: the container (its id or title) to put it into; default the nearest in reach with room."),
+       "into": desc(STR, "store: the container (its id or title) to put it into; default the nearest in reach with room. board: the part to board (its id or title), and no other."),
        "make_room": desc(BOOL, "place, take: store the kerbal's jetpack (then parachute) in a container in reach first when the part does not fit (slots, volume, or the kerbal's carry mass: take keeps the game's limits).")},
       ["action"], title="EVA")
 def t_eva(a):
@@ -3163,8 +3171,17 @@ def t_research(a):
       say who, why and the cost with ksp_chat reply first. Hires and promotions are reported in ksp_events.
       action=check (multiplayer, changes nothing): every kerbal's status in this game beside the LMP server's
       record of it, with the ones that differ listed first (a kerbal Missing or Assigned here but not on the
-      server, one only in this game or only on the server). Run it after a join, a recovery or a lost craft.""",
-      {"action": enum("list", "hire", "check"),
+      server, one only in this game or only on the server). Run it after a join, a recovery or a lost craft.
+      action=seats (in flight): the seats of the craft being flown, part by part: id, seats, free, who sits
+      there, hatch (a kerbal can use it from outside) and transfer_allowed. action=transfer (in flight): move
+      a kerbal (kerbal) to another part (to: its id from seats, or its name) INSIDE the craft, as the game's
+      Transfer Crew button does; two docked craft are one craft, so this is how a crew goes from a ferry into
+      a station's lab or cabin with no EVA. Refused with the reason when the part is full, has no seats, or
+      the game does not allow transfer through it. Read seats after it. Contracts and milestones that want a
+      crew transfer see it as the game's own.""",
+      {"action": enum("list", "hire", "check", "seats", "transfer"),
+       "kerbal": desc(STR, "transfer: the kerbal to move: the name or part of it."),
+       "to": desc(STR, "transfer: the part to move into: its id from seats or ksp_vessel_parts, or its name; of several that match, the nearest with a free seat."),
        "name": desc(STR, "hire: an applicant's name, from list; with new=true, the new recruit's name (optional)."),
        "role": desc(STR, "hire: pilot, engineer or scientist; the applicant of that role with the least stupidity, then the most courage. With new=true, the new recruit's role (default pilot)."),
        "new": desc(BOOL, "hire: make a new recruit and hire it (under LMP there are no applicants); name gives it a name, else KSP picks one."),
@@ -3175,6 +3192,11 @@ def t_crew(a):
         return text(rpc("crew", clean(a, "all")))
     if a["action"] == "check":
         return text(crew_check(a))
+    # FORK: R4-425 (r5)
+    if a["action"] == "seats":
+        return text(rpc("crew_seats", {}))
+    if a["action"] == "transfer":
+        return text(rpc("crew_transfer", clean(a, "kerbal", "to")))
     return text(rpc("crew_hire", clean(a, "name", "role", "new")))
 
 
