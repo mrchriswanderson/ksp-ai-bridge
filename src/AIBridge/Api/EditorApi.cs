@@ -571,6 +571,8 @@ namespace AIBridge.Api
             try { w.AddRange(HatchCheck.Warnings(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("hatch check: " + ex.Message); }
             // FORK: R4-422 (r5) -- a part of the craft in front of its own docking port
             try { w.AddRange(PortClearance.Warnings(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("port clearance check: " + ex.Message); }
+            // FORK: R4-423 (r5) -- a deployable part low inside a fairing (a rule of thumb from flights)
+            try { w.AddRange(FairingRoom.Warnings(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("fairing room check: " + ex.Message); }
             // FORK: R4-375 (r4) -- a robotic part whose joint and the part on it disagree (an older build's file, saved again by the editor)
             try { w.AddRange(ServoPose.Mismatch(ship.parts, idOf)); } catch (Exception ex) { BridgeHost.LogWarn("servo pose check: " + ex.Message); }
             bool command = false, chute = false, crewed = false, power = false, engine = false;
