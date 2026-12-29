@@ -164,7 +164,7 @@ namespace AIBridge.Api
         {
             mine = null;
             if (v == null || target == null || !target.loaded) return null;
-            ModuleDockingNode their = targeted as ModuleDockingNode, pick = null;
+            ModuleDockingNode their = targeted as ModuleDockingNode ?? Wanted(target), pick = null;   // FORK: R4-426 (r5) -- Wanted
             double best = double.NegativeInfinity;
             foreach (ModuleDockingNode m in PortsOf(v))
             {
@@ -179,6 +179,47 @@ namespace AIBridge.Api
             }
             if (pick == null && their != null && Free(their)) pick = their;
             return pick;
+        }
+
+        // FORK: R4-426 (r5) -- the port asked for with ksp_vessels target port=. The game keeps a docking port as its target only
+        // close by (set from 201 m it was gone within a frame), so the bridge keeps the choice itself: the approach and the
+        // docking use it while the same craft is the target, until another target is set.
+        static Guid wantedCraft;
+        static uint wantedPort;
+
+        internal static void Want(ModuleDockingNode n)
+        {
+            wantedCraft = n != null && n.vessel != null ? n.vessel.id : Guid.Empty;
+            wantedPort = n != null ? n.part.flightID : 0;
+        }
+
+        /// <summary>The port asked for on this craft, while it is still there and free; else null.</summary>
+        internal static ModuleDockingNode Wanted(Vessel target)
+        {
+            if (target == null || wantedPort == 0 || target.id != wantedCraft || !target.loaded) return null;
+            foreach (ModuleDockingNode n in PortsOf(target)) if (n.part.flightID == wantedPort) return Free(n) ? n : null;
+            return null;
+        }
+
+        // FORK: R4-426 (r5) -- a port of the target named by the caller (ksp_plan approach target_port, ksp_vessels target port)
+        /// <summary>The named docking port of a loaded craft; refused with the craft's ports listed when none matches or it is not free.</summary>
+        internal static ModuleDockingNode NamedPort(Vessel target, string selector, bool mustBeFree)
+        {
+            if (target == null || !target.loaded)
+                throw new ApiException("A docking port can be named only on a craft that is loaded: within the game's loading range of the craft you fly (about 2.2 km in orbit). Get closer first (ksp_plan rendezvous, match_velocity), then name the port.");
+            List<ModuleDockingNode> ports = PortsOf(target);
+            if (ports.Count == 0) throw new ApiException("'" + target.GetDisplayName() + "' has no docking port.");
+            ModuleDockingNode n = Pick(ports, selector, "'" + target.GetDisplayName() + "' (it has: " + PortList(ports) + ")");
+            if (mustBeFree && !Free(n))
+                throw new ApiException(PortName(n) + " of '" + target.GetDisplayName() + "' is not free (" + (string.IsNullOrEmpty(n.state) ? "no state" : n.state) + "). Its ports: " + PortList(ports) + ".");
+            return n;
+        }
+
+        static string PortList(List<ModuleDockingNode> ports)
+        {
+            var names = new List<string>();
+            foreach (ModuleDockingNode n in ports) names.Add(PortName(n) + (Free(n) ? " free" : " " + (string.IsNullOrEmpty(n.state) ? "not ready" : n.state.ToLowerInvariant())));
+            return string.Join("; ", names.ToArray());
         }
 
         internal static string PortName(ModuleDockingNode n) => n == null ? null : n.part.partInfo.title + " [" + n.part.flightID + "]";
@@ -220,6 +261,7 @@ namespace AIBridge.Api
             ModuleDockingNode my = Pick(mine, a.Str("my_port"), "this vessel"), their = Pick(theirs, a.Str("target_port"), "the target");
             if (my != null && !Free(my)) throw new ApiException("That port of this vessel is not free (" + my.state + ").");
             if (their != null && !Free(their)) throw new ApiException("That port of the target is not free (" + their.state + ").");
+            if (their == null) their = Wanted(target);   // FORK: R4-426 (r5) -- the port asked for with ksp_vessels target port=
 
             // Whatever was not chosen: the free, matching pair whose target port faces this vessel most squarely.
             double best = double.NegativeInfinity;

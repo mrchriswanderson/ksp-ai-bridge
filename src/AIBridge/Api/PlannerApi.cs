@@ -2522,7 +2522,19 @@ namespace AIBridge.Api
 
             // where to stop: on the port's axis (orbit axes are the world's with y and z swapped)
             ModuleDockingNode mine = null;
-            ModuleDockingNode port = target != null && c.Args.Bool("on_axis", true) ? DockApi.ApproachPort(v, target, targeted, out mine) : null;
+            // FORK: R4-426 (r5) -- target_port: the port to arrive in front of, named. Before, only the targeted port or the one
+            // facing this craft most squarely could be the aim, and nothing could target a port: a station's far port could not be chosen.
+            string portWanted = c.Args.Str("target_port");
+            ITargetable aimAt = targeted;
+            if (!string.IsNullOrEmpty(portWanted))
+            {
+                if (target == null) throw new ApiException("target_port names a docking port of the target craft: the target is not a craft.");
+                if (!c.Args.Bool("on_axis", true)) throw new ApiException("target_port and on_axis=false contradict each other: a named port is approached on its axis.");
+                aimAt = DockApi.NamedPort(target, portWanted, true);
+            }
+            ModuleDockingNode port = target != null && c.Args.Bool("on_axis", true) ? DockApi.ApproachPort(v, target, aimAt, out mine) : null;
+            if (!string.IsNullOrEmpty(portWanted) && port != null && mine == null)
+                throw new ApiException("No free docking port of this craft fits " + DockApi.PortName(port) + " of " + target.GetDisplayName() + " (size or type): the approach would end in front of a port this craft cannot dock to. ksp_dock action=ports lists both craft's ports.");
             Vector3d aimDir;
             string aimWords;
             if (port != null)

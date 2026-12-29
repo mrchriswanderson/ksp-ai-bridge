@@ -35,7 +35,7 @@ namespace AIBridge.Api
             // FORK: R4-37 (r4) -- with include_debris also the craft destroyed lately (VesselLosses.cs)
             Rpc.Sync("vessels", "All vessels in the save. params: {include_debris: also debris, flags and the like; the reply is then {vessels, destroyed}: destroyed, the last 10 craft destroyed in this run of the game (name, id, ut, why where known)}", Vessels).AlwaysAllowed = true;
             if (h.GetComponent<VesselLosses>() == null) h.gameObject.AddComponent<VesselLosses>();
-            Rpc.Sync("set_target", "Set or clear the navigation target. params: {name: body, vessel name or vessel id} ('none' clears)", SetTarget);
+            Rpc.Sync("set_target", "Set or clear the navigation target. params: {name: body, vessel name or vessel id ('none' clears), port: a docking port of that vessel (its id or name; the vessel must be within loading range) to target the port itself}", SetTarget);
             Rpc.Async("switch_vessel", "Take control of another vessel. params: {name: vessel name or id from vessels, anyway: switch even while a program flies a craft that is coming down}", SwitchVessel);
         }
 
@@ -2099,6 +2099,7 @@ namespace AIBridge.Api
             if (name.Equals("none", StringComparison.OrdinalIgnoreCase) || name.Equals("clear", StringComparison.OrdinalIgnoreCase))
             {
                 FlightGlobals.fetch.SetVesselTarget(null, true);
+                DockApi.Want(null);   // FORK: R4-426 (r5)
                 return new JObj().Add("target", null);
             }
             CelestialBody body = Places.Body(name);
@@ -2112,6 +2113,25 @@ namespace AIBridge.Api
                 Vessel other = FindVessel(name);
                 if (other == null) throw new ApiException("No body or vessel named '" + name + "'. Use bodies or vessels to list them.");
                 if (other == v) throw new ApiException("A vessel cannot target itself.");
+                // FORK: R4-426 (r5) -- port: the craft's docking port as the target (the game's "Set as Target" on a port)
+                string port = a.Str("port");
+                if (!string.IsNullOrEmpty(port))
+                {
+                    ModuleDockingNode node = DockApi.NamedPort(other, port, false);
+                    // (the craft first, so that it stays the target when the game lets go of the port)
+                    // (the game let go of a port targeted from 201 m within a frame, and then had NO target; how near it keeps one was not
+                    // measured, 180 m is a guess on the safe side: from farther out the
+                    // craft is made the game's target and the port is kept by the bridge alone)
+                    double away = ((Vector3d)node.nodeTransform.position - (Vector3d)v.GetWorldPos3D()).magnitude;
+                    FlightGlobals.fetch.SetVesselTarget(other, true);
+                    if (away < 180) FlightGlobals.fetch.SetVesselTarget(node, true);
+                    DockApi.Want(node);
+                    host.Note("target: " + DockApi.PortName(node) + " of " + other.GetDisplayName());
+                    return new JObj().Add("target", v.targetObject != null ? FlightApi.TargetInfo(v) : null).Add("target_port", DockApi.PortName(node))
+                        .Add("note", away < 180 ? "The port is the game's target, and the bridge remembers it: ksp_plan approach and ksp_dock use it until another target is set."
+                            : "The game keeps a docking port as its own target only close by (one set from 201 m was let go at once; this one is " + Math.Round(away) + " m away), so the craft is the game's target and the bridge remembers the port: ksp_plan approach and ksp_dock use it while this craft is the target, until another target is set.");
+                }
+                DockApi.Want(null);
                 FlightGlobals.fetch.SetVesselTarget(other, true);
             }
             host.Note("target: " + name);

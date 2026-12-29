@@ -1723,7 +1723,9 @@ def t_ascent(a):
        # FORK: R4-292 (r4) -- approach
        "distance_m": desc(NUM, "approach: how far from the target port (or the target) to stop, 20-2000 m (default 150)."),
        "time_s": desc(NUM, "approach: seconds from the first burn to the arrival (default a quarter of the gap in seconds, 60 s to 15 % of an orbit)."),
-       "on_axis": desc(BOOL, "approach: false = stop on your side of the target, not on its port's axis (default true).")},
+       "on_axis": desc(BOOL, "approach: false = stop on your side of the target, not on its port's axis (default true)."),
+       # FORK: R4-426 (r5)
+       "target_port": desc(STR, "approach: the target's docking port to arrive in front of (its id or name, from ksp_dock action=ports): a station's far port, say. Default: the targeted port, else the free port that faces this craft most squarely. Refused when it is not free or no port of this craft fits it; the target must be within loading range.")},
       ["maneuver"], title="Plan maneuver")
 def t_plan(a):
     # FORK: R4-165 (r4) -- keep: a node that fails the path check stays
@@ -1735,7 +1737,7 @@ def t_plan(a):
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
                                   "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
                                   "inclination_deg", "inclination_within_deg", "lan_deg", "lan_within_deg", "min_lead_s", "same_period",
-                                  "window", "within_s", "distance_m", "time_s", "on_axis"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s; R4-296 -- window, within_s
+                                  "window", "within_s", "distance_m", "time_s", "on_axis", "target_port"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s; R4-296 -- window, within_s
 
 
 @tool("ksp_node",
@@ -2407,7 +2409,8 @@ def t_bodies(a):
 @tool("ksp_vessels",
       """Other vessels. action=list shows every vessel in the save with an id, and for each launch its date
       (launched, launched_ut), mission_time and crew ("not launched" while it stands on its pad or runway);
-      target sets the navigation target to a vessel or body ('none' clears it); switch takes control of
+      target sets the navigation target to a vessel or body ('none' clears it), or with port to one docking port
+      of a vessel in loading range; switch takes control of
       another vessel; show opens the tracking station on a vessel, selected with the camera on it (from the
       space centre or a flight, which the game saves first; refused while the autopilot or a flight plan
       flies: then ksp_screenshot with view=map and focus=<its name> shows it from the flight).
@@ -2434,6 +2437,8 @@ def t_bodies(a):
       # FORK: R4-366 (r4) -- asteroids, track, untrack; tracked
       {"action": enum("list", "target", "switch", "show", "rename", "terminate", "recover", "asteroids", "track", "untrack"), "name": STR, "include_debris": BOOL,
        "tracked": desc(BOOL, "For asteroids: only the tracked (true) or untracked (false) ones."),
+       # FORK: R4-426 (r5)
+       "port": desc(STR, "target: a docking port of the vessel named (its id or name, from ksp_dock action=ports) to target the port itself, as the game's Set as Target on a port does; the vessel must be within loading range. ksp_plan approach and ksp_dock then use that port."),
        "crew_ok": desc(BOOL, "For terminate: the player agrees that the crew aboard go missing (or are lost when respawn is off)."),
        "anyway": desc(BOOL, "For switch: switch even while a program or hold of yours flies a craft that is coming down (sub-orbital or flying); it is left unflown."),
        "new_name": desc(STR, "For rename: the new name (leave out to keep it)."),
@@ -2455,7 +2460,7 @@ def t_vessels(a):
     if not a.get("name"):
         raise BridgeError("Give 'name'.")
     if action == "target":
-        return text(rpc("set_target", {"name": a["name"]}))
+        return text(rpc("set_target", clean(a, "name", "port")))   # FORK: R4-426 (r5) -- port
     if action == "show":
         return text(note_events(slow_rpc("show_vessel", {"name": a["name"]})))
     # FORK: cs23 -- F65: only "switch" switches;
