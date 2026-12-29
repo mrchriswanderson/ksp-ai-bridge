@@ -1517,11 +1517,16 @@ SETTLE_TEXT = """Settle gate: from rest (landed or splashed) the start waits unt
       running, from rest, a stable orbit or the pad, waits to settle first (as ksp_land's settle gate: 30 s
       since a scene load, switch, unpack or clock jump at rest, two quiet reads): in a flight plan's control
       step as long as it takes; sent directly it is refused with what is left to wait (then ksp_wait
-      timeout_s and send it again). settle=false opens it at once. stage, abort and the rest never wait.""",
+      timeout_s and send it again). settle=false opens it at once. stage, abort and the rest never wait.
+      stage=true is REFUSED when the stage would throw away engines that are giving thrust at that moment
+      (boosters still burning): nothing is staged and the reply names them; a running program (ksp_ascent,
+      ksp_execute_node, ksp_land) stages the craft itself, so read the vessel before any stage command;
+      anyway=true stages all the same.""",
+      # FORK: R4-424 (r5) -- the refusal of a stage under burning engines, and anyway
       # FORK: R4-148 (r4) -- the staging report, above; R4-280 (r4) -- for_s
       {"throttle": NUM, "stage": BOOL, "sas": BOOL, "sas_mode": STR, "rcs": BOOL, "gear": BOOL, "lights": BOOL, "brakes": BOOL,
        "abort": BOOL, "action_group": NUM, "pitch": NUM, "yaw": NUM, "roll": NUM, "x": NUM, "y": NUM, "z": NUM,
-       "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM, "for_s": NUM, **SETTLE_PARAM},
+       "wheel_steer": NUM, "wheel_throttle": NUM, "seconds": NUM, "for_s": NUM, "anyway": BOOL, **SETTLE_PARAM},
       title="Flight controls")
 def t_control(a):
     guard_for_s("control", a)   # FORK: R4-280 (r4)

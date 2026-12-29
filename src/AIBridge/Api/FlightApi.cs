@@ -512,6 +512,15 @@ namespace AIBridge.Api
                 if (a.Has("throttle") && v.ctrlState != null && ap.Throttle.HasValue) v.ctrlState.mainThrottle = (float)ap.Throttle.Value;
                 // FORK: R4-148 (r4) -- the craft taken before the stage fires, to say afterwards what it did; the stage is the one the
                 // game fires (its stage manager's current stage less one, which v.currentStage follows); upstream: "activated stage " + (v.currentStage - 1)
+                // FORK: R4-424 (r5) -- a stage that would let go of engines pushing NOW is refused unless anyway=true: a stage=true sent
+                // 0.4 s after an ascent program had lit six boosters threw them off burning and they struck the stack (the old code staged
+                // and only logged "staged as asked, though ..."). An engine with propellant that is not pushing is still only logged.
+                string burningNow = AutoStager.WouldDropBurningEngine(v);
+                if (burningNow != null && !a.Bool("anyway", false))
+                    throw new ApiException("Not staged: stage " + (v.currentStage - 1) + " would throw away " + burningNow + " while burning (giving thrust now): " +
+                        "a booster let go under thrust flies on beside the craft and can strike it. Nothing was staged. If a program is flying the craft " +
+                        "(ksp_ascent, ksp_execute_node, ksp_land) it stages by itself: read ksp_vessel or ksp_autopilot status before any stage command. " +
+                        "If this drop is meant, send stage=true with anyway=true.");
                 staging = new StageReport(v);
                 ap.Stager.Fire(ap, "ksp_control stage=true", asked: true);   // FORK: R4-173 (r4) -- the reason in the stage event (was "commanded"); R4-368 v2: never refused
             }
