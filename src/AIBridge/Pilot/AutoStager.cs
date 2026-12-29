@@ -177,6 +177,36 @@ namespace AIBridge.Pilot
                 + "; stage by hand (ksp_control stage) if it is meant to go";
         }
 
+        /// <summary>R4-424: null when firing the next stage throws away no engine that is pushing now; else their names. Narrower than
+        /// <see cref="WouldDropLiveEngine"/>: only an engine lit, not flamed out and giving thrust at this moment, and not one the same
+        /// stage lights. A stage fired by hand under such an engine lets go of a burning booster beside the craft.</summary>
+        public static string WouldDropBurningEngine(Vessel v)
+        {
+            if (v == null) return null;
+            int next = v.currentStage - 1;
+            if (next < 0) return null;
+            var dropped = new HashSet<Part>();
+            foreach (Part p in v.parts)
+            {
+                if (p.inverseStage != next) continue;
+                ModuleDecouplerBase d = p.FindModuleImplementing<ModuleDecouplerBase>();
+                if (d == null || d.isDecoupled || !d.stagingEnabled) continue;
+                Collect(DetachRoot(p, d), dropped);
+            }
+            if (dropped.Count == 0) return null;
+            var burning = new List<Part>();
+            foreach (Part p in dropped)
+            {
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e)) continue;
+                    if (p.inverseStage == next && e.stagingEnabled) break;   // (lit by this very stage: a separatron, an escape tower)
+                    if (e.EngineIgnited && !e.flameout && e.finalThrust > 0.5f) { burning.Add(p); break; }
+                }
+            }
+            return burning.Count == 0 ? null : Titles(burning);
+        }
+
         // (the part that leaves with what hangs below it: the side away from the decoupler's own parent, or the decoupler itself)
         static Part DetachRoot(Part p, ModuleDecouplerBase d)
         {
