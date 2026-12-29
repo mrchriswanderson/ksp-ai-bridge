@@ -1354,8 +1354,10 @@ namespace AIBridge.Api
         internal static void PreferRails()   // FORK: R4-230 (r4) -- internal: WarpWatch sets a paused rate warp again
         {
             Vessel v = FlightGlobals.ActiveVessel;
-            if (v == null || TimeWarp.fetch == null || TimeWarp.WarpMode != TimeWarp.Modes.LOW) return;
-            if (!v.LandedOrSplashed && v.altitude < v.mainBody.atmosphereDepth) return;
+            if (TimeWarp.fetch == null || TimeWarp.WarpMode != TimeWarp.Modes.LOW) return;
+            // FORK: R4-421 (r5) -- with no craft in focus (Space Center, tracking station) the game always allows rails, and a
+            // physics mode left there capped every later warp at 4x until the game was restarted; upstream: returned when v == null
+            if (v != null && !v.LandedOrSplashed && v.altitude < v.mainBody.atmosphereDepth) return;
             if (TimeWarp.CurrentRateIndex != 0) TimeWarp.SetRate(0, true, false);
             TimeWarp.fetch.Mode = TimeWarp.Modes.HIGH;
         }
@@ -1822,7 +1824,9 @@ namespace AIBridge.Api
                     if (!physicsFallback && ut - lastUT < 6.0 && TimeWarp.CurrentRateIndex == 0 && !WarpWatch.PlainResumeWaiting && Multiplayer.PausedNow() == null)
                     {
                         Vessel craft = FlightGlobals.ActiveVessel;
-                        if (craft != null && craft.LandedOrSplashed && settleTries++ < 5)
+                        // FORK: R4-421 (r5) -- no craft in focus: nothing refuses rails there (no air, no thrust), so a warp standing
+                        // at 1x is a pause that just ended or a server's hold, never a reason for physics warp: ask again, every time
+                        if (craft == null || (craft.LandedOrSplashed && settleTries++ < 5))
                         {
                             // A vessel on the ground may warp on rails once it has stopped rocking; ask again.
                             // FORK: cs14 -- F17: the last "warp to" ended first; upstream: CancelAutoWarp, then WarpTo in the same frame
@@ -1838,7 +1842,8 @@ namespace AIBridge.Api
                         }
                     }
                     // FORK: cs14 -- F11: in 4x physics warp, rails asked for again once the craft coasts out of the air; F17: the last "warp to" ended first
-                    else if (physicsFallback && railsAgain < 3 && FlightFixes.Coasting(FlightGlobals.ActiveVessel))
+                    // FORK: R4-421 (r5) -- also when the craft is gone from focus (left for the Space Center during the warp)
+                    else if (physicsFallback && railsAgain < 3 && (FlightGlobals.ActiveVessel == null || FlightFixes.Coasting(FlightGlobals.ActiveVessel)))
                     {
                         railsAgain++;
                         physicsFallback = false;

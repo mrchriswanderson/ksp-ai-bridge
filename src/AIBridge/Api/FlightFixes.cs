@@ -173,7 +173,7 @@ namespace AIBridge.Api
         static string Refusal(Vessel v, int askedAgain)
         {
             string why;
-            if (v == null) why = "atmosphere or thrust";
+            if (v == null) why = "no craft in focus: the game's warp was left in its physics mode";   // FORK: R4-421 (r5); was "atmosphere or thrust"
             else if (InAir(v)) why = "in the atmosphere, below " + Math.Round(v.mainBody.atmosphereDepth / 1000.0) + " km";
             else if (!ThrottleOff(v)) why = "the throttle is at " + Math.Round(Throttle(v) * 100) + "%: thrust";
             else if (v.geeForce >= TimeWarp.GThreshold) why = "accelerating, " + Math.Round(v.geeForce, 2) + " g (the game allows rails below " + Math.Round(TimeWarp.GThreshold, 2) + " g)";
