@@ -156,6 +156,7 @@ namespace AIBridge.Pilot
         void OnStage(int stage)
         {
             lastStageUT = Planetarium.GetUniversalTime();
+            lastStageNumber = stage;   // FORK: R4-423 (r5)
             // FORK: R4-173 (r4) -- who fired it and why: the bridge's own stagings carry their reason (AutoStager.ActivateNextStage);
             // any other is the player's, a part's or another mod's
             string why = AutoStager.WhyNow();
@@ -502,9 +503,54 @@ namespace AIBridge.Pilot
         }
 
         // FORK: R4-74 (r4) -- every physics step: held autostrut lines told or dropped once 2 s of game time (and 25 steps) have passed
+        // FORK: R4-423 (r5) -- a solar panel, an antenna or a radiator that BREAKS. The game has no event for it and wrote nothing:
+        // a panel read "retracted" after the fairing left and "broken" in orbit, and nobody could say when or why. Read here a
+        // few times a second on the craft being flown; the line says which part, what it was doing, where, and what else
+        // happened in that second (a staging, a collision the game reported).
+        readonly Dictionary<uint, ModuleDeployablePart.DeployState> deployWas = new Dictionary<uint, ModuleDeployablePart.DeployState>();
+        Vessel deployVessel;
+        int deploySteps, lastStageNumber = -1;
+        /// <summary>How many deployable parts of the craft flown have broken in this flight scene (for conditions and tests).</summary>
+        public static int DeployablesBrokenTotal;
+
+        void TickDeployables()
+        {
+            if (HighLogic.LoadedScene != GameScenes.FLIGHT || Planetarium.fetch == null) { deployWas.Clear(); deployVessel = null; return; }
+            if (++deploySteps < 10) return;
+            deploySteps = 0;
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null || !v.loaded || v.packed || v.isEVA) return;
+            // (another craft in focus: its parts are read once before anything is told of them)
+            if (v != deployVessel) { deployVessel = v; deployWas.Clear(); }
+            try
+            {
+                foreach (Part p in v.parts)
+                {
+                    if (p == null || p.Modules == null) continue;
+                    foreach (PartModule m in p.Modules)
+                    {
+                        if (!(m is ModuleDeployablePart d)) continue;
+                        bool had = deployWas.TryGetValue(p.flightID, out ModuleDeployablePart.DeployState was);
+                        deployWas[p.flightID] = d.deployState;
+                        if (!had || was == ModuleDeployablePart.DeployState.BROKEN || d.deployState != ModuleDeployablePart.DeployState.BROKEN) break;
+                        DeployablesBrokenTotal++;
+                        double sinceStage = Planetarium.GetUniversalTime() - lastStageUT;
+                        string cause = CauseOf(p, out bool known);
+                        Add(p.partInfo.title + " [id " + p.flightID + "] BROKE (it was " + was.ToString().ToLowerInvariant() + ")" + (known ? cause : ": the game reported no cause")
+                            + "; at " + Math.Round(v.altitude) + " m, " + Math.Round(v.srfSpeed) + " m/s, q " + Math.Round(v.dynamicPressurekPa, 2) + " kPa, " + Math.Round(v.geeForce, 1) + " g"
+                            + (sinceStage < 20 ? ", " + Math.Round(sinceStage, 1) + " s after stage " + lastStageNumber + " fired" : ", no staging in the 20 s before")
+                            + ". It gives no power, signal or cooling now; an engineer on EVA can repair it (ksp_eva repair).");
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex) { BridgeHost.LogWarn("deployable watch: " + ex.Message); }
+        }
+
         public void Tick()
         {
             TickSituation();   // FORK: R4-96 (r4)
+            TickDeployables(); // FORK: R4-423 (r5)
             if (held.Count == 0) return;
             if (HighLogic.LoadedScene != GameScenes.FLIGHT || Planetarium.fetch == null) { held.Clear(); return; }
             double ut = Planetarium.GetUniversalTime();
