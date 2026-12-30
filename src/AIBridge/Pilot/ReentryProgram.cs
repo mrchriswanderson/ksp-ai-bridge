@@ -48,6 +48,11 @@ namespace AIBridge.Pilot
         // the braking is given up (the parachutes, or the engine landing as the last resort)
         readonly AlignGate brakeGate = new AlignGate { What = "retrograde", FullDeg = 20, Proportional = true };
         bool brakeAbandoned;
+        // FORK: R4-440 (r5) -- how the powered landing in flight was set up, to set it up again after staging on to the next engine
+        Func<LandProgram> remakePowered;
+        double stagedOnAt = -1;
+        int stagedOn;
+        bool shortChecked, stageOnEarly;
 
         static List<ModuleParachute> Chutes(Vessel v)
         {
@@ -89,6 +94,72 @@ namespace AIBridge.Pilot
             if (fired.Count > 0) return fired;
             unfiredStage = next;
             return waiting;
+        }
+
+        /// <summary>
+        /// FORK: R4-440 (r5) -- true when every engine the landing may use (lit, or of a stage that has fired) is flamed out or cannot
+        /// reach a propellant, and an engine with propellant waits in a stage that has not fired: the stage to go on to, and what ran dry.
+        /// </summary>
+        static bool SpentWithEngineBelow(Vessel v, out int nextStage, out string spent) => SpentWithEngineBelow(v, false, out nextStage, out spent);
+
+        /// <summary>The same; with <paramref name="evenWithFuel"/> the lit stage counts as spent although it can still burn (it holds too little to land on).</summary>
+        static bool SpentWithEngineBelow(Vessel v, bool evenWithFuel, out int nextStage, out string spent)
+        {
+            nextStage = -1;
+            spent = null;
+            var dry = new List<string>();
+            bool anyFired = false;
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || !e.isEnabled || e.throttleLocked || e.maxThrust <= 0) continue;
+                    bool fired = e.EngineIgnited || p.inverseStage >= v.currentStage;
+                    if (fired)
+                    {
+                        if (e.thrustPercentage <= 0.01f && !e.EngineIgnited) continue;
+                        anyFired = true;
+                        if (!evenWithFuel && !e.flameout && Guidance.DryPropellant(e) == null) return false;   // (one that can still burn)
+                        dry.Add(p.partInfo != null ? p.partInfo.title : p.name);
+                    }
+                    else if (e.thrustPercentage > 0.01f && Guidance.DryPropellant(e) == null && p.inverseStage > nextStage) nextStage = p.inverseStage;
+                }
+            if (!anyFired || nextStage < 0) return false;
+            spent = string.Join(", ", dry.ToArray());
+            return true;
+        }
+
+        /// <summary>FORK: R4-440 (r5) -- the delta-v left in the stage that burns now (the game's own stage figures); NaN when it has none to give.</summary>
+        static double LitStageDv(Vessel v)
+        {
+            try
+            {
+                VesselDeltaV dv = v != null ? v.VesselDeltaV : null;
+                if (dv == null || !dv.IsReady) return double.NaN;
+                DeltaVStageInfo top = null;
+                foreach (DeltaVStageInfo s in dv.OperatingStageInfo)
+                    if (s != null && s.deltaVinVac > 0.1f && (top == null || s.stage > top.stage)) top = s;
+                if (top == null)
+                    foreach (DeltaVStageInfo s in dv.OperatingStageInfo)
+                        if (s != null && s.deltaVinVac > 0.1f && (top == null || s.stage > top.stage)) top = s;
+                return top != null ? top.deltaVinVac : double.NaN;
+            }
+            catch (Exception) { return double.NaN; }
+        }
+
+        /// <summary>FORK: R4-440 (r5) -- for the landing's reply: the engines it burns, and those of later stages it goes on to only when the first run dry.</summary>
+        public static void LandingEngineNames(Vessel v, out List<object> burns, out List<object> later)
+        {
+            burns = new List<object>();
+            later = new List<object>();
+            var chosen = new HashSet<ModuleEngines>(LandingEngines(v, out int unfired));
+            foreach (Part p in v.parts)
+                foreach (PartModule m in p.Modules)
+                {
+                    if (!(m is ModuleEngines e) || !e.isEnabled || e.throttleLocked || e.maxThrust <= 0) continue;
+                    string name = (p.partInfo != null ? p.partInfo.title : p.name) + " (stage " + p.inverseStage + ")";
+                    if (chosen.Contains(e)) burns.Add(name);
+                    else if (e.thrustPercentage > 0.01f && p.inverseStage < v.currentStage) later.Add(name);
+                }
         }
 
         public static bool HasUsableEngine(Vessel v)
@@ -255,8 +326,8 @@ namespace AIBridge.Pilot
                     {
                         SetPhysicsWarp(false);
                         IgniteEngines(v);
-                        powered = new LandProgram { WaitLimitS = WaitLimitS, TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, ThinAir = true, ArriveHeight = ArriveHeight,
-                                                    HasTarget = true, TargetLat = TargetLat, TargetLon = TargetLon, TargetLabel = TargetLabel };
+                        remakePowered = () => new LandProgram { WaitLimitS = WaitLimitS, TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, ThinAir = true, ArriveHeight = ArriveHeight,
+                                                    HasTarget = true, TargetLat = TargetLat, TargetLon = TargetLon, TargetLabel = TargetLabel }; powered = remakePowered();
                         state = State.Powered;
                         ap.Log.Add("thin air: the engine will stop the vessel over " + TargetLabel + " (" + Math.Round(toSpot / 1000.0, 1) + " km ahead, " + Math.Round(speed) + " m/s)");
                     }
@@ -289,8 +360,8 @@ namespace AIBridge.Pilot
                         {
                             SetPhysicsWarp(false);
                             IgniteEngines(v);
-                            powered = new LandProgram { WaitLimitS = WaitLimitS, TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, InAtmosphere = true,
-                                                        HasTarget = HasTarget, TargetLat = TargetLat, TargetLon = TargetLon, TargetLabel = TargetLabel };
+                            remakePowered = () => new LandProgram { WaitLimitS = WaitLimitS, TouchdownSpeed = OrbitMath.Clamp(TouchdownSpeed, 0.5, 6), UseWarp = false, AutoStage = false, InAtmosphere = true,
+                                                        HasTarget = HasTarget, TargetLat = TargetLat, TargetLon = TargetLon, TargetLabel = TargetLabel }; powered = remakePowered();
                             state = State.Powered;
                             ap.Log.Add(chutesTooWeak ? "parachutes leave " + Math.Round(sink, 1) + " m/s of sink: finishing on the engine"
                                        : noChutes ? "no parachutes: landing on the engine"
@@ -336,6 +407,49 @@ namespace AIBridge.Pilot
 
                 case State.Powered:
                     DeployChutes(ap, v);
+                    // FORK: R4-440 (r5) -- the stage the landing burns has run dry and an engine waits in a later stage: stage on to it.
+                    // A landing started with a transfer stage still attached burned that stage dry 2.3 km up and fell: the lit stage
+                    // was the landing's engine (R4-432), the powered descent does not stage by itself, and nothing dropped it.
+                    // (and before the braking begins: when the lit stage holds less than the landing needs, the stage is changed up here,
+                    // not at the bottom of the braking burn where the next engine has no room left to stop the craft)
+                    if (!shortChecked)
+                    {
+                        shortChecked = true;
+                        double have = LitStageDv(v);
+                        double fall = Math.Sqrt(speed * speed + 2.0 * Guidance.LocalGravity(v) * Math.Max(0, v.radarAltitude));
+                        double need = fall * 1.2;
+                        if (!double.IsNaN(have) && have < need && SpentWithEngineBelow(v, true, out int waitsIn, out string lit))
+                        {
+                            stageOnEarly = true;
+                            ap.Log.Add("engine landing: the stage that is lit (" + lit + ") holds about " + Math.Round(have) + " m/s and the landing needs about " + Math.Round(need)
+                                + " m/s from here (" + Math.Round(v.radarAltitude) + " m, " + Math.Round(speed) + " m/s): staging on to the engine waiting in stage " + waitsIn + " before the braking");
+                        }
+                    }
+                    if (SpentWithEngineBelow(v, stageOnEarly, out int nextEngineStage, out string spent))
+                    {
+                        if (stagedOnAt < 0 || ut - stagedOnAt > 1.0)
+                        {
+                            if (stagedOn == 0 && !stageOnEarly) ap.Log.Add("engine landing: " + spent + " ran dry at " + Math.Round(v.radarAltitude) + " m: staging on to the engine waiting in stage " + nextEngineStage);
+                            ap.SetThrottle(0);
+                            stagedOnAt = ut;
+                            stagedOn++;
+                            if (stagedOn > 6) { Fail("the landing's engine stage ran dry and staging on did not reach the next engine (stage " + nextEngineStage + ")"); break; }
+                            ap.Stager.Fire(ap, "the landing's engine stage is spent", asked: true);
+                        }
+                        Phase = "engine landing: staging on to the next engine";
+                        break;
+                    }
+                    if (stagedOn > 0)
+                    {
+                        // (the next stage has fired: its engines are the landing's now; the powered landing is set up afresh on them)
+                        stagedOn = 0;
+                        stagedOnAt = -1;
+                        stageOnEarly = false;
+                        IgniteEngines(v);
+                        try { powered.OnEnd(ap); } catch { }
+                        powered = remakePowered != null ? remakePowered() : powered;
+                        ap.Log.Add("engine landing goes on with the next stage's engine at " + Math.Round(v.radarAltitude) + " m, " + Math.Round(v.srfSpeed) + " m/s");
+                    }
                     powered.Tick(ap, v);
                     Phase = "engine landing: " + powered.Phase;
                     WaitingFor = powered.WaitingFor;   // FORK: R4-167 (r4)

@@ -1819,9 +1819,14 @@ def t_execute(a):
       the parachutes (a capsule sheds its service module; a craft with legs or wheels keeps everything
       unless stage=true), holds the heat shield into the wind and opens the parachutes when it is safe.
       Where the air is too thin to slow the vessel in time it burns the engine until the parachutes can
-      open (EVERY packed parachute on the craft, whatever its stage: name in keep_chutes the ones a later
-      landing needs, a return pod's riding on a lander), and it lands on the engine when parachutes are missing or too weak, so a lander for Duna
+      open, and it lands on the engine when parachutes are missing or too weak, so a lander for Duna
       needs parachutes plus roughly 600 m/s, and a craft with no parachutes needs a strong engine.
+      It opens EVERY packed parachute on the craft, whatever its stage: name in keep_chutes the ones a
+      later landing needs (a return pod's, riding on a lander). A landing on the engine burns the engines
+      that are lit or whose stage has fired (the plan's landing_engines lists them, and those waiting in
+      later stages): if that stage holds too little for the landing it stages on to the next engine before
+      the braking, and again if it runs dry; a stage not meant to land the craft is better dropped before
+      ksp_land.
       Aimed (from orbit only), it times the de-orbit burn from a drag prediction, separates sideways-on and
       holds the parachutes until 3.5 km up; a capsule has landed 250 m from its target this way, but allow
       a kilometre or two, and more when the engine has to help on the way down. Aircraft land with ksp_fly.

@@ -653,6 +653,14 @@ namespace AIBridge.Api
             JObj plan = new JObj();
             JObj keptChutes = KeptChutesJson(v);
             if (keptChutes != null) plan.Add("parachutes_kept_packed", keptChutes);
+            // FORK: R4-440 (r5) -- which engines the landing burns, said before it starts when others wait in later stages
+            if (p.AllowEngines)
+            {
+                ReentryProgram.LandingEngineNames(v, out List<object> burns, out List<object> later);
+                if (burns.Count > 0 && later.Count > 0)
+                    plan.Add("landing_engines", new JObj().Add("burns", burns).Add("later_stages", later)
+                        .Add("note", "The landing burns the engines that are lit or whose stage has fired. Those of later stages are lit only if the first run dry in the powered descent (it stages on to them then). If a stage listed under 'burns' is not meant to land the craft (a transfer stage), drop it and fire the landing stage before ksp_land."));
+            }
             bool above = v.altitude > body.atmosphereDepth;
             if (above && v.orbit.PeA > body.atmosphereDepth * 0.6 && a.Bool("deorbit", true))
             {
