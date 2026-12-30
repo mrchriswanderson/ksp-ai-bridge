@@ -64,21 +64,45 @@ namespace AIBridge.Pilot
             return false;
         }
 
-        public static bool HasUsableEngine(Vessel v)
+        // FORK: R4-432 (r5) -- which engines a landing on the engine may use. Upstream took EVERY engine on the craft: with the descent
+        // engine burning, the landing lit the ascent engine of a later stage as well (no staging event), and that one fired into
+        // the decoupler under it until the decoupler overheated and the descent stage fell away. Now: the engines that are lit,
+        // and those whose stage has fired (shut down or not yet restarted); only when the craft has NONE of these, the engines of
+        // the next stage that holds one (a craft that comes in with its landing engine not yet staged), and no stage beyond it.
+        /// <summary>The engines a landing on the engine may light and count on; <paramref name="unfiredStage"/> the stage they wait in when none has fired yet, else -1.</summary>
+        static List<ModuleEngines> LandingEngines(Vessel v, out int unfiredStage)
         {
+            unfiredStage = -1;
+            var fired = new List<ModuleEngines>();
+            var waiting = new List<ModuleEngines>();
+            int next = -1;
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
-                    if (m is ModuleEngines e && e.isEnabled && !e.flameout && !e.throttleLocked && e.maxThrust > 0)
-                    {
-                        // A dry engine is no use: check the first propellant can actually be drawn.
-                        bool dry = false;
-                        foreach (Propellant pr in e.propellants) if (pr.totalResourceAvailable <= 0.01 && !pr.ignoreForIsp) { dry = true; break; }
-                        if (!dry || e.EngineIgnited) return true;
-                    }
+                {
+                    if (!(m is ModuleEngines e) || !e.isEnabled || e.throttleLocked || e.maxThrust <= 0) continue;
+                    if (e.EngineIgnited || p.inverseStage >= v.currentStage) { fired.Add(e); continue; }
+                    if (p.inverseStage > next) { next = p.inverseStage; waiting.Clear(); }
+                    if (p.inverseStage == next) waiting.Add(e);
+                }
+            if (fired.Count > 0) return fired;
+            unfiredStage = next;
+            return waiting;
+        }
+
+        public static bool HasUsableEngine(Vessel v)
+        {
+            foreach (ModuleEngines e in LandingEngines(v, out int _))
+            {
+                if (e.flameout) continue;
+                // A dry engine is no use: check the first propellant can actually be drawn.
+                bool dry = false;
+                foreach (Propellant pr in e.propellants) if (pr.totalResourceAvailable <= 0.01 && !pr.ignoreForIsp) { dry = true; break; }
+                if (!dry || e.EngineIgnited) return true;
+            }
             return false;
         }
 
-        /// <summary>Acceleration every usable engine could give at full throttle in the air here, lit or not.</summary>
+        /// <summary>Acceleration the landing's engines (LandingEngines) could give at full throttle in the air here, lit or not.</summary>
         public static double PotentialThrustAccel(Vessel v) => PotentialThrustAccel(v, v.staticPressurekPa * PhysicsGlobals.KpaToAtmospheres);
 
         /// <summary>
@@ -98,13 +122,12 @@ namespace AIBridge.Pilot
         static double PotentialThrustAccel(Vessel v, double pressure)
         {
             double thrust = 0;
-            foreach (Part p in v.parts)
-                foreach (PartModule m in p.Modules)
-                    if (m is ModuleEngines e && e.isEnabled && !e.flameout && !e.throttleLocked && e.maxThrust > 0)
-                    {
-                        double vac = e.atmosphereCurve.Evaluate(0f), here = e.atmosphereCurve.Evaluate((float)pressure);
-                        if (vac > 0 && here > 0) thrust += e.maxThrust * (e.thrustPercentage / 100.0) * (here / vac);
-                    }
+            foreach (ModuleEngines e in LandingEngines(v, out int _))   // FORK: R4-432 (r5) -- was every engine on the craft
+            {
+                if (e.flameout) continue;
+                double vac = e.atmosphereCurve.Evaluate(0f), here = e.atmosphereCurve.Evaluate((float)pressure);
+                if (vac > 0 && here > 0) thrust += e.maxThrust * (e.thrustPercentage / 100.0) * (here / vac);
+            }
             return thrust / Math.Max(1e-6, v.totalMass);
         }
 
@@ -117,11 +140,16 @@ namespace AIBridge.Pilot
             return false;
         }
 
+        // FORK: R4-432 (r5) -- only the landing's engines (LandingEngines), and it says so when it lights one whose stage has not fired
         static void IgniteEngines(Vessel v)
         {
-            foreach (Part p in v.parts)
-                foreach (PartModule m in p.Modules)
-                    if (m is ModuleEngines e && e.isEnabled && !e.EngineIgnited && !e.throttleLocked && e.maxThrust > 0) e.Activate();
+            var lit = new List<string>();
+            List<ModuleEngines> engines = LandingEngines(v, out int unfiredStage);
+            foreach (ModuleEngines e in engines)
+                if (!e.EngineIgnited) { e.Activate(); lit.Add(e.part.partInfo != null ? e.part.partInfo.title : e.part.name); }
+            if (lit.Count > 0 && unfiredStage >= 0 && Autopilot.I != null)
+                Autopilot.I.Log.Add("landing on the engine: no engine of a fired stage is left, so the engine" + (lit.Count == 1 ? "" : "s") + " waiting in stage " + unfiredStage + " " + (lit.Count == 1 ? "was" : "were")
+                    + " lit without staging (" + string.Join(", ", lit.ToArray()) + "); engines in later stages are left alone");
         }
 
         public override void Tick(Autopilot ap, Vessel v)
