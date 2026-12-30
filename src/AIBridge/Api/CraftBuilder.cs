@@ -278,7 +278,7 @@ namespace AIBridge.Api
         {
             Part pp = parent.Prefab, cp = info.partPrefab;
             if (!cp.attachRules.stack) throw new ApiException(where + ": '" + info.title + "' cannot be stack-attached; attach it to the side with \"radial\": {}.");
-            if (!pp.attachRules.allowStack) throw new ApiException(where + ": '" + parent.Info.title + "' does not accept stacked parts.");
+            if (!pp.attachRules.allowStack) throw new ApiException(where + ": '" + parent.Info.title + "' does not accept stacked parts: only parts that attach by their side go on it (\"radial\": {}). A side mount that takes a stacked part is the BZ-52 Radial Attachment Point (stackPoint1).");   // FORK: R4-433 (r5) -- says what works
 
             AttachNode pn;
             string wanted = e.Str("node");
@@ -381,7 +381,7 @@ namespace AIBridge.Api
         {
             Part pp = parent.Prefab, cp = info.partPrefab;
             if (!cp.attachRules.srfAttach || cp.srfAttachNode == null)
-                throw new ApiException(where + ": '" + info.title + "' cannot be attached to the side of another part. Mount it on a radial decoupler or radial attachment point, or stack it.");
+                throw new ApiException(where + ": '" + info.title + "' cannot be attached to the side of another part. Stack it, or mount it on a BZ-52 Radial Attachment Point (stackPoint1), the side mount that takes a stacked part; if it must come off, put a stack decoupler between the two. Radial decouplers, pylons and hardpoints take only parts that attach by their side.");   // FORK: R4-433 (r5) -- the old advice (a radial decoupler) was refused by the next step
             if (!pp.attachRules.allowSrfAttach)
                 throw new ApiException(where + ": '" + parent.Info.title + "' does not accept parts on its surface.");
 
