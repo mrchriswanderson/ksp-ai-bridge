@@ -2545,8 +2545,17 @@ def t_universe(a):
       and each experiment's science made, sent and stored against its limit (made_pct, sent_pct); deployed parts
       linked to no station, with why (out of the station's 20 m, or the station has that experiment already);
       not_loaded: deployed craft the game has not loaded and no station knows, with why (on a server, the safety bubble).
-      Parts are set down with ksp_eva place.""",
-      {"action": enum("status", "run", "transmit", "reset", "restore", "archive", "survey", "survey_stop", "collect", "deployed"), "experiment": STR, "body": STR,
+      Parts are set down with ksp_eva place. action=lab: hand held results to a Mobile Processing Lab of the
+      craft for RESEARCH, as the lab button of a result's window does (two docked craft are one craft, so the
+      results of a ferry reach a station's lab once docked): experiment and part choose which results, default
+      every one aboard. The lab must be operational (its crew aboard, electric charge); a lab takes each subject
+      once and holds a limited amount of data: a result no lab takes is refused with the reason and stays where
+      it is. Storing a result in the lab's container (collect) is NOT research. After it: ksp_part_action on the
+      lab, "Start Research", makes science from the data over time (faster with more and better scientists);
+      "Transmit Science" sends what has gathered. status lists each lab under labs: operational, data against
+      its limit, science, subjects researched, crew. (Read a lab's own menu lines with its menu open: without it
+      the game leaves them stale.)""",
+      {"action": enum("status", "run", "transmit", "reset", "restore", "archive", "survey", "survey_stop", "collect", "deployed", "lab"), "experiment": STR, "body": STR,
        "experiments": {"type": "array", "items": STR, "description": "survey: the experiments to run (ids or titles, e.g. [\"gravityScan\"]); default every one aboard that can run more than once."},
        "container": desc(STR, "survey/collect: the science box results go into (part_id or a part name); default an Experiment Storage Unit, else a crewed pod's storage."),
        "collect": desc(BOOL, "survey: put each result into the box and ready the experiment again (default true)."),
@@ -2560,6 +2569,9 @@ def t_science(a):
     if action == "archive":
         return text(rpc("science_archive", clean(a, "body", "experiment", "all_experiments", "detail")))  # FORK: R4-46 (r4) -- detail
     params = clean(a, "experiment", "part", "all")  # FORK: R4-60 (r4)
+    # FORK: R4-436 (r5) -- a held result handed to a lab for research
+    if action == "lab":
+        return text(rpc("science_lab", clean(a, "experiment", "part"), timeout=120))
     # FORK: R4-182 (r4) -- survey, survey_stop, collect
     if action == "survey":
         params = clean(a, "part", "container", "collect")

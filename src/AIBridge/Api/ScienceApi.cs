@@ -31,6 +31,7 @@ namespace AIBridge.Api
             Rpc.Sync("science_collect", "Move results into a science box; names the ones it refused. params: {container, reset_refused}", BiomeSurvey.Collect);
             // FORK: R4-284 (r4) -- deployed science (Breaking Ground): stations, power, what each experiment made and sent
             Rpc.Sync("science_deployed", "Deployed science stations and parts: power, connection, science made and sent. params: {body}", EvaCargo.Deployed).AlwaysAllowed = true;
+            ScienceLab.Register();   // FORK: R4-436 (r5) -- science_lab: a held result handed to a lab for research
         }
 
         // FORK: R4-60 (r4) -- partSelector: only the parts it names (an id from vessel_parts or ksp_science status, or a name)
@@ -117,6 +118,9 @@ namespace AIBridge.Api
             if (sub != null) o.Add("sub_biome", sub);
             o.Add("biome_shown", BiomeSurvey.Display(v.mainBody, ScienceUtil.GetExperimentBiome(v.mainBody, v.latitude, v.longitude)));   // FORK: R4-182 (r4) -- the name the game shows
             if (HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.SANDBOX) o.Add("note", "sandbox save: science points are not tracked");
+            // FORK: R4-436 (r5) -- the craft's labs: data, science, whether they can work
+            List<object> labs = ScienceLab.Labs(v);
+            if (labs != null) o.Add("labs", labs);
             float sendBonus = SendBonus(v, out bool _);  // FORK: R4-80 (r4)
             var list = new List<object>();
             foreach (ModuleScienceExperiment exp in Experiments(v, null))
