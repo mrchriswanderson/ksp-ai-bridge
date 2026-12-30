@@ -732,6 +732,10 @@ namespace AIBridge.Api
                 catch (Exception e) { BridgeHost.LogWarn("de-orbit landing prediction: " + e.Message); }
                 p.Prelude = new NodeProgram { UseWarp = warp, AutoStage = a.Bool("autostage", true), Tolerance = aiming ? 0.02 : 0.1 };
                 plan.Add("deorbit_burn_dv", R(node.DeltaV.magnitude, 1)).Add("burn_in_s", R(ut - now, 0)).Add("entry_periapsis_m", R(periapsis, 0));
+                // FORK: R4-446 (r5) -- why a craft already on its way down gets a burn: said, with the ways to leave it out
+                plan.Add("deorbit_burn_why", "The craft is above the atmosphere and its periapsis (" + R(v.orbit.PeA / 1000, 1) + " km) is higher than 60% of the atmosphere's height ("
+                    + R(body.atmosphereDepth * 0.6 / 1000, 0) + " km on " + Places.Name(body) + "): the landing lowers it to " + R(periapsis / 1000, 0) + " km first so the entry does not skip out or run long."
+                    + " To land on the path the craft is on, give deorbit=false; periapsis_km sets another entry periapsis; a periapsis already below " + R(body.atmosphereDepth * 0.6 / 1000, 0) + " km gets no burn.");
                 double have = DvAvailable(v);
                 if (!double.IsNaN(have) && have > 1 && have < node.DeltaV.magnitude) plan.Add("warning", "Only " + R(have, 0) + " m/s of delta-v is available; the burn will fall short.");
             }
