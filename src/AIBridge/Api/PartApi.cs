@@ -18,7 +18,8 @@ namespace AIBridge.Api
         {
             host = h;
             Rpc.Sync("vessel_parts", "Parts of the active vessel (or of the craft in the editor) with their state. params: {search, kind, limit}", VesselParts).AlwaysAllowed = true;
-            Rpc.Sync("part_menu", "Buttons, actions and readouts a part offers. params: {part}", PartMenu).AlwaysAllowed = true;
+            // FORK: R4-431 (r5) -- Async: in flight the part's menu is opened for a few frames before the readouts are read; upstream: Rpc.Sync
+            Rpc.Async("part_menu", "Buttons, actions and readouts a part offers. In flight the part's menu is opened on the screen for a few frames first, because the game brings some readouts up to date only while the menu is open (a lab's crew count); a menu that was not open before is closed again. params: {part, refresh: false reads without opening the menu}", PartMenuFresh).AlwaysAllowed = true;
             // FORK: R4-149 (r4) -- Async: in flight a press is checked after a few frames; upstream: Rpc.Sync
             Rpc.Async("part_do", "Press a part's button or run its action. params: {part, do (or 'action', for flight plans where 'do' names the command), module, type}", PartDo);
             Rpc.Sync("part_set", "Set a tweakable value on a part. params: {part, field, value}", PartSet);
@@ -231,7 +232,7 @@ namespace AIBridge.Api
             if (HighLogic.LoadedScene != GameScenes.FLIGHT || UIPartActionController.Instance == null) throw new ApiException("part_menu_open works in flight.");
             if (a.Bool("close", false))
             {
-                UIPartActionController.Instance.Deselect(true);
+                CloseMenus();
                 return new JObj().Add("closed", true);
             }
             Vessel kerbal = FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA ? FlightGlobals.ActiveVessel : null;
@@ -452,16 +453,88 @@ namespace AIBridge.Api
             EditorLogic.fetch.SetBackup();
         }
 
-        static object PartMenu(Args a)
+        /// <summary>
+        /// FORK: R4-431 (r5) -- part_menu in flight: the game brings some of a part's readouts up to date only while the part's menu is
+        /// open on the screen (measured: a Mobile Processing Lab boarded from EVA read "Not Enough Crew (0/1)" with its scientist
+        /// inside until its menu was opened, then "Operational", and stayed so with the menu closed). So the menu is opened as a
+        /// player's right-click does, a few frames pass, the readouts are read, and a menu that was not open before is closed again.
+        /// Menus the player (or part_menu_open) had open stay open. In the editor, and with refresh=false, the fields are read as
+        /// they stand.
+        /// </summary>
+        static System.Collections.IEnumerator PartMenuFresh(Call c)
         {
+            Args a = c.Args;
             List<Part> parts = Select(Scope(out string _), a.Require("part"));
+            bool refresh = a.Bool("refresh", true) && HighLogic.LoadedScene == GameScenes.FLIGHT && UIPartActionController.Instance != null;
             var result = new List<object>();
             var seen = new HashSet<string>();
+            var openBefore = new List<Part>();
+            var openedParts = new List<Part>();
+            if (refresh)
+                foreach (UIPartActionWindow w in UIPartActionController.Instance.windows)
+                    if (w != null && w.part != null) openBefore.Add(w.part);
             foreach (Part p in parts)
             {
                 // Symmetric copies offer the same menu; show one of each kind.
                 if (!seen.Add(p.partInfo.name) && parts.Count > 1) continue;
                 if (result.Count >= 8) break;
+                bool fresh = false;
+                if (refresh && p != null)
+                {
+                    if (!MenuOpen(p))
+                    {
+                        try { UIPartActionController.Instance.SpawnPartActionWindow(p); openedParts.Add(p); } catch (Exception) { }
+                    }
+                    // (the window fills, and the part's modules bring their readouts up to date, over the next frames)
+                    for (int i = 0; i < MenuRefreshFrames; i++) yield return null;
+                    if (p == null) continue;
+                    fresh = UIPartActionController.Instance != null && MenuOpen(p);
+                }
+                JObj o = ReadMenu(p);
+                if (refresh) o.Add("readouts_refreshed", fresh);
+                result.Add(o);
+            }
+            // (what this command opened is closed again; a menu that was open before and that the game closed for ours is put back)
+            if (openedParts.Count > 0 && UIPartActionController.Instance != null)
+            {
+                CloseMenus();
+                if (openBefore.Count > 0) yield return null;
+                if (openBefore.Count > 0)
+                {
+                    foreach (Part was in openBefore)
+                        if (was != null && !MenuOpen(was))
+                            try { UIPartActionController.Instance.SpawnPartActionWindow(was); } catch (Exception) { }
+                }
+            }
+            c.Result = result;
+        }
+
+        /// <summary>FORK: R4-431 (r5) -- whether the part's menu is among the game's open ones (a closed menu's window is kept, hidden).</summary>
+        static bool MenuOpen(Part p)
+        {
+            foreach (UIPartActionWindow w in UIPartActionController.Instance.windows)
+                if (w != null && w.part == p) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// FORK: R4-431 (r5) -- every open part menu closed. Measured: Deselect(true) left the menu of a part that holds crew (a lab,
+        /// a pod) on the screen and closed a solar panel's; Deselect(false) closed the lab's. Both are given, the second only when
+        /// a menu is still open after the first.
+        /// </summary>
+        static void CloseMenus()
+        {
+            UIPartActionController ui = UIPartActionController.Instance;
+            if (ui == null) return;
+            try { ui.Deselect(false); } catch (Exception) { }
+            try { if (ui.windows.Count > 0) ui.Deselect(true); } catch (Exception) { }
+        }
+
+        const int MenuRefreshFrames = 5;
+
+        static JObj ReadMenu(Part p)
+        {
+            {
                 JObj o = Describe(p);
                 var modules = new List<object>();
                 foreach (PartModule m in p.Modules)
@@ -500,9 +573,8 @@ namespace AIBridge.Api
                     modules.Add(mo);
                 }
                 o.Add("menu", modules);
-                result.Add(o);
+                return o;
             }
-            return result;
         }
 
         /// <summary>FORK: R4-140 (r4) -- a field's range: its slider's (UI_FloatRange), else an axis field's own; null when it has none.</summary>

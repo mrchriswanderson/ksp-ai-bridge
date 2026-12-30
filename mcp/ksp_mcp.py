@@ -1445,7 +1445,10 @@ def t_comms(a):
       right now; do presses one (e.g. "Extend Solar Panel", "Deploy Chute", "Shutdown Engine", "Decouple",
       "Toggle Light"); set changes a tweakable field (e.g. thrustPercentage), kept inside its range, and
       replies value_now as the part holds it. menu gives ranges for sliders and axis fields, and lists axis
-      fields the menu hides behind an "auto" toggle (hidden_in_menu_now: a leg's friction). 'part' is an id from
+      fields the menu hides behind an "auto" toggle (hidden_in_menu_now: a leg's friction). In flight menu opens
+      the part's menu on the screen for a few frames before it reads, because the game brings some readouts
+      up to date only while the menu is open (a lab's "Not Enough Crew (0/1)" with its scientist inside), and
+      closes it again; readouts_refreshed says it did. 'part' is an id from
       ksp_vessel_parts, part of a part's name, or "all" to apply to every part that offers it. In the
       editor it works on the open craft and shows the editor's own buttons. In flight do is checked a few
       frames later against the part as it was: "done" is false when nothing changed, with "why" (the likely
@@ -1457,6 +1460,7 @@ def t_comms(a):
       for the buttons the game offers from outside, within each one's reach (about 1-2 m): out of reach it
       is refused with the distance.""",
       # FORK: R4-149 (r4) -- done, why, craft, not_checked and warning, above
+      # FORK: R4-431 (r5) -- menu in flight refreshes the readouts first
       # FORK: R4-217 (r4) -- do from EVA on a nearby craft's part
       {"action": enum("menu", "do", "set"), "part": STR, "do": desc(STR, "Button or action label."),
        "field": STR, "value": {}, "type": desc(enum("activate", "deactivate", "toggle"), "For actions with on/off behaviour.")},
