@@ -1878,10 +1878,10 @@ def t_execute(a):
                                "or deployed science) is refused, since a lander can come down on it. Name the craft to land beside anyway "
                                "(names separated by commas, or \"all\"). The craft given as target is always allowed."),
        # FORK: R4-152 (r4) -- ground the craft can stand on
-       "flat_within_m": desc(NUM, "Airless, aimed: when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
+       "flat_within_m": desc(NUM, "Aimed (airless; and in air for a craft on legs or wheels): when the ground at the spot is steeper than the craft can land on (see max_slope_deg), "
                                   "the aim moves to the nearest flat enough ground within this many metres before the de-orbit burn is planned "
                                   "(default 250; 0 keeps the spot). The reply's 'ground' gives the slope, the craft's tip angle and the move."),
-       "max_slope_deg": desc(NUM, "Airless, aimed: the steepest ground to land on (default: 40% of how far this craft can lean before it falls, "
+       "max_slope_deg": desc(NUM, "The steepest ground to land on (default: 40% of how far this craft can lean before it falls, "
                                   "measured from its legs and centre of mass with the legs down, between 5 and 12 deg; 8 when the legs are folded "
                                   "or it has fewer than three)."),
        # FORK: R4-154 (r4) -- experiments at the first ground contact

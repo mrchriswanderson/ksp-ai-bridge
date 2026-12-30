@@ -513,6 +513,32 @@ namespace AIBridge.Api
         internal static List<Part> CapsuleParts(Vessel v, bool drop) => EntryModel.KeptParts(v, drop);
 
         /// <summary>FORK: R4-188 (r4) -- a landing prediction for a reply.</summary>
+        /// <summary>
+        /// FORK: R4-442 (r5) -- a landing in air that is not aimed comes down where its path ends, and that ground was not looked at:
+        /// a lander came down on 15 degrees and fell over. The slope at the predicted point against what this craft can stand on,
+        /// with a warning and the way out when it is too steep (a craft with legs or wheels, on land).
+        /// </summary>
+        static void GroundAtPrediction(JObj plan, Args a, Vessel v, EntryPredictor.Landing l)
+        {
+            try
+            {
+                if (l == null || l.Body == null || l.Water || !HasWheelsOrLegs(v)) return;
+                double tip = FlatGround.TipDeg(v, out int legs, out bool stowed);
+                double safe = a.Has("max_slope_deg") ? OrbitMath.Clamp(a.Num("max_slope_deg"), 1, 45) : FlatGround.SafeSlope(tip);
+                double slope = FlatGround.Slope(l.Body, l.Lat, l.Lon);
+                var o = new JObj().Add("slope_deg", R(slope, 1)).Add("safe_slope_deg", R(safe, 1));
+                if (!double.IsNaN(tip)) o.Add("tip_deg", R(tip, 1));
+                if (slope > safe)
+                    o.Add("warning", "The ground at the predicted landing point is " + R(slope, 1) + " deg, steeper than the " + R(safe, 1) + " deg this craft can stand on: it may tip or slide. "
+                        + "A landing that is not aimed comes down where its path ends (the prediction itself is good to a kilometre or two) and does not look for flat ground. "
+                        + "Ways out: aim it (lat/lon of flat ground: an aimed landing on the engine stops over the spot, and the aim is moved to flat ground within flat_within_m); "
+                        + "or move the landing point with a small burn before the entry and read predict=true again; ksp_terrain reads the slope of any spot.");
+                else o.Add("note", "flat enough at the predicted point; the real landing point can differ by a kilometre or two");
+                plan.Add("ground", o);
+            }
+            catch (Exception e) { BridgeHost.LogWarn("slope at the predicted landing: " + e.Message); }
+        }
+
         internal static JObj LandingJson(EntryPredictor.Landing l, EntryModel model, double now)
         {
             var o = new JObj().Add("lat", R(l.Lat, 3)).Add("lon", R(l.Lon, 3)).Add("biome", l.Biome ?? "").Add("water", l.Water)
@@ -675,6 +701,14 @@ namespace AIBridge.Api
                 if (aiming)
                 {
                     SurfaceApi.Spot spot = SurfaceApi.Resolve(a, v);
+                    // FORK: R4-442 (r5) -- as the airless landing (R4-152): the aim of a craft that stands on legs or wheels is moved to
+                    // ground it can stand on within flat_within_m (max_slope_deg sets the limit); upstream of this the two arguments
+                    // were read on airless worlds only
+                    if (HasWheelsOrLegs(v))
+                    {
+                        try { plan.Add("ground", FlatAim(a, v, body, ref spot, double.NaN, double.NaN)); }
+                        catch (Exception e) { BridgeHost.LogWarn("air landing flat aim: " + e.Message); }
+                    }
                     bool drop = p.StageBeforeEntry ?? (HasChutes(v) && !HasWheelsOrLegs(v));
                     EntryModel model = CapsuleModel(v, drop);
                     EntryPredictor.Plan aim = EntryPredictor.Aim(v, model, spot.Lat, spot.Lon, periapsis);
@@ -724,7 +758,7 @@ namespace AIBridge.Api
                     EntryPredictor.Landing after = node.nextPatch != null ? EntryPredictor.Predict(node.nextPatch, node.UT, em) : null;
                     if (after != null)
                     {
-                        if (!aiming) plan.Add("predicted_landing", LandingJson(after, em, now));
+                        if (!aiming) { plan.Add("predicted_landing", LandingJson(after, em, now)); GroundAtPrediction(plan, a, v, after); }
                         string charge = Power.EntryChargeText(v, CapsuleParts(v, em.Dropped), after.EntryUT, after.ChutesUT, now, warp);   // FORK: R4-190 (r4) test note (P5)
                         if (charge != null) plan.Add("charge_warning", charge);
                     }
@@ -753,6 +787,7 @@ namespace AIBridge.Api
                     if (l != null)
                     {
                         plan.Add("predicted_landing", LandingJson(l, cm, tnow));
+                        if (!p.HasTarget) GroundAtPrediction(plan, a, v, l);   // FORK: R4-442 (r5)
                         // FORK: R4-189 (r4)
                         string charge = Power.EntryChargeText(v, CapsuleParts(v, cm.Dropped), l.EntryUT, l.ChutesUT, tnow, warp);   // FORK: R4-190 (r4) test note (P5)
                         if (charge != null) plan.Add("charge_warning", charge);
