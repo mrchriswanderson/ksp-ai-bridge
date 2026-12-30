@@ -1575,6 +1575,10 @@ namespace AIBridge.Api
         {
             Args a = c.Args;
             if (!HighLogic.LoadedSceneHasPlanetarium || TimeWarp.fetch == null) throw new ApiException("Time warp is not available in this scene.");
+            // FORK: R4-445 (r5) -- the two contradict each other and into_atmosphere won without a word: a return warp given both
+            // ran on into the air to 35 km and the service stage was released there at 3.5 km/s
+            if (c.Args.Bool("into_atmosphere", false) && c.Args.Has("air_lead_s"))
+                throw new ApiException("into_atmosphere=true and air_lead_s contradict each other: into_atmosphere=true warps on INTO the air (no stop before it), air_lead_s is how long before the air the warp stops. To stop before the atmosphere give air_lead_s alone; to warp on into it give into_atmosphere=true alone.");
             double now = Planetarium.GetUniversalTime();
             Vessel v = HighLogic.LoadedScene == GameScenes.FLIGHT ? FlightGlobals.ActiveVessel : null;
             string settleNote = null;   // FORK: R4-336 (r4) follow-up
