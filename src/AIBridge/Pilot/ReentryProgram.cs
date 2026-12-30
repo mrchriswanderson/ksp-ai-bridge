@@ -80,6 +80,8 @@ namespace AIBridge.Pilot
                 foreach (PartModule m in p.Modules)
                 {
                     if (!(m is ModuleEngines e) || !e.isEnabled || e.throttleLocked || e.maxThrust <= 0) continue;
+                    // (an engine whose thrust limiter stands at 0 cannot land the craft: it is not chosen, lit or counted, unless it burns now)
+                    if (e.thrustPercentage <= 0.01f && !e.EngineIgnited) continue;
                     if (e.EngineIgnited || p.inverseStage >= v.currentStage) { fired.Add(e); continue; }
                     if (p.inverseStage > next) { next = p.inverseStage; waiting.Clear(); }
                     if (p.inverseStage == next) waiting.Add(e);
@@ -94,9 +96,11 @@ namespace AIBridge.Pilot
             foreach (ModuleEngines e in LandingEngines(v, out int _))
             {
                 if (e.flameout) continue;
-                // A dry engine is no use: check the first propellant can actually be drawn.
-                bool dry = false;
-                foreach (Propellant pr in e.propellants) if (pr.totalResourceAvailable <= 0.01 && !pr.ignoreForIsp) { dry = true; break; }
+                // A dry engine is no use: check that each propellant can actually be drawn.
+                // FORK: R4-432 (r5) -- from the tanks the engine can reach (Guidance.DryPropellant), not from the engine's own running
+                // totals: those stand at 0 for an engine that has never been lit, so the engine of a stage not yet fired always read
+                // "dry" and a landing that had only such an engine never lit it (a lander fell on to Duna with its engine off)
+                bool dry = Guidance.DryPropellant(e) != null;
                 if (!dry || e.EngineIgnited) return true;
             }
             return false;
