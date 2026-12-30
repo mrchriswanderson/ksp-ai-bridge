@@ -17,6 +17,8 @@ namespace AIBridge.Pilot
         public int Parts;
         /// <summary>FORK: R4-190 (r4) -- the stages before the parachutes are left out (they drop at entry).</summary>
         public bool Dropped;
+        /// <summary>FORK: R4-437 (r5) -- packed parachutes left out of the model because the landing keeps them packed.</summary>
+        public int KeptPacked;
         /// <summary>FORK: R4-190 (r4) -- the tail-first drag area at Mach 3 from the parts' figures as they stood, before they were worked out again.</summary>
         public double AsFoundMach3 = double.NaN;
         /// <summary>FORK: R4-190 (r4) -- the parts whose figures came out more than 2 % different when worked out again (Mach 3, tail-first).</summary>
@@ -107,7 +109,7 @@ namespace AIBridge.Pilot
             if (!dropStages) return kept;
             int chuteStage = -1;
             foreach (Part p in v.parts)
-                if (p.FindModuleImplementing<ModuleParachute>() != null && p.inverseStage > chuteStage) chuteStage = p.inverseStage;
+                if (ChuteKeep.Usable(p) && p.inverseStage > chuteStage) chuteStage = p.inverseStage;   // FORK: R4-437 (r5)
             if (chuteStage < 0) return kept;
             var gone = new HashSet<Part>();
             foreach (Part p in v.parts)
@@ -119,7 +121,7 @@ namespace AIBridge.Pilot
             if (gone.Count == 0) return kept;
             kept.RemoveAll(gone.Contains);
             bool chuteKept = false;
-            foreach (Part p in kept) if (p.FindModuleImplementing<ModuleParachute>() != null) chuteKept = true;
+            foreach (Part p in kept) if (ChuteKeep.Usable(p)) chuteKept = true;   // FORK: R4-437 (r5)
             return chuteKept ? kept : new List<Part>(v.parts);
         }
 
@@ -206,6 +208,7 @@ namespace AIBridge.Pilot
                 ModuleParachute c = p.FindModuleImplementing<ModuleParachute>();
                 if (c == null || p.DragCubes == null || p.DragCubes.None) continue;
                 if (c.deploymentState != ModuleParachute.deploymentStates.STOWED && c.deploymentState != ModuleParachute.deploymentStates.ACTIVE) continue;
+                if (ChuteKeep.Is(p)) { m.KeptPacked++; continue; }   // FORK: R4-437 (r5) -- a parachute the landing leaves packed is no drag
                 var chute = new Chute
                 {
                     Name = p.partInfo != null ? p.partInfo.title : p.name,

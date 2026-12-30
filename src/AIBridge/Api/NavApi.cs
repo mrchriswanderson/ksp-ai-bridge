@@ -500,7 +500,11 @@ namespace AIBridge.Api
         /// its lander legs was predicted whole (77 parts, 3.84 t: "would skip back out" at a 35 km periapsis) though it would come home
         /// as the capsule (a test, 2026-12-12).
         /// </summary>
-        internal static bool PredictionDrops(Vessel v, Args a) => a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v);
+        internal static bool PredictionDrops(Vessel v, Args a)
+        {
+            KeepChutes(v, a, false);   // FORK: R4-437 (r5) -- a prediction may name the parachutes the landing will keep packed
+            return a != null && a.Has("stage") ? a.Bool("stage") : HasChutes(v);
+        }
 
         /// <summary>FORK: R4-188 (r4) -- the craft as it will be at entry (after the stages before its parachutes when <paramref name="drop"/>).</summary>
         internal static EntryModel CapsuleModel(Vessel v, bool drop) => EntryModel.For(v, drop);
@@ -527,7 +531,8 @@ namespace AIBridge.Api
                     o.Add("touchdown_speed_range_ms", new List<object> { R(l.Speed * Math.Sqrt(mid / high), 1), R(l.Speed * Math.Sqrt(mid / low), 1) })
                      .Add("touchdown_note", "Open parachutes drag more or less with how the capsule hangs under them: held upright under SAS a test capsule came down at the low end, held lying flat at the high end.");
             }
-            else o.Add("parachutes", model.Chutes.Count == 0 ? "none packed on the parts that go on" : "none opens on this path on paper (the game never calls it safe, or the air stays too thin)");
+            else o.Add("parachutes", model.Chutes.Count == 0 ? (model.KeptPacked > 0 ? "none to open: the " + model.KeptPacked + " packed on the parts that go on are kept packed (keep_chutes)" : "none packed on the parts that go on") : "none opens on this path on paper (the game never calls it safe, or the air stays too thin)");
+            if (model.KeptPacked > 0) o.Add("parachutes_kept_packed", model.KeptPacked);   // FORK: R4-437 (r5)
             o.Add("staged_before_entry", model.Dropped).Add("drag_area_mach3", R(model.Area(3), 3));
             if (model.Changed.Count > 0) o.Add("drag_as_found_mach3", R(model.AsFoundMach3, 3)).Add("drag_parts_worked_out_again", model.Changed);
             // FORK: R4-190 (r4) -- a shield read "Clean" (after a quickload of a separated craft): its predictions ran long in tests
@@ -584,8 +589,47 @@ namespace AIBridge.Api
 
         static bool HasChutes(Vessel v)
         {
-            foreach (Part part in v.parts) if (part.FindModuleImplementing<ModuleParachute>() != null) return true;
+            foreach (Part part in v.parts) if (ChuteKeep.Usable(part)) return true;   // FORK: R4-437 (r5) -- not the ones kept packed
             return false;
+        }
+
+        /// <summary>
+        /// FORK: R4-437 (r5) -- keep_chutes: the parachutes a landing leaves packed (ChuteKeep). Each entry is a part's id or name as
+        /// ksp_vessel_parts gives it and must name at least one part with a parachute. A landing command without it clears the
+        /// list (<paramref name="clearWhenAbsent"/>); a prediction without it leaves the list as the last landing command set it.
+        /// </summary>
+        internal static void KeepChutes(Vessel v, Args a, bool clearWhenAbsent)
+        {
+            if (a == null || !a.Has("keep_chutes")) { if (clearWhenAbsent) ChuteKeep.Clear(); return; }
+            List<string> names = a.Strings("keep_chutes") ?? new List<string>();
+            names.RemoveAll(n => string.IsNullOrWhiteSpace(n) || n.Trim().Equals("none", StringComparison.OrdinalIgnoreCase));
+            var keep = new List<Part>();
+            foreach (string name in names)
+            {
+                int before = keep.Count;
+                foreach (Part p in PartApi.Select(v.parts, name))
+                    if (p.FindModuleImplementing<ModuleParachute>() != null && !keep.Contains(p)) keep.Add(p);
+                if (keep.Count == before)
+                {
+                    // (a part that carries parachutes on it: a pod named, its parachutes meant)
+                    foreach (Part p in PartApi.Select(v.parts, name))
+                        foreach (Part child in p.children)
+                            if (child.FindModuleImplementing<ModuleParachute>() != null && !keep.Contains(child)) keep.Add(child);
+                }
+                if (keep.Count == before) throw new ApiException("keep_chutes: '" + name + "' names no parachute and no part with parachutes mounted on it. Give the parachutes' ids from ksp_vessel_parts (search=parachute).");
+            }
+            ChuteKeep.Set(keep);
+        }
+
+        /// <summary>FORK: R4-437 (r5) -- what a landing leaves packed, for a reply: null when nothing is.</summary>
+        internal static JObj KeptChutesJson(Vessel v)
+        {
+            List<Part> packed = ChuteKeep.PackedOn(v);
+            if (packed.Count == 0) return null;
+            var ids = new List<object>();
+            foreach (Part p in packed) ids.Add(p.flightID);
+            return new JObj().Add("count", packed.Count).Add("ids", ids)
+                .Add("note", "These parachutes stay packed in this landing and are not counted in its predictions (keep_chutes). A ksp_land without keep_chutes uses every parachute again.");
         }
 
         static bool HasWheelsOrLegs(Vessel v)
@@ -605,7 +649,10 @@ namespace AIBridge.Api
                 AllowEngines = a.Bool("engines", true)
             };
             if (a.Has("stage")) p.StageBeforeEntry = a.Bool("stage");
+            KeepChutes(v, a, true);   // FORK: R4-437 (r5)
             JObj plan = new JObj();
+            JObj keptChutes = KeptChutesJson(v);
+            if (keptChutes != null) plan.Add("parachutes_kept_packed", keptChutes);
             bool above = v.altitude > body.atmosphereDepth;
             if (above && v.orbit.PeA > body.atmosphereDepth * 0.6 && a.Bool("deorbit", true))
             {

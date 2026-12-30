@@ -54,7 +54,7 @@ namespace AIBridge.Pilot
             var list = new List<ModuleParachute>();
             foreach (Part p in v.parts)
                 foreach (PartModule m in p.Modules)
-                    if (m is ModuleParachute c) list.Add(c);
+                    if (m is ModuleParachute c && !ChuteKeep.Is(p)) list.Add(c);   // FORK: R4-437 (r5) -- not the ones kept packed
             return list;
         }
 

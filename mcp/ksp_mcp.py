@@ -1706,6 +1706,8 @@ def t_ascent(a):
        "periapsis_min_km": desc(NUM, "correct, aimed: the entry corridor's lowest periapsis (default 35 % of the air's depth)."),
        "periapsis_max_km": desc(NUM, "correct, aimed: the entry corridor's highest periapsis (default 65 % of the air's depth)."),
        "aim_within_km": desc(NUM, "correct, aimed: refuse when the predicted landing stays further than this from the spot (default 10)."),
+       # FORK: R4-437 (r5)
+       "keep_chutes": desc({"type": "array", "items": {}}, "The 'landing' predictions: parachutes the landing will leave packed (as ksp_land keep_chutes); not counted as drag. Not given: as the last ksp_land set it."),
        "stage": desc(BOOL, "correct, aimed, and the 'landing' predictions: the craft at entry without the stages before its parachutes (default: yes whenever it has parachutes)."),
        # FORK: R4-227 (r4) -- correct with the arrival's inclination
        "inclination_deg": desc(NUM, "correct (no landing spot): the arrival's inclination at the body, 0-180 degrees (0 = round its equator the way it turns, 90 = over its poles, above 90 = against its turn); the burn sets it with periapsis_km."),
@@ -1731,7 +1733,7 @@ def t_plan(a):
     slow = a.get("max_dv") is not None or a.get("maneuver") in ("transfer", "hohmann", "transfer_to_target", "correct", "correction", "course_correction")
     # FORK: R4-188 (r4) -- correct aimed at a landing: lat, lon, place, target, the corridor, aim_within_km, stage
     return text(rpc("plan", clean(a, "maneuver", "at", "altitude_km", "periapsis_km", "in_seconds", "body", "keep", "ut", "max_dv", "correction",
-                                  "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage",
+                                  "lat", "lon", "place", "target", "periapsis_min_km", "periapsis_max_km", "aim_within_km", "stage", "keep_chutes",
                                   "inclination_deg", "inclination_within_deg", "lan_deg", "lan_within_deg", "min_lead_s", "same_period",
                                   "window", "within_s", "distance_m", "time_s", "on_axis"), timeout=90 if slow else 45))   # FORK: R4-227 (r4) -- inclination_deg; R4-258 -- min_lead_s; R4-296 -- window, within_s
 
@@ -1809,7 +1811,8 @@ def t_execute(a):
       the parachutes (a capsule sheds its service module; a craft with legs or wheels keeps everything
       unless stage=true), holds the heat shield into the wind and opens the parachutes when it is safe.
       Where the air is too thin to slow the vessel in time it burns the engine until the parachutes can
-      open, and it lands on the engine when parachutes are missing or too weak, so a lander for Duna
+      open (EVERY packed parachute on the craft, whatever its stage: name in keep_chutes the ones a later
+      landing needs, a return pod's riding on a lander), and it lands on the engine when parachutes are missing or too weak, so a lander for Duna
       needs parachutes plus roughly 600 m/s, and a craft with no parachutes needs a strong engine.
       Aimed (from orbit only), it times the de-orbit burn from a drag prediction, separates sideways-on and
       holds the parachutes until 3.5 km up; a capsule has landed 250 m from its target this way, but allow
@@ -1847,7 +1850,10 @@ def t_execute(a):
        "null_drift": desc(BOOL, "Airless: from the end of the braking down, take out the sideways drift (toward the spot at a walk, 0.25 m/s) and fly the final descent at a thrust-to-weight of 4 at most (the engines' thrust limiters are lowered for it and restored after, said in flight events); below 15 m above the ground, hover until the sideways speed is under 0.3 m/s and the craft within 4 deg of upright (up to 20 s), then come straight down (default true; false: none of this)."),
        "periapsis_km": desc(NUM, "Atmosphere: where the de-orbit burn puts the periapsis (default 42% of the atmosphere's height, 30% when aiming)."),
        "stage": desc(BOOL, "Atmosphere: drop the stages before the parachutes at entry. Default: yes for capsules, no for craft with legs or wheels."),
-       "chutes": desc(BOOL, "Use parachutes (default true)."), "engines": desc(BOOL, "Allow the engine to help (default true)."),
+       "chutes": desc(BOOL, "Use parachutes (default true)."),
+       # FORK: R4-437 (r5)
+       "keep_chutes": desc({"type": "array", "items": {}}, "Atmosphere: parachutes this landing leaves packed: ids or names from ksp_vessel_parts (or a pod's, meaning the parachutes mounted on it). For a return pod riding on a lander: without it the landing opens EVERY packed parachute on the craft. A ksp_land without it uses every parachute again."),
+       "engines": desc(BOOL, "Allow the engine to help (default true)."),
        "deorbit": desc(BOOL, "Fly the de-orbit burn automatically when in orbit (default true)."),
        # FORK: R4-188 (r4) -- read only
        # FORK: R4-275 (r4) -- airless, with a spot: the plan only
@@ -1873,7 +1879,7 @@ def t_execute(a):
       title="Land")
 def t_land(a):
     return text(rpc("land", clean(a, "lat", "lon", "target", "place", "heading", "distance_m", "offset_m", "clearance_m", "touchdown_speed", "safety_factor",
-                              "periapsis_km", "stage", "chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s",
+                              "periapsis_km", "stage", "chutes", "keep_chutes", "engines", "deorbit", "warp", "null_drift", "wait_limit_s", "time_limit_s",
                               "science_on_touch", "flat_within_m", "max_slope_deg", "predict", "settle", "allow_near")))   # FORK: R4-188 (r4) -- predict; R4-289 allow_near
 
 
