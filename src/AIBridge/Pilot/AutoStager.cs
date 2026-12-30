@@ -97,7 +97,10 @@ namespace AIBridge.Pilot
             wantSince = -1f;
             lastStagedAt = Time.realtimeSinceStartup;
             Vessel v = FlightGlobals.ActiveVessel;
-            if (RelightShutdown(ap, v, why)) return true;   // FORK: R4-221 (r4)
+            // FORK: R4-444 (r5) -- not when the AI itself asked for the stage: R4-221's relight is for a program or the auto-stager
+            // staging for want of thrust. A plan that shut its descent engine down and then sent "control stage=true" to drop that
+            // stage had the engine lit again and nothing staged (upstream of this line: every Fire went through the relight)
+            if (!asked && RelightShutdown(ap, v, why)) return true;   // FORK: R4-221 (r4)
             // FORK: R4-368 v2 (r4) -- the AI's own staging went through the refusal too: "ksp_control stage" (which the refusal itself
             // advised) did nothing twice under a flamed-out Mainsail, and the AI had to decouple by hand
             if (asked)
