@@ -69,7 +69,7 @@ namespace AIBridge.Api
 
         // FORK: R4-66 (r4) -- a field given at the wrong level was ignored without a word ("outset" beside "rotate" at part level left a leg
         // on its girder and the stance unchanged, and "rotate" inside "radial" left the feet pointing in): moved to where it works, and said
-        static readonly string[] RadialOnly = { "outset", "shift", "side", "orient", "incidence", "dihedral", "angle", "count", "right", "up", "forward" };
+        static readonly string[] RadialOnly = { "outset", "shift", "side", "orient", "incidence", "dihedral", "angle", "count", "right", "up", "forward", "flat" };
         static readonly string[] PartOnly = { "rotate", "resources", "fields", "autostrut", "rigid", "my_node", "deployed", "variant", "actions", "inventory" };   // FORK: R4-284 (r4) -- inventory
 
         void MoveMisplaced(Args e, string where)
@@ -502,7 +502,9 @@ namespace AIBridge.Api
             Vector3 axis = (parent.Rot * Vector3.up).normalized;
             Vector3 radialWorld = (parent.Rot * dirLocal).normalized;
             Vector3 normal;
-            if (endMount) normal = radialWorld;
+            // FORK: R4-454 (r5) -- "flat": true mounts the part square to the side asked for, whatever the slant of the beam or
+            // panel under the spot (a part on a girder's top stood 15 to 22 degrees off, and so did everything stacked on it)
+            if (endMount || radial.Bool("flat", false)) normal = radialWorld;
             else
             {
                 normal = (parent.Rot * normalLocal).normalized;

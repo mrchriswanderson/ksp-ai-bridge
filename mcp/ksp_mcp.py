@@ -1100,7 +1100,8 @@ the parts hung on it stay upright, as in the editor, so turn each one that must 
 radial: {count (copies round the parent), angle (degrees round the parent), height (metres along the parent's
 own length from its centre), side (right | left | top | bottom | front | back, in the craft's axes),
 right / up / forward (metres from the parent's origin in the craft's axes, to slide the mount point),
-mirror (true: a left/right pair, as in the SPH), orient (down, up... swings the part about its mount),
+mirror (true: a left/right pair, as in the SPH), orient (down, up... swings the part about its mount), flat (true:
+the part stands square to the side asked for, whatever the slant of the beam under the spot: use it on a girder),
 incidence and dihedral (degrees, for wings: leading edge up, tips up), shift (metres along the parent's
 length) and outset (metres straight out of that side, away from the parent: DOWN on a "bottom" mount); both
 move the part off the parent's surface}. Every part must touch the part it is attached to: a part whose mount
